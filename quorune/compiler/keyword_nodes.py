@@ -160,6 +160,7 @@ _GROUPED_SPLIT_MECHANICS = ('myriad',
 _PARAMETERIZED_SPLIT_MECHANICS = frozenset(
     {
         _BLOODTHIRST_MECHANIC,
+        _FABRICATE_MECHANIC,
         _SUNBURST_MECHANIC,
         _RENOWN_MECHANIC,
         _MODULAR_MECHANIC,
@@ -197,6 +198,7 @@ _INSTANCE_PART_MECHANICS = ('myriad',
     _CONVOKE_MECHANIC,
     _DEVOID_MECHANIC,
     _AFTERLIFE_MECHANIC,
+    _FABRICATE_MECHANIC,
     *tuple(sorted(FIXED_KEYWORD_ENTRY_MECHANICS)),
 )
 _SPLIT_MECHANICS = frozenset(
@@ -235,7 +237,6 @@ def keyword_node_plans(
         mechanic
         for mechanic in (
             PRINTED_FLASH_MECHANIC,
-            _FABRICATE_MECHANIC,
             _CONVOKE_MECHANIC,
             _DELVE_MECHANIC,
             _EVOKE_MECHANIC,
@@ -265,6 +266,7 @@ def keyword_node_plans(
             _RENOWN_MECHANIC,
             _MODULAR_MECHANIC,
             _ECHO_MECHANIC,
+            _FABRICATE_MECHANIC,
             'increment',
         }
     )
