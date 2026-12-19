@@ -78,6 +78,7 @@ VALID_EFFECT_OPERATIONS = {
     "create_multi_zone_artifact_token_copies",
     "exile_graveyard_card_for_ghost_vacuum",
     "return_ghost_vacuum_creatures_as_spirits",
+    "sacrifice_other_creatures_then_return_prior_graveyard",
     "choose_creature_type",
     "choose_objects",
     "choose_option",

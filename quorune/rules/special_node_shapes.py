@@ -673,9 +673,16 @@ def _protection_or_phase_out_capabilities(effects, target_schema, mechanics, cos
         CAST_ENTRY_PROTECTION_MECHANIC, NEXT_PERSONAL_TURN_PROTECTION_MECHANIC,
         cast_entry_protection_node_capabilities, next_personal_turn_protection_node_capabilities,
     )
+    from ..semantic_runtime.mass_sacrifice_reanimate_prior import (
+        MASS_SAC_REANIMATE_PRIOR_MECHANIC, mass_sac_reanimate_prior_node_capabilities,
+    )
     from .occurrence_object_results import phase_out_node_capabilities
     from .targeted_opponent_protection import MECHANIC as OPPONENT_MECHANIC, node_capabilities as opponent_capabilities
 
+    if MASS_SAC_REANIMATE_PRIOR_MECHANIC in mechanics:
+        return mass_sac_reanimate_prior_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
+        ) if cost_schema is None else ()
     if CAST_ENTRY_PROTECTION_MECHANIC in mechanics:
         return cast_entry_protection_node_capabilities(
             effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
@@ -1065,6 +1072,9 @@ def special_node_covered_mechanics(supplied):
     from .discarded_card_exile import DISCARD_EXILE_CAPABILITY, DISCARD_EXILE_MECHANIC
     from .discarded_card_cast import DISCARDED_CARD_CAST_CAPABILITY, DISCARDED_CARD_CAST_MECHANIC
     from .next_personal_turn_protection import CAST_ENTRY_PROTECTION_CAPABILITY, CAST_ENTRY_PROTECTION_MECHANIC
+    from ..semantic_runtime.mass_sacrifice_reanimate_prior import (
+        MASS_SAC_REANIMATE_PRIOR_CAPABILITY, MASS_SAC_REANIMATE_PRIOR_MECHANIC,
+    )
     from ..goad_instruction import (
         HAND_COUNT_UNBLOCKABLE_CAPABILITY, HAND_COUNT_UNBLOCKABLE_MECHANIC,
         WATCHED_COMBAT_DRAW_CAPABILITY, WATCHED_COMBAT_DRAW_MECHANIC,
@@ -1093,6 +1103,7 @@ def special_node_covered_mechanics(supplied):
         SOURCE_CONTROLLED_BLOCK_CAPABILITY: SOURCE_CONTROLLED_BLOCK_MECHANIC,
         PAID_WHITE_ENTRY_TARGET_CAPABILITY: PAID_WHITE_ENTRY_TARGET_MECHANIC,
         CAST_ENTRY_PROTECTION_CAPABILITY: CAST_ENTRY_PROTECTION_MECHANIC,
+        MASS_SAC_REANIMATE_PRIOR_CAPABILITY: MASS_SAC_REANIMATE_PRIOR_MECHANIC,
         OPPOSING_OWNER_ENTRY_LIFE_CAPABILITY: OPPOSING_OWNER_ENTRY_LIFE_MECHANIC,
         OWNED_COMMANDER_AMOUNT_CAPABILITY: OWNED_COMMANDER_AMOUNT_MECHANIC,
         DRAW_STEP_SETTLEMENT_CAPABILITY: DRAW_STEP_SETTLEMENT_MECHANIC,
