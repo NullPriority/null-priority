@@ -1539,27 +1539,33 @@
       "rule_id": "107.14",
       "rule_text_sha256": "41b4815b26039c7fe0e7eade01f7b96ebf4bae82b8e22c13425a50110af62231",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.rules.symbol_mana_value.mana_value_of_cost",
-        "quorune.scalar_effect_amounts"
+        "quorune.cost_payment",
+        "quorune.counter_state"
       ],
       "executable_test_ids": [
-        "tests.test_fractional_player_results.FractionalPlayerResultCompilerTests.test_fraction_result_unknown_domains_and_shape_mutations_remain_residual"
+        "tests.test_energy_activation_costs.EnergyActivationCompilerTests.test_complete_energy_clauses_keep_exact_symbol_or_word_amount_and_cost_ownership",
+        "tests.test_energy_activation_costs.EnergyActivationCompilerTests.test_energy_x_reanimation_descriptor_rejects_combined_modes_and_open_targets",
+        "tests.test_energy_activation_costs.EnergyActivationCompilerTests.test_existing_counted_word_energy_payload_and_ordinary_mana_cost_round_trip",
+        "tests.test_energy_activation_costs.EnergyActivationCompilerTests.test_open_mixed_or_stray_energy_symbols_cannot_be_erased_by_a_valid_clause",
+        "tests.test_energy_activation_costs.EnergyActivationCompilerTests.test_withdrawn_energy_activation_capability_prevents_exact_promotion"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_107_14_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 107.14 (number, X-variable, and symbol rules) remains unverified; representative section witness linked."
+        "Verified across all 5 EnergyActivationCompilerTests (exact {E} amounts, cost ownership, stray symbols, withdrawal)."
       ]
     },
     {
@@ -1593,54 +1599,56 @@
       "rule_id": "107.15a",
       "rule_text_sha256": "99e8bf8b1e392e5306ad2c050f65474ce6e3b29c364c86c21cbe57dd4b2d17fe",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.rules.symbol_mana_value.mana_value_of_cost",
-        "quorune.scalar_effect_amounts"
+        "quorune.saga_progression"
       ],
       "executable_test_ids": [
-        "tests.test_fractional_player_results.FractionalPlayerResultCompilerTests.test_fraction_result_unknown_domains_and_shape_mutations_remain_residual"
+        "tests.test_evidence268_04.PrintedSymbolsTests.test_grouped_chapters_only_cross_new_thresholds"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_107_15a_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 107.15a (number, X-variable, and symbol rules) remains unverified; representative section witness linked."
+        "Verified Saga chapter symbols trigger only when crossing new lore thresholds."
       ]
     },
     {
       "rule_id": "107.15b",
       "rule_text_sha256": "3f253f08e573efc093c4c7cfcabdf25fe588c2278fc20650ff406e30d2b546f7",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.rules.symbol_mana_value.mana_value_of_cost",
-        "quorune.scalar_effect_amounts"
+        "quorune.saga_progression"
       ],
       "executable_test_ids": [
-        "tests.test_fractional_player_results.FractionalPlayerResultCompilerTests.test_fraction_result_unknown_domains_and_shape_mutations_remain_residual"
+        "tests.test_evidence268_04.PrintedSymbolsTests.test_grouped_chapters_only_cross_new_thresholds"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_107_15b_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 107.15b (number, X-variable, and symbol rules) remains unverified; representative section witness linked."
+        "Verified grouped Saga chapter symbols ({rN1}, {rN2}) trigger only for newly crossed thresholds."
       ]
     },
     {
@@ -1674,54 +1682,56 @@
       "rule_id": "107.16a",
       "rule_text_sha256": "b7f005e8a50c3125b03a9c2cc860eae4df443d9bd9e319948e3d2be56cac1993",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.rules.symbol_mana_value.mana_value_of_cost",
-        "quorune.scalar_effect_amounts"
+        "quorune.class_levels"
       ],
       "executable_test_ids": [
-        "tests.test_fractional_player_results.FractionalPlayerResultCompilerTests.test_fraction_result_unknown_domains_and_shape_mutations_remain_residual"
+        "tests.test_evidence268_04.PrintedSymbolsTests.test_class_offer_requires_predecessor_and_main_phase"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_107_16a_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 107.16a (number, X-variable, and symbol rules) remains unverified; representative section witness linked."
+        "Verified Class level bar activation requires predecessor level and sorcery/main-phase timing."
       ]
     },
     {
       "rule_id": "107.17a",
       "rule_text_sha256": "580e4466c582138e7b4ea8383d1331c00c4a1f6848771065c0f40c8efa88cdc0",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.rules.symbol_mana_value.mana_value_of_cost",
-        "quorune.scalar_effect_amounts"
+        "quorune.counter_state"
       ],
       "executable_test_ids": [
-        "tests.test_fractional_player_results.FractionalPlayerResultCompilerTests.test_fraction_result_unknown_domains_and_shape_mutations_remain_residual"
+        "tests.test_evidence268_04.PrintedSymbolsTests.test_ticket_symbols_reach_only_the_effect_controller"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_107_17a_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 107.17a (number, X-variable, and symbol rules) remains unverified; representative section witness linked."
+        "Verified ticket symbols {TK} reach and operate only on the effect controller."
       ]
     },
     {
@@ -2234,54 +2244,60 @@
       "rule_id": "107.4b",
       "rule_text_sha256": "6af32cd0ffd56afabd6ec25e2f7f34c1ba2914ee8cc74533723131535b1b8734",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.rules.symbol_mana_value.mana_value_of_cost",
-        "quorune.scalar_effect_amounts"
+        "quorune.cost_payment",
+        "quorune.mana_restrictions"
       ],
       "executable_test_ids": [
-        "tests.test_fractional_player_results.FractionalPlayerResultCompilerTests.test_fraction_result_unknown_domains_and_shape_mutations_remain_residual"
+        "tests.test_evidence268_04.PrintedSymbolsTests.test_bound_x_and_digit_accept_each_mana_type",
+        "tests.test_evidence268_04.PrintedSymbolsTests.test_colorless_is_not_an_interchangeable_generic_slot"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_107_4b_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 107.4b (number, X-variable, and symbol rules) remains unverified; representative section witness linked."
+        "Verified bound {X} and numeric generic symbols accept any mana type and remain distinct from {C}."
       ]
     },
     {
       "rule_id": "107.4c",
       "rule_text_sha256": "64d7cf00825ef259604ff3c737c576c9f44028f830ae12198e645b7329753b4a",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.rules.symbol_mana_value.mana_value_of_cost",
-        "quorune.scalar_effect_amounts"
+        "quorune.cost_payment",
+        "quorune.mana_restrictions"
       ],
       "executable_test_ids": [
-        "tests.test_fractional_player_results.FractionalPlayerResultCompilerTests.test_fraction_result_unknown_domains_and_shape_mutations_remain_residual"
+        "tests.test_evidence268_04.PrintedSymbolsTests.test_bound_x_and_digit_accept_each_mana_type",
+        "tests.test_evidence268_04.PrintedSymbolsTests.test_colorless_is_not_an_interchangeable_generic_slot"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_107_4c_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 107.4c (number, X-variable, and symbol rules) remains unverified; representative section witness linked."
+        "Verified {C} colorless cost is not treated as interchangeable with generic mana slots."
       ]
     },
     {
@@ -3836,54 +3852,66 @@
       "rule_id": "111.3",
       "rule_text_sha256": "8769d7777a2aeaf667830f055fccce82bbd3adb76277db49fcc4db5cb68daba8",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.token_creation",
         "quorune.rules.token_definitions"
       ],
       "executable_test_ids": [
-        "tests.test_fixed_token_creation_effects.AdditionalPredefinedTokenCompilerTests.test_lander_and_mutagen_definitions_require_complete_specific_profiles"
+        "tests.test_additional_token_definitions.AdditionalTokenDefinitionTests.test_actual_fixed_definitions_use_default_and_copied_names_with_predefined_profile",
+        "tests.test_additional_token_definitions.AdditionalTokenDefinitionTests.test_complete_definition_producer_preserves_old_payloads_and_rejects_riders",
+        "tests.test_additional_token_definitions.AdditionalTokenDefinitionTests.test_real_donatello_both_orders_mutagen_ability_and_source_departure_replay",
+        "tests.test_additional_token_definitions.AdditionalTokenDefinitionTests.test_real_queen_filters_creature_tokens_and_updates_its_live_definition",
+        "tests.test_additional_token_definitions.AdditionalTokenDefinitionTests.test_real_control_change_uses_controller_instead_of_owner",
+        "tests.test_additional_token_definitions.AdditionalTokenDefinitionTests.test_added_mutagen_inherits_creation_tap_and_cannot_pay_tap_while_tapped"
       ],
       "required_scenarios": [
         "positive",
         "negative",
-        "interaction"
+        "interaction",
+        "replay"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_111_3_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 111.3 (token creation and predefined token rules) remains unverified; representative section witness linked."
+        "Verified across AdditionalTokenDefinitionTests (defined characteristics, riders rejected, control changes, tap inheritance, source departure replay)."
       ]
     },
     {
       "rule_id": "111.4",
       "rule_text_sha256": "f5b9c8c47289ddf7443cfe3760cec0566b0cd54a44c04337375e72d44d85d487",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.token_creation",
         "quorune.rules.token_definitions"
       ],
       "executable_test_ids": [
-        "tests.test_fixed_token_creation_effects.AdditionalPredefinedTokenCompilerTests.test_lander_and_mutagen_definitions_require_complete_specific_profiles"
+        "tests.test_additional_token_definitions.AdditionalTokenDefinitionTests.test_actual_fixed_definitions_use_default_and_copied_names_with_predefined_profile",
+        "tests.test_additional_token_definitions.AdditionalTokenDefinitionTests.test_complete_definition_producer_preserves_old_payloads_and_rejects_riders"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_111_4_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 111.4 (token creation and predefined token rules) remains unverified; representative section witness linked."
+        "Verified default and copied token names match predefined profiles and reject malformed riders."
       ]
     },
     {
@@ -3917,27 +3945,29 @@
       "rule_id": "111.6",
       "rule_text_sha256": "fd895934efcc3325e2e21e3c7423ac263a7d8d7b7ebd95cd99a0a1d9d24e77fa",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.token_creation",
-        "quorune.rules.token_definitions"
+        "quorune.model.CardInstance"
       ],
       "executable_test_ids": [
-        "tests.test_fixed_token_creation_effects.AdditionalPredefinedTokenCompilerTests.test_lander_and_mutagen_definitions_require_complete_specific_profiles"
+        "tests.test_evidence268_04.PrintedSymbolsTests.test_matching_graveyard_artifact_token_is_not_a_card"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_111_6_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 111.6 (token creation and predefined token rules) remains unverified; representative section witness linked."
+        "Verified artifact token in graveyard is not treated as a card for card-only predicates."
       ]
     },
     {
