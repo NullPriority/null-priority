@@ -17,6 +17,7 @@ from ..util import stable_json
 
 NO_COLORED_MANA_SPENT_FIELD = "no_colored_mana_spent"
 FIRST_X_COST_SPELL_FIELD = "first_x_cost_spell_this_turn"
+CASTER_X_COST_SPELL_NUMBER_FIELD = "caster_x_cost_spell_number"
 
 
 def condition_mentions_first_x_cost_spell(condition: Any) -> bool:
@@ -167,6 +168,7 @@ class SpellCastEvent:
     no_colored_mana_spent: bool | None = None
     paired_kicker_paid: PairedKickerPaid | None = None
     kicker_fingerprint: str | None = None
+    caster_x_cost_spell_number: int | None = None
 
     def __post_init__(self) -> None:
         if (
@@ -337,6 +339,10 @@ class SpellCastEvent:
             self.schema_version not in {7, 8, 9, 10} or self.no_colored_mana_spent is not True
         ):
             raise SpellCastEventError("No-colored-mana cast fact must be True on version-seven+ events")
+        if self.caster_x_cost_spell_number is not None and (
+            type(self.caster_x_cost_spell_number) is not int or self.caster_x_cost_spell_number <= 0
+        ):
+            raise SpellCastEventError("Caster X-cost spell number must be a positive integer")
 
     def to_context(self) -> dict[str, Any]:
         context = {
@@ -399,6 +405,8 @@ class SpellCastEvent:
             context[TREASURE_MANA_SPENT_FIELD] = self.treasure_mana_spent
         if self.no_colored_mana_spent is not None:
             context[NO_COLORED_MANA_SPENT_FIELD] = self.no_colored_mana_spent
+        if self.caster_x_cost_spell_number is not None:
+            context[CASTER_X_COST_SPELL_NUMBER_FIELD] = self.caster_x_cost_spell_number
         return context
 
     @classmethod
@@ -466,6 +474,8 @@ class SpellCastEvent:
             expected.add(TREASURE_MANA_SPENT_FIELD)
         if version in {7, 8, 9, 10} and value.get(NO_COLORED_MANA_SPENT_FIELD) is not None:
             expected.add(NO_COLORED_MANA_SPENT_FIELD)
+        if value.get(CASTER_X_COST_SPELL_NUMBER_FIELD) is not None:
+            expected.add(CASTER_X_COST_SPELL_NUMBER_FIELD)
         if set(value) != expected:
             raise SpellCastEventError(
                 "Normalized spell-cast events have a closed schema"
@@ -529,6 +539,7 @@ class SpellCastEvent:
             physical_card=value.get("physical_card"),
             treasure_mana_spent=value.get(TREASURE_MANA_SPENT_FIELD),
             no_colored_mana_spent=value.get(NO_COLORED_MANA_SPENT_FIELD),
+            caster_x_cost_spell_number=value.get(CASTER_X_COST_SPELL_NUMBER_FIELD),
             targets=(
                 tuple(arrays["targets"])
                 if version in {5, 6, 7, 8, 9, 10}

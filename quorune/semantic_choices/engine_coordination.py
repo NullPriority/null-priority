@@ -1551,7 +1551,14 @@ class SemanticChoiceCoordinationMixin:
         except SemanticChoiceError as exc:
             raise GameRuleError(str(exc)) from exc
 
-        if observation is not None and completed:
+        pending = self.state.pending_decision
+        if (
+            observation is not None
+            and pending is not None
+            and "copied_aura_token_choice" in pending.continuation
+        ):
+            pending.continuation["optional_action_observation"] = observation.to_dict()
+        elif observation is not None and completed:
             try:
                 observation.finish(self, item, seat)
             except (ValueError, TypeError) as exc:
