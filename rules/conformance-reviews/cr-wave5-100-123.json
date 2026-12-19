@@ -3484,405 +3484,427 @@
       "rule_id": "111.10a",
       "rule_text_sha256": "1788f9cbc7c31e1a687b8a7d72ec9bc1341f480f5bee7fa46987504a0af4d07c",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.token_creation",
-        "quorune.rules.token_definitions"
+        "quorune.standard_token_abilities.StandardTokenAbilityProfile",
+        "quorune.compiler.token_templates.fixed_token_creation_effect_template"
       ],
       "executable_test_ids": [
-        "tests.test_fixed_token_creation_effects.AdditionalPredefinedTokenCompilerTests.test_lander_and_mutagen_definitions_require_complete_specific_profiles"
+        "tests.test_granted_death_treasure.GrantedDeathTreasureTests.test_compiler_binds_the_exact_temporary_parent_and_independent_death_effects"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_111_10a_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 111.10a (token creation and predefined token rules) remains unverified; representative section witness linked."
+        "Predefined Treasure token definition and creation are verified by live granted-death Treasure tests."
       ]
     },
     {
       "rule_id": "111.10b",
       "rule_text_sha256": "d6dc532cdfcf52b08d7fd851dec454e5beb64ecb04bb1aa920ff3e9bdca0fd35",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.token_creation",
-        "quorune.rules.token_definitions"
+        "quorune.standard_token_abilities.StandardTokenAbilityProfile",
+        "quorune.fixed_token_production.FOOD_TOKEN_CHARACTERISTICS"
       ],
       "executable_test_ids": [
-        "tests.test_fixed_token_creation_effects.AdditionalPredefinedTokenCompilerTests.test_lander_and_mutagen_definitions_require_complete_specific_profiles"
+        "tests.test_fixed_token_creation_effects.FixedTokenCreatorRuntimeTests.test_food_payment_preserves_authored_bonus_and_replays_life_gain"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_111_10b_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 111.10b (token creation and predefined token rules) remains unverified; representative section witness linked."
+        "Food token profile verifies colorless Artifact - Food characteristics, {2}, {T}, Sacrifice cost rejections, +3 life resolution, and replay."
       ]
     },
     {
       "rule_id": "111.10c",
       "rule_text_sha256": "4452fb78083d8c7aa95781686e06b92c84692e36e46191ab020b77817201b25d",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.token_creation",
-        "quorune.rules.token_definitions"
+        "quorune.standard_token_abilities.StandardTokenAbilityProfile"
       ],
       "executable_test_ids": [
-        "tests.test_fixed_token_creation_effects.AdditionalPredefinedTokenCompilerTests.test_lander_and_mutagen_definitions_require_complete_specific_profiles"
+        "tests.test_evidence264_11.PredefinedTokenEvidence.test_gold_pays_each_color_once_even_when_tapped"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_111_10c_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 111.10c (token creation and predefined token rules) remains unverified; representative section witness linked."
+        "Gold token is a colorless Artifact - Gold that sacrifices while tapped without using the stack to add one mana of any color."
       ]
     },
     {
       "rule_id": "111.10d",
       "rule_text_sha256": "5568cc719c7b5d5cebb6369567650740420f832a868d9318e37c1fbc4b72b3eb",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.token_creation",
-        "quorune.rules.token_definitions"
+        "quorune.compiler.token_templates.fixed_token_creation_effect_template"
       ],
       "executable_test_ids": [
-        "tests.test_fixed_token_creation_effects.AdditionalPredefinedTokenCompilerTests.test_lander_and_mutagen_definitions_require_complete_specific_profiles"
+        "tests.test_evidence264_11.PredefinedTokenEvidence.test_walker_enters_with_literal_name_and_no_grants"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_111_10d_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 111.10d (token creation and predefined token rules) remains unverified; representative section witness linked."
+        "Walker token is a 2/2 black Zombie creature token named Walker with no abilities or grants."
       ]
     },
     {
       "rule_id": "111.10e",
       "rule_text_sha256": "2f95efd35cba5415d356fa44d28be077b7366791de144c070a95800a2ac86795",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.token_creation",
-        "quorune.rules.token_definitions"
+        "quorune.standard_token_abilities.StandardTokenAbilityProfile",
+        "quorune.fixed_token_production.SHARD_TOKEN_CHARACTERISTICS"
       ],
       "executable_test_ids": [
-        "tests.test_fixed_token_creation_effects.AdditionalPredefinedTokenCompilerTests.test_lander_and_mutagen_definitions_require_complete_specific_profiles"
+        "tests.test_fixed_token_creation_effects.FixedTokenCreatorRuntimeTests.test_shard_can_be_tapped_and_scry_precedes_private_draw"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_111_10e_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 111.10e (token creation and predefined token rules) remains unverified; representative section witness linked."
+        "Shard token is a colorless Enchantment - Shard that pays {2}, Sacrifice (even while tapped) to scry 1 then privately draw a card."
       ]
     },
     {
       "rule_id": "111.10g",
       "rule_text_sha256": "9f32e88c21bf74ee095f94ede84211e019d60d8fc47b370c7006bc44ee4adcbf",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.token_creation",
-        "quorune.rules.token_definitions"
+        "quorune.standard_token_abilities.StandardTokenAbilityProfile",
+        "quorune.fixed_token_production.BLOOD_TOKEN_CHARACTERISTICS"
       ],
       "executable_test_ids": [
-        "tests.test_fixed_token_creation_effects.AdditionalPredefinedTokenCompilerTests.test_lander_and_mutagen_definitions_require_complete_specific_profiles"
+        "tests.test_evidence264_11.PredefinedTokenEvidence.test_blood_cannot_discard_while_tapped",
+        "tests.test_fixed_token_creation_effects.FixedTokenCreatorRuntimeTests.test_blood_requires_hand_card_and_draws_privately_after_payment"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_111_10g_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 111.10g (token creation and predefined token rules) remains unverified; representative section witness linked."
+        "Blood token is a colorless Artifact - Blood requiring {1}, {T}, Discard a card, Sacrifice; tapped rejection and private draw replay pass."
       ]
     },
     {
       "rule_id": "111.10i",
       "rule_text_sha256": "95684cb3ab47c178ee4a44f67cac3cf7770cbdbffc14138d04d05fbc77c4bd06",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.token_creation",
-        "quorune.rules.token_definitions"
+        "quorune.defined_token_faces.DefinedTransformingToken",
+        "quorune.defined_token_faces.incubator_definition"
       ],
       "executable_test_ids": [
-        "tests.test_fixed_token_creation_effects.AdditionalPredefinedTokenCompilerTests.test_lander_and_mutagen_definitions_require_complete_specific_profiles"
+        "tests.test_evidence264_11.PredefinedTokenEvidence.test_transform_rejects_one_mana_and_preserves_front"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_111_10i_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 111.10i (token creation and predefined token rules) remains unverified; representative section witness linked."
+        "Incubator double-faced token starts on front face, rejects insufficient mana for {2}: Transform, and preserves face state."
       ]
     },
     {
       "rule_id": "111.10j",
       "rule_text_sha256": "a50fbcd043b659c6f0e5a9c78147b5f2b04cf6d721624e51a24d19d730ae6e39",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.token_creation",
-        "quorune.rules.token_definitions"
+        "quorune.enchant_spec.SimpleEnchantSpec"
       ],
       "executable_test_ids": [
-        "tests.test_fixed_token_creation_effects.AdditionalPredefinedTokenCompilerTests.test_lander_and_mutagen_definitions_require_complete_specific_profiles"
+        "tests.test_evidence264_11.PredefinedTokenEvidence.test_cursed_changes_base_but_preserves_counter_layer"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_111_10j_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 111.10j (token creation and predefined token rules) remains unverified; representative section witness linked."
+        "Cursed Role token attaches to a creature, sets base P/T to 1/1 while preserving +1/+1 counters, and restores stats on departure."
       ]
     },
     {
       "rule_id": "111.10k",
       "rule_text_sha256": "ca8e704df3cb19b23c7cc08a6acd278aa7e3bdb29e56c272dfa0b67a2d310822",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.token_creation",
-        "quorune.rules.token_definitions"
+        "quorune.enchant_spec.SimpleEnchantSpec"
       ],
       "executable_test_ids": [
-        "tests.test_fixed_token_creation_effects.AdditionalPredefinedTokenCompilerTests.test_lander_and_mutagen_definitions_require_complete_specific_profiles"
+        "tests.test_evidence264_11.PredefinedTokenEvidence.test_monster_loses_both_grants_on_departure"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_111_10k_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 111.10k (token creation and predefined token rules) remains unverified; representative section witness linked."
+        "Monster Role token grants +1/+1 and trample to enchanted creature and removes both on departure."
       ]
     },
     {
       "rule_id": "111.10m",
       "rule_text_sha256": "be9c4bfcf34fd7ded29c881ec19300fa46d4fee4acf09f7074def80aa9f6fddb",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.token_creation",
-        "quorune.rules.token_definitions"
+        "quorune.enchant_spec.SimpleEnchantSpec"
       ],
       "executable_test_ids": [
-        "tests.test_fixed_token_creation_effects.AdditionalPredefinedTokenCompilerTests.test_lander_and_mutagen_definitions_require_complete_specific_profiles"
+        "tests.test_evidence264_11.PredefinedTokenEvidence.test_royal_does_not_tax_its_controllers_target"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_111_10m_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 111.10m (token creation and predefined token rules) remains unverified; representative section witness linked."
+        "Royal Role token grants +1/+1 and ward {1} without taxing its controller's own targets."
       ]
     },
     {
       "rule_id": "111.10n",
       "rule_text_sha256": "766122344822d13d060fe33e1c98b2f8e0f8ffa1f68d15ea367f9966e60f6963",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.token_creation",
-        "quorune.rules.token_definitions"
+        "quorune.enchant_spec.SimpleEnchantSpec"
       ],
       "executable_test_ids": [
-        "tests.test_fixed_token_creation_effects.AdditionalPredefinedTokenCompilerTests.test_lander_and_mutagen_definitions_require_complete_specific_profiles"
+        "tests.test_evidence264_11.PredefinedTokenEvidence.test_sorcerer_grant_does_not_scry_when_another_body_attacks"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_111_10n_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 111.10n (token creation and predefined token rules) remains unverified; representative section witness linked."
+        "Sorcerer Role token grants +1/+1 and the attack scry 1 trigger scoped strictly to the enchanted creature."
       ]
     },
     {
       "rule_id": "111.10p",
       "rule_text_sha256": "2c481d0901ecc1bdc92289b1250783c9c6102895a110892f4c4213542c011342",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.token_creation",
-        "quorune.rules.token_definitions"
+        "quorune.enchant_spec.SimpleEnchantSpec"
       ],
       "executable_test_ids": [
-        "tests.test_fixed_token_creation_effects.AdditionalPredefinedTokenCompilerTests.test_lander_and_mutagen_definitions_require_complete_specific_profiles"
+        "tests.test_evidence264_11.PredefinedTokenEvidence.test_virtuous_counts_itself_and_only_friendly_enchantments"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_111_10p_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 111.10p (token creation and predefined token rules) remains unverified; representative section witness linked."
+        "Virtuous Role token grants +1/+1 per enchantment its controller controls, counting itself and excluding opponents' enchantments."
       ]
     },
     {
       "rule_id": "111.10q",
       "rule_text_sha256": "2225a77c8b6df1f0e94eeddb938a3d21de9d303897f167a4364c284c551dbdde",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.token_creation",
-        "quorune.rules.token_definitions"
+        "quorune.enchant_spec.SimpleEnchantSpec"
       ],
       "executable_test_ids": [
-        "tests.test_fixed_token_creation_effects.AdditionalPredefinedTokenCompilerTests.test_lander_and_mutagen_definitions_require_complete_specific_profiles"
+        "tests.test_evidence264_11.PredefinedTokenEvidence.test_wicked_exile_removes_bonus_without_life_loss"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_111_10q_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 111.10q (token creation and predefined token rules) remains unverified; representative section witness linked."
+        "Wicked Role token grants +1/+1 and only triggers life loss when put into a graveyard from the battlefield (not exile)."
       ]
     },
     {
       "rule_id": "111.10r",
       "rule_text_sha256": "95cec8c91b89bf6c93e10ceb4a97ee64558f6d8ea48568ee1750b52012fdcad3",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.token_creation",
-        "quorune.rules.token_definitions"
+        "quorune.enchant_spec.SimpleEnchantSpec"
       ],
       "executable_test_ids": [
-        "tests.test_fixed_token_creation_effects.AdditionalPredefinedTokenCompilerTests.test_lander_and_mutagen_definitions_require_complete_specific_profiles"
+        "tests.test_evidence264_11.PredefinedTokenEvidence.test_young_hero_includes_exactly_three_but_excludes_four",
+        "tests.test_evidence264_11.PredefinedTokenEvidence.test_young_hero_checks_toughness_again_after_response"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_111_10r_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 111.10r (token creation and predefined token rules) remains unverified; representative section witness linked."
+        "Young Hero Role token triggers when attacking with toughness 3 or less, excludes 4, and rechecks toughness on resolution."
       ]
     },
     {
       "rule_id": "111.10s",
       "rule_text_sha256": "e2001fc4068bb8a2aff4057f38873cea3cecc7ee39e9e7f8d7f034b5d836c4c4",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.token_creation",
-        "quorune.rules.token_definitions"
+        "quorune.standard_token_abilities.StandardTokenAbilityProfile"
       ],
       "executable_test_ids": [
-        "tests.test_fixed_token_creation_effects.AdditionalPredefinedTokenCompilerTests.test_lander_and_mutagen_definitions_require_complete_specific_profiles"
+        "tests.test_evidence264_11.PredefinedTokenEvidence.test_map_rejects_opponent_and_responses_then_explores"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_111_10s_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 111.10s (token creation and predefined token rules) remains unverified; representative section witness linked."
+        "Map token enforces sorcery-speed and controller-only targeting restrictions and resolves explore on the targeted creature."
       ]
     },
     {
@@ -3949,81 +3971,85 @@
       "rule_id": "111.10x",
       "rule_text_sha256": "fb472003d480862ebc565434c2c6ed176e01d1f2d1ed12cb4b64a9bb2eb68f2c",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.token_creation",
-        "quorune.rules.token_definitions"
+        "quorune.rules.red_green_mana_token"
       ],
       "executable_test_ids": [
-        "tests.test_fixed_token_creation_effects.AdditionalPredefinedTokenCompilerTests.test_lander_and_mutagen_definitions_require_complete_specific_profiles"
+        "tests.test_closure_w215_08.HeartwoodPaymentTests.test_heartwood_rejects_other_outputs_and_taps_once_for_either_color"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_111_10x_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 111.10x (token creation and predefined token rules) remains unverified; representative section witness linked."
+        "Heartwood token is a red and green Artifact - Heartwood that taps for {R} or {G} and rejects all other mana outputs."
       ]
     },
     {
       "rule_id": "111.11",
       "rule_text_sha256": "79ceec3b8b51bd8a627bc6a87dd2ef8cd584f4f779a4840b7a76806486b9405e",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.token_creation",
-        "quorune.rules.token_definitions"
+        "quorune.token_creation.preview_token_creation",
+        "quorune.token_creation_identity"
       ],
       "executable_test_ids": [
-        "tests.test_fixed_token_creation_effects.AdditionalPredefinedTokenCompilerTests.test_lander_and_mutagen_definitions_require_complete_specific_profiles"
+        "tests.test_impl247_16.TokenEligibilityTests.test_predefined_and_explicit_names_do_not_import_oracle_values"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_111_11_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 111.11 (token creation and predefined token rules) remains unverified; representative section witness linked."
+        "Predefined and explicit-characteristic tokens do not import Oracle card values; bare non-predefined names use the Oracle card reference."
       ]
     },
     {
       "rule_id": "111.13",
       "rule_text_sha256": "e9b594bd488530cf7e293a9be168ddb5abd228aebe9783fbeb4f9723c34ad480",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.token_creation",
-        "quorune.rules.token_definitions"
+        "quorune.token_creation.create_tokens"
       ],
       "executable_test_ids": [
-        "tests.test_fixed_token_creation_effects.AdditionalPredefinedTokenCompilerTests.test_lander_and_mutagen_definitions_require_complete_specific_profiles"
+        "tests.test_closure_w215_08.SpellCopyReplacementTests.test_parallel_lives_doubles_creation_but_not_copy_as_token_entry"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_111_13_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 111.13 (token creation and predefined token rules) remains unverified; representative section witness linked."
+        "A copy of a permanent spell becomes a token as it resolves without triggering token-creation replacement effects such as Parallel Lives."
       ]
     },
     {
@@ -4096,27 +4122,31 @@
       "rule_id": "111.5",
       "rule_text_sha256": "2f1d3011093861e3a13513fc6bf636522138d49b7fdc6cdc1e0126ee00295f74",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.token_creation",
-        "quorune.rules.token_definitions"
+        "quorune.token_creation.preview_token_creation",
+        "quorune.token_creation.create_token_batch"
       ],
       "executable_test_ids": [
-        "tests.test_fixed_token_creation_effects.AdditionalPredefinedTokenCompilerTests.test_lander_and_mutagen_definitions_require_complete_specific_profiles"
+        "tests.test_impl247_16.TokenEligibilityTests.test_illegal_snapshot_never_reaches_multipliers_or_group_assignment",
+        "tests.test_impl247_16.TokenEligibilityTests.test_optional_copy_does_not_project_a_forbidden_model",
+        "tests.test_impl247_16.TokenEligibilityTests.test_mixed_fixed_batch_only_doubles_the_permitted_kindred_member"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_111_5_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 111.5 (token creation and predefined token rules) remains unverified; representative section witness linked."
+        "Illegal token/copy snapshots (instant/sorcery) are rejected before multipliers or group assignment; mixed kindred batches create and double only the permitted permanent member."
       ]
     },
     {
@@ -4152,27 +4182,28 @@
       "rule_id": "111.8",
       "rule_text_sha256": "e01a1c8d7a82ad5a7feebceaf14de2ed8ec14eb36ca68f451a125e4a7a56398f",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.token_creation",
-        "quorune.rules.token_definitions"
+        "quorune.zone_transitions.ZoneTransitionOwner._departed_token_cannot_move"
       ],
       "executable_test_ids": [
-        "tests.test_fixed_token_creation_effects.AdditionalPredefinedTokenCompilerTests.test_lander_and_mutagen_definitions_require_complete_specific_profiles"
+        "tests.test_rules_b9_core.B9CoreRulesTests.test_b9_111_8_departed_token_cannot_move_to_another_zone_or_battlefield"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_111_8_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 111.8 (token creation and predefined token rules) remains unverified; representative section witness linked."
+        "A token that has left the battlefield cannot move to another zone or return to the battlefield; same-zone checks, battlefield tokens, and real cards remain unaffected."
       ]
     },
     {
@@ -4377,27 +4408,28 @@
       "rule_id": "113.10",
       "rule_text_sha256": "2e7f007dac2e3e3aa803213f20e20f1fc5e9c07ed959218c99ca8f6256bc6ac1",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.ability_fragments",
-        "quorune.compiler"
+        "quorune.continuous_effects._apply_ability_operation"
       ],
       "executable_test_ids": [
-        "tests.test_granted_keyword_activations.FixedKeywordActivationCompilerTests.test_equip_catalog_omission_mutant_cannot_satisfy_the_keyword_identity_contract"
+        "tests.test_rules_b9_core.B9CoreRulesTests.test_b9_113_10_add_and_remove_abilities_and_all_instances_and_timestamp"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_113_10_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 113.10 (ability category, zone-function, and gain/loss rules) remains unverified; representative section witness linked."
+        "Continuous effects add abilities with add_ability and remove them with remove_ability."
       ]
     },
     {
@@ -4431,108 +4463,113 @@
       "rule_id": "113.10b",
       "rule_text_sha256": "928f1fd01384e127a8d74c33115eed6bfb7965f43e5c672a81dfc3e2dc3ed830",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.ability_fragments",
-        "quorune.compiler"
+        "quorune.continuous_effects._apply_ability_operation"
       ],
       "executable_test_ids": [
-        "tests.test_granted_keyword_activations.FixedKeywordActivationCompilerTests.test_equip_catalog_omission_mutant_cannot_satisfy_the_keyword_identity_contract"
+        "tests.test_rules_b9_core.B9CoreRulesTests.test_b9_113_10_add_and_remove_abilities_and_all_instances_and_timestamp"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_113_10b_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 113.10b (ability category, zone-function, and gain/loss rules) remains unverified; representative section witness linked."
+        "Removing an ability via remove_ability removes all instances while preserving other abilities."
       ]
     },
     {
       "rule_id": "113.10c",
       "rule_text_sha256": "c7575cd68abaaa2f6b7b868caa8ae14f5a9407f94533273bd37db6dfc62efe82",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.ability_fragments",
-        "quorune.compiler"
+        "quorune.continuous_effects._apply_ability_operation"
       ],
       "executable_test_ids": [
-        "tests.test_granted_keyword_activations.FixedKeywordActivationCompilerTests.test_equip_catalog_omission_mutant_cannot_satisfy_the_keyword_identity_contract"
+        "tests.test_rules_b9_core.B9CoreRulesTests.test_b9_113_10_add_and_remove_abilities_and_all_instances_and_timestamp"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_113_10c_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 113.10c (ability category, zone-function, and gain/loss rules) remains unverified; representative section witness linked."
+        "When add and remove apply in timestamp order, the most recent operation prevails."
       ]
     },
     {
       "rule_id": "113.11",
       "rule_text_sha256": "d9674a77b8ae8e8c87fd903b6a3d192b5b3488ad1d3e322311b2ac8aa2986ba0",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.ability_fragments",
-        "quorune.compiler"
+        "quorune.continuous_effects._apply_ability_operation"
       ],
       "executable_test_ids": [
-        "tests.test_granted_keyword_activations.FixedKeywordActivationCompilerTests.test_equip_catalog_omission_mutant_cannot_satisfy_the_keyword_identity_contract"
+        "tests.test_rules_b9_core.B9CoreRulesTests.test_b9_113_11_cant_have_removes_existing_and_blocks_subsequent_grants"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_113_11_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 113.11 (ability category, zone-function, and gain/loss rules) remains unverified; representative section witness linked."
+        "prohibit_ability ('can't have') removes existing instances and blocks subsequent add_ability grants while allowing unprohibited abilities."
       ]
     },
     {
       "rule_id": "113.12",
       "rule_text_sha256": "06dbe311eda870f155452956309f5d16fbabfa2938bec77a3f436fea83f10c83",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.ability_fragments",
-        "quorune.compiler"
+        "quorune.continuous_effect_model._OPERATION_LAYERS",
+        "quorune.continuous_effects._apply_ability_operation"
       ],
       "executable_test_ids": [
-        "tests.test_granted_keyword_activations.FixedKeywordActivationCompilerTests.test_equip_catalog_omission_mutant_cannot_satisfy_the_keyword_identity_contract"
+        "tests.test_rules_b9_core.B9CoreRulesTests.test_b9_113_12_characteristic_setting_is_distinct_from_ability_grant"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_113_12_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 113.12 (ability category, zone-function, and gain/loss rules) remains unverified; representative section witness linked."
+        "Characteristic-setting operations live in Layer.COLOR and are unaffected by ability removal in Layer.ABILITY."
       ]
     },
     {
@@ -4639,27 +4676,28 @@
       "rule_id": "113.2c",
       "rule_text_sha256": "77f88e5ec52f4922d4ada886f84f78f0bb858b7feb9a8a54c63a2d156f230a8e",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.ability_fragments",
-        "quorune.compiler"
+        "quorune.rules.temporary_ability_grant"
       ],
       "executable_test_ids": [
-        "tests.test_granted_keyword_activations.FixedKeywordActivationCompilerTests.test_equip_catalog_omission_mutant_cannot_satisfy_the_keyword_identity_contract"
+        "tests.test_retaining_attack_grant.RetainingAttackGrantTests.test_two_grants_pay_separately_and_expire_but_counters_remain"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_113_2c_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 113.2c (ability category, zone-function, and gain/loss rules) remains unverified; representative section witness linked."
+        "Multiple granted instances of the same triggered ability function independently (two Raging Ravine grants produce two attack triggers)."
       ]
     },
     {
@@ -4804,27 +4842,29 @@
       "rule_id": "113.5",
       "rule_text_sha256": "13fa3c306ae8641c0a1a52b306fd4d595474df2f02c5ec54414e5d13c4cc30f3",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.ability_fragments",
-        "quorune.compiler"
+        "quorune.rules.activation"
       ],
       "executable_test_ids": [
-        "tests.test_granted_keyword_activations.FixedKeywordActivationCompilerTests.test_equip_catalog_omission_mutant_cannot_satisfy_the_keyword_identity_contract"
+        "tests.test_loyalty_abilities.LoyaltyAbilityRuleTests.test_loyalty_timing_control_and_once_per_permanent",
+        "tests.test_loyalty_abilities.LoyaltyAbilityRuleTests.test_negative_loyalty_cost_requires_enough_counters"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_113_5_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 113.5 (ability category, zone-function, and gain/loss rules) remains unverified; representative section witness linked."
+        "Loyalty abilities enforce sorcery-speed timing, main phase, empty stack, control, sufficient counters, and once-per-permanent-per-turn."
       ]
     },
     {
@@ -5166,27 +5206,29 @@
       "rule_id": "113.6m",
       "rule_text_sha256": "018cef005c78dd162234ef061741c6eec61b4bac7d24cd2299c45abe713c2036",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.ability_fragments",
-        "quorune.compiler"
+        "quorune.abilities"
       ],
       "executable_test_ids": [
-        "tests.test_granted_keyword_activations.FixedKeywordActivationCompilerTests.test_equip_catalog_omission_mutant_cannot_satisfy_the_keyword_identity_contract"
+        "tests.test_graveyard_self_return_triggers.GraveyardSelfReturnCompilerTests.test_existing_event_heads_keep_owner_relative_predicates_and_graveyard_zone",
+        "tests.test_graveyard_self_return_triggers.GraveyardSelfReturnNativeTests.test_actual_entry_trigger_cannot_return_a_source_exiled_in_response"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_113_6m_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 113.6m (ability category, zone-function, and gain/loss rules) remains unverified; representative section witness linked."
+        "Abilities moving their source out of a specific zone (graveyard) function only in that zone and fail to move an exiled incarnation."
       ]
     },
     {
@@ -5308,27 +5350,29 @@
       "rule_id": "113.8",
       "rule_text_sha256": "f3eefabd078bc5ce776953c2a4608210f7333881e27577587be33999c281b776",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.ability_fragments",
-        "quorune.compiler"
+        "quorune.trigger_processing"
       ],
       "executable_test_ids": [
-        "tests.test_granted_keyword_activations.FixedKeywordActivationCompilerTests.test_equip_catalog_omission_mutant_cannot_satisfy_the_keyword_identity_contract"
+        "tests.test_graveyard_self_return_triggers.GraveyardSelfReturnNativeTests.test_actual_owner_cast_trigger_returns_privately_and_decline_keeps_graveyard",
+        "tests.test_graveyard_self_return_triggers.GraveyardSelfReturnNativeTests.test_actual_upkeep_owner_and_intervening_condition_recheck_after_opponent_draw"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_113_8_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 113.8 (ability category, zone-function, and gain/loss rules) remains unverified; representative section witness linked."
+        "Triggered abilities are controlled by the source's controller (or owner if it has no controller) when the ability triggered."
       ]
     },
     {
@@ -5485,27 +5529,28 @@
       "rule_id": "115.1",
       "rule_text_sha256": "724dc5e160d00c3ac6e0abad94ef481e500f9c55580a0c9f1982735907d2c8b7",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.targeting",
-        "quorune.compiler.direct_target"
+        "quorune.targets.target_plan"
       ],
       "executable_test_ids": [
-        "tests.test_bound_effect_programs.BoundEffectProgramCompilerTests.test_bound_creature_prevention_pronouns_preserve_closed_scope_shape"
+        "tests.test_rules_b9_core.B9CoreRulesTests.test_b9_115_1_and_115_2_target_plan_defaults_to_battlefield_and_requires_explicit_other_zones"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_115_1_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 115.1 (targeting declaration, legality, and reselection rules) remains unverified; representative section witness linked."
+        "Targeted spells and abilities declare structured TargetGroup constraints specifying legal zones, categories, and counts."
       ]
     },
     {
@@ -5543,27 +5588,29 @@
       "rule_id": "115.10a",
       "rule_text_sha256": "de26f60a9ad39baf4634a262d0454d39b72c78f5e0406fe5edeafaad91a3312f",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.targeting",
-        "quorune.compiler.direct_target"
+        "quorune.targets.target_plan"
       ],
       "executable_test_ids": [
-        "tests.test_bound_effect_programs.BoundEffectProgramCompilerTests.test_bound_creature_prevention_pronouns_preserve_closed_scope_shape"
+        "tests.test_rules_b9_core.B9CoreRulesTests.test_b9_115_1_and_115_2_target_plan_defaults_to_battlefield_and_requires_explicit_other_zones",
+        "tests.test_singular_public_permanent_sets.SingularPublicSetCompilerTests.test_each_singular_and_all_plural_retain_the_same_typed_set"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_115_10a_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 115.10a (targeting declaration, legality, and reselection rules) remains unverified; representative section witness linked."
+        "Untargeted public sets and empty target groups produce no targets; being affected does not make an object a target."
       ]
     },
     {
@@ -5734,27 +5781,28 @@
       "rule_id": "115.2",
       "rule_text_sha256": "53d743b3783ebaa2ed95621edb5890d87daa722e67df5a536c4fe47ebc6a2916",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.targeting",
-        "quorune.compiler.direct_target"
+        "quorune.targets.target_plan"
       ],
       "executable_test_ids": [
-        "tests.test_bound_effect_programs.BoundEffectProgramCompilerTests.test_bound_creature_prevention_pronouns_preserve_closed_scope_shape"
+        "tests.test_rules_b9_core.B9CoreRulesTests.test_b9_115_1_and_115_2_target_plan_defaults_to_battlefield_and_requires_explicit_other_zones"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_115_2_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 115.2 (targeting declaration, legality, and reselection rules) remains unverified; representative section witness linked."
+        "target_plan defaults target zones strictly to battlefield permanents unless another zone/category is explicitly declared."
       ]
     },
     {
@@ -5833,27 +5881,28 @@
       "rule_id": "115.5",
       "rule_text_sha256": "9adfe32da7d87c3b0b5eccc6282907cba8d5beb39eb5ea46b19e9b0edf4edcf6",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.targeting",
-        "quorune.compiler.direct_target"
+        "quorune.selection.targeting.TargetSelectionOwnerMixin._target_row_matches"
       ],
       "executable_test_ids": [
-        "tests.test_bound_effect_programs.BoundEffectProgramCompilerTests.test_bound_creature_prevention_pronouns_preserve_closed_scope_shape"
+        "tests.test_rules_b9_core.B9CoreRulesTests.test_b9_115_5_stack_object_cannot_target_itself"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_115_5_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 115.5 (targeting declaration, legality, and reselection rules) remains unverified; representative section witness linked."
+        "A spell or ability on the stack is rejected as a target for itself while other stack objects and non-target queries remain allowed."
       ]
     },
     {
@@ -5998,27 +6047,28 @@
       "rule_id": "115.7d",
       "rule_text_sha256": "f07348a7a194b22c12076ecd6d07662a29c4281ea39c42f71d918d90a7a7ed55",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.targeting",
-        "quorune.compiler.direct_target"
+        "quorune.selection.target_validation.validate_grouped_target_assignment"
       ],
       "executable_test_ids": [
-        "tests.test_bound_effect_programs.BoundEffectProgramCompilerTests.test_bound_creature_prevention_pronouns_preserve_closed_scope_shape"
+        "tests.test_per_player_target_sets.PerPlayerTargetSetOwnerTests.test_copy_keeps_count_and_retained_originals_but_new_targets_obey_controller_relation"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_115_7d_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 115.7d (targeting declaration, legality, and reselection rules) remains unverified; representative section witness linked."
+        "Choosing new targets allows retaining unchanged targets even if illegal while enforcing legality and partner consistency on changed targets."
       ]
     },
     {
@@ -6106,108 +6156,118 @@
       "rule_id": "115.9",
       "rule_text_sha256": "df639620558a8ee307c51ae36d694e52773614b60f5f1003c1bbbb331e236f52",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.targeting",
-        "quorune.compiler.direct_target"
+        "quorune.selection.target_query.TargetSlotQuery"
       ],
       "executable_test_ids": [
-        "tests.test_bound_effect_programs.BoundEffectProgramCompilerTests.test_bound_creature_prevention_pronouns_preserve_closed_scope_shape"
+        "tests.test_targetslotquery_rules.TargetSlotTests.test_repeated_slots_and_committed_redirection",
+        "tests.test_targetslotquery_rules.TargetSlotTests.test_blink_preserves_count_and_never_recovers_using_old_information",
+        "tests.test_targetslotquery_rules.TargetSlotTests.test_public_zone_and_stack_identity_are_checked_without_expanding_counter_scope"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_115_9_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 115.9 (targeting declaration, legality, and reselection rules) remains unverified; representative section witness linked."
+        "TargetSlotQuery tracks announcement multiplicity, current public state, and sole identities across zone changes and redirection."
       ]
     },
     {
       "rule_id": "115.9a",
       "rule_text_sha256": "29b89b7d41749fa1bf5125673679f765281e399fb3aad177e8ed0b29fe54f5ae",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.targeting",
-        "quorune.compiler.direct_target"
+        "quorune.selection.target_query.TargetSlotQuery"
       ],
       "executable_test_ids": [
-        "tests.test_bound_effect_programs.BoundEffectProgramCompilerTests.test_bound_creature_prevention_pronouns_preserve_closed_scope_shape"
+        "tests.test_targetslotquery_rules.TargetSlotTests.test_repeated_slots_and_committed_redirection"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_115_9a_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 115.9a (targeting declaration, legality, and reselection rules) remains unverified; representative section witness linked."
+        "Target count checks the number of target slots chosen on the stack (counting repeated selections separately), not currently legal targets."
       ]
     },
     {
       "rule_id": "115.9b",
       "rule_text_sha256": "87920a438d4a86dcba8e3ffd1f951fa12e8a32e98c9a204d2539c2cd82323094",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.targeting",
-        "quorune.compiler.direct_target"
+        "quorune.selection.target_query.TargetSlotQuery"
       ],
       "executable_test_ids": [
-        "tests.test_bound_effect_programs.BoundEffectProgramCompilerTests.test_bound_creature_prevention_pronouns_preserve_closed_scope_shape"
+        "tests.test_targetslotquery_rules.TargetSlotTests.test_blink_preserves_count_and_never_recovers_using_old_information",
+        "tests.test_targetslotquery_rules.TargetSlotTests.test_public_zone_and_stack_identity_are_checked_without_expanding_counter_scope"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_115_9b_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 115.9b (targeting declaration, legality, and reselection rules) remains unverified; representative section witness linked."
+        "Target queries inspect current target state in the expected zone without falling back to last known information after departure/blink."
       ]
     },
     {
       "rule_id": "115.9c",
       "rule_text_sha256": "f15d39d69d8bca89009d709a7ef0fdb40ff6552867f68e92c85b2cbbad7cbeda",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.targeting",
-        "quorune.compiler.direct_target"
+        "quorune.selection.target_query.TargetSlotQuery",
+        "quorune.stack_target_change_model"
       ],
       "executable_test_ids": [
-        "tests.test_bound_effect_programs.BoundEffectProgramCompilerTests.test_bound_creature_prevention_pronouns_preserve_closed_scope_shape"
+        "tests.test_targetslotquery_rules.TargetSlotTests.test_repeated_slots_and_committed_redirection",
+        "tests.test_impl251_24.CastSubjectTests.test_one_incarnation_twice_reaches_all_three_cast_conditions",
+        "tests.test_impl251_24.RedirectSubjectTests.test_redirect_recomputes_distinct_identity_without_rewriting_cast_trigger"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_115_9c_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 115.9c (targeting declaration, legality, and reselection rules) remains unverified; representative section witness linked."
+        "'Targets only' checks distinct chosen identities (even if repeated) and evaluates current state after redirection."
       ]
     },
     {
