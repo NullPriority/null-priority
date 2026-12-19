@@ -1164,6 +1164,15 @@ def _is_closed_effect_program(program: SemanticProgram) -> bool:
 
     if is_closed_paired_token_program(program) or is_closed_graveyard_copy_program(program):
         return True
+    from ..rules.linked_exile_play import LINKED_EXILE_PLAY_FIELD, linked_exile_play_dependencies
+
+    if len(program.effects) == 1 and LINKED_EXILE_PLAY_FIELD in program.effects[0]:
+        try:
+            linked_deps = linked_exile_play_dependencies(program)
+        except ValueError:
+            return False
+        if linked_deps and set(linked_deps).issubset(program.capability_dependencies):
+            return True
     try:
         exchange_dependencies = artifact_search_exchange_program_dependencies(program)
     except ValueError:

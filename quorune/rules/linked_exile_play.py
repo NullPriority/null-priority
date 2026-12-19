@@ -23,9 +23,12 @@ LINKED_DRAW_EXILE_PLAY_CAPABILITY = "zone.draw.replacement.linked_exile_turn_pla
 MODE_UPKEEP_OWN_TOP = "upkeep_own_top"
 MODE_COMBAT_DAMAGE_PLAYER_TOP = "combat_damage_player_top"
 MODE_ENTRY_OWN_GRAVEYARD_PERMANENT = "entry_own_graveyard_permanent_play"
+MODE_ACTIVATED_EXILE_OWN_PERMANENT = "activated_exile_own_permanent"
+MODE_ACTIVATED_RETURN_EXILED_TO_BATTLEFIELD = "activated_return_exiled_to_battlefield"
 
 _TOP_MODES = frozenset({MODE_UPKEEP_OWN_TOP, MODE_COMBAT_DAMAGE_PLAYER_TOP})
-_ALL_MODES = frozenset({*_TOP_MODES, MODE_ENTRY_OWN_GRAVEYARD_PERMANENT})
+_ACTIVATED_MODES = frozenset({MODE_ACTIVATED_EXILE_OWN_PERMANENT, MODE_ACTIVATED_RETURN_EXILED_TO_BATTLEFIELD})
+_ALL_MODES = frozenset({*_TOP_MODES, MODE_ENTRY_OWN_GRAVEYARD_PERMANENT, *_ACTIVATED_MODES})
 _PERMANENT_TYPES = ("artifact", "battle", "creature", "enchantment", "land", "planeswalker")
 OWN_GRAVEYARD_PERMANENT_TARGET = FrozenMap({
     "zones": ["graveyard"],
@@ -34,7 +37,25 @@ OWN_GRAVEYARD_PERMANENT_TARGET = FrozenMap({
     "owner_relation": "you",
     "count": 1,
 })
+OWN_BATTLEFIELD_PERMANENT_TARGET = FrozenMap({
+    "zones": ["battlefield"],
+    "categories": ["permanent"],
+    "controller_relation": "you",
+    "count": 1,
+})
 _RUNTIME_FIELDS = frozenset({"_runtime_source", "_replacement_selections", "reason"})
+
+ACTIVATED_EXILE_DEPENDENCIES = (
+    LINKED_ABILITY_EXILE_CAPABILITY,
+    "permanent.exile.effect",
+    "target.revalidate_resolution",
+    "zone.change.destination_replacement",
+)
+ACTIVATED_RETURN_DEPENDENCIES = (
+    LINKED_ABILITY_EXILE_CAPABILITY,
+    "activation.source_zone_change.fixed",
+    "zone.change.destination_replacement",
+)
 
 UPKEEP_EXILE_DEPENDENCIES = (
     LINKED_EXILE_PLAY_CAPABILITY,
@@ -158,8 +179,37 @@ def linked_exile_play_graveyard_effect(binding_id: str, *, card: str = "$target.
     }
 
 
+def linked_exile_activated_exile_effect(binding_id: str, *, card: str = "$target.0"):
+    validate_linked_ability_binding(binding_id)
+    return {
+        "op": "exile",
+        "card": card,
+        LINKED_EXILE_PLAY_FIELD: {
+            "schema_version": 1,
+            "mode": MODE_ACTIVATED_EXILE_OWN_PERMANENT,
+            "binding_id": binding_id,
+        },
+    }
+
+
+def linked_exile_activated_return_effect(binding_id: str):
+    validate_linked_ability_binding(binding_id)
+    return {
+        "op": "exile",
+        LINKED_EXILE_PLAY_FIELD: {
+            "schema_version": 1,
+            "mode": MODE_ACTIVATED_RETURN_EXILED_TO_BATTLEFIELD,
+            "binding_id": binding_id,
+        },
+    }
+
+
 def own_graveyard_permanent_target_schema():
     return thaw_value(OWN_GRAVEYARD_PERMANENT_TARGET)
+
+
+def own_battlefield_permanent_target_schema():
+    return thaw_value(OWN_BATTLEFIELD_PERMANENT_TARGET)
 
 
 def _decode_producer_payload(effect, *, expected_op: str, allowed_modes: frozenset[str]):
@@ -190,10 +240,38 @@ def linked_exile_play_dependencies(program):
     )
     if not producers and not readers:
         return ()
-    if program.active_zone != "battlefield" or program.cost_schema is not None:
-        raise ValueError("Linked exile play requires its original battlefield ability")
     if producers and readers:
         raise ValueError("Linked exile play producer and permission cannot share one program")
+    if producers:
+        if len(producers) == 1 and producers == tuple(program.effects):
+            first_mode = (producers[0].get(LINKED_EXILE_PLAY_FIELD) or {}).get("mode")
+            if first_mode in _ACTIVATED_MODES:
+                if (
+                    program.active_zone != "battlefield"
+                    or program.event != "activate"
+                    or program.cost_schema is None
+                    or any(row.get("handler_id") != "activation.catalog.pinned.v1" for row in program.handlers)
+                ):
+                    raise ValueError("Linked exile activation requires its original battlefield activated ability")
+                binding_id, mode, raw = _decode_producer_payload(
+                    producers[0], expected_op="exile", allowed_modes=_ACTIVATED_MODES,
+                )
+                if mode == MODE_ACTIVATED_EXILE_OWN_PERMANENT:
+                    if (
+                        raw != linked_exile_activated_exile_effect(binding_id)
+                        or not isinstance(program.target_schema, Mapping)
+                        or FrozenMap(program.target_schema) != OWN_BATTLEFIELD_PERMANENT_TARGET
+                    ):
+                        raise ValueError("Linked exile activation producer lost its exact target binding")
+                    return ACTIVATED_EXILE_DEPENDENCIES
+                if (
+                    raw != linked_exile_activated_return_effect(binding_id)
+                    or program.target_schema is not None
+                ):
+                    raise ValueError("Linked exile activation return lost its exact shape")
+                return ACTIVATED_RETURN_DEPENDENCIES
+    if program.active_zone != "battlefield" or program.cost_schema is not None:
+        raise ValueError("Linked exile play requires its original battlefield ability")
     if producers:
         if len(producers) != 1 or producers != tuple(program.effects) or program.handlers:
             raise ValueError("Linked exile play producer requires one standalone trigger effect")
@@ -328,6 +406,91 @@ def apply_linked_exile_play_top(host, effect, *, actor, reason):
         replacement_selections=effect.get("_replacement_selections", ()),
     )
     return moved[0] if moved else None
+
+
+def apply_linked_exile_play_effect(host, effect, *, actor, reason):
+    payload = effect.get(LINKED_EXILE_PLAY_FIELD)
+    mode = payload.get("mode") if isinstance(payload, Mapping) else None
+    if mode in _ACTIVATED_MODES:
+        return _apply_linked_exile_activation(host, effect, actor=actor, reason=reason, expected_mode=mode)
+    return apply_linked_exile_play_graveyard(host, effect, actor=actor, reason=reason)
+
+
+def _apply_linked_exile_activation(host, effect, *, actor, reason, expected_mode: str):
+    from ..linked_ability_exile_state import current_linked_ability_exile, exile_for_linked_ability
+    from ..linked_exile_return import return_linked_exiled_objects
+    from ..linked_exile_return_model import LinkedExileReturnSpec
+
+    runtime = effect.get("_runtime_source")
+    stack_ref = runtime.get("stack_ref") if isinstance(runtime, Mapping) else None
+    item = next((candidate for candidate in host.state.stack if candidate.ref == stack_ref), None)
+    if (
+        item is None
+        or item.kind not in {"activated_ability", "activated_ability_copy"}
+        or item.controller != actor
+        or item.context.get("currently_resolving") is not True
+    ):
+        raise GameRuleError("Linked exile activation requires its resolving activated ability")
+    instruction = {key: value for key, value in effect.items() if key not in _RUNTIME_FIELDS}
+    try:
+        binding_id, mode, raw = _decode_producer_payload(
+            instruction, expected_op="exile", allowed_modes=frozenset({expected_mode}),
+        )
+    except (TypeError, ValueError) as exc:
+        raise GameRuleError(str(exc)) from exc
+    program = host.semantics.get(item.semantic_key)
+    expected_template = (
+        linked_exile_activated_exile_effect(binding_id)
+        if mode == MODE_ACTIVATED_EXILE_OWN_PERMANENT
+        else linked_exile_activated_return_effect(binding_id)
+    )
+    if (
+        program is None
+        or not host.semantic_program_is_current_trusted(program)
+        or tuple(program.effects) != (expected_template,)
+    ):
+        raise GameRuleError("Linked exile activation lost its trusted original program")
+    try:
+        source = ContinuousObjectIdentity(item.source_object_id, item.context.get("source_logical_object_id"))
+    except ValueError as exc:
+        raise GameRuleError(str(exc)) from exc
+    if mode == MODE_ACTIVATED_EXILE_OWN_PERMANENT:
+        target_ref = raw.get("card")
+        if (
+            type(target_ref) is not str
+            or not target_ref
+            or item.context.get("targets_revalidated") is not True
+            or tuple(item.targets) != (target_ref,)
+        ):
+            raise GameRuleError("Linked exile activation requires its original revalidated target")
+        card = host._resolve_object(actor, target_ref, zones={"battlefield"})
+        if card.controller != actor:
+            raise GameRuleError("Linked exile activation requires a permanent you control")
+        moved = exile_for_linked_ability(
+            host,
+            card=card,
+            source=source,
+            ability_pair=binding_id,
+            reason=reason,
+            replacement_selections=effect.get("_replacement_selections", ()),
+        )
+        return moved[0] if moved else None
+    identities = current_linked_ability_exile(host, source=source, ability_pair=binding_id)
+    if not identities:
+        return []
+    return return_linked_exiled_objects(
+        host,
+        {
+            "op": "return_linked_exiled_objects",
+            "objects": [identity.to_dict() for identity in identities],
+            "spec": LinkedExileReturnSpec(controller="actor").to_dict(),
+            "_runtime_source": runtime,
+            "_replacement_selections": effect.get("_replacement_selections", ()),
+        },
+        actor=actor,
+        operation="return_linked_exiled_objects",
+        reason=reason,
+    )
 
 
 def apply_linked_exile_play_graveyard(host, effect, *, actor, reason):

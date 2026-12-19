@@ -9,20 +9,26 @@ from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..linked_exile_return_model import LINKED_ABILITY_BINDING_PREFIX
 from ..rules.linked_death_upkeep import SOURCE_COMBAT_DAMAGE, UPKEEP_CONDITION
 from ..rules.linked_exile_play import (
+    ACTIVATED_EXILE_DEPENDENCIES,
+    ACTIVATED_RETURN_DEPENDENCIES,
     COMBAT_EXILE_DEPENDENCIES,
     GRAVEYARD_PLAY_DEPENDENCIES,
     LINKED_EXILE_PLAY_EVENT,
     MODE_COMBAT_DAMAGE_PLAYER_TOP,
     MODE_UPKEEP_OWN_TOP,
+    OWN_BATTLEFIELD_PERMANENT_TARGET,
     PERMISSION_BASE_DEPENDENCIES,
     PERMISSION_OPPONENT_LIFE_DEPENDENCIES,
     PERMISSION_PER_PLAYER_DRAW_DEPENDENCIES,
     UPKEEP_EXILE_DEPENDENCIES,
     LinkedExilePlaySpec,
+    linked_exile_activated_exile_effect,
+    linked_exile_activated_return_effect,
     linked_exile_play_graveyard_effect,
     linked_exile_play_top_effect,
     own_graveyard_permanent_target_schema,
 )
+from ..replacement.immutable import FrozenMap
 from ..rules.source_references import SourceReferenceSpec
 from ..semantic_runtime.draw_exile_play import (
     LINKED_DRAW_EXILE_PLAY_DEPENDENCIES,
@@ -315,6 +321,97 @@ def _lower_draw_exile_pair(nodes, residuals, *, source_name, oracle_id, face_id,
     return [lowered.get(node.node_id, node) for node in nodes]
 
 
+def _lower_activated_exile_return_pair(nodes, residuals, *, source_name, oracle_id, face_id,
+                                        capability_registry, capability_profile):
+    exilers = [
+        node for node in nodes
+        if (
+            node.kind == "activated_ability"
+            and node.active_zone == "battlefield"
+            and node.exact
+            and node.event == "activate"
+            and isinstance(node.target_schema, dict)
+            and FrozenMap(node.target_schema) == OWN_BATTLEFIELD_PERMANENT_TARGET
+            and tuple(node.effects) == ({"op": "exile_permanent", "card": "$target.0"},)
+        )
+    ]
+    return_pattern = re.compile(
+        r"return all cards exiled with (?P<source>[^.]+) to the battlefield under your control\."
+    )
+    returners = []
+    for node in nodes:
+        if (
+            node.kind != "activated_ability"
+            or node.active_zone != "battlefield"
+            or node.exact
+            or not isinstance(node.cost, dict)
+            or node.cost.get("sacrifice_source") is not True
+            or node.cost.get("uncompiled_costs")
+        ):
+            continue
+        _cost_text, sep, effect_text = _normalize(node.text).partition(": ")
+        if not sep:
+            continue
+        match = return_pattern.fullmatch(effect_text)
+        if match is not None and _matches_source(
+            match["source"], source_name, ("this artifact", "this permanent", "this enchantment", "this creature"),
+        ):
+            returners.append(node)
+    if len(exilers) != 1 or len(returners) != 1:
+        return nodes
+    (exiler,) = exilers
+    (returner,) = returners
+    exile_gate = _gate(
+        ACTIVATED_EXILE_DEPENDENCIES,
+        capability_registry=capability_registry,
+        capability_profile=capability_profile,
+    )
+    return_gate = _gate(
+        ACTIVATED_RETURN_DEPENDENCIES,
+        capability_registry=capability_registry,
+        capability_profile=capability_profile,
+    )
+    if (
+        exile_gate.blockers or exile_gate.closure is None
+        or return_gate.blockers or return_gate.closure is None
+    ):
+        return nodes
+    binding = _binding_id(oracle_id, face_id, exiler.span.line, returner.span.line)
+    retired = set(returner.residual_ids)
+    residuals[:] = [value for value in residuals if value.residual_id not in retired]
+    lowered = {
+        exiler.node_id: replace(
+            exiler,
+            effects=(linked_exile_activated_exile_effect(binding),),
+            template_id="linked-exile-activated-own-permanent-v1",
+            capability_dependencies=exile_gate.capabilities,
+            capability_closure=exile_gate.closure.reachable,
+            capability_profile=exile_gate.closure.profile,
+            capability_fingerprint=exile_gate.closure.fingerprint,
+            mechanics=tuple(dict.fromkeys((*exiler.mechanics, "cr-607-linked-abilities"))),
+        ),
+        returner.node_id: replace(
+            returner,
+            lowerable=True,
+            exact=True,
+            residual_ids=(),
+            event="activate",
+            event_condition=None,
+            target_schema=None,
+            effects=(linked_exile_activated_return_effect(binding),),
+            handlers=(),
+            template_id="linked-exile-activated-return-battlefield-v1",
+            capability_dependencies=return_gate.capabilities,
+            capability_closure=return_gate.closure.reachable,
+            capability_profile=return_gate.closure.profile,
+            capability_fingerprint=return_gate.closure.fingerprint,
+            runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+            mechanics=("cr-607-linked-abilities",),
+        ),
+    }
+    return [lowered.get(node.node_id, node) for node in nodes]
+
+
 def paired_linked_exile_play(nodes, residuals, *, source_name, oracle_id, face_id,
                              capability_registry, capability_profile):
     nodes = _lower_paired_nodes(
@@ -322,6 +419,10 @@ def paired_linked_exile_play(nodes, residuals, *, source_name, oracle_id, face_i
         capability_registry=capability_registry, capability_profile=capability_profile,
     )
     nodes = _lower_draw_exile_pair(
+        nodes, residuals, source_name=source_name, oracle_id=oracle_id, face_id=face_id,
+        capability_registry=capability_registry, capability_profile=capability_profile,
+    )
+    nodes = _lower_activated_exile_return_pair(
         nodes, residuals, source_name=source_name, oracle_id=oracle_id, face_id=face_id,
         capability_registry=capability_registry, capability_profile=capability_profile,
     )
