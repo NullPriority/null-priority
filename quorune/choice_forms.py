@@ -586,18 +586,31 @@ def _special_fields(
     if decision_kind == "combat.attackers" and action_name == "attack":
         defenders = context.get("defenders") or []
         domains = (context.get("declaration_constraints") or {}).get("domains") or {}
-        rows = [
-            {
-                "value": str(row["id"]),
-                "label": str(row.get("name") or row["id"]),
-                "options": _options(
-                    [ref for ref in defenders if ref in domains.get(str(row["id"]), defenders)],
-                    context,
-                ),
-            }
-            for row in _rows(context.get("candidates"))
-            if row.get("id")
-        ]
+        rows = []
+        raw_candidates = context.get("candidates")
+        if isinstance(raw_candidates, Sequence) and not isinstance(raw_candidates, (str, bytes)):
+            for item in raw_candidates:
+                if isinstance(item, Mapping):
+                    ref = item.get("id")
+                    if not ref:
+                        continue
+                    row_id = str(ref)
+                    label = str(item.get("name") or ref)
+                elif isinstance(item, str) and item:
+                    row_id = item
+                    label = item
+                else:
+                    continue
+                rows.append(
+                    {
+                        "value": row_id,
+                        "label": label,
+                        "options": _options(
+                            [ref for ref in defenders if ref in domains.get(row_id, defenders)],
+                            context,
+                        ),
+                    }
+                )
         fields = [
             {
                 "name": "attackers",

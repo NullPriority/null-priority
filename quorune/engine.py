@@ -180,7 +180,14 @@ from .turn_step_owner import TURN_STEPS, TurnStepOwner
 from .selection.targeting import TargetSelectionOwnerMixin
 from .selection import copy_targets as copy_target_selection
 from .selection.searching import HiddenSearchOwnerMixin
-from .selection.apnap import ApnapChoiceOwnerMixin
+from .selection.apnap import (
+    AffectedActionSubject,
+    ApnapChoiceOwnerMixin,
+    MultiObjectProcessingMode,
+    RESOLVED_RELATIVE_ORDER_CONTEXT,
+    declare_action_processing,
+    read_resolved_relative_action_order,
+)
 from .selection.storm import SPELL_COPY_TRIGGER_KEYS, StormTargetChoiceOwnerMixin
 from .selection.exile_cast import OneShotExileCastChoiceOwnerMixin
 from .selection.public_choice import PublicChoiceOwnerMixin
@@ -4398,6 +4405,43 @@ class CommanderEngine(
             if effect is None:
                 index += 1
                 continue
+            if (
+                declare_action_processing(effect).mode is MultiObjectProcessingMode.INDIVIDUAL
+                and "subjects" in effect
+            ):
+                raw_subjects = effect["subjects"]
+                if not isinstance(raw_subjects, (list, tuple)):
+                    raise GameRuleError("Individual action processing subjects must be a sequence")
+                subjects = tuple(
+                    entry if isinstance(entry, AffectedActionSubject) else AffectedActionSubject.from_dict(entry)
+                    for entry in raw_subjects
+                )
+                expected_refs = {
+                    entry.ref
+                    for entry in subjects
+                    if entry.affected_player in self.active_seats
+                }
+                existing_order = read_resolved_relative_action_order(item)
+                if existing_order is None or {entry.ref for entry in existing_order} != expected_refs:
+                    resolved_order = self._issue_relative_order_choice(
+                        resolving_controller=item.controller,
+                        subjects=subjects,
+                        continuation={
+                            "stack_ref": stack_ref,
+                            "effects": effects[index:],
+                            "destination": destination,
+                            "note": note,
+                            "semantic_frame": self._semantic_frame(
+                                item,
+                                instruction_pointer=instruction_pointer + index,
+                            ),
+                        },
+                    )
+                    if resolved_order is None:
+                        return
+                    item.context[RESOLVED_RELATIVE_ORDER_CONTEXT] = [
+                        entry.to_dict() for entry in resolved_order
+                    ]
             if effect.get("op") == "choose_cards_apnap":
                 self._issue_apnap_choice(
                     effect=effect,
