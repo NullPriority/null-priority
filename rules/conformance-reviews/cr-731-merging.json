@@ -448,8 +448,8 @@
       "rule_id": "731.3e",
       "rule_text_sha256": "205a7adb75b7a196d8512988a257d9e69950f1af57ccec22164403bd6827898e",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "static_traceability",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.composition_storage",
@@ -458,19 +458,21 @@
         "quorune.composition_face_changes"
       ],
       "executable_test_ids": [
-        "tests.test_repair283_merged.GroupTests.test_redirect_binding"
+        "tests.test_graveyard_exile_replacements.GraveyardExileGameplayTests.test_actual_whole_and_card_only_replacements_preserve_token_carrier_component_scope"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "No dedicated 'card-only' replacement split between token-top merged permanent and card components verified in this review."
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Pending explicit test covering CR 731.3e token-top vs card-top card-only replacement behavior."
+        "Card-only replacement effects preserve exact whole-vs-card-component scope for token-carrier merged permanents."
       ]
     }
   ]

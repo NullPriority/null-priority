@@ -747,8 +747,8 @@
       "rule_id": "712.12a",
       "rule_text_sha256": "b652d1ef1202fa4e5d8515a0620fcedc4b60834e9895c1018e78f9e45ee0d1a6",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "static_traceability",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.carddb_characteristics",
@@ -756,19 +756,25 @@
         "quorune.permanent_transform"
       ],
       "executable_test_ids": [
-        "tests.test_repair283_transforms.FaceTests.test_repair283_transforms_FaceTests_hidden"
+        "tests.test_assurance260_10.PhysicalArrivalTests.test_cloak_grants_ward_and_reveals_only_on_turn_up",
+        "tests.test_assurance260_10.PhysicalArrivalTests.test_manifest_grants_no_ward_and_accepts_front_creature_price",
+        "tests.test_reconcile261_03.ManifestFrontTests.test_creature_back_never_supplies_missing_front_requirements"
       ],
       "required_scenarios": [
         "positive",
         "negative",
-        "interaction"
+        "hidden_information",
+        "replay"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "No dedicated face-down DFC transform-prevention and turn-up-front-face witness verified in this review."
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "hidden_information",
+        "replay"
       ],
+      "blockers": [],
       "notes": [
-        "Pending explicit test confirming a face-down DFC cannot transform and turns up with its front face up."
+        "Face-down DFCs evaluate only their front face when turning face up and turn up with their front face up."
       ]
     },
     {

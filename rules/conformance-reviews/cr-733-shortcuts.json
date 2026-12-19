@@ -1,0 +1,353 @@
+{
+  "schema_version": 1,
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
+  "family": "CR 733 — Taking Shortcuts",
+  "cases": [
+    {
+      "rule_id": "733",
+      "rule_text_sha256": "c6d50d2b51a5db00ad661d03b2abd3ba2b00b5186a07f5b17f66eeda62f469e6",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.loop_shortcut",
+        "quorune.loop_consent",
+        "quorune.loop_execution"
+      ],
+      "executable_test_ids": [
+        "tests.test_loop_shortcut.LoopShortcutTests.test_pass_plan_requires_common_meaning_and_final_vote"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Section heading for CR 733 Taking Shortcuts."
+      ]
+    },
+    {
+      "rule_id": "733.1",
+      "rule_text_sha256": "d6bef6d9ca944f0edfde0edd7e07dd09123dddba922e9cae5333a4e36d36c29c",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.loop_shortcut",
+        "quorune.loop_consent",
+        "quorune.loop_execution"
+      ],
+      "executable_test_ids": [
+        "tests.test_loop_shortcut.LoopShortcutTests.test_pass_plan_requires_common_meaning_and_final_vote"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Introductory framing describing mutually understood shortcuts in gameplay."
+      ]
+    },
+    {
+      "rule_id": "733.1a",
+      "rule_text_sha256": "00ad76f77e61ac7b480cbf08bfb9fd2741dc9e9aee5506dabdc7f797387bb267",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.loop_shortcut",
+        "quorune.loop_consent",
+        "quorune.loop_execution"
+      ],
+      "executable_test_ids": [
+        "tests.test_loop_shortcut.LoopShortcutTests.test_pass_plan_requires_common_meaning_and_final_vote"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Conceptual rule stating any mutually understood shortcut system is acceptable."
+      ]
+    },
+    {
+      "rule_id": "733.1b",
+      "rule_text_sha256": "2e37e43369f5c9f107998541893c23ddcbbac7cb9a419991a3f19e954f0aeb55",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.mandatory_loop_model",
+        "quorune.loop_execution"
+      ],
+      "executable_test_ids": [
+        "tests.test_loop_shortcut.LoopShortcutTests.test_ten_repeat_offer_three_approved_or_refused",
+        "tests.test_received_damage_loop.ReceivedDamageLoopTests.test_closed_reciprocal_damage_draws_and_survives_pending_reload"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Introductory overview explaining how shortcut rules resolve indefinite loops."
+      ]
+    },
+    {
+      "rule_id": "733.1c",
+      "rule_text_sha256": "0a7cbedbced1856dda32ac4cb0213377fdf84d21dcf58df9ff89b08bca1d7a9a",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.loop_shortcut",
+        "quorune.loop_consent",
+        "quorune.loop_execution"
+      ],
+      "executable_test_ids": [
+        "tests.test_loop_shortcut.LoopShortcutTests.test_pass_plan_requires_common_meaning_and_final_vote"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Cross-reference stating Magic: The Gathering Tournament Rules supersede CR 733 during tournaments."
+      ]
+    },
+    {
+      "rule_id": "733.2",
+      "rule_text_sha256": "b3c745f2bd4906e80bb85568cbe0981617c69dee3444b80fb02ee4871e2025ff",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.loop_shortcut",
+        "quorune.loop_consent",
+        "quorune.loop_execution"
+      ],
+      "executable_test_ids": [
+        "tests.test_loop_shortcut.LoopShortcutTests.test_pass_plan_requires_common_meaning_and_final_vote"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Procedural lead-in for CR 733.2a-c shortcut negotiation."
+      ]
+    },
+    {
+      "rule_id": "733.2a",
+      "rule_text_sha256": "294a6f5820e0cfb415cc258e384857b7037dbca3a8b78836ad4c16cd85863773",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.loop_shortcut",
+        "quorune.loop_consent",
+        "quorune.loop_execution"
+      ],
+      "executable_test_ids": [
+        "tests.test_loop_shortcut.LoopShortcutTests.test_pass_plan_requires_common_meaning_and_final_vote",
+        "tests.test_loop_shortcut.LoopShortcutTests.test_ten_repeat_offer_three_approved_or_refused",
+        "tests.test_loop_shortcut.LoopShortcutTests.test_pass_plan_rejects_private_scry_endpoint",
+        "tests.test_loop_shortcut.LoopShortcutTests.test_nested_pass_plan_crosses_end_step_into_next_upkeep"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "hidden_information"
+      ],
+      "blockers": [],
+      "notes": [
+        "Priority player proposes deterministic legal sequences/loops ending at a priority point; conditional/private endpoints reject."
+      ]
+    },
+    {
+      "rule_id": "733.2b",
+      "rule_text_sha256": "b742223ba66ebd203d716ad05b6c89ba0cf0169ab25298a5916274c10ffca5be",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.loop_shortcut",
+        "quorune.loop_consent",
+        "quorune.loop_execution"
+      ],
+      "executable_test_ids": [
+        "tests.test_loop_shortcut.LoopShortcutTests.test_pass_ballot_wraps_around_proposer",
+        "tests.test_loop_shortcut.LoopShortcutTests.test_nested_pass_shortening_binds_new_choice_atomically",
+        "tests.test_loop_shortcut.LoopShortcutTests.test_pass_plan_refusal_illegal_offer_and_stale_boundary"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "multiplayer"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "multiplayer"
+      ],
+      "blockers": [],
+      "notes": [
+        "Other players respond in turn order accepting or shortening the proposed sequence to an earlier priority point."
+      ]
+    },
+    {
+      "rule_id": "733.2c",
+      "rule_text_sha256": "2166a66ae6037547bcd0813a6d5e9e78479f183d14322b9f09952e80fedd1fc1",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.loop_shortcut",
+        "quorune.loop_consent",
+        "quorune.loop_execution"
+      ],
+      "executable_test_ids": [
+        "tests.test_loop_shortcut.LoopShortcutTests.test_nested_pass_shortening_binds_new_choice_atomically",
+        "tests.test_loop_shortcut.LoopShortcutTests.test_named_step_waits_for_consent_then_persists_the_earliest_live_window",
+        "tests.test_loop_shortcut.LoopShortcutTests.test_changed_repeat_restores_full_priority_before_stopping"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Once consented/shortened, the sequence advances atomically and binds the shortening player's divergent choice."
+      ]
+    },
+    {
+      "rule_id": "733.3",
+      "rule_text_sha256": "405ab973fa1d315d9aa115cbdb411cc4b3dd537be9d581facbe57fbb8429674d",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.loop_shortcut",
+        "quorune.loop_priority_witness"
+      ],
+      "executable_test_ids": [
+        "tests.test_loop_divergence.LoopTests.test_fragmented_turn_order_and_private_replay",
+        "tests.test_loop_divergence.LoopTests.test_only_fresh_recurrence_can_compel_divergence"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Fragmented loops compel the active player (or first involved player in turn order) to make a different choice."
+      ]
+    },
+    {
+      "rule_id": "733.4",
+      "rule_text_sha256": "2590bb18820253c18e7ffb3d2913205ba1a33bd7a89404a4a70f422d4d29b0ab",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.mandatory_loop_model",
+        "quorune.loop_execution"
+      ],
+      "executable_test_ids": [
+        "tests.test_received_damage_loop.ReceivedDamageLoopTests.test_closed_reciprocal_damage_draws_and_survives_pending_reload",
+        "tests.test_received_damage_loop.ReceivedDamageLoopTests.test_damage_exceeding_static_prevention_progresses_to_a_finite_end"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Loops containing only mandatory actions end the game in a draw; finite progressions complete normally."
+      ]
+    },
+    {
+      "rule_id": "733.5",
+      "rule_text_sha256": "c95c068a2b0142210e1d6ee3d05e922b0e4913cfb2a02a4235b3698aa8bf0f1b",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.mandatory_loop_model",
+        "quorune.loop_execution"
+      ],
+      "executable_test_ids": [
+        "tests.test_loop_divergence.LoopTests.test_outside_removal_is_voluntary_and_breaks_proof"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Players are never forced to take outside voluntary actions to break a mandatory loop."
+      ]
+    },
+    {
+      "rule_id": "733.6",
+      "rule_text_sha256": "93d5c927939db1f5b29743792258c524b034fcf0e3fb8b5dd0578f5aedb2fc9f",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.mandatory_loop_model",
+        "quorune.loop_execution"
+      ],
+      "executable_test_ids": [
+        "tests.test_loop_divergence.LoopTests.test_unless_answers_do_not_force_optional_exit"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "In '[A] unless [B]' loops, players are never forced to perform [B] to break the loop."
+      ]
+    }
+  ]
+}

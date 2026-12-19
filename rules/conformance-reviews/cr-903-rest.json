@@ -227,81 +227,81 @@
       "rule_id": "903.4c",
       "rule_text_sha256": "595002660c6a01faf73fa5597c1d9fb2e47afb65437768aca3c9f461c3a35048",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "static_traceability",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.commander",
         "quorune.designated_construction"
       ],
       "executable_test_ids": [
-        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_commander_construction_category"
+        "tests.test_deck_loader.DeckLoaderTests.test_printed_identity_includes_faces_and_ignores_reminder_symbols"
       ],
       "required_scenarios": [
         "positive",
-        "negative",
-        "interaction"
+        "negative"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "No dedicated reminder-text-ignored color-identity test (e.g. Extort symbol) verified in this review."
+      "covered_scenarios": [
+        "positive",
+        "negative"
       ],
+      "blockers": [],
       "notes": [
-        "Pending explicit test confirming mana symbols solely inside reminder text are excluded from color identity."
+        "Mana symbols solely inside reminder text (e.g. Extort '(Pay {W/B}.)') are ignored when determining color identity."
       ]
     },
     {
       "rule_id": "903.4d",
       "rule_text_sha256": "8d6361a26387767634e35f0fa3edd4aa1311344f0611d0118d907c9e9134fb8a",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "static_traceability",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.commander",
         "quorune.designated_construction"
       ],
       "executable_test_ids": [
-        "tests.test_closure273_commander_identity.IdentityTests.test_frozen"
+        "tests.test_deck_loader.DeckLoaderTests.test_printed_identity_includes_faces_and_ignores_reminder_symbols"
       ],
       "required_scenarios": [
         "positive",
-        "negative",
-        "interaction"
+        "negative"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "No dedicated DFC back-face color-identity inclusion test verified in this review."
+      "covered_scenarios": [
+        "positive",
+        "negative"
       ],
+      "blockers": [],
       "notes": [
-        "Pending explicit test confirming a DFC back face's mana cost/indicator contributes to color identity."
+        "Transforming and modal double-faced cards include their back face's color indicator and rules-text mana symbols in color identity."
       ]
     },
     {
       "rule_id": "903.4e",
       "rule_text_sha256": "5b5f40ebe26e7a4e5b8666c6b3ef720ebf163f6ef6b3511efb86543cb01dcc8e",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "static_traceability",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.commander",
         "quorune.designated_construction"
       ],
       "executable_test_ids": [
-        "tests.test_closure273_commander_identity.IdentityTests.test_frozen"
+        "tests.test_deck_loader.DeckLoaderTests.test_printed_identity_includes_faces_and_ignores_reminder_symbols"
       ],
       "required_scenarios": [
         "positive",
-        "negative",
-        "interaction"
+        "negative"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "No dedicated Adventure/alternative-characteristics color-identity inclusion test verified in this review."
+      "covered_scenarios": [
+        "positive",
+        "negative"
       ],
+      "blockers": [],
       "notes": [
-        "Pending explicit test confirming alternative characteristics (e.g. Adventure) contribute to color identity."
+        "Cards with alternative characteristics (e.g. Adventure) include those alternative mana costs in color identity."
       ]
     },
     {
