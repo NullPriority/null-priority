@@ -680,7 +680,12 @@ def occurrence_object_node_capabilities(*,effects,target_schema,mechanic_ids):
 
 
 def block_counterpart_zone_capabilities(*,effects,target_schema,mechanic_ids):
-    if target_schema is not None or len(effects)!=1:return ()
+    if target_schema is not None:return ()
+    if (len(effects)==2 and 'destroy' in mechanic_ids
+            and tuple(effects)==({'op':'destroy','card':'$source.zone_object'},
+                                {'op':'destroy','card':'$event.block_counterpart'})):
+        return ('permanent.destroy.effect','trigger.event.block_pair_counterpart')
+    if len(effects)!=1:return ()
     effect=effects[0]
     if effect=={'op':'bounce','card':'$event.block_counterpart'} and 'return-to-owner-hand'in mechanic_ids:
         return ('permanent.return.owner_hand','trigger.event.block_pair_counterpart')

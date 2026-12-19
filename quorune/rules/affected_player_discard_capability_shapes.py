@@ -344,7 +344,7 @@ def fixed_context_player_discard_node_capabilities(*, effects, target_schema, me
     if FIXED_CONTEXT_PLAYER_DISCARD_MECHANIC not in mechanics or len(effects) != 1 or target_schema is not None:
         return ()
     effect = effects[0]
-    if effect.get("players") not in (["$context.player"], ["$context.target"],["$context.defending_player"]) or type(effect.get("count")) is not int or effect.get("count") not in {1, 2, 3}:
+    if effect.get("players") not in (["$context.player"], ["$context.target"],["$context.defending_player"],["$context.previous_controller"]) or type(effect.get("count")) is not int or effect.get("count") not in {1, 2, 3}:
         return ()
     restored = {**effect, "players": ["$controller"]}
     required = fixed_affected_player_discard_node_capabilities(
@@ -404,6 +404,8 @@ def is_closed_fixed_bound_discard_program(program):
     if players==['$context.defending_player']:
         from .event_player_result_shapes import _event_player_reference_is_closed
         return _event_player_reference_is_closed(program,'$context.defending_player')
+    if players==['$context.previous_controller']:
+        return program.event == 'creature.dies'
     if players == ["$context.target"]:
         from ..native_rules import native
         return native.DamageEventBindings.player_recipient(program.event, program.event_condition) == players[0]

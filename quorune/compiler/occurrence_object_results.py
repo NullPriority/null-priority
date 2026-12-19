@@ -289,6 +289,14 @@ def occurrence_object_result(binding,body,*,effect_template,card_name):
                 {'op': 'prohibit_next_untap', 'card': BLOCK_COUNTERPART_OBJECT},
             ), None, ('tap-and-untap',)), False
     if binding.variant == 'source_block_pair_counterpart':
+        if body.casefold().removesuffix('.') == 'destroy both creatures':
+            return (
+                'fixed-block-counterpart-destroy-both-v1',
+                ({'op': 'destroy', 'card': '$source.zone_object'},
+                 {'op': 'destroy', 'card': BLOCK_COUNTERPART_OBJECT}),
+                None,
+                ('destroy',),
+            ), False
         moved=re.fullmatch(r"(?P<destroy>Destroy that creature\.)(?P<prohibit> It can['’]t be regenerated\.)?|(?P<bounce>Return that creature to its owner's hand\.)",body,re.I)
         if moved is not None:
             op='bounce' if moved['bounce'] else 'destroy'
