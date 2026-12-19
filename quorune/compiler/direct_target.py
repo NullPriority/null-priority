@@ -20,7 +20,7 @@ from ..target_numeric import (
     TargetNumericCharacteristicSpec,
     TargetNumericComparison,
 )
-from .creature_subtypes import canonical_creature_subtype
+from ..creature_subtypes import canonical_creature_subtype
 from ..target_forms import TargetCharacteristicForm, EVENT_PLAYER_TARGET_REFERENCES
 from ..type_subtype_vocabulary import PLANESWALKER_SUBTYPES
 from .mixed_target_forms import (

@@ -48,7 +48,7 @@ def quantified_public_modifier_handler(text, *, source_name: str | None = None):
     from .public_state_queries import fixed_characteristic_battlefield_query_subject
     from .query_characteristic_templates import query_characteristic_quantity,query_characteristic_value
     from .continuous_templates import fixed_query_keyword_grant_handler
-    from .creature_subtypes import canonical_creature_subtype_surface
+    from ..creature_subtypes import canonical_creature_subtype_surface
     from ..semantic_runtime.quantified_anthems import (
         QuantifiedAnthemHandler, QUANTIFIED_ANTHEM_HANDLER, QUANTIFIED_ANTHEM_CAPABILITY,
         RECIPIENT_ATTACK_ANTHEM_CAPABILITY, recipient_attack_anthem_descriptor,

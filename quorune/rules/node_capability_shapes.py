@@ -21,7 +21,7 @@ from .casting_additional_cost_groups import (
     fixed_life_payment_additional_cost_node_capabilities,
     fixed_zone_change_additional_cost_capability,
 )
-from ..compiler.creature_subtypes import canonical_creature_subtype
+from ..creature_subtypes import canonical_creature_subtype
 from ..compiler.direct_target import DirectPermanentTargetSpec
 from ..resolution_characteristic_model import (
     CHARACTERISTIC_OPERATION, FIXED_CHARACTERISTIC_INSTRUCTION_VERSIONS, FIXED_TARGET_COLOR_VERSION,

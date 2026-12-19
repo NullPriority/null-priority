@@ -57,7 +57,7 @@ class CreatureSubtypeAdditionCompilerTests(unittest.TestCase):
         import hashlib
         from types import SimpleNamespace
         from quorune import creature_subtypes as catalog
-        from quorune.compiler.creature_subtypes import CREATURE_SUBTYPES
+        from quorune.creature_subtypes import CREATURE_SUBTYPES
         from quorune.semantic_choices.scalar import (
             SemanticChoiceError,
             _canonical_creature_type_request,

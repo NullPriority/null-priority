@@ -20,7 +20,7 @@ from ..power_sacrifice_model import (
 )
 from ..player_maximum_model import LAND_COUNT_METRIC, land_count_maximizers_reference
 from ..basic_land_types import BASIC_LAND_MANA
-from .creature_subtypes import canonical_creature_subtype_surface
+from ..creature_subtypes import canonical_creature_subtype_surface
 from ..util import stable_json
 from .fixed_numbers import FIXED_COUNT_PATTERN, fixed_number
 from .effect_template_result import EffectTemplate

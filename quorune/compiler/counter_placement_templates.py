@@ -24,7 +24,7 @@ from ..rules.source_references import (
     SourceReferenceSpec,
     source_self_permanent_type,
 )
-from .creature_subtypes import canonical_creature_subtype
+from ..creature_subtypes import canonical_creature_subtype
 from .direct_target import (
     DIRECT_PERMANENT_TYPES,
     DirectPermanentTargetSpec,
