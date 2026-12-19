@@ -1173,18 +1173,28 @@
       "rule_id": "603.10a",
       "rule_text_sha256": "59452fa42dec82f78926a750bff5d322ab709976100ebb6c8609ca00e054c5ae",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "CommanderEngine._move_cards_simultaneously",
+        "quorune.zone_trigger_events.VISIBLE_OBJECT_PUT_INTO_HAND_OR_LIBRARY_EVENT",
         "quorune.zone_trigger_events.ZoneChangeOccurrence",
-        "quorune.zone_trigger_processing.dispatch_zone_change_occurrence"
+        "quorune.zone_trigger_events.normalized_zone_trigger_events",
+        "quorune.zone_trigger_processing._origin_visible_to_all",
+        "quorune.zone_trigger_processing._needs_departure_observer_facts",
+        "quorune.zone_trigger_processing.dispatch_zone_change_occurrence",
+        "quorune.compiler.trigger_event_vocabulary.FixedCounterTriggerEvent",
+        "quorune.trigger_discovery._DEPARTURE_EVENTS"
       ],
       "executable_test_ids": [
         "tests.test_preflight_v080.NormalizedZoneEventTests.test_self_dies_trigger_uses_last_known_battlefield_zone",
         "tests.test_oracle_ir.OracleIRTests.test_self_dies_trigger_uses_last_known_controller",
-        "tests.test_zone_trigger_events.ZoneTriggerIntegrationTests.test_source_that_leaves_still_observes_simultaneous_death"
+        "tests.test_zone_trigger_events.ZoneTriggerIntegrationTests.test_source_that_leaves_still_observes_simultaneous_death",
+        "tests.test_rules_b1w13_603_10a.B1w13LookbackAndTriggerHookTests.test_b1w13_603_10a_model_all_four_clauses_and_fingerprint_preservation",
+        "tests.test_rules_b1w13_603_10a.B1w13LookbackAndTriggerHookTests.test_b1w13_603_10a_live_public_origins_to_hand_and_library",
+        "tests.test_rules_b1w13_603_10a.B1w13LookbackAndTriggerHookTests.test_b1w13_603_10a_self_trigger_leaving_exile_preserves_previous_controller",
+        "tests.test_rules_b1w13_603_10a.B1w13LookbackAndTriggerHookTests.test_b1w13_603_10a_face_down_and_hidden_origins_do_not_trigger_or_leak",
+        "tests.test_rules_b1w13_603_10a.B1w13LookbackAndTriggerHookTests.test_b1w13_603_10a_replay_roundtrip_with_visible_lookback_move"
       ],
       "required_scenarios": [
         "positive",
@@ -1195,14 +1205,14 @@
       ],
       "covered_scenarios": [
         "positive",
-        "interaction"
+        "negative",
+        "interaction",
+        "hidden_information",
+        "replay"
       ],
-      "blockers": [
-        "look-back scanning is not generic for every sacrifice, card-leaves-graveyard, and visible-object-to-hand-or-library wording family",
-        "the complete continuous-effect and LKI exception matrix remains incomplete"
-      ],
+      "blockers": [],
       "notes": [
-        "Self-departure and simultaneous creature-death triggers use one pre-event source and effective-characteristic snapshot, including the source leaving in the same event."
+        "B1w13 (CR 603.10a): verified all 4 look-back clauses (leaves-the-battlefield, sacrifice, card leaves graveyard, and object visible to all players put into hand or library) with pre-move timing ('before'), previous_controller, and previous_logical_object_id. Added optional origin_visible_to_all (omitted when None to preserve historical fingerprints), pre-move observer capture for exile/command when subscribed, FixedCounterTriggerEvent.VISIBLE_OBJECT_PUT_INTO_HAND_OR_LIBRARY, and _DEPARTURE_EVENTS membership. Verified live across battlefield/exile/command/stack/graveyard origins (including self-exile departure retaining previous_controller), face-down battlefield/exile and hidden hand/library privacy negatives (no trigger, no leaked refs, no library_position), and deterministic Otawara Channel bounce replay verification (replay_record verify=True)."
       ]
     },
     {
