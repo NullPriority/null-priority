@@ -831,6 +831,14 @@ def typed_token_ability_nodes(
     )
     if linked_death is not None:
         return linked_death
+    from .olivia_crimson_bride import olivia_crimson_bride_nodes
+
+    olivia = olivia_crimson_bride_nodes(
+        record=record, face_id=face_id, node_id=node_id, line=line, material_line=material_line, span=span,
+        source_name=source_name, registry=capability_registry, profile=capability_profile,
+    )
+    if olivia is not None:
+        return olivia
     from .named_equipment_token_templates import named_equipment_ability_shell, equipment_token_children
     equipment_shell = named_equipment_ability_shell(material_line)
     post_entry = _COPY_DEATH_DRAW_GRANT.fullmatch(material_line)
