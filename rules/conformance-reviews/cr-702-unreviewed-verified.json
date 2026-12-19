@@ -1,0 +1,896 @@
+{
+  "schema_version": 1,
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
+  "family": "CR 702 — Verified executable keyword subrules",
+  "cases": [
+    {
+      "rule_id": "702.4b",
+      "rule_text_sha256": "06a13c28e2925e4ca70b84c2b44c956e186cec6cc6c86d23f679eeebcfb4de02",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.combat_damage_steps.ordinary_second_step_combatants",
+        "quorune.combat_damage_steps.assigns_in_damage_step"
+      ],
+      "executable_test_ids": [
+        "tests.test_combat_keyword_rules.CombatDamageStepUnitTests.test_second_step_uses_the_first_step_snapshot_and_current_double_strike",
+        "tests.test_combat_keyword_rules.CombatKeywordRuleTests.test_double_strike_creates_two_real_damage_steps_and_replays",
+        "tests.test_combat_keyword_rules.CombatKeywordRuleTests.test_double_strike_does_not_hit_player_after_its_blocker_dies"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Directly verified: first-strike/double-strike snapshot at step 1 creates a second combat damage step and gates assignments accurately."
+      ]
+    },
+    {
+      "rule_id": "702.4c",
+      "rule_text_sha256": "4e1e1a2df2aa58dc73a75e0dd81722c457ec10a16c5301e3c6e32f9377237c15",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.combat_damage_steps.assigns_in_damage_step"
+      ],
+      "executable_test_ids": [
+        "tests.test_combat_keyword_rules.CombatDamageStepUnitTests.test_second_step_uses_the_first_step_snapshot_and_current_double_strike"
+      ],
+      "required_scenarios": [
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Directly verified: removing double strike before the second combat damage step prevents assigning damage in step 2."
+      ]
+    },
+    {
+      "rule_id": "702.4d",
+      "rule_text_sha256": "4bd9a949fd818d5c9daeeba4faa4afce8517ee7f79a433d7a37ff1d904c75c20",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.combat_damage_steps.assigns_in_damage_step"
+      ],
+      "executable_test_ids": [
+        "tests.test_combat_keyword_rules.CombatDamageStepUnitTests.test_second_step_uses_the_first_step_snapshot_and_current_double_strike"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Directly verified: granting double strike to a creature that acted in step 1 enables it to assign damage in step 2."
+      ]
+    },
+    {
+      "rule_id": "702.4e",
+      "rule_text_sha256": "681736ef39fe3d8a0b915899e7a085128ffda21dfb1b1605d211496869ebab7b",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.combat_damage_steps.assigns_in_damage_step"
+      ],
+      "executable_test_ids": [
+        "tests.test_combat_keyword_rules.CombatKeywordRuleTests.test_double_strike_creates_two_real_damage_steps_and_replays"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Directly verified: double strike membership is evaluated as a set predicate, so duplicate instances produce no extra combat damage step."
+      ]
+    },
+    {
+      "rule_id": "702.7b",
+      "rule_text_sha256": "78e84e751f584747fd2bad0395c1293ea395544f02e7e7886fa28fed104db439",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.combat_damage_steps.ordinary_second_step_combatants",
+        "quorune.combat_damage_steps.assigns_in_damage_step"
+      ],
+      "executable_test_ids": [
+        "tests.test_combat_keyword_rules.CombatDamageStepUnitTests.test_second_step_uses_the_first_step_snapshot_and_current_double_strike",
+        "tests.test_combat_keyword_rules.CombatKeywordRuleTests.test_first_strike_destroys_blocker_before_ordinary_damage"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Directly verified: first strike creates the first combat damage step and destroys the blocker before ordinary combat damage."
+      ]
+    },
+    {
+      "rule_id": "702.7c",
+      "rule_text_sha256": "cf846d249ba653c5afc0d082cba36bce47790182f65be4d177d66adf0ae89fa7",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.combat_damage_steps.assigns_in_damage_step"
+      ],
+      "executable_test_ids": [
+        "tests.test_combat_keyword_rules.CombatDamageStepUnitTests.test_second_step_uses_the_first_step_snapshot_and_current_double_strike"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Directly verified: gaining or losing first strike after step 1 does not alter ordinary vs. first-strike step-2 eligibility."
+      ]
+    },
+    {
+      "rule_id": "702.7d",
+      "rule_text_sha256": "25866ee1a8ebc7bde7da0159d9c1bff61b994851fb09e22c744a846b71db3327",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.combat_damage_steps.assigns_in_damage_step"
+      ],
+      "executable_test_ids": [
+        "tests.test_combat_keyword_rules.CombatKeywordRuleTests.test_first_strike_destroys_blocker_before_ordinary_damage"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Directly verified: first strike membership is evaluated as a set predicate, so duplicate instances are redundant."
+      ]
+    },
+    {
+      "rule_id": "702.9b",
+      "rule_text_sha256": "66ccdad4a1af8ae0c1e6f4d35ae0e33da305adc1ba2875ba35aab58d8333e72c",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.keyword_abilities.normalized_characteristic_keywords",
+        "quorune.aerial_blocking.aerial_block_verdict"
+      ],
+      "executable_test_ids": [
+        "tests.test_aerial_blocking.AerialBlockingTests.test_flying_attacker_requires_flying_or_reach_blocker",
+        "tests.test_aerial_blocking.AerialBlockingTests.test_ground_attacker_is_outside_aerial_restriction",
+        "tests.test_aerial_blocking.AerialBlockingIntegrationTests.test_current_flying_and_reach_share_offer_and_command_legality"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "hidden_information",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "hidden_information",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Directly verified: flying attackers can be blocked only by flying or reach blockers, while flying blockers may block ground or flying attackers."
+      ]
+    },
+    {
+      "rule_id": "702.9c",
+      "rule_text_sha256": "9f62f07fdf835c1bfe46462c31b67abc5a903e9f27b714f95c4028db65ee77c2",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.keyword_abilities.normalized_characteristic_keywords",
+        "quorune.aerial_blocking.aerial_block_verdict"
+      ],
+      "executable_test_ids": [
+        "tests.test_aerial_blocking.AerialBlockingTests.test_current_keywords_are_case_insensitive_and_redundant"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Directly verified: normalized keyword set collapses duplicate flying entries into a single evasion ability."
+      ]
+    },
+    {
+      "rule_id": "702.10b",
+      "rule_text_sha256": "77bb5f867ff138e6c7cff8829cdae8e4af8be115dfd3e93f28ab9d27ef896c71",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.haste.has_effective_haste",
+        "quorune.haste.summoning_sickness_prohibits_attack"
+      ],
+      "executable_test_ids": [
+        "tests.test_haste_rules.HasteRuleTests.test_current_effective_haste_is_case_insensitive_and_redundant",
+        "tests.test_haste_rules.HasteRuleTests.test_control_timestamp_restricts_only_current_creatures",
+        "tests.test_haste_rules.HasteRuleTests.test_as_though_haste_applies_only_to_activation_cost_boundary"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Directly verified: current effective haste overrides summoning sickness for attacking without affecting non-creatures or control timestamp checks."
+      ]
+    },
+    {
+      "rule_id": "702.10c",
+      "rule_text_sha256": "4d80a1674924bb026203192efdae4a752e86a5de2c4b663f12bc2b8a3ff29e58",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.haste.has_effective_haste",
+        "quorune.haste.summoning_sickness_prohibits_tap_or_untap_cost"
+      ],
+      "executable_test_ids": [
+        "tests.test_haste_rules.HasteRuleTests.test_current_effective_haste_is_case_insensitive_and_redundant",
+        "tests.test_haste_rules.HasteRuleTests.test_control_timestamp_restricts_only_current_creatures",
+        "tests.test_haste_rules.HasteRuleTests.test_as_though_haste_applies_only_to_activation_cost_boundary"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Directly verified: current effective haste overrides summoning sickness for tap/untap symbol activation costs."
+      ]
+    },
+    {
+      "rule_id": "702.10d",
+      "rule_text_sha256": "f5e45e473e21ddb5d0616b8b7901713f7d4fd38c116c799edf2a1f7ad59efa06",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.haste.has_effective_haste"
+      ],
+      "executable_test_ids": [
+        "tests.test_haste_rules.HasteRuleTests.test_current_effective_haste_is_case_insensitive_and_redundant"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Directly verified: multiple case-insensitive instances of haste on the same creature collapse redundantly."
+      ]
+    },
+    {
+      "rule_id": "702.12b",
+      "rule_text_sha256": "590e41803c0fce003af2932579985e2347033454ec9455c76c4ad961e402c13d",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.destruction.prepare_destructions",
+        "quorune.state_based_actions.evaluate_permanent_state_based_actions"
+      ],
+      "executable_test_ids": [
+        "tests.test_indestructible_rules.IndestructibleRuntimeTests.test_current_indestructible_controls_effect_and_state_based_destruction",
+        "tests.test_indestructible_rules.IndestructibleRuntimeTests.test_state_based_lethal_and_deathtouch_share_typed_destruction",
+        "tests.test_indestructible_rules.IndestructibleRuntimeTests.test_indestructible_is_destroy_only_and_malformed_keywords_fail_closed"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Directly verified: indestructible prevents effect-based and state-based destruction including lethal damage while leaving non-destroy actions intact."
+      ]
+    },
+    {
+      "rule_id": "702.12c",
+      "rule_text_sha256": "5ad5fb9387fe47ee0d317492d4664327b0c445ff96110d343c343eb50758c586",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.destruction.prepare_destructions"
+      ],
+      "executable_test_ids": [
+        "tests.test_indestructible_rules.IndestructibleRuntimeTests.test_current_indestructible_controls_effect_and_state_based_destruction"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Directly verified: current indestructible presence is a boolean property so multiple instances are redundant."
+      ]
+    },
+    {
+      "rule_id": "702.16c",
+      "rule_text_sha256": "d6a3c4f3a45920f29241163d6e37cba6e3907b0269d0159dccf9ec1158d0028a",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.protection.protection_verdict_for_ref",
+        "quorune.state_based_actions.evaluate_permanent_state_based_actions"
+      ],
+      "executable_test_ids": [
+        "tests.test_702_protection.ProtectionEngineTests.test_own_target_and_blocker_share_quality_with_aura_rejection",
+        "tests.test_702_protection.ProtectionEngineTests.test_protection_gain_removes_only_matching_aura_from_permanent",
+        "tests.test_702_protection.ProtectionReplayTests.test_borrowed_player_aura_goes_to_owner_and_illegal_recast_rolls_back"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Directly verified: matching Auras cannot attach and are put into their owners' graveyards as a state-based action."
+      ]
+    },
+    {
+      "rule_id": "702.16d",
+      "rule_text_sha256": "bac455ecb69ee7b8af88be44c29e9b8b76a2c5784486d6742d3e78f6e2493da1",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.attachment_actions.equipment_attachment_is_legal",
+        "quorune.protection.protection_verdict_for_ref"
+      ],
+      "executable_test_ids": [
+        "tests.test_702_protection.ProtectionEngineTests.test_equipment_and_fortification_detach_without_changing_zone"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Directly verified: matching Equipment and Fortifications cannot attach and detach while remaining on the battlefield."
+      ]
+    },
+    {
+      "rule_id": "702.16e",
+      "rule_text_sha256": "7b316d65673a1eb2c86fa57726e209e23e80d0546388a6c3ca7bea2002ace3bb",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.protection.protection_verdict_for_damage",
+        "quorune.damage.commit_prepared_damage_batch"
+      ],
+      "executable_test_ids": [
+        "tests.test_702_protection.ProtectionEngineTests.test_everything_includes_colorless_and_spares_life_loss_and_unpreventable_damage",
+        "tests.test_702_protection.ProtectionEngineTests.test_duplicate_grants_survive_one_loss_and_prevent_once"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Directly verified: preventable damage from matching sources is prevented; unpreventable damage and life loss are unaffected."
+      ]
+    },
+    {
+      "rule_id": "702.16f",
+      "rule_text_sha256": "71a18ec45746d433b5c00965044a6c6db158d0636d82ddee50ac09bbd0341870",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.protection.protection_verdict_for_ref"
+      ],
+      "executable_test_ids": [
+        "tests.test_702_protection.ProtectionEngineTests.test_own_target_and_blocker_share_quality_with_aura_rejection"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Directly verified: attacking creatures with protection cannot be blocked by creatures with the stated quality."
+      ]
+    },
+    {
+      "rule_id": "702.16j",
+      "rule_text_sha256": "77fb5e5fef150f02460cb8c981e5396d1bb812253897903dd7d05324e51027f2",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.protection.ProtectionSpec",
+        "quorune.target_protection_engine_adapter.target_protection_verdict_for_row"
+      ],
+      "executable_test_ids": [
+        "tests.test_702_protection.ProtectionEngineTests.test_everything_includes_colorless_and_spares_life_loss_and_unpreventable_damage",
+        "tests.test_702_protection.ProtectionReplayTests.test_everything_rejects_own_player_aura_and_prevents_only_one_damage_event"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Directly verified: protection from everything covers colorless objects, blocks targeting/blocking/own-aura attachment, prevents damage, and spares life loss/unpreventable damage."
+      ]
+    },
+    {
+      "rule_id": "702.16k",
+      "rule_text_sha256": "0de55af0c9ee952538a19041890f4b668ddd78440ba1aa3e9d1d0ec8ebca5117",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.protection.ProtectionSpec",
+        "quorune.protection.protection_verdict_for_damage"
+      ],
+      "executable_test_ids": [
+        "tests.test_702_protection.ProtectionSourceTests.test_player_set_controller_precedes_owner_and_only_uncontrolled_uses_owner",
+        "tests.test_702_protection.ProtectionEngineTests.test_bound_ability_checks_actor_and_source_independently_after_departure"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer"
+      ],
+      "blockers": [],
+      "notes": [
+        "Directly verified: protection from a player checks controller first and owner only when uncontrolled, including after source departure."
+      ]
+    },
+    {
+      "rule_id": "702.16m",
+      "rule_text_sha256": "d945352c5ec110c8fc0fef0d7b844b4aee2a7f83e2410a31a313b0eaff80bf95",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.ability_fragments.canonical_ability_fragments",
+        "quorune.protection.protection_verdict_for_damage"
+      ],
+      "executable_test_ids": [
+        "tests.test_702_protection.ProtectionEngineTests.test_duplicate_grants_survive_one_loss_and_prevent_once",
+        "tests.test_702_protection.ProtectionSourceTests.test_printed_lists_round_trip_and_lose_one_independent_grant"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Directly verified: duplicate protection grants survive removing one instance and prevent damage once per event."
+      ]
+    },
+    {
+      "rule_id": "702.106a",
+      "rule_text_sha256": "a33a3a345099dba84a5e8745bf133043af937e27a76b9ffdf5256591f47aaf94",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.hidden_agenda.ConspiracyAgenda",
+        "quorune.hidden_agenda.SecretNameCommitment"
+      ],
+      "executable_test_ids": [
+        "tests.test_702_agenda.AgendaTests.test_owner_note_and_indistinguishable_public_envelope",
+        "tests.test_702_agenda.AgendaTests.test_seal_rejects_partial_foreign_or_reused_notes"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "hidden_information"
+      ],
+      "blockers": [],
+      "notes": [
+        "Directly verified: Conspiracy cards with hidden agenda enter command zone face down with owner-sealed secret card name commitments."
+      ]
+    },
+    {
+      "rule_id": "702.106b",
+      "rule_text_sha256": "98c706b3a98e3bcaaa057ba6eb0f31f13644f60994ff8a6d8609bd83a3389575",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.hidden_agenda.ConspiracyAgenda",
+        "quorune.hidden_agenda.SecretNameCommitment"
+      ],
+      "executable_test_ids": [
+        "tests.test_702_agenda.AgendaTests.test_owner_note_and_indistinguishable_public_envelope",
+        "tests.test_702_agenda.AgendaTests.test_seal_rejects_partial_foreign_or_reused_notes"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "hidden_information"
+      ],
+      "blockers": [],
+      "notes": [
+        "Directly verified: secret card name commitments stay private to the owner and reject partial/foreign/reused notes."
+      ]
+    },
+    {
+      "rule_id": "702.106c",
+      "rule_text_sha256": "402d79743829bdb6f5ade7e8fcc8caad68270bd0687cb6229f4ff8b124e3c4f6",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.hidden_agenda.ConspiracyAgenda.reveal"
+      ],
+      "executable_test_ids": [
+        "tests.test_702_agenda.AgendaTests.test_controller_priority_and_atomic_pair_publication",
+        "tests.test_702_agenda.AgendaTests.test_slot_dispatch_preserves_priority_and_resolves_own_index"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer"
+      ],
+      "blockers": [],
+      "notes": [
+        "Directly verified: turning a face-down conspiracy face up requires controller priority and publishes the chosen name(s) atomically."
+      ]
+    },
+    {
+      "rule_id": "702.106d",
+      "rule_text_sha256": "74e2a4eb1a499e740cf8086c8f01c6de61e2edaef8b1a5e758238027c524d2de",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.hidden_agenda.ConspiracyAgenda.linked_names"
+      ],
+      "executable_test_ids": [
+        "tests.test_702_agenda.AgendaTests.test_linked_ability_is_scoped_to_current_source"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Directly verified: linked_names scopes the revealed secret name strictly to the matching source object and incarnation."
+      ]
+    },
+    {
+      "rule_id": "702.106e",
+      "rule_text_sha256": "3a6e4d8c9b094068680ab4118290ddac89828749e505d950b6cb9955e50d04ca",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.hidden_agenda.ConspiracyAgenda.depart",
+        "quorune.hidden_agenda.ConspiracyAgenda.finish"
+      ],
+      "executable_test_ids": [
+        "tests.test_702_agenda.AgendaTests.test_departure_and_end_disclose_once_in_placement_order",
+        "tests.test_702_agenda.AgendaTests.test_disclosure_does_not_flip_or_republish",
+        "tests.test_702_agenda.AgendaTests.test_replay_retry_and_projection_isolation"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "multiplayer",
+        "hidden_information",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "multiplayer",
+        "hidden_information",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Directly verified: player departure and game end disclose remaining face-down conspiracy notes once in placement order without republishing."
+      ]
+    },
+    {
+      "rule_id": "702.106f",
+      "rule_text_sha256": "37cf230c0f2cc101f8cf0b9a60a185dd32045ed5cfa5ca92c4f609c1bdea924e",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.hidden_agenda.ConspiracyAgenda",
+        "quorune.hidden_agenda.SecretNameCommitment"
+      ],
+      "executable_test_ids": [
+        "tests.test_702_agenda.AgendaTests.test_owner_note_and_indistinguishable_public_envelope",
+        "tests.test_702_agenda.AgendaTests.test_controller_priority_and_atomic_pair_publication"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "hidden_information"
+      ],
+      "blockers": [],
+      "notes": [
+        "Directly verified: double agenda hides that two names were committed until face-up reveal publishes the pair atomically."
+      ]
+    },
+    {
+      "rule_id": "702.158b",
+      "rule_text_sha256": "91c8daf9b7b1909e9756770c53009128bf728b13935cb81aaa02933e0edce45d",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.sectors.Sector",
+        "quorune.rules.sectors.designation"
+      ],
+      "executable_test_ids": [
+        "tests.test_702_sectors.SectorTests.test_copy_reentry_and_filter",
+        "tests.test_702_sectors.SectorTests.test_loss_of_keyword_and_changed_control"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Directly verified: alpha/beta/gamma sector designations are non-copiable permanent designations cleared when no permanent has Space Sculptor."
+      ]
+    },
+    {
+      "rule_id": "702.158c",
+      "rule_text_sha256": "3eb32deb2f60c51396865ddc4937da406165a30bbeef4ed8fed0457947f7e276",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.sectors.coordinate_sectors"
+      ],
+      "executable_test_ids": [
+        "tests.test_702_sectors.SectorTests.test_four_seats_nonholders_first_reload_and_skip_assigned",
+        "tests.test_702_sectors.SectorTests.test_no_sculptor_and_ability_only_never_assign",
+        "tests.test_702_sectors.SectorTests.test_reject_stale_and_malformed_before_writing"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer"
+      ],
+      "blockers": [],
+      "notes": [
+        "Directly verified: four-seat state-based sector assignment queries non-holders first, skips already-assigned creatures, and rejects stale/malformed inputs atomically."
+      ]
+    },
+    {
+      "rule_id": "702.158d",
+      "rule_text_sha256": "fd34672d6e1a13cf571de37d1f272037fdf76f0ccae58afbc5fcdbfe590b3fc8",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.sectors.creatures_in_sector"
+      ],
+      "executable_test_ids": [
+        "tests.test_702_sectors.SectorTests.test_copy_reentry_and_filter"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Directly verified: creatures_in_sector filters current creatures by sector designation and rejects unknown sectors."
+      ]
+    }
+  ]
+}
