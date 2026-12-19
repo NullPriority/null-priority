@@ -19,6 +19,8 @@ import random
 import re
 from typing import Any
 
+from .p2_common import primary_types as _primary_types_lower
+
 ALREADY_EXACT_CARDS: tuple[str, ...] = ("Geordi La Forge, Innovator",)
 
 FAMILY_CARDS: tuple[str, ...] = (
@@ -144,11 +146,6 @@ def _split_type_line(type_line: str) -> tuple[list[str], list[str]]:
     left = [tok for tok in parts[0].split() if tok]
     right = [tok for tok in parts[1].split() if tok] if len(parts) == 2 else []
     return left, right
-
-
-def _primary_types_lower(type_line: str) -> frozenset[str]:
-    left, _ = _split_type_line(type_line)
-    return frozenset(tok.casefold() for tok in left)
 
 
 def _is_creature_type_line(type_line: str) -> bool:
