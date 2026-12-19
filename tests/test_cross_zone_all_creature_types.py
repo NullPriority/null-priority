@@ -198,8 +198,19 @@ class CrossZoneAllCreatureTypesTests(InheritedNativeFixture, unittest.TestCase):
                 self.checkpoint(game)
                 self._cast(game, source, {"C": 4})
                 self.assertIsNone(self.resolve(game))
-                selected = (patch("quorune.rules.cross_zone_characteristics.battlefield_entry_type_addition_effects",
-                                  return_value=()) if omit else nullcontext())
+                from quorune.continuous_effects import Layer
+                from quorune.semantic_runtime import zone_replacement_inputs
+
+                orig_preview = zone_replacement_inputs._entry_layer_characteristics
+
+                def omit_prospective_layer_four(host, card, controller, *, maximum_layer, copy_values=None, entry_face=None):
+                    layer = Layer.COPY if maximum_layer is Layer.TYPE else maximum_layer
+                    return orig_preview(
+                        host, card, controller, maximum_layer=layer, copy_values=copy_values, entry_face=entry_face,
+                    )
+
+                selected = (patch.object(zone_replacement_inputs, "_entry_layer_characteristics",
+                                         side_effect=omit_prospective_layer_four) if omit else nullcontext())
                 with selected:
                     self._cast(game, steel, {"C": 3})
                     self.assertEqual("replacement.order", self.resolve(game).kind)
