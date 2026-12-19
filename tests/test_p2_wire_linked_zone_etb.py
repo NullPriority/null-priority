@@ -17,12 +17,66 @@ import unittest
 from common import make_rules_fixture_session
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_linked_zone_etb import (
-    ANGEL_DEPS,
-    DAY_DEPS,
-    DEMANDING_DEPS,
-    MALFEGOR_DEPS,
-    OPPORTUNISTIC_DEPS,
+from quorune.rules.p2_linked_zone_etb import (
+    CAPABILITY_ANGEL_MIXED_EXILE_HAND_RETURN as _CAP_ANGEL,
+    CAPABILITY_DAY_CREATURE_DRAGON_SWAP as _CAP_DAY,
+    CAPABILITY_DEMANDING_PUNISHER_DAMAGE as _CAP_DEMANDING,
+    CAPABILITY_MALFEGOR_DISCARD_APNAP_SAC as _CAP_MALFEGOR,
+    CAPABILITY_OPPORTUNISTIC_SOURCE_LOCK as _CAP_OPPORTUNISTIC,
+)
+
+_SHARED_TRIGGER_DEPS: tuple[str, ...] = (
+    "trigger.event.normalized_zone_change",
+    "trigger.placement.apnap",
+)
+ANGEL_DEPS: tuple[str, ...] = tuple(
+    sorted(
+        {
+            _CAP_ANGEL,
+            "zone.linked_exile_return.batch_ability_pair",
+            "zone.change.destination_replacement",
+            *_SHARED_TRIGGER_DEPS,
+        }
+    )
+)
+DAY_DEPS: tuple[str, ...] = tuple(
+    sorted(
+        {
+            _CAP_DAY,
+            "zone.linked_exile_return.batch_ability_pair",
+            "zone.change.destination_replacement",
+            *_SHARED_TRIGGER_DEPS,
+        }
+    )
+)
+DEMANDING_DEPS: tuple[str, ...] = tuple(
+    sorted(
+        {
+            _CAP_DEMANDING,
+            "damage.amount.positive",
+            "choice.affected_player.fixed_sacrifice",
+            *_SHARED_TRIGGER_DEPS,
+        }
+    )
+)
+MALFEGOR_DEPS: tuple[str, ...] = tuple(
+    sorted(
+        {
+            _CAP_MALFEGOR,
+            "choice.affected_player.fixed_controller_discard",
+            "choice.affected_player.fixed_sacrifice",
+            *_SHARED_TRIGGER_DEPS,
+        }
+    )
+)
+OPPORTUNISTIC_DEPS: tuple[str, ...] = tuple(
+    sorted(
+        {
+            _CAP_OPPORTUNISTIC,
+            "continuous.control.fixed_resolution",
+            *_SHARED_TRIGGER_DEPS,
+        }
+    )
 )
 from quorune.continuous_effect_model import (
     ContinuousEffect,

@@ -9,15 +9,36 @@ import sqlite3
 import unittest
 
 from quorune.carddb import CardDatabase
-from quorune.compiler.p2_wire_zone_cast import (
+from quorune.rules.p2_zone_cast import P2_ZONE_CAST_CAPABILITIES
+
+CAPABILITY_FLAMERUSH_COPY_ATTACK = "trigger.attack.copy_attacking_creature_exile_eoc"
+CAPABILITY_PHTHISIS_DESTROY_PT_LOSS = (
+    "spell.destroy.target_creature_controller_loses_power_plus_toughness"
+)
+CAPABILITY_TRANSPOSE_LOOT_WIZARD = (
+    "spell.loot_lose_life.hand_cast_wizard_noncreature_ping_token"
+)
+CAPABILITY_METEOR_DAMAGE_EXILE_DESTROY = (
+    "spell.damage.each_creature_exile_cast_destroy_opponent_artifact_or_land"
+)
+
+FLAMERUSH_RIDER_DEPS = (
     CAPABILITY_FLAMERUSH_COPY_ATTACK,
-    CAPABILITY_METEOR_DAMAGE_EXILE_DESTROY,
+    *P2_ZONE_CAST_CAPABILITIES,
+    "trigger.event.normalized_public_action",
+    "trigger.placement.apnap",
+)
+PHTHISIS_DEPS = (
     CAPABILITY_PHTHISIS_DESTROY_PT_LOSS,
+    *P2_ZONE_CAST_CAPABILITIES,
+)
+TRANSPOSE_DEPS = (
     CAPABILITY_TRANSPOSE_LOOT_WIZARD,
-    FLAMERUSH_RIDER_DEPS,
-    PHTHISIS_DEPS,
-    TRANSPOSE_DEPS,
-    ULTIMATE_MAGIC_METEOR_DEPS,
+    *P2_ZONE_CAST_CAPABILITIES,
+)
+ULTIMATE_MAGIC_METEOR_DEPS = (
+    CAPABILITY_METEOR_DAMAGE_EXILE_DESTROY,
+    *P2_ZONE_CAST_CAPABILITIES,
 )
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry

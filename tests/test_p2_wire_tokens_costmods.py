@@ -9,26 +9,27 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_tokens_costmods import (
-    ADVANCED_RECONSTRUCTION_CAPABILITY,
-    ADVANCED_RECONSTRUCTION_NAME,
-    ADVANCED_RECONSTRUCTION_TEMPLATE_ID,
-    ALISTAIR_CAPABILITY,
-    ALISTAIR_NAME,
-    ALISTAIR_TEMPLATE_ID,
-    COBRA_TRAP_CAPABILITY,
-    COBRA_TRAP_NAME,
-    COBRA_TRAP_TEMPLATE_ID,
-    EMET_SELCH_CAPABILITY,
-    EMET_SELCH_NAME,
-    EMET_SELCH_TEMPLATE_ID,
-    KITT_KANTO_CAPABILITY,
-    KITT_KANTO_NAME,
-    KITT_KANTO_TEMPLATE_ID,
-    RUKARUMEL_CAPABILITY,
-    RUKARUMEL_NAME,
-    RUKARUMEL_TEMPLATE_ID,
-)
+
+COBRA_TRAP_NAME = "Cobra Trap"
+KITT_KANTO_NAME = "Kitt Kanto, Mayhem Diva"
+RUKARUMEL_NAME = "Rukarumel, Biologist"
+ALISTAIR_NAME = "Alistair, the Brigadier"
+EMET_SELCH_NAME = "Emet-Selch of the Third Seat"
+ADVANCED_RECONSTRUCTION_NAME = "Advanced Reconstruction"
+
+COBRA_TRAP_CAPABILITY = "casting.alternative_cost.trap_noncreature_destroyed_by_opponent"
+KITT_KANTO_CAPABILITY = "trigger.combat.tap_two_reflexive_pump_trample_goad"
+RUKARUMEL_CAPABILITY = "continuous.layer4.chosen_creature_type_addition_multi_zone"
+ALISTAIR_CAPABILITY = "trigger.attack.optional_mana_payment_historic_anthem"
+EMET_SELCH_CAPABILITY = "trigger.life_loss.once_per_turn_graveyard_cast_exile_rider"
+ADVANCED_RECONSTRUCTION_CAPABILITY = "trigger.first_main.mill_random_graveyard_exile_play"
+
+COBRA_TRAP_TEMPLATE_ID = "cobra-trap-alternative-cost-v1"
+KITT_KANTO_TEMPLATE_ID = "kitt-kanto-combat-tap-two-goad-v1"
+RUKARUMEL_TEMPLATE_ID = "rukarumel-layer4-chosen-type-v1"
+ALISTAIR_TEMPLATE_ID = "alistair-attack-pay-eight-historic-anthem-v1"
+EMET_SELCH_TEMPLATE_ID = "emet-selch-life-loss-gy-cast-exile-v1"
+ADVANCED_RECONSTRUCTION_TEMPLATE_ID = "advanced-reconstruction-l1-mill-random-exile-v1"
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.p2_tokens_costmods import (
