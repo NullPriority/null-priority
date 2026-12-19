@@ -157,7 +157,7 @@ class PublicHistoryConditionRuntimeContractTests(unittest.TestCase):
             TurnHistoryEvent("player_gained_life", target="A", amount=1),
             TurnHistoryEvent("player_lost_life", target="B", amount=1),
         ])
-        state = SimpleNamespace(turn_history=history, turn_sequence=4,
+        state = SimpleNamespace(turn_history=history, turn_sequence=4, turn_order=list("ABCD"),
                                 players={seat:SimpleNamespace(in_game=True) for seat in "ABCD"})
         resolver = _FixedPublicStateSnapshotResolver(state, None, None)
         source = SimpleNamespace(controller="A")

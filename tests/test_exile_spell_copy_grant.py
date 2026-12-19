@@ -101,8 +101,13 @@ class ExileSpellCopyGrantTests(InheritedNativeFixture, unittest.TestCase):
         token = game.state.cards[spell.object_id]
         self.assertEqual(("battlefield", True), (token.zone, token.is_token))
         carried, = [entry for entry in game.state.continuous_effects if entry.effect_id == effect.effect_id]
+        from dataclasses import replace as dc_replace
+        from quorune.continuous_effect_model import ContinuousObjectIdentity
         self.assertEqual(effect.timestamp, carried.timestamp)
-        self.assertEqual(effect, carried)
+        self.assertEqual(
+            dc_replace(effect, locked_objects=(ContinuousObjectIdentity(token.object_id, token.logical_object_id),)),
+            carried,
+        )
         self.assertEqual(("battlefield", "stack"), carried.applies.zones)
         self.assertEqual(token.logical_object_id, carried.locked_objects[0].logical_object_id)
         self.assertIn("haste", game.engine._combat_keywords(token))

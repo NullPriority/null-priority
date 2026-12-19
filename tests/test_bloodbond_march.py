@@ -76,7 +76,15 @@ class BloodbondMarchTests(InheritedNativeFixture, TestCase):
             self.assertNotEqual(origin_identity, card.logical_object_id)
             arrivals.append(card.zone_timestamp)
         if arrivals:
-            self.assertEqual(1, len(set(arrivals)))
+            distinct_owners = len({owner for _, _, owner in members}) == len(members)
+            if getattr(game.state, "entry_timestamp_version", None) == 1 and distinct_owners:
+                # CR 613.7m (entry_timestamp_version=1): distinct controllers with one entrant each receive consecutive APNAP timestamps.
+                apnap = {seat: idx for idx, seat in enumerate(game.engine.apnap_order())}
+                ordered = sorted(zip(members, arrivals), key=lambda pair: apnap[pair[0][2]])
+                self.assertEqual([ts for _, ts in ordered], sorted(arrivals))
+                self.assertEqual(len(arrivals), len(set(arrivals)))
+            else:
+                self.assertEqual(1, len(set(arrivals)))
 
     @staticmethod
     def identities(cards):

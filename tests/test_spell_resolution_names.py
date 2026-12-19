@@ -129,7 +129,8 @@ class SpellResolutionNameStateCodecTests(unittest.TestCase):
         known = state.to_dict(); self.assertNotEqual(legacy, known)
         self.assertEqual(state.spell_resolution_name_ledger,
             GameState.from_dict(known).spell_resolution_name_ledger)
-        from quorune.model import StackItem
+        from quorune.model import PlayerState, StackItem
+        state.players = {'A': PlayerState(seat='A', name='A')}
         state.stack = [StackItem(stack_id='1', ref='S1', kind='spell', controller='A', label='Alpha')]
         state.spell_resolution_name_ledger, first = state.spell_resolution_name_ledger.begin(
             stack_ref='S1', controller='A', names=('Alpha',))
@@ -163,9 +164,10 @@ class SpellResolutionNameStateCodecTests(unittest.TestCase):
 
 
     def test_pending_checkpoint_requires_its_actual_spell_reference_and_controller(self):
-        from quorune.model import GameState, StackItem
+        from quorune.model import GameState, PlayerState, StackItem
         from quorune.spell_resolution_name_model import SpellResolutionNameLedger
         state = self.state()
+        state.players = {'A': PlayerState(seat='A', name='A'), 'B': PlayerState(seat='B', name='B')}
         state.spell_resolution_name_ledger, _ = SpellResolutionNameLedger().begin(
             stack_ref='S1', controller='A', names=('Alpha',))
         state.stack = [StackItem(stack_id='1', ref='S1', kind='spell', controller='A', label='Alpha')]
