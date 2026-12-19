@@ -13,6 +13,7 @@ from .bounty_target_and_death import bounty_node
 from .fight_block_group_draw import fight_block_node
 from .hybrid_combat_payment import hybrid_combat_node
 from .token_entry_resolution_ordinal import token_entry_ordinal_node
+from .landfall_resolution_ordinal import landfall_ordinal_node
 
 
 def _optional_equipment_set_node(*, node_id, line, material_line, span, capability_registry,
@@ -194,6 +195,7 @@ def typed_observer_node(*, card_name, **source):
             or _deathtouch_combat_poison_node(**source)
             or first_cast_reveal_node(**source)
             or token_entry_ordinal_node(**source)
+            or landfall_ordinal_node(card_name=card_name, **source)
             or _optional_second_cast_token_attachment_node(**source)
             or bounty_node(**source)
             or fight_block_node(**source)
