@@ -32,19 +32,15 @@ from .next_spell_cost_model import EFFECT_KIND as NEXT_SPELL_COST_KIND,ResolvedN
 from .source_block_pair_model import SOURCE_BLOCK_PAIR_EFFECT_KIND, ResolvedSourceBlockPair
 from .library_search_model import LIBRARY_SEARCH_TEMP_KIND,ResolvedLibrarySearchProhibition
 from .damage_death_exile_model import DAMAGE_DEATH_EXILE_KIND, ResolvedDamageDeathExile
-from .rules.noncast_creature_entry_exile import (
-    NONCAST_CREATURE_ENTRY_EXILE_KIND,
-    ResolvedNoncastCreatureEntryExile,
-)
-from .rules.combat_damage_reflection import (
+from .replacement_shield_model import (
+    COSMIC_INTERVENTION_KIND,
     EYE_FOR_AN_EYE_KIND,
     MIRROR_STRIKE_KIND,
+    NONCAST_CREATURE_ENTRY_EXILE_KIND,
     ResolvedNextSourceDamageReflect,
-    ResolvedUnblockedAttackerRedirect,
-)
-from .rules.turn_controlled_graveyard_exile_return import (
-    COSMIC_INTERVENTION_KIND,
+    ResolvedNoncastCreatureEntryExile,
     ResolvedTurnControlledGraveyardExileReturn,
+    ResolvedUnblockedAttackerRedirect,
 )
 from .linked_departure_exile_model import LINKED_DEPARTURE_EXILE_KIND, ResolvedLinkedDepartureExile
 from .source_untap_rule_model import SOURCE_UNTAP_RESTRAINT_KIND, ResolvedSourceUntapRestraint

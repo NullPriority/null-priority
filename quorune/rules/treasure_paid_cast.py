@@ -6,9 +6,8 @@ from ..class_levels import CLASS_LIFECYCLE_CAPABILITY_ID
 from ..native_rules import native
 from ..replacement.immutable import FrozenMap
 from ..scalar_effect_amount_model import SCALAR_AMOUNT_MECHANIC, ScalarAmountOrigin, ScalarEffectAmountSpec
+from ..source_entry_cast_information import TREASURE_PAID_CAST_CAPABILITY as CAPABILITY
 
-
-CAPABILITY = "trigger.condition.cast_paid_with_treasure_mana"
 FIELD = "cast_paid_with_treasure_mana"
 TEMPLATE = "class-treasure-paid-cast-value-damage-v1"
 MECHANICS = ("cr-120-damage", SCALAR_AMOUNT_MECHANIC, CAST_MANA_VALUE_MECHANIC)

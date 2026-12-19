@@ -71,13 +71,39 @@ def _untargeted_payment_result(child, mechanics):
         return True
     if child.get("op") == "damage_fixed_set":
         source = child.get("source")
-        if type(source) is not str or not source or "cr-120-damage" not in mechanics:
+        amount = child.get("amount")
+        groups = child.get("groups")
+        if (
+            set(child) != {"op", "source", "amount", "groups"}
+            or type(source) is not str
+            or not source
+            or type(amount) is not int
+            or amount <= 0
+            or "cr-120-damage" not in mechanics
+            or not isinstance(groups, (list, tuple))
+            or not groups
+        ):
             return False
-        from .rules.damage_capability_shapes import fixed_damage_node_capabilities
-        normalized = {**child, "source": "$source"}
-        return bool(fixed_damage_node_capabilities(
-            effects=(normalized,), target_schema=None, mechanic_ids=mechanics,
-        ))
+        legacy_perm = {"kind", "controller_relation", "target_controller", "query"}
+        full_perm = legacy_perm | {"exclude_source"}
+        for group in groups:
+            if not isinstance(group, Mapping):
+                return False
+            kind = group.get("kind")
+            if kind == "players":
+                if set(group) != {"kind", "relation"} or group.get("relation") not in {"all", "opponents"}:
+                    return False
+            elif kind == "permanents":
+                if (
+                    set(group) not in (legacy_perm, full_perm)
+                    or group.get("controller_relation") == "target_player"
+                    or not isinstance(group.get("query"), Mapping)
+                    or ("exclude_source" in group and type(group["exclude_source"]) is not bool)
+                ):
+                    return False
+            else:
+                return False
+        return True
     if child.get("op") != "create_damage_prevention_shield":
         return False
     source = child.get("source")
