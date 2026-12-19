@@ -31,6 +31,8 @@ from ..rules.pirate_damage_control import runtime_dependencies as pirate_damage_
 from ..rules.player_turn_life_repeat import runtime_dependencies as player_turn_life_dependencies
 from ..rules.saga_treasure_sacrifice import runtime_dependencies as saga_treasure_sacrifice_dependencies
 from ..rules.shrine_reveal_entry import runtime_dependencies as shrine_reveal_entry_dependencies
+from ..rules.dack_fayden_helping_hand import runtime_dependencies as dack_fayden_helping_hand_dependencies
+from ..rules.aurora_awakener_vivid import runtime_dependencies as aurora_awakener_vivid_dependencies
 
 _DECODERS = (
     (targeted_greatest_mana_sacrifice_dependencies, "targeted_greatest_mana"),
@@ -63,6 +65,8 @@ _DECODERS = (
     (player_turn_life_dependencies, 'player_turn_life_repeat'),
     (saga_treasure_sacrifice_dependencies, 'saga_treasure_sacrifice'),
     (shrine_reveal_entry_dependencies, 'shrine_reveal_entry'),
+    (dack_fayden_helping_hand_dependencies, 'dack_fayden_helping_hand'),
+    (aurora_awakener_vivid_dependencies, 'aurora_awakener_vivid'),
 )
 
 

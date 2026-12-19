@@ -932,18 +932,23 @@ def _referenced_resolution_template(text, *, card_name, source_is_permanent, sou
         from ..rules.player_turn_life_repeat import template as player_turn_life_template
         from ..rules.saga_treasure_sacrifice import template as saga_treasure_sacrifice_template
         from ..rules.shrine_reveal_entry import template as shrine_reveal_entry_template
+        from ..rules.dack_fayden_helping_hand import template as dack_fayden_helping_hand_template
+        from ..rules.aurora_awakener_vivid import template as aurora_awakener_vivid_template
         from ..rules.ultimatum_search import template as ultimatum_search_template
         from .mythos_keep_types import mythos_template
         from .scoped_target_colors import scoped_target_color_template
-        _LAZY_IMPORTS__REFERENCED_RESOLUTION_TEMPLATE = (announced_damage_draw_template, cadet_haste_template, damage_discard_sacrifice_template, dragon_attack_hand_entry_template, mixed_owner_library_template, player_graveyard_shuffle_template, narset_discard_template, narset_plus_template, opponent_block_control_template, optional_hand_plot_template, optional_saga_return_template, pirate_damage_control_template, player_turn_life_template, saga_treasure_sacrifice_template, shrine_reveal_entry_template, ultimatum_search_template, mythos_template, scoped_target_color_template)
-    (announced_damage_draw_template, cadet_haste_template, damage_discard_sacrifice_template, dragon_attack_hand_entry_template, mixed_owner_library_template, player_graveyard_shuffle_template, narset_discard_template, narset_plus_template, opponent_block_control_template, optional_hand_plot_template, optional_saga_return_template, pirate_damage_control_template, player_turn_life_template, saga_treasure_sacrifice_template, shrine_reveal_entry_template, ultimatum_search_template, mythos_template, scoped_target_color_template) = _LAZY_IMPORTS__REFERENCED_RESOLUTION_TEMPLATE
+        _LAZY_IMPORTS__REFERENCED_RESOLUTION_TEMPLATE = (announced_damage_draw_template, cadet_haste_template, damage_discard_sacrifice_template, dragon_attack_hand_entry_template, mixed_owner_library_template, player_graveyard_shuffle_template, narset_discard_template, narset_plus_template, opponent_block_control_template, optional_hand_plot_template, optional_saga_return_template, pirate_damage_control_template, player_turn_life_template, saga_treasure_sacrifice_template, shrine_reveal_entry_template, dack_fayden_helping_hand_template, aurora_awakener_vivid_template, ultimatum_search_template, mythos_template, scoped_target_color_template)
+    (announced_damage_draw_template, cadet_haste_template, damage_discard_sacrifice_template, dragon_attack_hand_entry_template, mixed_owner_library_template, player_graveyard_shuffle_template, narset_discard_template, narset_plus_template, opponent_block_control_template, optional_hand_plot_template, optional_saga_return_template, pirate_damage_control_template, player_turn_life_template, saga_treasure_sacrifice_template, shrine_reveal_entry_template, dack_fayden_helping_hand_template, aurora_awakener_vivid_template, ultimatum_search_template, mythos_template, scoped_target_color_template) = _LAZY_IMPORTS__REFERENCED_RESOLUTION_TEMPLATE
 
     referenced = (cadet_haste_template(text)
                   or (source_is_permanent is False and announced_damage_draw_template(text))
                   or (source_is_permanent and damage_discard_sacrifice_template(text, source_name=card_name))
                   or mixed_owner_library_template(text)
                   or pirate_damage_control_template(text) or player_turn_life_template(text)
-                  or shrine_reveal_entry_template(text) or saga_treasure_sacrifice_template(text)
+                  or shrine_reveal_entry_template(text)
+                  or dack_fayden_helping_hand_template(text)
+                  or aurora_awakener_vivid_template(text)
+                  or saga_treasure_sacrifice_template(text)
                   or optional_hand_plot_template(text) or dragon_attack_hand_entry_template(text)
                   or optional_saga_return_template(text)
                   or player_graveyard_shuffle_template(text)

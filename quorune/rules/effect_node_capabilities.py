@@ -116,6 +116,8 @@ from .pirate_damage_control import node_capabilities as pirate_damage_control_ca
 from .player_turn_life_repeat import node_capabilities as player_turn_life_capabilities
 from .saga_treasure_sacrifice import node_capabilities as saga_treasure_sacrifice_capabilities
 from .shrine_reveal_entry import node_capabilities as shrine_reveal_entry_capabilities
+from .dack_fayden_helping_hand import node_capabilities as dack_fayden_helping_hand_capabilities
+from .aurora_awakener_vivid import node_capabilities as aurora_awakener_vivid_capabilities
 
 from .recipient_counter_damage import recipient_counter_damage_node_capabilities
 
@@ -137,6 +139,8 @@ _TURN_SCHEDULE_NODE_RESOLVERS = (
     optional_saga_return_capabilities,
     saga_treasure_sacrifice_capabilities,
     shrine_reveal_entry_capabilities,
+    dack_fayden_helping_hand_capabilities,
+    aurora_awakener_vivid_capabilities,
     player_turn_life_capabilities,
     pirate_damage_control_capabilities,
     source_counter_mill_node_capabilities,
