@@ -11,12 +11,18 @@
       "status": "definition_only",
       "assertion_kind": "static_traceability",
       "reviewed": true,
-      "implementation_components": ["quorune.rules.capabilities.CapabilityRegistry"],
-      "executable_test_ids": ["tests.test_mill_rules.FixedMillCompilerTests.test_fixed_mill_compiles_across_spell_trigger_and_activation"],
+      "implementation_components": [
+        "quorune.rules.capabilities.CapabilityRegistry"
+      ],
+      "executable_test_ids": [
+        "tests.test_mill_rules.FixedMillCompilerTests.test_fixed_mill_compiles_across_spell_trigger_and_activation"
+      ],
       "required_scenarios": [],
       "covered_scenarios": [],
       "blockers": [],
-      "notes": ["Keyword-action heading; the bounded mandatory fixed single-player family is owned by zone.mill.fixed."]
+      "notes": [
+        "Keyword-action heading; the bounded mandatory fixed single-player family is owned by zone.mill.fixed."
+      ]
     },
     {
       "rule_id": "701.17a",
@@ -25,26 +31,71 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["quorune.compiler.mill_templates.fixed_mill_effect_template", "quorune.milling.prepare_mill", "quorune.milling.commit_mill", "quorune.zone_transitions.ZoneTransitionOwner.move_cards_simultaneously"],
-      "executable_test_ids": ["tests.test_mill_rules.FixedMillCompilerTests.test_fixed_mill_compiles_across_spell_trigger_and_activation", "tests.test_mill_rules.FixedMillCompilerTests.test_dynamic_optional_group_and_linked_mill_remain_residual", "tests.test_mill_rules.FixedMillRuntimeTests.test_mill_commits_top_first_and_as_many_as_possible", "tests.test_mill_rules.FixedMillRuntimeTests.test_target_mill_revalidates_and_zone_replacement_preserves_actual_result", "tests.test_mill_rules.FixedMillRuntimeTests.test_four_player_target_mill_is_public_privacy_safe_and_replays"],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay", "hidden_information"],
-      "covered_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay", "hidden_information"],
-      "blockers": ["each-player, each-opponent, repeated, optional, cost, dynamic, and linked-result Mill variants remain unsupported", "graveyard-order-sensitive interactions remain outside trust while CR 404.3 is blocked"],
-      "notes": ["The fine-grained capability moves the exact current library top through one simultaneous replacement-aware zone transaction and records every actual destination without exposing hidden library state."]
+      "implementation_components": [
+        "quorune.compiler.mill_templates.fixed_mill_effect_template",
+        "quorune.milling.prepare_mill",
+        "quorune.milling.commit_mill",
+        "quorune.zone_transitions.ZoneTransitionOwner.move_cards_simultaneously"
+      ],
+      "executable_test_ids": [
+        "tests.test_mill_rules.FixedMillCompilerTests.test_fixed_mill_compiles_across_spell_trigger_and_activation",
+        "tests.test_mill_rules.FixedMillCompilerTests.test_dynamic_optional_group_and_linked_mill_remain_residual",
+        "tests.test_mill_rules.FixedMillRuntimeTests.test_mill_commits_top_first_and_as_many_as_possible",
+        "tests.test_mill_rules.FixedMillRuntimeTests.test_target_mill_revalidates_and_zone_replacement_preserves_actual_result",
+        "tests.test_mill_rules.FixedMillRuntimeTests.test_four_player_target_mill_is_public_privacy_safe_and_replays"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "blockers": [
+        "each-player, each-opponent, repeated, optional, cost, dynamic, and linked-result Mill variants remain unsupported",
+        "graveyard-order-sensitive interactions remain outside trust while CR 404.3 is blocked"
+      ],
+      "notes": [
+        "The fine-grained capability moves the exact current library top through one simultaneous replacement-aware zone transaction and records every actual destination without exposing hidden library state."
+      ]
     },
     {
       "rule_id": "701.17b",
       "rule_text_sha256": "2f3ab7a370cdba4147ff0da9e6b59d81c2e79662032292e79f680a6c8a1b3fc7",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.milling.prepare_mill", "quorune.compiler.mill_templates.fixed_mill_effect_template"],
-      "executable_test_ids": ["tests.test_mill_rules.FixedMillRuntimeTests.test_mill_commits_top_first_and_as_many_as_possible", "tests.test_mill_rules.FixedMillCompilerTests.test_dynamic_optional_group_and_linked_mill_remain_residual"],
-      "required_scenarios": ["positive", "negative"],
-      "covered_scenarios": ["positive", "negative"],
-      "blockers": ["Mill choices and Mill costs do not yet share a typed feasibility and payment boundary"],
-      "notes": ["Mandatory fixed instructions mill as many as possible from a short or empty library; optional and cost forms remain residual rather than borrowing mandatory semantics."]
+      "implementation_components": [
+        "quorune.milling.prepare_mill",
+        "quorune.rules.activation.mill_library_cost._cost_request"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_named_wave9.Wave9Cr701And702Tests.test_cr702w9_mill_truncates_instruction_and_rejects_excess_cost",
+        "tests.test_mill_library_activation_cost.MillLibraryActivationCostTests.test_mill_library_cost_is_required_and_produces_stack_mana",
+        "tests.test_mill_library_activation_cost.MillLibraryActivationCostTests.test_original_millikin_mills_before_priority_and_adds_mana_at_resolution"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live in Wave 9: instructed mill truncates to available library cards while mill-as-cost fails closed when the library has fewer cards than required."
+      ]
     },
     {
       "rule_id": "701.17c",
@@ -53,12 +104,27 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["quorune.milling.MillResult"],
-      "executable_test_ids": ["tests.test_mill_rules.FixedMillRuntimeTests.test_target_mill_revalidates_and_zone_replacement_preserves_actual_result", "tests.test_mill_rules.FixedMillCompilerTests.test_dynamic_optional_group_and_linked_mill_remain_residual"],
-      "required_scenarios": ["interaction", "negative"],
-      "covered_scenarios": ["interaction", "negative"],
-      "blockers": ["the compiler does not yet bind linked cards-milled-this-way consumers to the typed actual-destination result"],
-      "notes": ["The owner records actual destinations and new incarnations, including replacement exile, but only standalone instructions receive trust."]
+      "implementation_components": [
+        "quorune.milling.MillResult"
+      ],
+      "executable_test_ids": [
+        "tests.test_mill_rules.FixedMillRuntimeTests.test_target_mill_revalidates_and_zone_replacement_preserves_actual_result",
+        "tests.test_mill_rules.FixedMillCompilerTests.test_dynamic_optional_group_and_linked_mill_remain_residual"
+      ],
+      "required_scenarios": [
+        "interaction",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "interaction",
+        "negative"
+      ],
+      "blockers": [
+        "the compiler does not yet bind linked cards-milled-this-way consumers to the typed actual-destination result"
+      ],
+      "notes": [
+        "The owner records actual destinations and new incarnations, including replacement exile, but only standalone instructions receive trust."
+      ]
     },
     {
       "rule_id": "701.17d",
@@ -67,12 +133,24 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["quorune.milling.MillResult"],
-      "executable_test_ids": ["tests.test_mill_rules.FixedMillCompilerTests.test_dynamic_optional_group_and_linked_mill_remain_residual"],
-      "required_scenarios": ["negative"],
-      "covered_scenarios": ["negative"],
-      "blockers": ["single-card Mill replaced into multiple cards and every linked information, permission, or action consumer remain unrepresented"],
-      "notes": ["No linked-result wording is promoted by the fixed standalone grammar."]
+      "implementation_components": [
+        "quorune.milling.MillResult"
+      ],
+      "executable_test_ids": [
+        "tests.test_mill_rules.FixedMillCompilerTests.test_dynamic_optional_group_and_linked_mill_remain_residual"
+      ],
+      "required_scenarios": [
+        "negative"
+      ],
+      "covered_scenarios": [
+        "negative"
+      ],
+      "blockers": [
+        "single-card Mill replaced into multiple cards and every linked information, permission, or action consumer remain unrepresented"
+      ],
+      "notes": [
+        "No linked-result wording is promoted by the fixed standalone grammar."
+      ]
     }
   ]
 }
