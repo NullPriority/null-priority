@@ -216,6 +216,7 @@ class _AdditionalCostCommit:
     paid_sacrifice_characteristics: PaidSacrificeCharacteristics | None = None
     paid_discard_reveals: set[str] = field(default_factory=set)
     beheld_linked_exile: tuple[str, Any] | None = None
+    deferred_event_arrivals: dict[tuple[str, str], tuple[str, int, str, dict[str, int]]] = field(default_factory=dict)
 
 
 def _commit_tap_costs(
@@ -991,6 +992,40 @@ def _dispatch_paid_zone_change_events(host, card, costs, trigger_batch):
         destination,
         transition_kind,
     ) in costs.deferred_events:
+        arrival = costs.deferred_event_arrivals.get((paid.object_id, logical_id))
+        if arrival is not None and paid.logical_object_id != arrival[2]:
+            # A later cost in the same payment moved the same physical card again
+            # (e.g. Escape exiling a card discarded earlier in payment). Dispatch
+            # the earlier event against its committed arrival incarnation.
+            from dataclasses import replace as _replace
+            from ...zone_transitions import ZoneTransitionOwner
+            from ...zone_transition_model import ZoneDepartureSnapshot
+            arrival_zone, arrival_zcc, arrival_lid, arrival_counters = arrival
+            if (arrival_zone != destination or paid.zone_change_counter <= arrival_zcc):
+                raise StateInvariantError("Deferred paid zone arrival does not precede current incarnation")
+            snapshot_card = _replace(
+                paid, zone=arrival_zone, zone_change_counter=arrival_zcc,
+                counters=dict(arrival_counters),
+            )
+            ZoneTransitionOwner(host).dispatch_zone_change_events(
+                snapshot_card,
+                departure=ZoneDepartureSnapshot.from_event_sources(
+                    origin=origin, controller=controller, logical_object_id=logical_id,
+                    characteristics=data, counters=None, attachments=attachments, attached_to=None,
+                    cast_option=None,
+                    sources=costs.source_snapshots, source_zones=costs.source_zones,
+                    source_characteristics=costs.source_characteristics,
+                ),
+                destination=destination,
+                reason=f"{card.printed_name} additional cost",
+                transition_kind=transition_kind,
+                trigger_batch=trigger_batch,
+                history_pre_recorded=paid.object_id in costs.pre_recorded_zone_history_ids,
+                superseded_arrival_of=paid,
+                **({"discard_was_revealed": True} if transition_kind is ZoneTransitionKind.DISCARD
+                   and logical_id in costs.paid_discard_reveals else {}),
+            )
+            continue
         host._dispatch_zone_change_events(
             paid,
             origin=origin,

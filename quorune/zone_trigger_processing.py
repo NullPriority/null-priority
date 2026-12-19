@@ -520,17 +520,23 @@ def _same_counter_facts(sealed, original):
     )
 
 
-def _validate_arrival(card, occurrence, *, host=None, committed_reveals=()):
+def _validate_arrival(card, occurrence, *, host=None, committed_reveals=(), superseded_arrival_of=None):
     from .errors import StateInvariantError
 
     cards = getattr(getattr(host, "state", None), "cards", None)
-    if isinstance(cards, Mapping) and cards.get(card.object_id) is not card:
+    if superseded_arrival_of is not None:
+        if (isinstance(cards, Mapping) and cards.get(card.object_id) is not superseded_arrival_of) or (
+            superseded_arrival_of.zone_change_counter <= card.zone_change_counter
+        ):
+            raise StateInvariantError("Mismatched committed zone event")
+    elif isinstance(cards, Mapping) and cards.get(card.object_id) is not card:
         raise StateInvariantError("Mismatched committed zone event")
     # A valid destination alone cannot establish which incarnation left.
     # Stack-to-battlefield retains its identifier in reset_zone_change, and
     # CR 701.20d revealed self-graveyard shuffles advance once more on reorder.
     step = 2 if (
         occurrence.destination == "library"
+        and card.is_card_object
         and (
             occurrence.discard_was_revealed
             or any(row.object_id == card.object_id
@@ -746,12 +752,18 @@ def dispatch_zone_change_occurrence(
     trigger_batch: list[StackItem] | None = None,
     history_pre_recorded: bool = False,
     composition_departures: Sequence[ZoneChangeOccurrence] = (),
+    committed_reveals: Sequence[Any] = (),
+    superseded_arrival_of: CardInstance | None = None,
 ) -> None:
     """Detect represented events from immutable facts, then use CR 603.3."""
 
     # Batch dispatch already validated every arrival against its committed reveals.
     if occurrence.composition is None and not history_pre_recorded:
-        _validate_arrival(card, occurrence, host=host)
+        _validate_arrival(
+            card, occurrence, host=host,
+            committed_reveals=committed_reveals,
+            superseded_arrival_of=superseded_arrival_of,
+        )
     owns_trigger_batch = trigger_batch is None
     pending = trigger_batch if trigger_batch is not None else []
     events = normalized_zone_trigger_events(occurrence)
