@@ -430,7 +430,7 @@ class FixedCounterEventTriggerCompilerTests(unittest.TestCase):
         second = CardInstance("a-second", "P2", "fixture:second", "Generic Observer", "B", "B", "battlefield")
         events = []
         host = SimpleNamespace(
-            state=SimpleNamespace(cards={first.object_id: first, second.object_id: second},
+            state=SimpleNamespace(cards={first.object_id: first, second.object_id: second}, turn_sequence=1,
                                   active_player="A", phase="precombat_main", step="main", tap_state_event_version=1, delayed_triggers=[], control_history_version=None),
             _effective_card_data=lambda card: {"type_line": "Creature — Goblin", "colors": [], "keywords": []},
             _type_parts=lambda line: ({"creature"}, {"goblin"}, set()),
@@ -470,7 +470,7 @@ class FixedCounterEventTriggerCompilerTests(unittest.TestCase):
         cards = [CardInstance(str(index), f"P{index}", "fixture", "Generic Creature", "A", "A", "battlefield") for index in range(2)]
         observations = []
         host = SimpleNamespace(
-            state=SimpleNamespace(cards={card.object_id: card for card in cards},
+            state=SimpleNamespace(cards={card.object_id: card for card in cards}, turn_sequence=1,
                                   active_player="A", phase="combat", step="declare_attackers", tap_state_event_version=1, delayed_triggers=[], control_history_version=None),
             _effective_card_data=lambda card: {"type_line": "Creature", "keywords": ["Vigilance"] if card is cards[1] else []},
             _type_parts=lambda line: ({"creature"}, set(), set()),

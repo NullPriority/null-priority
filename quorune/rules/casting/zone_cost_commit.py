@@ -236,6 +236,9 @@ def commit_card_cost_changes(
                 raise CastProposalError("A hidden discard cannot establish the required characteristic",
                                         status="unpayable", reason="undefined_discard_cost")
         result.paid_refs.append(paid.ref)
+        result.deferred_event_arrivals[(paid.object_id, logical_id)] = (
+            paid.zone, paid.zone_change_counter, paid.logical_object_id, dict(paid.counters),
+        )
         result.deferred_events.append(
             (
                 paid,

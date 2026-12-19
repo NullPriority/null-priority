@@ -928,7 +928,7 @@ class DirectTokenTargetRuntimeTests(unittest.TestCase):
         valid = self.resume(session)
         self.assertIsNone(self.resolve(valid))
         copied, = [card for card in valid.state.cards.values() if card.is_token and card.owner == "A"]
-        self.assertEqual("Clue", valid.engine.display_name(copied.object_id))
+        self.assertEqual("Clue Token", valid.engine.display_name(copied.object_id))
         self.assertTrue(copied.tapped)
         self.assertEqual({}, copied.counters)
         self.replay(valid, load=True)
