@@ -1080,6 +1080,12 @@ def _apply_exile_all(
         return apply_paid_exile(host, effect, actor, reason)
     if uses_airbend_creature_set(effect):
         return apply_airbend_creature_set(host, effect, actor=actor, reason=reason)
+    from ..rules.airbend_target_announcement import (
+        apply_target_announcement_airbend,
+        uses_target_announcement_airbend,
+    )
+    if uses_target_announcement_airbend(effect):
+        return apply_target_announcement_airbend(host, effect, actor=actor, reason=reason)
     specification = dict(effect.get("filter") or {})
     specification.setdefault("zones", ["battlefield"])
     specification.setdefault("categories", ["permanent"])

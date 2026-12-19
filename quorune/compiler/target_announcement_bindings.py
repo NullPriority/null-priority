@@ -68,7 +68,25 @@ def target_announcement_source_sacrifice(binding, body: str, *, card_name: str):
 
 def target_announcement_bound_result(binding, body: str, *, card_name: str):
     from .phase_occurrence_templates import spell_target_occurrence_phase_out_result
+    from ..rules.airbend_target_announcement import (
+        FIXED_OPTIONAL_EFFECT_MECHANIC,
+        TARGET_ANNOUNCEMENT_AIRBEND_MECHANIC,
+        TARGET_ANNOUNCEMENT_AIRBEND_TEMPLATE,
+        TARGET_ANNOUNCEMENT_AIRBEND_VARIANT,
+        target_announcement_optional_airbend_effect,
+    )
 
+    if binding.variant == TARGET_ANNOUNCEMENT_AIRBEND_VARIANT and body == binding.body:
+        return (
+            TARGET_ANNOUNCEMENT_AIRBEND_TEMPLATE,
+            (target_announcement_optional_airbend_effect(),),
+            None,
+            (
+                FIXED_OPTIONAL_EFFECT_MECHANIC,
+                TARGET_ANNOUNCEMENT_AIRBEND_MECHANIC,
+                "trigger-event-normalized-target-announcement",
+            ),
+        )
     if phase_out := spell_target_occurrence_phase_out_result(binding, body):
         return phase_out
     if binding.variant == 'enchanted_creature_target_announcement':
@@ -135,6 +153,25 @@ def _target_announcement_spec(body, *, condition, source_targeted=False):
 def target_announcement_binding_spec(material_line: str, *, card_name: str | None = None):
     if ' becomes the target of a ' not in material_line.casefold():
         return None
+    if re.fullmatch(
+        r"Whenever another creature you control becomes the target of a spell or ability, you may airbend that creature\.?",
+        material_line.strip(),
+        re.I,
+    ):
+        from ..rules.airbend_target_announcement import (
+            TARGET_ANNOUNCEMENT_AIRBEND_TEMPLATE,
+            TARGET_ANNOUNCEMENT_AIRBEND_VARIANT,
+            another_controlled_creature_target_condition,
+        )
+        return _spec(
+            TARGET_ANNOUNCEMENT_EVENT,
+            TARGET_ANNOUNCEMENT_AIRBEND_VARIANT,
+            "you may airbend that creature.",
+            TARGET_ANNOUNCEMENT_AIRBEND_TEMPLATE,
+            "trigger-event-normalized-target-announcement",
+            condition=another_controlled_creature_target_condition(),
+            capabilities=(TARGET_ANNOUNCEMENT_CAPABILITY,),
+        )
     enchanted = re.fullmatch(
         r"(?:When|Whenever) enchanted creature becomes the target of a (?P<kind>spell or ability|spell|ability), (?P<body>.+)",
         material_line, re.I,

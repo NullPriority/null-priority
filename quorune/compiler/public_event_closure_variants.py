@@ -4,6 +4,7 @@ from ..crew import FIRST_CREW_COPY_VARIANT, RESOLVED_CREW_VARIANT
 from .qualified_zone_event_bindings import ATTACHED_PLAYER_CREATURE_ENTRY_VARIANT
 from .designation_event_bindings import DESIGNATION_EVENT_VARIANTS
 from ..rules.phase_occurrence_model import PHASE_IN_TOKEN_VARIANT, SPELL_TARGET_PHASE_OUT_VARIANT
+from ..rules.airbend_target_announcement import TARGET_ANNOUNCEMENT_AIRBEND_VARIANT
 from ..rules.event_damage_sources import ATTACHED_COMBAT_DAMAGE_RESULT, COMMANDER_COMBAT_DAMAGE_RESULT
 from ..damage_recipient_model import DAMAGE_PERMANENT_VARIANT
 from ..event_card_return import OTHER_LEGENDARY_HAND_RETURN_VARIANT
@@ -30,6 +31,7 @@ PUBLIC_EVENT_BINDING_CLOSURE_VARIANTS = frozenset(
         'source_or_controlled_commander_attacks_alone',
         PHASE_IN_TOKEN_VARIANT,
         SPELL_TARGET_PHASE_OUT_VARIANT,
+        TARGET_ANNOUNCEMENT_AIRBEND_VARIANT,
         "source_transforms_into",
         OTHER_LEGENDARY_HAND_RETURN_VARIANT,
         "controlled_permanent_transforms_into",
