@@ -155,7 +155,13 @@ class CastingPaymentKeywordCompilerTests(unittest.TestCase):
         for malformed in ({"turn_sequence": True}, {"kinds": ["convoke", "convoke"]}, {"kinds": ["trample"]}):
             with self.assertRaises(ValueError):
                 NextSpellPaymentWindow.from_dict({**valid, **malformed})
-        with mock.patch("quorune.compiler.temporary_player_rule_templates.temporary_player_rule_template", return_value=None):
+        with (
+            mock.patch(
+                "quorune.compiler.resolution_effect_templates._LAZY_IMPORTS__SOURCE_INDEPENDENT_RESOLUTION_TEMPLATE",
+                None,
+            ),
+            mock.patch("quorune.compiler.temporary_player_rule_templates.temporary_player_rule_template", return_value=None),
+        ):
             with self.assertRaises(AssertionError):
                 witness()
         raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
