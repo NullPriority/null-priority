@@ -26,11 +26,10 @@ No locked engine/compiler/registry files are modified by this module.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
-import hashlib
 import re
 from typing import Any
+from .p2_common import state_replay_hash
 
-from ..util import stable_json_bytes
 
 FAMILY_ID = "p2-b28-reanim-gy"
 
@@ -157,11 +156,6 @@ def apnap_order(seats: Sequence[str], active_seat: str) -> tuple[str, ...]:
         raise P2B28Error(f"active_seat {active_seat!r} is not in seats")
     idx = seats.index(active_seat)
     return tuple(seats[idx:]) + tuple(seats[:idx])
-
-
-def state_replay_hash(payload: Any) -> str:
-    """Return a deterministic SHA-256 hex digest for replay verification."""
-    return hashlib.sha256(stable_json_bytes(payload)).hexdigest()
 
 
 def _card_types_from_type_line(type_line: str) -> tuple[str, ...]:

@@ -25,6 +25,7 @@ import random
 from typing import Any
 
 from .p2_b24_spell_util import apnap_order, shares_color, state_replay_hash
+from .p2_common import non_empty_str
 
 FAMILY_ID = "p2-b32-spells-big"
 
@@ -55,9 +56,7 @@ def _require_nonneg_int(value: Any, name: str) -> int:
 
 
 def _require_seat(seat: Any, name: str) -> str:
-    if type(seat) is not str or not seat:
-        raise ValueError(f"{name} must be a non-empty string")
-    return seat
+    return non_empty_str(seat, name, strip=False)
 
 
 # ---------------------------------------------------------------------------

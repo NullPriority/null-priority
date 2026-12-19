@@ -21,6 +21,7 @@ from ..counter_names import normalized_counter_name
 from ..extra_combat_model import ExtraCombatUntap, extra_combat_effect
 from ..haste import HASTE_KEYWORD
 from .random_selection import choose_random_integer, roll_fixed_die
+from .p2_common import non_empty_str, require_nonneg_int as _require_nonneg_int
 
 __all__ = [
     "P2_HASTE_ATK_FAMILY",
@@ -100,15 +101,7 @@ TREASURE_TOKEN_SPEC: dict[str, Any] = {
 
 
 def _require_nonempty_str(value: object, label: str) -> str:
-    if type(value) is not str or not value:
-        raise ValueError(f"{label} must be a non-empty string")
-    return value
-
-
-def _require_nonneg_int(value: object, label: str) -> int:
-    if type(value) is not int or value < 0:
-        raise ValueError(f"{label} must be a non-negative integer")
-    return value
+    return non_empty_str(value, label, strip=False)
 
 
 def _require_bool(value: object, label: str) -> bool:

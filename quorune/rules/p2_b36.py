@@ -48,13 +48,12 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-import hashlib
 import random
 from typing import Any
 
 from ..characteristic_evaluation import render_layered_type_line, type_parts
 from ..errors import GameRuleError
-from ..util import stable_json_bytes
+from .p2_common import PERMANENT_TYPES, apnap_order, state_replay_hash
 
 
 FAMILY_ID = "p2-b36"
@@ -70,8 +69,7 @@ FAMILY_CARDS = (
     "Loaming Shaman",
 )
 
-PERMANENT_TYPES = frozenset({"artifact", "battle", "creature", "enchantment", "land", "planeswalker"})
-NONLAND_PERMANENT_TYPES = frozenset({"artifact", "battle", "creature", "enchantment", "planeswalker"})
+NONLAND_PERMANENT_TYPES = PERMANENT_TYPES - {"land"}
 VALID_MANA_COLORS = ("W", "U", "B", "R", "G")
 
 # Capability IDs scoped to this batch module.
@@ -175,21 +173,6 @@ P2_B36_SPEC_TABLE: dict[str, dict[str, Any]] = {
 # ---------------------------------------------------------------------------
 # Shared helpers
 # ---------------------------------------------------------------------------
-
-
-def apnap_order(seats: Sequence[str], active_seat: str) -> tuple[str, ...]:
-    """Return player seats in APNAP order starting with ``active_seat``."""
-    if not seats:
-        raise ValueError("seats must be non-empty")
-    if active_seat not in seats:
-        raise ValueError(f"active_seat {active_seat!r} is not in seats")
-    idx = seats.index(active_seat)
-    return tuple(seats[idx:]) + tuple(seats[:idx])
-
-
-def state_replay_hash(payload: Any) -> str:
-    """Return a deterministic SHA-256 hex digest for replay verification."""
-    return hashlib.sha256(stable_json_bytes(payload)).hexdigest()
 
 
 def _card_id(card: Mapping[str, Any]) -> str:

@@ -66,6 +66,7 @@ from ..suspend import (
     SUSPEND_UPKEEP_SEMANTIC_KEY,
 )
 from ..util import stable_json
+from .p2_common import PERMANENT_TYPES as _PERMANENT_TYPES, split_type_line
 
 
 P2_ZONE_CAST_FAMILY = "p2-zone-cast"
@@ -126,11 +127,6 @@ FLAMERUSH_TOKEN_CLEANUP = CreatedTokenCleanupSpec(action="exile", timing="end_of
 # Closed non-permanent spell-type exclusion set for Transpose's Wizard trigger.
 _NONCREATURE_EXCLUDED_TYPES = frozenset({"creature"})
 _ARTIFACT_OR_LAND_TYPES = frozenset({"artifact", "land"})
-_PERMANENT_TYPES = frozenset(
-    {"artifact", "battle", "creature", "enchantment", "land", "planeswalker"}
-)
-
-
 class P2ZoneCastError(ValueError):
     """Fail-closed validation error for P2 zone-cast family helpers."""
 
@@ -148,10 +144,7 @@ def _require_int(value: Any, label: str) -> int:
 
 
 def _normalize_types(type_line: str) -> frozenset[str]:
-    if type(type_line) is not str:
-        return frozenset()
-    left = type_line.split("—", 1)[0].split("-", 1)[0]
-    return frozenset(tok.strip().casefold() for tok in left.split() if tok.strip())
+    return split_type_line(type_line)[0] if type(type_line) is str else frozenset()
 
 
 # ---------------------------------------------------------------------------

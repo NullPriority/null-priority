@@ -15,7 +15,6 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-import hashlib
 import random
 from typing import Any
 
@@ -25,7 +24,6 @@ from ..morph import (
     MORPH_CAST_METHOD,
     face_down_characteristics,
 )
-from ..util import stable_json_bytes
 from .turned_face_up_pump import (
     TURNED_FACE_UP_PUMP_CAPABILITIES,
     TURNED_FACE_UP_PUMP_FIELD,
@@ -35,6 +33,7 @@ from .turned_face_up_pump import (
     turned_face_up_pump_node_capabilities,
     validate_turned_face_up_pump,
 )
+from .p2_common import state_replay_hash
 
 FAMILY_ID = "p2-b27-morph-disguise"
 
@@ -59,11 +58,6 @@ REUSED_OWNERS: dict[str, tuple[str, ...]] = {
 VALID_MANA_COLORS: tuple[str, ...] = ("W", "U", "B", "R", "G")
 BASIC_LAND_SUPERTYPE = "Basic"
 BASIC_LAND_TYPES: frozenset[str] = frozenset({"Plains", "Island", "Swamp", "Mountain", "Forest", "Wastes"})
-
-
-def state_replay_hash(payload: Any) -> str:
-    """Return a deterministic SHA-256 hex digest for replay verification."""
-    return hashlib.sha256(stable_json_bytes(payload)).hexdigest()
 
 
 def _resolve_die_roll(

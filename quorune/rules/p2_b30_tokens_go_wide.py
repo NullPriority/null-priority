@@ -20,6 +20,10 @@ from typing import Any
 
 from .p2_b24_spell_util import apnap_order, state_replay_hash
 from .p2_tokens_costmods import NON_CREATURE_SUBTYPES_DENYLIST
+from .p2_common import (
+    non_empty_str as _require_nonempty_str,
+    require_nonneg_int as _require_nonneg_int,
+)
 
 FAMILY_ID = "p2-b30-tokens-go-wide"
 
@@ -55,18 +59,6 @@ __all__ = [
     "DRUIDIC_SATCHEL_SAPROLING_TOKEN_DEFINITION",
     "resolve_druidic_satchel",
 ]
-
-
-def _require_nonempty_str(value: str, name: str) -> str:
-    if type(value) is not str or not value.strip():
-        raise ValueError(f"{name} must be a non-empty string")
-    return value
-
-
-def _require_nonneg_int(value: int, name: str) -> int:
-    if type(value) is not int or value < 0:
-        raise ValueError(f"{name} must be a non-negative integer")
-    return value
 
 
 def _make_tokens(

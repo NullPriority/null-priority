@@ -24,11 +24,14 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-import hashlib
 import random
 from typing import Any
+from .p2_common import (
+    non_empty_str,
+    require_nonneg_int as _require_non_negative_int,
+    state_replay_hash,
+)
 
-from ..util import stable_json_bytes
 
 FAMILY_ID = "p2-b44"
 
@@ -51,15 +54,7 @@ VALID_MANA_COLORS = ("W", "U", "B", "R", "G", "C")
 
 
 def _require_non_empty_str(value: object, field: str) -> str:
-    if type(value) is not str or not value:
-        raise ValueError(f"{field} must be a non-empty string")
-    return value
-
-
-def _require_non_negative_int(value: object, field: str) -> int:
-    if type(value) is not int or isinstance(value, bool) or value < 0:
-        raise ValueError(f"{field} must be a non-negative integer")
-    return value
+    return non_empty_str(value, field, strip=False)
 
 
 def _normalize_types(card: Mapping[str, Any]) -> frozenset[str]:
@@ -105,11 +100,6 @@ def turn_order_opponents(seats: Sequence[str], controller: str) -> tuple[str, ..
     idx = seats.index(controller)
     ordered = tuple(seats[idx + 1 :]) + tuple(seats[:idx])
     return tuple(seat for seat in ordered if seat != controller)
-
-
-def state_replay_hash(payload: Any) -> str:
-    """Return a deterministic SHA-256 hex digest for replay verification."""
-    return hashlib.sha256(stable_json_bytes(payload)).hexdigest()
 
 
 # ---------------------------------------------------------------------------

@@ -16,10 +16,13 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-import hashlib
 from typing import Any
+from .p2_common import (
+    non_empty_str,
+    require_nonneg_int as _require_non_negative_int,
+    state_replay_hash,
+)
 
-from ..util import stable_json_bytes
 
 FAMILY_ID = "p2-b42"
 
@@ -49,21 +52,8 @@ def seating_order_from(seats: Sequence[str], starting_seat: str) -> tuple[str, .
     return tuple(seats[idx:]) + tuple(seats[:idx])
 
 
-def state_replay_hash(payload: Any) -> str:
-    """Return a deterministic SHA-256 hex digest for replay verification."""
-    return hashlib.sha256(stable_json_bytes(payload)).hexdigest()
-
-
 def _require_non_empty_str(value: Any, field: str) -> str:
-    if type(value) is not str or not value:
-        raise ValueError(f"{field} must be a non-empty string")
-    return value
-
-
-def _require_non_negative_int(value: Any, field: str) -> int:
-    if type(value) is not int or value < 0:
-        raise ValueError(f"{field} must be a non-negative integer")
-    return value
+    return non_empty_str(value, field, strip=False)
 
 
 def _copy_counters(counters: Mapping[str, int] | None) -> dict[str, int]:

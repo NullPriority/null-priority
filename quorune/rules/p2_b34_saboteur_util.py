@@ -14,10 +14,9 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
-import hashlib
 from typing import Any
+from .p2_common import apnap_order, state_replay_hash
 
-from ..util import stable_json_bytes
 
 FAMILY_ID = "p2-b34-saboteur-util"
 
@@ -34,24 +33,9 @@ FAMILY_CARDS = (
 # ---------------------------------------------------------------------------
 
 
-def apnap_order(seats: Sequence[str], active_seat: str) -> tuple[str, ...]:
-    """Return player seats in APNAP order starting with ``active_seat``."""
-    if not seats:
-        raise ValueError("seats must be non-empty")
-    if active_seat not in seats:
-        raise ValueError(f"active_seat {active_seat!r} is not in seats")
-    idx = seats.index(active_seat)
-    return tuple(seats[idx:]) + tuple(seats[:idx])
-
-
 def opponent_turn_order(seats: Sequence[str], active_seat: str, controller: str) -> tuple[str, ...]:
     """Return opponents of ``controller`` in turn order starting after ``active_seat``."""
     return tuple(seat for seat in apnap_order(seats, active_seat) if seat != controller)
-
-
-def state_replay_hash(payload: Any) -> str:
-    """Return a deterministic SHA-256 hex digest for replay verification."""
-    return hashlib.sha256(stable_json_bytes(payload)).hexdigest()
 
 
 def _is_instant_or_sorcery(card: Mapping[str, Any]) -> bool:
