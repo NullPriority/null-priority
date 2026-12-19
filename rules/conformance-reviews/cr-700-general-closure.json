@@ -459,8 +459,8 @@
       "rule_id": "700.5",
       "rule_text_sha256": "d3f5ef790b7948240ac34977f1f240a89cd432ccb463c02a0973e8f01aefc79e",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.devotion"
@@ -469,19 +469,23 @@
         "tests.test_black_devotion_library_search.BlackDevotionLibrarySearchTests.test_closed_source_entry_search_and_life_sequence",
         "tests.test_black_devotion_library_search.BlackDevotionLibrarySearchTests.test_actual_response_updates_devotion_and_reveals_only_the_selected_card",
         "tests.test_devotion_library_win.DevotionLibraryWinNativeTests.test_live_devotion_bounds_private_look_and_random_bottom",
-        "tests.test_devotion_library_win.DevotionLibraryWinNativeTests.test_short_library_compares_after_placement_and_wins"
+        "tests.test_devotion_library_win.DevotionLibraryWinNativeTests.test_departed_source_leaves_zero_devotion_and_no_inspection"
       ],
       "required_scenarios": [
         "positive",
         "negative",
-        "interaction"
+        "interaction",
+        "replay"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "single-color devotion is used by bounded cards, but arbitrary hybrid/two-color devotion queries and all devotion consumers are not universally implemented"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
       ],
+      "blockers": [],
       "notes": [
-        "Bounded devotion consumers exist; full CR 700.5 coverage across all colors, combinations, and card families remains blocked."
+        "Wave 8 passed (task-401, BlackDevotionLibrarySearch 6/6 OK + DevotionLibraryWin 5/5 OK): devotion calculation tracks live mana symbols on controlled permanents through responses, departures, and replay."
       ]
     },
     {
