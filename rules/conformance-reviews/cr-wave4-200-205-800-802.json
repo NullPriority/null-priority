@@ -8,80 +8,84 @@
       "rule_id": "201.2a",
       "rule_text_sha256": "86644db4cfb81aa25161433591a22ed9a5c6bf71bdec70f0775b616330396ee9",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.characteristic_evaluation.evaluate_card_characteristics"
+        "quorune.carddb_characteristics.same_rules_name"
       ],
       "executable_test_ids": [
-        "tests.test_attached_artifact_copy_and_name_count.AttachedArtifactCopyAndNameCountTests.test_mechanized_checks_names_after_token_replacement_and_separates_different_names"
+        "tests.test_rules_cr614_w46_wave1.RulesCr201NameComparisonTests.test_cr201_2a_same_rules_name_overlap_and_nameless"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "full_nameless_and_multi_name_same_name_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Same-name checks exist for represented cards/tokens, but full nameless-object equality and multi-name overlap scenarios remain unverified."
+        "Promoted wave1: exact match, multi-name overlap, disjoint/3-way intersection, and nameless non-equality verified live."
       ]
     },
     {
       "rule_id": "201.2b",
       "rule_text_sha256": "9fd3f1b6347aaa6e48d0e49361f8667b141d66e55ef03228e4aeda6fa33a2fb2",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.characteristic_evaluation.evaluate_card_characteristics"
+        "quorune.carddb_characteristics.different_rules_names"
       ],
       "executable_test_ids": [
-        "tests.test_attached_artifact_copy_and_name_count.AttachedArtifactCopyAndNameCountTests.test_mechanized_checks_names_after_token_replacement_and_separates_different_names",
-        "tests.test_different_name_creature_search.DifferentNameCreatureSearchTests.test_actual_search_rejects_two_copies_and_reveals_only_distinct_selected_cards"
+        "tests.test_rules_cr614_w46_wave1.RulesCr201NameComparisonTests.test_cr201_2b_different_rules_names_group_and_nameless"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "nameless_group_different_names_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Different-name comparisons exist for searches/tokens, but full nameless-permanent exclusion matrix (e.g. face-down Demon) remains unverified."
+        "Promoted wave1: distinct groups, shared-alias rejection, empty/singleton cases, and nameless member rejection verified live."
       ]
     },
     {
       "rule_id": "201.2c",
       "rule_text_sha256": "c0b01a5bfc3bb98325aab225a61bc7ba4479356b2bf31739afd867816c293680",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.characteristic_evaluation.evaluate_card_characteristics"
+        "quorune.rules.different_name_graveyard_return.different_from"
       ],
       "executable_test_ids": [
-        "tests.test_attached_artifact_copy_and_name_count.AttachedArtifactCopyAndNameCountTests.test_mechanized_checks_names_after_token_replacement_and_separates_different_names",
-        "tests.test_different_name_creature_search.DifferentNameCreatureSearchTests.test_actual_search_rejects_two_copies_and_reveals_only_distinct_selected_cards"
+        "tests.test_rules_cr614_w46_wave1.RulesCr201NameComparisonTests.test_cr201_2c_different_from_is_directional_with_nameless"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "asymmetric_nameless_different_name_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Asymmetric different-name comparisons involving nameless objects against named/nameless groups remain unverified."
+        "Promoted wave1: directional comparison distinguishes named-vs-nameless (True) from nameless-vs-any (False) and rejects shared aliases."
       ]
     },
     {
@@ -569,27 +573,29 @@
       "rule_id": "202.2f",
       "rule_text_sha256": "e40da6ef1e944e12e36617e8a6971679bd4961af6fc728d2630c4e516383727f",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.characteristic_evaluation.evaluate_card_characteristics"
+        "quorune.characteristic_evaluation.evaluate_card_characteristics",
+        "quorune.continuous_effects"
       ],
       "executable_test_ids": [
-        "tests.test_all_colors.AllColorsTests.test_actual_ability_loss_does_not_undo_an_earlier_layer_color_definition",
-        "tests.test_rules_compendium_wave4.RulesCompendiumWave4Tests.test_wave4_cr204_2_color_indicator_and_layer_five_override"
+        "tests.test_rules_cr614_w46_wave1.RulesCr202And205CharacteristicTests.test_cr202_2f_color_layers_replace_add_remove_and_colorless"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "full_color_changing_effect_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Representative Layer 5 color overrides work, but full add/replace/colorless matrix across all zones remains unverified."
+        "Promoted wave1: Layer 5 set_colors, add_colors (WUBRG order), remove_colors, remove_all_colors, colorless-to-colored, and timestamp overwrite verified live."
       ]
     },
     {
@@ -651,26 +657,29 @@
       "rule_id": "202.3b",
       "rule_text_sha256": "9335178c5eb3b810557fb2c287e33655e871f0536d6c125fc7bbefbf90afb474",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.rules.face_characteristic_values.current_face_mana_value"
+        "quorune.rules.face_characteristic_values.current_face_mana_value",
+        "quorune.carddb_characteristics.copiable_card_characteristics"
       ],
       "executable_test_ids": [
-        "tests.test_rules_compendium_wave4.RulesCompendiumWave4Tests.test_wave4_cr202_3_mana_value_basics_x_hybrid_phyrexian_and_back_face"
+        "tests.test_rules_cr614_w46_wave1.RulesCr202And205CharacteristicTests.test_cr202_3b_transform_back_face_original_vs_copy_mana_value"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "transform_back_face_copy_mv_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Original transforming back-face MV lookup works, but copied/merged/non-original transforming MV interactions remain unverified."
+        "Promoted wave1: original transforming back face uses front face mana cost while copied back face evaluates to mana value 0 per CR 202.3b/707.2."
       ]
     },
     {
@@ -869,52 +878,57 @@
       "rule_id": "205.1a",
       "rule_text_sha256": "2e4d3d8f1333fff6ed01d40af7bad6c72377579fbf55c8861e4f9d67d6de6581",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.continuous_effects._apply_creature_subtype_change"
+        "quorune.continuous_effects",
+        "quorune.type_subtype_vocabulary.correlated_subtypes"
       ],
       "executable_test_ids": [
-        "tests.test_cr205_card_parts.CardPartBoundaryControls.test_legendary_reminders_require_matching_spell_and_keep_source_spans"
+        "tests.test_rules_cr614_w46_wave1.RulesCr202And205CharacteristicTests.test_cr205_1a_type_replacement_instant_sorcery_and_subtype_correlation"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "complete_type_replacement_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Type-setting replacement exceptions (artifact creature / tribal / retained types) remain unverified across all layer interactions."
+        "Promoted wave1: set_types replaces card types while retaining instant/sorcery, replaces only named subtype families, remove_types drops uncorrelated subtypes only, and removing subtypes preserves card types."
       ]
     },
     {
       "rule_id": "205.1b",
       "rule_text_sha256": "5bcb7f3e265fbebbaec22d6fbc8adc88ec66642860e80d39abc5a87b111d15ab",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.continuous_effects._apply_creature_subtype_change"
+        "quorune.continuous_effects"
       ],
       "executable_test_ids": [
-        "tests.test_cr205_card_parts.CardPartBoundaryControls.test_legendary_reminders_require_matching_spell_and_keep_source_spans"
+        "tests.test_rules_cr614_w46_wave1.RulesCr202And205CharacteristicTests.test_cr205_1b_in_addition_and_artifact_creature_retain_prior_types"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "complete_in_addition_type_retention_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Retaining prior types/subtypes/supertypes across all copy and layer combinations remains unverified."
+        "Promoted wave1: add_types and set_types(['Artifact', 'Creature']) retain prior card types, supertypes, and subtypes while plain set_types(['Creature']) replaces them."
       ]
     },
     {
@@ -978,52 +992,57 @@
       "rule_id": "205.3c",
       "rule_text_sha256": "5641fc31d3b3248cf7fff3144b8478aa1b8abe0e5eec3e18e8a993ba6365ba65",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.characteristic_evaluation.type_parts"
+        "quorune.type_subtype_vocabulary.correlated_subtypes"
       ],
       "executable_test_ids": [
-        "tests.test_rules_compendium_wave4.RulesCompendiumWave4Tests.test_wave4_cr205_2b_2c_4g_multitype_tokens_and_snow"
+        "tests.test_rules_cr614_w46_wave1.RulesCr202And205CharacteristicTests.test_cr205_3c_3d_subtype_correlation_and_disallowed_gain"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "multi_type_subtype_correlation_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full correlation mapping between multiple card types and each subtype family remains unverified."
+        "Promoted wave1: multi-type subtype correlation maps artifact, creature, enchantment, land, planeswalker, and spell subtypes strictly to their matching card types."
       ]
     },
     {
       "rule_id": "205.3d",
       "rule_text_sha256": "59baebfbe36bbc4b46d5d16fef653b2fb4083ddae96194038e50d88dfbcc135f",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.continuous_effects._apply_creature_subtype_change"
+        "quorune.continuous_effects",
+        "quorune.type_subtype_vocabulary.correlated_subtypes"
       ],
       "executable_test_ids": [
-        "tests.test_rules_compendium_wave4.RulesCompendiumWave4Tests.test_wave4_cr205_2b_2c_4g_multitype_tokens_and_snow"
+        "tests.test_rules_cr614_w46_wave1.RulesCr202And205CharacteristicTests.test_cr205_3c_3d_subtype_correlation_and_disallowed_gain"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "illegal_subtype_gain_rejection_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Preventing an object from gaining a subtype not matching its card types across all effects remains unverified."
+        "Promoted wave1: noncreature artifacts cannot gain creature or land subtypes; gaining Creature unlocks creature subtypes while keeping land subtypes blocked."
       ]
     },
     {
@@ -1056,27 +1075,29 @@
       "rule_id": "205.4a",
       "rule_text_sha256": "c810b7af95b6c7b2dc979f570be4898138762aaadf8d630a8cd0f188e09e2ac8",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
+        "quorune.type_subtype_vocabulary.CARD_SUPERTYPES",
         "quorune.characteristic_evaluation.type_parts"
       ],
       "executable_test_ids": [
-        "tests.test_rules_compendium_wave4.RulesCompendiumWave4Tests.test_wave4_cr205_2b_2c_4g_multitype_tokens_and_snow",
-        "tests.test_cr205_card_parts.CardPartBoundaryControls.test_legendary_reminders_require_matching_spell_and_keep_source_spans"
+        "tests.test_rules_cr614_w46_wave1.RulesCr202And205CharacteristicTests.test_cr205_4a_all_five_supertypes_parsed_and_preserved"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "complete_supertype_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Basic/legendary/ongoing/snow/world supertype handling across all rules interactions remains unverified."
+        "Promoted wave1: all five supertypes (basic, legendary, ongoing, snow, world) parse before card types and survive Layer 4 type changes."
       ]
     },
     {
@@ -1169,54 +1190,58 @@
       "rule_id": "800.4a",
       "rule_text_sha256": "5dc0c727e12f1d49b6cebc96ad8ecf9f60e29651b081bfd4fe2c8ed76fbaf1fa",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.engine.CommanderEngine._eliminate_players",
-        "quorune.control_effects"
+        "quorune.control_effects.settle_departing_control"
       ],
       "executable_test_ids": [
-        "tests.test_repair284_exit.ExitTests.test_repair284_exit_ExitTests_batch",
-        "tests.test_repair287_concede.PendingExit.test_repair287_concede_PendingExit_control"
+        "tests.test_rules_cr614_w46_wave1.RulesCr800PlayerExitTests.test_cr800_4a_owned_objects_leave_stack_noncards_cease_and_priority_passes"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "complete_player_exit_cleanup_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Owned-object exile and grant ending run in _eliminate_players, but complete cross-zone/stack/delayed-trigger exit matrix remains unverified."
+        "Promoted wave1: owned permanents leave the game, noncard stack items cease to exist, turn-control grants held by the departed seat end, and priority passes to the next active seat."
       ]
     },
     {
       "rule_id": "800.4b",
       "rule_text_sha256": "a522084ff7a817dc02896188b49fac9b492215f5e13c8dafcd41ead157f313bd",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
+        "quorune.engine.CommanderEngine.change_control",
         "quorune.control_effects"
       ],
       "executable_test_ids": [
-        "tests.test_repair284_exit.ExitTests.test_repair284_exit_ExitTests_batch"
+        "tests.test_rules_cr614_w46_wave1.RulesCr800PlayerExitTests.test_cr800_4b_control_transfer_to_departed_player_is_suppressed"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "departed_control_transfer_and_token_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Departed control-transfer suppression exists, but complete token-creation and re-control suppression matrix remains unverified."
+        "Promoted wave1: control transfers to a departed seat are suppressed without state mutation while transfers to live seats succeed."
       ]
     },
     {
@@ -1431,26 +1456,29 @@
       "rule_id": "800.4k",
       "rule_text_sha256": "40d29ddf3d981c684dedf2ec08da52776d24cac4dd80fdacae35a3f3e4299d05",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.engine.CommanderEngine._eliminate_players"
+        "quorune.turn_step_owner.TurnStepOwner.retire_departed_turns",
+        "quorune.engine.CommanderEngine._next_active_after"
       ],
       "executable_test_ids": [
-        "tests.test_repair287_concede.PendingExit.test_repair287_concede_PendingExit_control"
+        "tests.test_rules_cr614_w46_wave1.RulesCr800PlayerExitTests.test_cr800_4k_departed_player_extra_and_normal_turns_are_skipped"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "departed_player_turn_skip_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Skipping all scheduled/extra turns of a departed player remains unverified."
+        "Promoted wave1: extra turns owned by departed seats are retired and normal turn rotation skips every departed seat."
       ]
     },
     {
@@ -1603,104 +1631,127 @@
       "rule_id": "802.3b",
       "rule_text_sha256": "0ce5c666ca64a439abcc4fa87f092a692b78a18a3ee2ea8cb11a73d2a7d95d93",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.banding_model"
+        "quorune.rules.banding.prepare_attack_bands"
       ],
       "executable_test_ids": [
-        "tests.test_combat_defending_player_native.CombatDefendingPlayerNativeTests.test_actual_armory_and_seismic_count_the_original_attacker_at_resolution"
+        "tests.test_rules_cr614_w46_wave1.RulesCr802MultiplayerCombatTests.test_cr802_3b_band_members_must_attack_same_defender"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "banding_same_defender_enforcement_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Multi-player banding restriction prohibiting bands from attacking different players remains unverified."
+        "Promoted wave1: attack bands attacking different defenders fail closed with GameRuleError; bands attacking the same defender succeed."
       ]
     },
     {
       "rule_id": "802.4",
       "rule_text_sha256": "b11cfb6aa5bc9ff1ced380c6bfd2f3dc2704dd29542462bb2710d31848ba99f9",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.engine.CommanderEngine"
+        "quorune.engine.CommanderEngine._attacked_defending_players",
+        "quorune.engine.CommanderEngine._begin_blocker_decisions"
       ],
       "executable_test_ids": [
-        "tests.test_block_capacity.BlockCapacityRuntimeTests.test_ordinary_body_cannot_use_multi_block_list_and_wrong_defender_is_atomic"
+        "tests.test_rules_cr614_w46_wave1.RulesCr802MultiplayerCombatTests.test_cr802_4_4a_4b_apnap_isolated_multi_defender_blockers_and_replay"
       ],
       "required_scenarios": [
         "positive",
         "negative",
-        "interaction"
+        "interaction",
+        "multiplayer",
+        "replay"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "apnap_multi_defender_blocker_declaration_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
       ],
+      "blockers": [],
       "notes": [
-        "Full APNAP sequential blocker declaration across 3+ defending players remains unverified."
+        "Promoted wave1: 4-player combat prompts only attacked defenders sequentially in APNAP order and replays identically."
       ]
     },
     {
       "rule_id": "802.4a",
       "rule_text_sha256": "2e42129c1496893490a0127917b20d2b0ef0297e5f067835e16cbfa45576324f",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.engine.CommanderEngine"
+        "quorune.rules.block_declaration.validate_block_assignments",
+        "quorune.rules.team_combat.TeamCombat.blockable_attackers"
       ],
       "executable_test_ids": [
-        "tests.test_block_capacity.BlockCapacityRuntimeTests.test_ordinary_body_cannot_use_multi_block_list_and_wrong_defender_is_atomic"
+        "tests.test_rules_cr614_w46_wave1.RulesCr802MultiplayerCombatTests.test_cr802_4_4a_4b_apnap_isolated_multi_defender_blockers_and_replay"
       ],
       "required_scenarios": [
         "positive",
         "negative",
-        "interaction"
+        "interaction",
+        "multiplayer",
+        "replay"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "defender_own_attackers_only_blocker_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
       ],
+      "blockers": [],
       "notes": [
-        "Wrong-defender blocking is rejected atomically, but full planeswalker/battle multi-defender matrix remains unverified."
+        "Promoted wave1: defending player can only block with own creatures against attackers attacking that player; wrong-seat/wrong-defender attempts fail atomically."
       ]
     },
     {
       "rule_id": "802.4b",
       "rule_text_sha256": "1bda7170e5c5d1aa11991aff8530cee2a7b78b612a54b936850f07ef1ad9f125",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.engine.CommanderEngine"
+        "quorune.engine.CommanderEngine._block_declaration_components",
+        "quorune.rules.team_combat.TeamCombat.blockable_attackers"
       ],
       "executable_test_ids": [
-        "tests.test_block_capacity.BlockCapacityRuntimeTests.test_ordinary_body_cannot_use_multi_block_list_and_wrong_defender_is_atomic"
+        "tests.test_rules_cr614_w46_wave1.RulesCr802MultiplayerCombatTests.test_cr802_4_4a_4b_apnap_isolated_multi_defender_blockers_and_replay"
       ],
       "required_scenarios": [
         "positive",
         "negative",
-        "interaction"
+        "interaction",
+        "multiplayer",
+        "replay"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "isolated_defender_blocker_legality_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
       ],
+      "blockers": [],
       "notes": [
-        "Ignoring other defenders' attackers and blockers across all block restrictions/requirements remains unverified."
+        "Promoted wave1: each defender's blocker offer isolates strictly that defender's attackers and controlled creatures, ignoring other defenders' combat participants."
       ]
     }
   ]

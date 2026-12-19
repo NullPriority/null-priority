@@ -521,52 +521,58 @@
       "rule_id": "208.3",
       "rule_text_sha256": "ef7d77862610add2b2567c9e82bdaab1e42cea9cd087057edd1d7dd652b82a15",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.characteristic_evaluation.evaluate_card_characteristics"
+        "quorune.characteristic_evaluation.evaluate_card_characteristics",
+        "quorune.rules.cross_zone_characteristics.project_live_stats"
       ],
       "executable_test_ids": [
-        "tests.test_characteristic_life_exchange.CharacteristicLifeExchangeTests.test_equal_life_and_modified_power_still_set_the_base_under_a_life_lock"
+        "tests.test_rules_cr614_w46_wave1.RulesCr208And209Tests.test_cr208_3_noncreature_permanent_suppresses_pt_while_off_board_keeps_printed"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "noncreature_pt_suppression_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Noncreature permanent no-P/T suppression (e.g. uncrewed Vehicles) across all reads remains unverified."
+        "Promoted wave1: noncreature Vehicles have no power/toughness on the battlefield, retain printed P/T off the battlefield, and noncreatures without printed P/T have None in both zones."
       ]
     },
     {
       "rule_id": "208.3a",
       "rule_text_sha256": "ea9d6f23b09d3fe2773382f034f1ed463ab61e3ea161c4c3cf39473720a873e2",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
+        "quorune.characteristic_evaluation.evaluate_card_characteristics",
         "quorune.continuous_effects"
       ],
       "executable_test_ids": [
-        "tests.test_characteristic_life_exchange.CharacteristicLifeExchangeTests.test_equal_life_and_modified_power_still_set_the_base_under_a_life_lock"
+        "tests.test_rules_cr614_w46_wave1.RulesCr208And209Tests.test_cr208_3a_dormant_pt_effects_activate_when_noncreature_becomes_creature"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "noncreature_dormant_pt_effect_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Dormant P/T-setting/modifying effects on noncreature permanents activating upon animation remain unverified."
+        "Promoted wave1: Layer 7b/7c P/T effects on a noncreature remain dormant while noncreature and apply immediately once Layer 4 animates it into a Creature."
       ]
     },
     {
@@ -594,91 +600,100 @@
       "rule_id": "208.4a",
       "rule_text_sha256": "db83e00cd8113ad7595a8833e0fe2b5d12bfbb4e7d1b64fedb5fc14f76093684",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
+        "quorune.characteristic_evaluation.evaluate_card_characteristics",
         "quorune.continuous_effects"
       ],
       "executable_test_ids": [
-        "tests.test_characteristic_life_exchange.CharacteristicLifeExchangeTests.test_equal_life_and_modified_power_still_set_the_base_under_a_life_lock"
+        "tests.test_rules_cr614_w46_wave1.RulesCr208And209Tests.test_cr208_4a_4b_base_pt_setting_vs_modifiers"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "base_pt_setting_layer_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full Layer 7b base-P/T setting interaction with subsequent modifiers remains unverified."
+        "Promoted wave1: Layer 7b sets base power/toughness and Layer 7c modifiers apply on top, including later 7b timestamps overwriting the base value."
       ]
     },
     {
       "rule_id": "208.4b",
       "rule_text_sha256": "3ca62adf629784e644d38cec8dd0ab3347de703a2da2b7e44e1bab679216319d",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.characteristic_evaluation.evaluate_card_characteristics"
       ],
       "executable_test_ids": [
-        "tests.test_characteristic_life_exchange.CharacteristicLifeExchangeTests.test_equal_life_and_modified_power_still_set_the_base_under_a_life_lock"
+        "tests.test_rules_cr614_w46_wave1.RulesCr208And209Tests.test_cr208_4a_4b_base_pt_setting_vs_modifiers"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "base_pt_query_ignoring_modifiers_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Base-P/T read ignoring Layer 7c modifiers and counters across all predicates remains unverified."
+        "Promoted wave1: include_base_power exposes base_power/base_toughness after Layer 7a/7b while ignoring Layer 7c modifiers."
       ]
     },
     {
       "rule_id": "208.5",
       "rule_text_sha256": "b04ac87d8864c4e1fc044d7d25a7dfb562e42a0cccd979e51e09b78f47793ac7",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.characteristic_evaluation.evaluate_card_characteristics"
+        "quorune.rules.cross_zone_characteristics.project_live_stats"
       ],
       "executable_test_ids": [
-        "tests.test_characteristic_life_exchange.CharacteristicLifeExchangeTests.test_equal_life_and_modified_power_still_set_the_base_under_a_life_lock"
+        "tests.test_rules_cr614_w46_wave1.RulesCr208And209Tests.test_cr208_5_creature_with_missing_pt_evaluates_to_zero"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "missing_pt_zero_fallback_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full fallback verifying a creature with no power/toughness value evaluates as 0 remains unverified."
+        "Promoted wave1: creatures with missing power and/or toughness evaluate missing values as '0' (and base 0) on and off the battlefield."
       ]
     },
     {
       "rule_id": "209.1",
       "rule_text_sha256": "d8d32c213ba1b5ad618fb7bd7eed145ed56ad0f407a009ce042455605e1f1a52",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
+        "quorune.characteristic_evaluation.LiveCharacteristics",
         "quorune.entry_counter_model.intrinsic_entry_counters"
       ],
       "executable_test_ids": [
+        "tests.test_rules_cr614_w46_wave1.RulesCr208And209Tests.test_cr209_1_planeswalker_printed_loyalty_off_board_and_live_counters_on_board",
         "tests.test_intrinsic_entry_counters.IntrinsicEntryCounterTests.test_ordinary_planeswalker_and_battle_entry_use_counter_owner"
       ],
       "required_scenarios": [
@@ -686,12 +701,14 @@
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "printed_loyalty_all_zone_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Planeswalker printed loyalty off-battlefield reads and entry-counter matrix remain unverified (see also CR 306.5b)."
+        "Promoted wave1: printed loyalty is retained off-battlefield for planeswalkers, cleared for non-planeswalkers, equals live loyalty counters on-battlefield, and drives entry loyalty counters."
       ]
     },
     {
