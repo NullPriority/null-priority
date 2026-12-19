@@ -10,6 +10,7 @@ from .characteristic_read_frames import characteristic_read_method
 from .composition_characteristics import copied_static_component_instances
 from .game_hand_size_model import ResolvedNoMaximumHandSize
 from .rules.linked_entry_opponent import current_linked_entry_opponent
+from .static_player_restriction_model import StaticPlayerRestrictionSpec
 from quorune.native_rules import translated_wire as _generated_decode
 
 
@@ -153,6 +154,79 @@ _HAND_SIZE_SPECS = {
     HAND_SIZE_ADJUSTMENT_HANDLER_ID: FixedHandSizeAdjustmentSpec,
 }
 
+_GAME_RULE_EFFECT_SPEC_TYPES = {
+    "hand_size_no_max": NoMaximumHandSizeSpec,
+    "hand_size_setting": FixedHandSizeSettingSpec,
+    "hand_size_adjustment": FixedHandSizeAdjustmentSpec,
+    "player_restriction": StaticPlayerRestrictionSpec,
+}
+
+
+def _hand_size_rule_kind(spec: Any) -> str:
+    if isinstance(spec, NoMaximumHandSizeSpec):
+        return "hand_size_no_max"
+    if isinstance(spec, FixedHandSizeSettingSpec):
+        return "hand_size_setting"
+    if isinstance(spec, FixedHandSizeAdjustmentSpec):
+        return "hand_size_adjustment"
+    raise MaximumHandSizeError("Unsupported hand-size rule spec")
+
+
+@dataclass(frozen=True, slots=True)
+class GameRuleEffectEntry:
+    """One timestamped CR 613.11 game-rule-modifying continuous effect entry."""
+
+    kind: str
+    timestamp: int
+    spec: Any
+    order_key: int = 0
+    source_id: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.kind == "cost_modification":
+            raise MaximumHandSizeError(
+                "CR 613.11 routes cost modifications through CR 601.2f, not timestamp order"
+            )
+        expected_type = _GAME_RULE_EFFECT_SPEC_TYPES.get(self.kind)
+        if expected_type is None:
+            raise MaximumHandSizeError(f"Unsupported CR 613.11 game-rule effect kind: {self.kind!r}")
+        if type(self.timestamp) is not int or self.timestamp < 0:
+            raise MaximumHandSizeError("CR 613.11 timestamps must be nonnegative integers")
+        if type(self.order_key) is not int or self.order_key < 0:
+            raise MaximumHandSizeError("CR 613.11 order keys must be nonnegative integers")
+        if not isinstance(self.spec, expected_type):
+            raise MaximumHandSizeError(
+                f"CR 613.11 entry kind {self.kind!r} requires {expected_type.__name__}"
+            )
+        if self.source_id is not None and (type(self.source_id) is not str or not self.source_id):
+            raise MaximumHandSizeError("CR 613.11 source_id must be a non-empty string when provided")
+
+
+def order_game_rule_effects(entries) -> tuple[GameRuleEffectEntry, ...]:
+    """Order CR 613.11 game-rule effects in strict timestamp (then order_key) order."""
+    validated = []
+    for entry in entries:
+        if not isinstance(entry, GameRuleEffectEntry):
+            raise MaximumHandSizeError("CR 613.11 queue accepts only GameRuleEffectEntry values")
+        validated.append(entry)
+    return tuple(sorted(validated, key=lambda entry: (entry.timestamp, entry.order_key)))
+
+
+def apply_hand_size_queue(base: int, entries) -> int | None:
+    """Apply hand-size entries from a timestamped CR 613.11 queue to a base maximum."""
+    if type(base) is not int or base < 0:
+        raise MaximumHandSizeError("Maximum hand size must be a nonnegative integer")
+    value: int | None = base
+    for entry in order_game_rule_effects(entries):
+        spec = entry.spec
+        if entry.kind == "hand_size_no_max":
+            value = None
+        elif entry.kind == "hand_size_setting":
+            value = spec.amount
+        elif entry.kind == "hand_size_adjustment" and value is not None:
+            value += spec.amount
+    return None if value is None else max(0, value)
+
 
 def _hand_size_rule_applies(host, spec, source, seat: str) -> bool:
     source_controller = source.controller
@@ -228,14 +302,16 @@ def effective_maximum_hand_size(host: MaximumHandSizeHost, seat: str) -> int | N
     if adjustment is not None:
         value += adjustment(host, seat)
 
-    for _, spec in sorted(rules, key=lambda row: row[0]):
-        if isinstance(spec, NoMaximumHandSizeSpec):
-            value = None
-        elif isinstance(spec, FixedHandSizeSettingSpec):
-            value = spec.amount
-        elif value is not None:
-            value += spec.amount
-    return None if value is None else max(0, value)
+    queue = tuple(
+        GameRuleEffectEntry(
+            kind=_hand_size_rule_kind(spec),
+            timestamp=timestamp,
+            spec=spec,
+            order_key=index,
+        )
+        for index, (timestamp, spec) in enumerate(rules)
+    )
+    return apply_hand_size_queue(value, queue)
 
 
 def linked_maximum_runtime_dependencies(program) -> tuple[str, ...]:
@@ -269,10 +345,13 @@ __all__ = [
     "NO_MAXIMUM_HAND_SIZE_HANDLER_ID",
     "NO_MAXIMUM_HAND_SIZE_TEMPLATE_ID",
     "GLOBAL_NO_MAXIMUM_HAND_SIZE_TEMPLATE_ID",
+    "GameRuleEffectEntry",
     "MaximumHandSizeError",
     "MaximumHandSizeHost",
     "NoMaximumHandSizeSpec",
+    "apply_hand_size_queue",
     "controller_has_no_maximum_hand_size",
     "effective_maximum_hand_size",
     "no_maximum_hand_size_handler_descriptor",
+    "order_game_rule_effects",
 ]

@@ -675,6 +675,16 @@ def _finalize_stack_resolution_effect(host, item, scoped_item, raw_effect, effec
         return None
     from ..turn_skip_model import TURN_SKIP_OPERATION
 
+    # CR 701.44c: a source instructed to explore still explores using LKI if it
+    # has left the battlefield or re-entered as a new object.
+    if (effect.get("op") == "explore"
+            and raw_effect.get("card") == "$source.zone_object"
+            and raw_effect.get("player") == "$source.controller"
+            and effect.get("card") is None):
+        source_ref = host._stack_source_ref(scoped_item)
+        if source_ref:
+            effect = {**effect, "card": source_ref}
+
     if (any(key in effect and effect.get(key) is None for key in ('target', 'stack', 'card', 'object'))
         or (scoped_item is not item or raw_effect.get("op") in (TURN_SKIP_OPERATION, "extra_turn"))
         and cast_text_instruction_has_no_target(raw_effect, effect)):
