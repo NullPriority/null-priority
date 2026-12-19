@@ -1230,6 +1230,20 @@ def _compiled_activated_effect(
         return harness
     if rotation := directional_control_template(text, source_name=card_name):
         return rotation
+    if re.fullmatch(
+        r"Exile the top card of each opponent['’]s library\. "
+        r"Until end of turn, you may play one of those cards without paying its mana cost\.?",
+        " ".join(text.split()),
+        re.I,
+    ):
+        from ..opponent_library_exile_model import FREE_ONE_TURN_PLAY_MECHANIC, free_one_turn_play_effect
+
+        return (
+            "each-opponent-top-exile-free-one-turn-play-v1",
+            (free_one_turn_play_effect(),),
+            None,
+            (FREE_ONE_TURN_PLAY_MECHANIC,),
+        )
     return _activated_search_and_sequence_effect(
         text, card_name=card_name, effect_template=effect_template,
         source_is_creature=source_is_creature,

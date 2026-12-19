@@ -822,8 +822,11 @@ def _create_spell_item(
     lifecycle_spec, rebound = _cast_lifecycle_stack_specs(
         host, proposal, card, selected_option
     )
-    if not preparing:card.annotations.pop("temporary_play_permission", None)
+    if not preparing:
+        card.annotations.pop("temporary_play_permission", None)
     if existing_item is None:
+        from ...opponent_library_exile import consume_free_one_batch
+        consume_free_one_batch(host.state, proposal.seat, card)
         if card.zone == "graveyard":
             from ...turn_history import record_graveyard_departure
 

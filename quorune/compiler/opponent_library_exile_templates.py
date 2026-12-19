@@ -99,11 +99,20 @@ def draw_then_opponent_top_exile_template(text: str):
 def draw_then_opponent_exile_activation_gate(
     *, effects, active_zone, cost_schema, target_schema, mechanics, capability_registry, capability_profile,
 ):
+    from ..opponent_library_exile_model import FREE_ONE_TURN_PLAY_CAPABILITY, FREE_ONE_TURN_PLAY_MECHANIC
     from ..rules.opponent_library_exile_triggers import (
         DRAW_THEN_OPPONENT_EXILE_CAPABILITY, DRAW_THEN_OPPONENT_EXILE_MECHANIC, library_exile_trigger_node_capabilities,
     )
     from .dependency_gate import DependencyGate, explicit_capabilities_gate
 
+    if FREE_ONE_TURN_PLAY_MECHANIC in mechanics:
+        required = library_exile_trigger_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics, cost_schema=cost_schema,
+        )
+        if not required or active_zone != "battlefield":
+            return DependencyGate(blockers=(f"capability:{FREE_ONE_TURN_PLAY_CAPABILITY}",))
+        return explicit_capabilities_gate(required, capability_registry=capability_registry,
+                                          capability_profile=capability_profile)
     if DRAW_THEN_OPPONENT_EXILE_MECHANIC not in mechanics:
         return None
     required = library_exile_trigger_node_capabilities(

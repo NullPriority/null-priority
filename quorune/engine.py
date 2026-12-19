@@ -2545,7 +2545,10 @@ class CommanderEngine(
             return {
                 **permission, "allow_land": bool(permission.get("allow_land", True) or opponent_library_permission["allow_land"]),
                 "allow_spell": bool(permission.get("allow_spell", True) or opponent_library_permission["allow_spell"]),
-                "without_mana_cost": bool(permission.get("without_mana_cost") and permission.get("allow_spell", True)),
+                "without_mana_cost": bool(
+                    (permission.get("without_mana_cost") and permission.get("allow_spell", True))
+                    or (opponent_library_permission.get("without_mana_cost") and opponent_library_permission.get("allow_spell", True))
+                ),
             }
         return permission
 
@@ -2677,6 +2680,8 @@ class CommanderEngine(
             validate_explicit_land_entry_payment(self, seat, entry_life_amount)
         life_before = player.life
         origin = card.zone
+        from .opponent_library_exile import consume_free_one_batch
+        consume_free_one_batch(self.state, seat, card)
         card.annotations.pop("temporary_play_permission", None)
         self.move_card(
             card.object_id,
