@@ -42,6 +42,8 @@ def _extended_registry(base: CapabilityRegistry, *, demote: str | None = None) -
     tpl_blink = next(c for c in raw["capabilities"] if c["id"] == "zone.linked_exile_return.transformed_source")
     tpl_target = next(c for c in raw["capabilities"] if c["id"] == "activation.loyalty.announced_x")
     tpl_ret = next(c for c in raw["capabilities"] if c["id"] == "zone.return.equipped_death_owner_next_end_step")
+    drop = {LILIANA_FRONT_CAPABILITY, LILIANA_MINUS_X_CAPABILITY, LILIANA_EMBLEM_CAPABILITY}
+    raw["capabilities"] = [c for c in raw["capabilities"] if c["id"] not in drop]
     raw["capabilities"].extend([
         {
             **tpl_blink,
@@ -145,8 +147,17 @@ class FamP1LilianaHereticalHealerTests(InheritedNativeFixture, unittest.TestCase
 
     def test_fam_p1_liliana_fails_closed_under_default_registry(self):
         rec = self.db.lookup(LILIANA_NAME, fuzzy=False)
-        ir = compile_oracle_card(
+        registered_ir = compile_oracle_card(
             rec, capability_registry=self.default_registry, capability_profile="commander_duel",
+        )
+        self.assertEqual("exact", registered_ir.status, registered_ir.material_residuals)
+        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        drop = {LILIANA_FRONT_CAPABILITY, LILIANA_MINUS_X_CAPABILITY, LILIANA_EMBLEM_CAPABILITY}
+        raw["capabilities"] = [c for c in raw["capabilities"] if c["id"] not in drop]
+        stripped = CapabilityRegistry(raw)
+        stripped.mark_evidence_verified(self.default_registry.evidence_fingerprint)
+        ir = compile_oracle_card(
+            rec, capability_registry=stripped, capability_profile="commander_duel",
         )
         self.assertNotEqual("exact", ir.status)
         self.assertEqual(3, len(ir.material_residuals), ir.material_residuals)

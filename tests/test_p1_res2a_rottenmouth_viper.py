@@ -35,6 +35,8 @@ def _viper_extended_registry(base: CapabilityRegistry) -> CapabilityRegistry:
     raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
     t1 = next(row for row in raw["capabilities"] if row["id"] == "casting.additional_cost.optional_creature_sacrifice_credit")
     t2 = next(row for row in raw["capabilities"] if row["id"] == "counter.producer.fixed_effect")
+    drop = {NONLAND_SACRIFICE_CREDIT_CAPABILITY, BLIGHT_PUNISHER_CAPABILITY}
+    raw["capabilities"] = [row for row in raw["capabilities"] if row["id"] not in drop]
     raw["capabilities"].append({**t1, "id": NONLAND_SACRIFICE_CREDIT_CAPABILITY, "status": "trusted", "blockers": []})
     raw["capabilities"].append({**t2, "id": BLIGHT_PUNISHER_CAPABILITY, "status": "trusted", "blockers": []})
     extended = CapabilityRegistry(raw)
@@ -52,8 +54,17 @@ class RottenmouthViperCompilerTests(unittest.TestCase):
         cls.record = cls.db.lookup("Rottenmouth Viper", fuzzy=False)
 
     def test_rottenmouth_default_registry_fails_closed(self) -> None:
-        ir = compile_oracle_card(
+        registered_ir = compile_oracle_card(
             self.record, capability_registry=self.registry, capability_profile="commander_review",
+        )
+        self.assertEqual("exact", registered_ir.status, registered_ir.material_residuals)
+        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        drop = {NONLAND_SACRIFICE_CREDIT_CAPABILITY, BLIGHT_PUNISHER_CAPABILITY}
+        raw["capabilities"] = [row for row in raw["capabilities"] if row["id"] not in drop]
+        stripped = CapabilityRegistry(raw)
+        stripped.mark_evidence_verified(self.registry.evidence_fingerprint)
+        ir = compile_oracle_card(
+            self.record, capability_registry=stripped, capability_profile="commander_review",
         )
         self.assertEqual("partial", ir.status)
         self.assertEqual(2, len(ir.faces[0].nodes))

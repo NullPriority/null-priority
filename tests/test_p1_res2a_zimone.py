@@ -37,6 +37,8 @@ def _zimone_extended_registry(base: CapabilityRegistry) -> CapabilityRegistry:
     raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
     t1 = next(row for row in raw["capabilities"] if row["id"] == "casting.cost.modifier.minimum_spell_power")
     t2 = next(row for row in raw["capabilities"] if row["id"] == "trigger.event.qualified_spell_ordinal")
+    drop = {FIRST_X_COST_STATIC_CAPABILITY, FIRST_X_COST_TRIGGER_CAPABILITY}
+    raw["capabilities"] = [row for row in raw["capabilities"] if row["id"] not in drop]
     raw["capabilities"].append({**t1, "id": FIRST_X_COST_STATIC_CAPABILITY, "status": "trusted", "blockers": []})
     raw["capabilities"].append({**t2, "id": FIRST_X_COST_TRIGGER_CAPABILITY, "status": "trusted", "blockers": []})
     extended = CapabilityRegistry(raw)
@@ -54,8 +56,17 @@ class ZimoneInfiniteAnalystCompilerTests(unittest.TestCase):
         cls.record = cls.db.lookup("Zimone, Infinite Analyst", fuzzy=False)
 
     def test_zimone_default_registry_fails_closed(self) -> None:
-        ir = compile_oracle_card(
+        registered_ir = compile_oracle_card(
             self.record, capability_registry=self.registry, capability_profile="commander_review",
+        )
+        self.assertEqual("exact", registered_ir.status, registered_ir.material_residuals)
+        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        drop = {FIRST_X_COST_STATIC_CAPABILITY, FIRST_X_COST_TRIGGER_CAPABILITY}
+        raw["capabilities"] = [row for row in raw["capabilities"] if row["id"] not in drop]
+        stripped = CapabilityRegistry(raw)
+        stripped.mark_evidence_verified(self.registry.evidence_fingerprint)
+        ir = compile_oracle_card(
+            self.record, capability_registry=stripped, capability_profile="commander_review",
         )
         self.assertEqual("partial", ir.status)
         self.assertEqual(2, len(ir.faces[0].nodes))

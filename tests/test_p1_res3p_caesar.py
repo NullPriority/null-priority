@@ -28,6 +28,7 @@ PROFILE = "commander_review"
 def _extended_registry(base_registry: CapabilityRegistry) -> CapabilityRegistry:
     raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
     tpl = next(e for e in raw["capabilities"] if e["id"] == "trigger.reflexive.selected_sacrifice")
+    raw["capabilities"] = [e for e in raw["capabilities"] if e["id"] != MODAL_REFLEXIVE_SACRIFICE_CAPABILITY]
     raw["capabilities"].append(dict(tpl, id=MODAL_REFLEXIVE_SACRIFICE_CAPABILITY, status="trusted"))
     extended = CapabilityRegistry(raw)
     extended.mark_evidence_verified(base_registry.evidence_fingerprint)
@@ -56,13 +57,20 @@ class CaesarLegionsEmperorTests(InheritedNativeFixture, unittest.TestCase):
 
     def test_default_fails_closed_extended_exact_and_model_validation(self):
         rec = self.db.lookup(CARD, fuzzy=False)
-        default_ir = compile_oracle_card(rec, capability_registry=self.default_registry, capability_profile=PROFILE)
+        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw["capabilities"] = [e for e in raw["capabilities"] if e["id"] != MODAL_REFLEXIVE_SACRIFICE_CAPABILITY]
+        stripped = CapabilityRegistry(raw)
+        stripped.mark_evidence_verified(self.default_registry.evidence_fingerprint)
+        default_ir = compile_oracle_card(rec, capability_registry=stripped, capability_profile=PROFILE)
         self.assertEqual("partial", default_ir.status)
         self.assertEqual(1, len(default_ir.material_residuals))
         self.assertEqual(
             (f"capability:missing:{MODAL_REFLEXIVE_SACRIFICE_CAPABILITY}",),
             default_ir.material_residuals[0].blockers,
         )
+
+        default_exact_ir = compile_oracle_card(rec, capability_registry=self.default_registry, capability_profile=PROFILE)
+        self.assertEqual("exact", default_exact_ir.status, default_exact_ir.material_residuals)
 
         ext_ir = compile_oracle_card(rec, capability_registry=self.registry, capability_profile=PROFILE)
         self.assertEqual("exact", ext_ir.status, ext_ir.material_residuals)
