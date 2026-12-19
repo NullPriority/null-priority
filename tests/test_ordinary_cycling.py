@@ -170,7 +170,7 @@ class OrdinaryCyclingCompilerTests(unittest.TestCase):
             "Cycling {W/W}",
             "Cycling {W/P}",
             "Cycling {W/U}{1}",
-            "Cycling—Sacrifice a land.",
+            "Cycling—Sacrifice a creature.",
             "Cycling—Pay 3 life.",
             "Cycling—Pay X life.",
         ):

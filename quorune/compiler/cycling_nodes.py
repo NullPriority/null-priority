@@ -5,6 +5,8 @@ from dataclasses import replace
 
 from ..cycling_abilities import (
     CYCLING_MECHANIC_ID,
+    SACRIFICE_LAND_CYCLING_CAPABILITY,
+    SACRIFICE_LAND_CYCLING_COST,
     VARIABLE_CYCLING_CAPABILITY,
     compile_ordinary_cycling_ability,
     compile_typecycling_ability,
@@ -150,6 +152,8 @@ def ordinary_cycling_keyword_node(
     direct = ("activation.cycling.hand", "zone.draw.library_to_hand")
     if activation.mana_cost_options:
         direct = (*direct, "activation.mana_cost.fixed_complex")
+    if spec.cost_text == SACRIFICE_LAND_CYCLING_COST:
+        direct = (*direct, SACRIFICE_LAND_CYCLING_CAPABILITY)
     if variable:
         direct = (*direct, VARIABLE_CYCLING_CAPABILITY, ANNOUNCED_ACTIVATION_X_CAPABILITY)
     gate = explicit_capabilities_gate(
