@@ -490,8 +490,13 @@ def _shared_and_source_result_capabilities(*,effects,target_schema,mechanics,cos
             effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
         )
     from .discarded_card_exile import (
-        DISCARD_EXILE_MECHANIC, discarded_card_exile_node_capabilities, uses_discarded_card_exile,
+        DISCARD_EXILE_MECHANIC, discarded_card_exile_node_capabilities,
+        graveyard_arrival_exile_node_capabilities, is_graveyard_arrival_exile, uses_discarded_card_exile,
     )
+    if any(is_graveyard_arrival_exile(effect) for effect in effects):
+        return graveyard_arrival_exile_node_capabilities(
+            effects=effects, target_schema=target_schema, cost_schema=cost_schema,
+        )
     if DISCARD_EXILE_MECHANIC in mechanics or any(uses_discarded_card_exile(effect) for effect in effects):
         return discarded_card_exile_node_capabilities(
             effects=effects, target_schema=target_schema, mechanics=mechanics, cost_schema=cost_schema,

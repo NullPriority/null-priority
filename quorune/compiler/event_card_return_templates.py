@@ -436,6 +436,12 @@ def event_card_return_template(binding, body: str, *, card_name: str, effect_tem
                 (DEATH_ENCHANTMENT_RETURN_MECHANIC,))
     if discarded := discarded_card_exile_template(binding, body):
         return discarded
+    if (binding.event.value == "card.enter_graveyard" and binding.active_zone == "battlefield"
+            and binding.variant == "public_anywhere_graveyard_card" and body == binding.body
+            and re.fullmatch(r"exile that card\.", body, re.IGNORECASE) is not None):
+        from ..rules.discarded_card_exile import graveyard_arrival_exile_effect
+
+        return ("graveyard-arrival-exile-v1", (graveyard_arrival_exile_effect(),), None, ("exile",))
     from .enchanted_departure_return_templates import enchanted_departure_return_template
 
     if linked := enchanted_departure_return_template(binding, body):

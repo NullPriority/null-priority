@@ -149,6 +149,30 @@ def uses_discarded_card_exile(effect):
     )
 
 
+def graveyard_arrival_exile_effect():
+    return {
+        "op": "move_if_in_zone",
+        "graveyard_arrival_exile_v1": 1,
+        "card": "$context.card",
+        "arrival_identity": "$context.card_object_identity",
+        "from": "graveyard",
+        "destination": "exile",
+    }
+
+
+def is_graveyard_arrival_exile(effect):
+    return isinstance(effect, Mapping) and "graveyard_arrival_exile_v1" in effect
+
+
+def graveyard_arrival_exile_node_capabilities(*, effects, target_schema, cost_schema):
+    if (target_schema is not None or cost_schema is not None or len(effects) != 1
+            or not isinstance(effects[0], Mapping)
+            or type(effects[0].get("graveyard_arrival_exile_v1")) is not int
+            or thaw_value(effects[0]) != graveyard_arrival_exile_effect()):
+        return ()
+    return ("card.exile.public_graveyard", "trigger.event.normalized_anywhere_graveyard")
+
+
 def discarded_card_exile_node_capabilities(*, effects, target_schema, mechanics, cost_schema):
     if any(uses_discarded_card_play(effect) for effect in effects):
         if (DISCARD_EXILE_MECHANIC not in mechanics or target_schema is not None or cost_schema is not None
@@ -169,6 +193,14 @@ def discarded_card_exile_node_capabilities(*, effects, target_schema, mechanics,
 def discarded_card_exile_runtime_dependencies(program):
     from ..card_programs.admission import program_has_declared_complete_source_admission
 
+    if any(is_graveyard_arrival_exile(effect) for effect in program.effects):
+        caps = graveyard_arrival_exile_node_capabilities(
+            effects=program.effects, target_schema=program.target_schema, cost_schema=program.cost_schema,
+        )
+        if (not caps or program.event != "card.enter_graveyard" or program.active_zone != "battlefield"
+                or program.handlers or program.trigger_limit is not None):
+            raise ValueError("Graveyard-arrival exile requires a battlefield card.enter_graveyard trigger")
+        return caps
     if program.event == DISCARD_BATCH_EVENT:
         if (program.active_zone != 'battlefield' or program.handlers or program.cost_schema is not None
                 or program.target_schema is not None or thaw_value(program.event_condition) != controller_discard_condition()
