@@ -301,3 +301,129 @@ def gobakhan_exile_cast_tax(card: Any, seat: str, *, as_spell: bool = True) -> i
     if permission is None:
         return 0
     return permission.tax_generic
+
+
+def compile_invasion_of_gobakhan_faces(
+    faces: tuple[Any, ...],
+    *,
+    material_line_for: Any,
+    capability_registry: Any,
+    capability_profile: str,
+) -> tuple[Any, ...]:
+    """Lower Invasion of Gobakhan front n1 and Lightshield Array back n1 under strict capability gating."""
+    from ..compiler.dependency_gate import explicit_capabilities_gate
+    from ..compiler.ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
+
+    updated = []
+    for face in faces:
+        nodes = list(face.nodes)
+        if face.face_name == FRONT_NAME and len(nodes) == 1:
+            line0 = " ".join(material_line_for(nodes[0].text).split())
+            tpl = look_at_opponent_hand_exile_tax_template(line0)
+            if tpl is not None:
+                template_id, effects, target_schema, mechanics = tpl
+                residuals: list[Any] = []
+                gate = explicit_capabilities_gate(
+                    ETB_DEPENDENCIES,
+                    capability_registry=capability_registry,
+                    capability_profile=capability_profile,
+                )
+                closure = gate.closure
+                span = SourceSpan(nodes[0].span.start, nodes[0].span.end, nodes[0].span.line)
+                text = face.oracle_text[span.start:span.end]
+                blocked = (
+                    append_residual(
+                        residuals,
+                        kind="dependency_contract",
+                        text=text,
+                        span=span,
+                        reason="Invasion of Gobakhan requires hand look/exile with owner play and {2} spell tax.",
+                        blockers=gate.blockers,
+                    ),
+                ) if gate.blockers else ()
+                node0 = OracleNode(
+                    node_id=nodes[0].node_id,
+                    kind="triggered_ability",
+                    text=text,
+                    span=span,
+                    active_zone="battlefield",
+                    event="permanent.enter.self",
+                    # Hand-exile resolution and taxed play live in dedicated choice/permission hooks.
+                    lowerable=False,
+                    exact=not blocked,
+                    template_id=template_id,
+                    effects=tuple(effects),
+                    target_schema=target_schema,
+                    mechanics=tuple(mechanics),
+                    residual_ids=blocked,
+                    capability_dependencies=gate.capabilities,
+                    capability_closure=closure.reachable if closure else (),
+                    capability_profile=closure.profile if closure else None,
+                    capability_fingerprint=closure.fingerprint if closure else None,
+                )
+                updated.append(
+                    OracleFaceIR(
+                        face_id=face.face_id,
+                        face_name=face.face_name,
+                        oracle_text=face.oracle_text,
+                        nodes=(node0,),
+                        residuals=tuple(residuals),
+                    )
+                )
+                continue
+        if face.face_name == BACK_NAME and len(nodes) == 2 and not nodes[1].residual_ids:
+            line0 = " ".join(material_line_for(nodes[0].text).split())
+            tpl = lightshield_end_step_counters_template(line0)
+            if tpl is not None:
+                template_id, effects, target_schema, mechanics = tpl
+                residuals = []
+                gate = explicit_capabilities_gate(
+                    END_STEP_DEPENDENCIES,
+                    capability_registry=capability_registry,
+                    capability_profile=capability_profile,
+                )
+                closure = gate.closure
+                span = SourceSpan(nodes[0].span.start, nodes[0].span.end, nodes[0].span.line)
+                text = face.oracle_text[span.start:span.end]
+                blocked = (
+                    append_residual(
+                        residuals,
+                        kind="dependency_contract",
+                        text=text,
+                        span=span,
+                        reason="Lightshield Array requires end-step +1/+1 counter trigger for creatures that attacked this turn.",
+                        blockers=gate.blockers,
+                    ),
+                ) if gate.blockers else ()
+                node0 = OracleNode(
+                    node_id=nodes[0].node_id,
+                    kind="triggered_ability",
+                    text=text,
+                    span=span,
+                    active_zone="battlefield",
+                    event="step.begin",
+                    # End-step attacker counter resolution lives in dedicated semantic_choices hook.
+                    lowerable=False,
+                    exact=not blocked,
+                    template_id=template_id,
+                    effects=tuple(effects),
+                    target_schema=target_schema,
+                    mechanics=tuple(mechanics),
+                    residual_ids=blocked,
+                    capability_dependencies=gate.capabilities,
+                    capability_closure=closure.reachable if closure else (),
+                    capability_profile=closure.profile if closure else None,
+                    capability_fingerprint=closure.fingerprint if closure else None,
+                )
+                updated.append(
+                    OracleFaceIR(
+                        face_id=face.face_id,
+                        face_name=face.face_name,
+                        oracle_text=face.oracle_text,
+                        nodes=(node0, nodes[1]),
+                        residuals=tuple(residuals),
+                    )
+                )
+                continue
+        updated.append(face)
+    return tuple(updated)

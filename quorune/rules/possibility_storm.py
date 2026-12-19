@@ -62,6 +62,14 @@ DEPENDENCIES = (
     "zone.exile.linked_ability_pair",
 )
 
+POSSIBILITY_STORM_TRIGGER_TEXT = (
+    "Whenever a player casts a spell from their hand, that player exiles it, "
+    "then exiles cards from the top of their library until they exile a card "
+    "that shares a card type with it. That player may cast that card without "
+    "paying its mana cost. Then they put all cards exiled with this enchantment "
+    "on the bottom of their library in a random order."
+)
+
 COMMIT_HOOK_SPEC = {
     "file": "quorune/rules/casting/commit.py",
     "before": "enqueue_trigger_batch(host, trigger_batch)",
@@ -663,3 +671,82 @@ def resolve_possibility_storm_choice_response(
         without_paying_mana_cost=True,
         triggers_possibility_storm=False,
     )
+
+
+def compile_possibility_storm_faces(
+    faces: Sequence[Any],
+    *,
+    material_line_for: Any,
+    capability_registry: Any,
+    capability_profile: str,
+) -> tuple[Any, ...]:
+    """Lower Possibility Storm's hand-cast trigger node under strict capability gating."""
+    from ..compiler.dependency_gate import explicit_capabilities_gate
+    from ..compiler.ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
+
+    updated = []
+    for face in faces:
+        nodes = list(face.nodes)
+        if face.face_name != POSSIBILITY_STORM_NAME or len(nodes) != 1:
+            updated.append(face)
+            continue
+        trigger_line = " ".join(material_line_for(nodes[0].text).split())
+        if trigger_line.casefold() != POSSIBILITY_STORM_TRIGGER_TEXT.casefold():
+            updated.append(face)
+            continue
+
+        residuals: list[Any] = []
+        gate = explicit_capabilities_gate(
+            DEPENDENCIES,
+            capability_registry=capability_registry,
+            capability_profile=capability_profile,
+        )
+        closure = gate.closure
+        span = SourceSpan(nodes[0].span.start, nodes[0].span.end, nodes[0].span.line)
+        text = face.oracle_text[span.start:span.end]
+        blocked = (
+            append_residual(
+                residuals,
+                kind="dependency_contract",
+                text=text,
+                span=span,
+                reason=(
+                    "Possibility Storm requires hand-cast exile-until-shared-type, "
+                    "free cast offer, and randomized bottom-of-library return authority."
+                ),
+                blockers=gate.blockers,
+            ),
+        ) if gate.blockers else ()
+        node0 = OracleNode(
+            node_id=nodes[0].node_id,
+            kind="triggered_ability",
+            text=text,
+            span=span,
+            active_zone="battlefield",
+            event="spell.cast",
+            # Dedicated commit.py StackItem emitter; op is not registered as a generic SemanticProgram op.
+            lowerable=False,
+            exact=not blocked,
+            template_id="possibility-storm-hand-cast-v1",
+            effects=({"op": POSSIBILITY_STORM_OPERATION, "schema_version": 1},),
+            mechanics=(
+                "possibility-storm-hand-cast",
+                "cr-607-linked-abilities",
+                "cr-603-handling-triggered-abilities",
+            ),
+            residual_ids=blocked,
+            capability_dependencies=gate.capabilities,
+            capability_closure=closure.reachable if closure else (),
+            capability_profile=closure.profile if closure else None,
+            capability_fingerprint=closure.fingerprint if closure else None,
+        )
+        updated.append(
+            OracleFaceIR(
+                face_id=face.face_id,
+                face_name=face.face_name,
+                oracle_text=face.oracle_text,
+                nodes=(node0,),
+                residuals=tuple(residuals),
+            )
+        )
+    return tuple(updated)
