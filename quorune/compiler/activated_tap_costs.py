@@ -170,7 +170,6 @@ def fixed_activated_tap_cost(ability: ActivatedAbility) -> ActivatedAbility:
         or ability.complex_symbols
         or ability.untap_source
         or ability.discard_source
-        or ability.sacrifice_source
         or ability.exile_source
         or ability.life_payment
         or ability.energy_payment
@@ -182,6 +181,10 @@ def fixed_activated_tap_cost(ability: ActivatedAbility) -> ActivatedAbility:
         return ability
     choice = fixed_tap_activation_cost_choice(ability.uncompiled_costs[0])
     if choice is None:
+        return ability
+    if ability.sacrifice_source and (
+        ability.mana_ability or ability.forecast or choice.tap_schema_version is not None
+    ):
         return ability
     if choice.tap_schema_version in (3, COMPOUND_TAP_VERSION) and ability.tap_source:
         return ability
