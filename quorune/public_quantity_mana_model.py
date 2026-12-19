@@ -309,6 +309,10 @@ def validate_dynamic_mana_output(ability):
     from .rules.storage_mana import colors
     if colors(ability):
         return
+    from .rules.paid_x_combination_mana import is_ability as is_paid_x_mana, validate_ability as validate_paid_x_mana
+    if is_paid_x_mana(ability):
+        validate_paid_x_mana(ability)
+        return
     from .fixed_mana_abilities import LUCK_COUNTER_MANA_OUTPUT, fixed_mana_modes_from_effect
 
     if value == LUCK_COUNTER_MANA_OUTPUT:

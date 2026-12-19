@@ -222,7 +222,9 @@ def mana_modes_for_ability(
         )
     from .mana_source_counter_payment_model import exact_mana_source_counter_payment
     counter_cost=ability.source_counter_removal_cost
-    from .rules import storage_mana
+    from .rules import paid_x_combination_mana, storage_mana
+    if paid_x_combination_mana.is_ability(ability):
+        return ()
     if pair := storage_mana.colors(ability):
         if not exact_mana_source_counter_payment(host.state):
             return ()
@@ -668,7 +670,11 @@ def mana_output_for_ability(
     source_information=None,
 ) -> dict[str, int]:
     """Validate the submitted output against the advertised mode set."""
-    from .rules import storage_mana
+    from .rules import paid_x_combination_mana, storage_mana
+    if paid_x_combination_mana.is_ability(ability):
+        if "mana_choice" in response:
+            raise GameRuleError("Specify a paid-X mana split only once")
+        return paid_x_combination_mana.split(response.get("x"), response.get("mana_output", {}))
     if pair := storage_mana.colors(ability):
         if "mana_choice" in response:
             raise GameRuleError("Specify a storage split only once")

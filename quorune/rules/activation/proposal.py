@@ -815,6 +815,11 @@ def _activation_intrinsic_choice_schema(
             "legal_refs": [*sacrifices["legal_refs"], *exile["legal_refs"]],
             "minimum": 3, "maximum": 3, "distinct": True,
         }}
+    from ..paid_x_combination_mana import COLORS as PAID_X_COLORS, is_ability as is_paid_x_mana
+    if is_paid_x_mana(ability):
+        return {"mana_output": {"type": "mana_bundle", "label": "Distribute X mana",
+                                "count_parameter": "x",
+                                "allowed_colors": list(PAID_X_COLORS), "single_color": False}}
     from ..storage_mana import colors as storage_colors
     if pair := storage_colors(ability):
         return {"mana_output": {"type": "mana_bundle", "label": "Distribute X mana",
