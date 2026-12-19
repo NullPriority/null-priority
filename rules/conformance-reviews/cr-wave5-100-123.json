@@ -1081,54 +1081,56 @@
       "rule_id": "106.10",
       "rule_text_sha256": "f0f8a0180c8858257582d14ab54f9a58fd98595bc92a0edba83c100ab5d46a01",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.mana",
-        "quorune.mana_restrictions"
+        "quorune.printed_mana_cost_model.PrintedSymbol.production_arms"
       ],
       "executable_test_ids": [
-        "tests.test_rules_compendium_wave4.RulesCompendiumWave4Tests.test_wave4_cr202_2_printed_colors_mono_multi_hybrid_phyrexian_and_colorless"
+        "tests.test_rules_b10w2_mana_costs.RulesB10w2ManaCostsTests.test_b10w2_cr106_10_generic_mana_production_adds_colorless"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_106_10_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 106.10 (mana production, pool, and restriction rules) remains unverified; representative section witness linked."
+        "Generic mana production arms convert generic symbols {N} to N colorless mana and reject malformed numeric tokens."
       ]
     },
     {
       "rule_id": "106.11",
       "rule_text_sha256": "ff75554fb78302c5ac314a5e9dadfb9336143ebae4a0f83aeed51bf974b6509a",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.mana",
-        "quorune.mana_restrictions"
+        "quorune.printed_mana_cost_model.PrintedSymbol.production_arms"
       ],
       "executable_test_ids": [
-        "tests.test_rules_compendium_wave4.RulesCompendiumWave4Tests.test_wave4_cr202_2_printed_colors_mono_multi_hybrid_phyrexian_and_colorless"
+        "tests.test_rules_b10w2_mana_costs.RulesB10w2ManaCostsTests.test_b10w2_cr106_11_snow_mana_production_adds_colorless"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_106_11_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 106.11 (mana production, pool, and restriction rules) remains unverified; representative section witness linked."
+        "Snow mana symbol {S} produces 1 colorless mana, rejects snow hybrids, and reduces generic mana in cost reductions."
       ]
     },
     {
@@ -1156,54 +1158,56 @@
       "rule_id": "106.12a",
       "rule_text_sha256": "d75736376d9744c293a475763aa7b31d7a23ac371f8b29d2caa53d3d43c4ba7f",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.mana",
-        "quorune.mana_restrictions"
+        "quorune.triggered_mana.tap_mana_source"
       ],
       "executable_test_ids": [
-        "tests.test_rules_compendium_wave4.RulesCompendiumWave4Tests.test_wave4_cr202_2_printed_colors_mono_multi_hybrid_phyrexian_and_colorless"
+        "tests.test_rules_b10w2_mana_costs.RulesB10w2ManaCostsTests.test_b10w2_cr106_12a_tap_mana_source_requires_paid_tap_on_battlefield"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_106_12a_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 106.12a (mana production, pool, and restriction rules) remains unverified; representative section witness linked."
+        "Tap-for-mana trigger snapshot captures unphased battlefield permanents only when paid tap occurs and observers exist."
       ]
     },
     {
       "rule_id": "106.12b",
       "rule_text_sha256": "d72eb21d0ba39129a3534f53952b03b5732d91b775f89f28af1c5fc8914f34ac",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.mana",
-        "quorune.mana_restrictions"
+        "quorune.semantic_runtime.mana_spending.tap_mana_multiplier_handlers"
       ],
       "executable_test_ids": [
-        "tests.test_rules_compendium_wave4.RulesCompendiumWave4Tests.test_wave4_cr202_2_printed_colors_mono_multi_hybrid_phyrexian_and_colorless"
+        "tests.test_rules_b10w2_mana_costs.RulesB10w2ManaCostsTests.test_b10w2_cr106_12b_tap_mana_multiplier_descriptors_and_runtime_check"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_106_12b_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 106.12b (mana production, pool, and restriction rules) remains unverified; representative section witness linked."
+        "Tap-for-mana replacement multiplier handlers cite CR 106.12b, reject unrelated permissions, and detect active battlefield programs."
       ]
     },
     {
@@ -1330,54 +1334,57 @@
       "rule_id": "106.4",
       "rule_text_sha256": "c352b343d9102a01b5d51d009d975f8a9a68bc724983deca695276722647fb6a",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.mana",
-        "quorune.mana_restrictions"
+        "quorune.mana_provenance.add_mana",
+        "quorune.rules.step_mana_retention"
       ],
       "executable_test_ids": [
-        "tests.test_rules_compendium_wave4.RulesCompendiumWave4Tests.test_wave4_cr202_2_printed_colors_mono_multi_hybrid_phyrexian_and_colorless"
+        "tests.test_rules_b10w2_mana_costs.RulesB10w2ManaCostsTests.test_b10w2_cr106_4_mana_pool_retains_unspent_and_validates_retention"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_106_4_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 106.4 (mana production, pool, and restriction rules) remains unverified; representative section witness linked."
+        "Added mana enters the player's mana pool as unspent mana and step-retention descriptors validate allowed colors/modes."
       ]
     },
     {
       "rule_id": "106.4a",
       "rule_text_sha256": "ecff19bb12c2bf613e20ff47b94320366542f02c6c3f8378065afaf99fb4c8f0",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.mana",
-        "quorune.mana_restrictions"
+        "quorune.rules.mana_pool_payment"
       ],
       "executable_test_ids": [
-        "tests.test_rules_compendium_wave4.RulesCompendiumWave4Tests.test_wave4_cr202_2_printed_colors_mono_multi_hybrid_phyrexian_and_colorless"
+        "tests.test_rules_b10w2_mana_costs.RulesB10w2ManaCostsTests.test_b10w2_cr106_4a_remaining_mana_pool_announced_and_validated"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_106_4a_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 106.4a (mana production, pool, and restriction rules) remains unverified; representative section witness linked."
+        "Remaining mana pool units and traits are exposed in choice context and over-spend or stale selections fail closed."
       ]
     },
     {
@@ -1504,54 +1511,56 @@
       "rule_id": "106.8",
       "rule_text_sha256": "e79686963f62ef5d1ee4c1c5c70e3475c726ffdd611543b5fb4190d6966c8e01",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.mana",
-        "quorune.mana_restrictions"
+        "quorune.printed_mana_cost_model.PrintedSymbol.production_arms"
       ],
       "executable_test_ids": [
-        "tests.test_rules_compendium_wave4.RulesCompendiumWave4Tests.test_wave4_cr202_2_printed_colors_mono_multi_hybrid_phyrexian_and_colorless"
+        "tests.test_rules_b10w2_mana_costs.RulesB10w2ManaCostsTests.test_b10w2_cr106_8_hybrid_mana_production_chooses_one_half"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_106_8_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 106.8 (mana production, pool, and restriction rules) remains unverified; representative section witness linked."
+        "Hybrid mana production arms offer one half (1 colored mana or N colorless for 2/color) and reject unresolved X or malformed tokens."
       ]
     },
     {
       "rule_id": "106.9",
       "rule_text_sha256": "14bbaec29edb2da3167ddb51b8c87f180f6c100a39f387725662eeb5aa43d29c",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.mana",
-        "quorune.mana_restrictions"
+        "quorune.printed_mana_cost_model.PrintedSymbol.production_arms"
       ],
       "executable_test_ids": [
-        "tests.test_rules_compendium_wave4.RulesCompendiumWave4Tests.test_wave4_cr202_2_printed_colors_mono_multi_hybrid_phyrexian_and_colorless"
+        "tests.test_rules_b10w2_mana_costs.RulesB10w2ManaCostsTests.test_b10w2_cr106_9_phyrexian_mana_production_adds_colored_mana_only"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_106_9_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 106.9 (mana production, pool, and restriction rules) remains unverified; representative section witness linked."
+        "Phyrexian mana production strips /P to yield colored mana only (never life), distinct from payment choices."
       ]
     },
     {
@@ -1623,27 +1632,28 @@
       "rule_id": "107.15",
       "rule_text_sha256": "4c65fc47d9321745a7e128a75e16b67b3cd667eb9cf2409e12daeb2355062f27",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.rules.symbol_mana_value.mana_value_of_cost",
-        "quorune.scalar_effect_amounts"
+        "quorune.saga_lifecycle.CurrentChapters"
       ],
       "executable_test_ids": [
-        "tests.test_fractional_player_results.FractionalPlayerResultCompilerTests.test_fraction_result_unknown_domains_and_shape_mutations_remain_residual"
+        "tests.test_rules_b10w2_mana_costs.RulesB10w2ManaCostsTests.test_b10w2_cr107_15_saga_chapter_symbols_canonical_and_final"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_107_15_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 107.15 (number, X-variable, and symbol rules) remains unverified; representative section witness linked."
+        "Saga chapter symbols are represented as unique positive canonical integers with exact final-chapter checks."
       ]
     },
     {
@@ -1706,27 +1716,29 @@
       "rule_id": "107.16",
       "rule_text_sha256": "e86cb43e75cd5486961f89afeb518a5a6e539d0f2a9fda58e161b56a5f82bb50",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.rules.symbol_mana_value.mana_value_of_cost",
-        "quorune.scalar_effect_amounts"
+        "quorune.class_levels.FixedClassLevelAbilitySpec",
+        "quorune.rules.class_level_capability_shapes"
       ],
       "executable_test_ids": [
-        "tests.test_fractional_player_results.FractionalPlayerResultCompilerTests.test_fraction_result_unknown_domains_and_shape_mutations_remain_residual"
+        "tests.test_rules_b10w2_mana_costs.RulesB10w2ManaCostsTests.test_b10w2_cr107_16_class_level_bars_and_capability_closure"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_107_16_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 107.16 (number, X-variable, and symbol rules) remains unverified; representative section witness linked."
+        "Class level bars encode fixed activation costs, target levels, and closed static capability dependencies."
       ]
     },
     {
@@ -2464,54 +2476,57 @@
       "rule_id": "107.4h",
       "rule_text_sha256": "496ab8bd2137a749308fedaa72131baecf933d693cd58190f6b0c2c423656364",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.rules.symbol_mana_value.mana_value_of_cost",
-        "quorune.scalar_effect_amounts"
+        "quorune.printed_mana_cost_model.PrintedSymbol.complex_payment_choices",
+        "quorune.rules.mana_pool_payment"
       ],
       "executable_test_ids": [
-        "tests.test_fractional_player_results.FractionalPlayerResultCompilerTests.test_fraction_result_unknown_domains_and_shape_mutations_remain_residual"
+        "tests.test_rules_b10w2_mana_costs.RulesB10w2ManaCostsTests.test_b10w2_cr107_4h_snow_symbol_cost_is_snow_only_not_generic"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_107_4h_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 107.4h (number, X-variable, and symbol rules) remains unverified; representative section witness linked."
+        "Snow symbol {S} in costs requires snow-flagged mana distinct from ordinary generic mana in the pool."
       ]
     },
     {
       "rule_id": "107.5",
       "rule_text_sha256": "5508f2a991c23f3b342d590d19334b689514a231e59b296cc9ba8f58d24e9830",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.rules.symbol_mana_value.mana_value_of_cost",
-        "quorune.scalar_effect_amounts"
+        "quorune.abilities.parse_activated_abilities"
       ],
       "executable_test_ids": [
-        "tests.test_fractional_player_results.FractionalPlayerResultCompilerTests.test_fraction_result_unknown_domains_and_shape_mutations_remain_residual"
+        "tests.test_rules_b10w2_mana_costs.RulesB10w2ManaCostsTests.test_b10w2_cr107_5_tap_symbol_parsed_as_activation_cost"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_107_5_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 107.5 (number, X-variable, and symbol rules) remains unverified; representative section witness linked."
+        "Tap symbol {T} parses as tap_source=True on activated and mana abilities while non-tap abilities keep tap_source=False."
       ]
     },
     {
@@ -2547,108 +2562,113 @@
       "rule_id": "107.7",
       "rule_text_sha256": "6222055c40b2595cbe7a376a7e5e3231d542615b7ee2bb33a8d38c8b9960a7af",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.rules.symbol_mana_value.mana_value_of_cost",
-        "quorune.scalar_effect_amounts"
+        "quorune.abilities.parse_activated_abilities"
       ],
       "executable_test_ids": [
-        "tests.test_fractional_player_results.FractionalPlayerResultCompilerTests.test_fraction_result_unknown_domains_and_shape_mutations_remain_residual"
+        "tests.test_rules_b10w2_mana_costs.RulesB10w2ManaCostsTests.test_b10w2_cr107_7_loyalty_symbol_costs_parsed_for_planeswalker"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_107_7_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 107.7 (number, X-variable, and symbol rules) remains unverified; representative section witness linked."
+        "Loyalty symbols [+N], [0], [-N], and [-X] parse exact signed deltas and loyalty_x flags on activated abilities."
       ]
     },
     {
       "rule_id": "107.8",
       "rule_text_sha256": "16f66428c8206af79ec0d983cefcbb7d8ff3dda20444899708b5420a9a9010c0",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.rules.symbol_mana_value.mana_value_of_cost",
-        "quorune.scalar_effect_amounts"
+        "quorune.leveler_bands.LevelerBandSpec",
+        "quorune.leveler_bands.LevelerBandsSpec"
       ],
       "executable_test_ids": [
-        "tests.test_fractional_player_results.FractionalPlayerResultCompilerTests.test_fraction_result_unknown_domains_and_shape_mutations_remain_residual"
+        "tests.test_rules_b10w2_mana_costs.RulesB10w2ManaCostsTests.test_b10w2_cr107_8_8a_8b_leveler_band_ranges_and_bounds"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_107_8_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 107.8 (number, X-variable, and symbol rules) remains unverified; representative section witness linked."
+        "Leveler band specifications enforce non-overlapping canonical ranges, P/T, and keyword membership."
       ]
     },
     {
       "rule_id": "107.8a",
       "rule_text_sha256": "430a208f9cebb96d8245cdfbb6464adaa05bc03bf431fa2316594a434f1cbaf6",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.rules.symbol_mana_value.mana_value_of_cost",
-        "quorune.scalar_effect_amounts"
+        "quorune.leveler_bands.LevelerBandSpec"
       ],
       "executable_test_ids": [
-        "tests.test_fractional_player_results.FractionalPlayerResultCompilerTests.test_fraction_result_unknown_domains_and_shape_mutations_remain_residual"
+        "tests.test_rules_b10w2_mana_costs.RulesB10w2ManaCostsTests.test_b10w2_cr107_8_8a_8b_leveler_band_ranges_and_bounds"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_107_8a_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 107.8a (number, X-variable, and symbol rules) remains unverified; representative section witness linked."
+        "Bounded leveler band [N1-N2] permits inclusive counter counts and excludes outside values and negative counts."
       ]
     },
     {
       "rule_id": "107.8b",
       "rule_text_sha256": "2078ee6a7f1066fb99f85544897b9ab72d3dac24a7a6af38e2b98d8202b5c115",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.rules.symbol_mana_value.mana_value_of_cost",
-        "quorune.scalar_effect_amounts"
+        "quorune.leveler_bands.LevelerBandSpec"
       ],
       "executable_test_ids": [
-        "tests.test_fractional_player_results.FractionalPlayerResultCompilerTests.test_fraction_result_unknown_domains_and_shape_mutations_remain_residual"
+        "tests.test_rules_b10w2_mana_costs.RulesB10w2ManaCostsTests.test_b10w2_cr107_8_8a_8b_leveler_band_ranges_and_bounds"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_107_8b_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 107.8b (number, X-variable, and symbol rules) remains unverified; representative section witness linked."
+        "Open-ended leveler band [N3+] (maximum_level=None) permits N3 or more counters and excludes lower values."
       ]
     },
     {
@@ -6234,54 +6254,56 @@
       "rule_id": "116.2c",
       "rule_text_sha256": "65437e6761a0da9a95e66d1725702d577f4ce340f6d0f285aaaa7899b6685428",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.special_actions",
-        "quorune.engine.CommanderEngine"
+        "quorune.rules.action_catalog.commit_granted_special"
       ],
       "executable_test_ids": [
-        "tests.test_granted_special_actions.GrantedEngineTests.test_catalog_spend_and_checkpoint"
+        "tests.test_rules_b10w2_mana_costs.RulesB10w2ManaCostsTests.test_b10w2_cr116_2c_stop_delayed_trigger_special_action"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_116_2c_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 116.2c (special action authorization and timing rules) remains unverified; representative section witness linked."
+        "Stopping a delayed triggered ability as a special action works with a non-empty stack, is single-use, and rejects wrong actors."
       ]
     },
     {
       "rule_id": "116.2d",
       "rule_text_sha256": "1fc66a412d9a709dfbb35b96af0bc9cde8f23da05958b6515a530ac5a9c3b2ca",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.special_actions",
-        "quorune.engine.CommanderEngine"
+        "quorune.rules.action_catalog.commit_granted_special"
       ],
       "executable_test_ids": [
-        "tests.test_granted_special_actions.GrantedEngineTests.test_catalog_spend_and_checkpoint"
+        "tests.test_rules_b10w2_mana_costs.RulesB10w2ManaCostsTests.test_b10w2_cr116_2d_ignore_static_ability_special_action"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_116_2d_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 116.2d (special action authorization and timing rules) remains unverified; representative section witness linked."
+        "Ignoring a static ability via special action checks affordability, is scoped per ability/payer/turn, and prevents duplicate offers."
       ]
     },
     {
@@ -6451,27 +6473,29 @@
       "rule_id": "116.3",
       "rule_text_sha256": "72c95530237c25d7604d0bf1cae5532e8db3d87fc2fd150b379c6376e7d6ad0f",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.special_actions",
-        "quorune.engine.CommanderEngine"
+        "quorune.rules.special_action_journal",
+        "quorune.rules.action_catalog.commit_granted_special"
       ],
       "executable_test_ids": [
-        "tests.test_granted_special_actions.GrantedEngineTests.test_catalog_spend_and_checkpoint"
+        "tests.test_rules_b10w2_mana_costs.RulesB10w2ManaCostsTests.test_b10w2_cr116_3_special_action_journal_and_priority_retention"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_116_3_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 116.3 (special action authorization and timing rules) remains unverified; representative section witness linked."
+        "Special action zone journal isolates the matching movement and completing a special action returns priority to the actor."
       ]
     },
     {
@@ -6830,27 +6854,28 @@
       "rule_id": "118.13a",
       "rule_text_sha256": "f28b90b76033d9b981f92c6acfeb9f62326920f79e014c879025d6500b0fd5c7",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.cost_payment",
-        "quorune.mana_restrictions"
+        "quorune.printed_mana_cost_model.PrintedSymbol.complex_payment_choices"
       ],
       "executable_test_ids": [
-        "tests.test_counted_activation_costs.CountedActivationActionTests.test_counted_discard_activation_is_private_complete_and_replays"
+        "tests.test_rules_b10w2_mana_costs.RulesB10w2ManaCostsTests.test_b10w2_cr118_13a_hybrid_and_phyrexian_payment_choices_enumerated"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_118_13a_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 118.13a (cost payment, alternative, and additional cost rules) remains unverified; representative section witness linked."
+        "Multi-way mana symbols (hybrid, 2/color, Phyrexian, hybrid Phyrexian) enumerate all legal payment arms when proposing."
       ]
     },
     {
@@ -7605,27 +7630,28 @@
       "rule_id": "118.8d",
       "rule_text_sha256": "c2e1cdb5cae4f1c21991426a6a9a6cf4aff1798205b23c55ceb6687d62407265",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.cost_payment",
-        "quorune.mana_restrictions"
+        "quorune.rules.symbol_mana_value.mana_value_of_cost"
       ],
       "executable_test_ids": [
-        "tests.test_counted_activation_costs.CountedActivationActionTests.test_counted_discard_activation_is_private_complete_and_replays"
+        "tests.test_rules_b10w2_mana_costs.RulesB10w2ManaCostsTests.test_b10w2_cr118_8d_additional_costs_do_not_change_mana_value"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_118_8d_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 118.8d (cost payment, alternative, and additional cost rules) remains unverified; representative section witness linked."
+        "Printed mana cost determines mana value independent of additional costs; invalid X values fail closed."
       ]
     },
     {
