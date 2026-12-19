@@ -1263,6 +1263,8 @@ class AttachedStaticEngineTests(unittest.TestCase):
         mishra = self.find(engine, "A", "Mishra, Eminent One")
         opponent = self.find(engine, "B", "Zimone and Dina")
         self.put_on_battlefield(engine, greaves, mishra, opponent)
+        engine.permissions.invalidate_current()
+        engine.state.pending_decision = None
         engine.state.active_player = "A"
         engine.state.phase = "precombat_main"
         engine.state.step = "main"
@@ -1639,6 +1641,8 @@ class AttachedStaticEngineTests(unittest.TestCase):
             ref="ASSURANCE-AURA",
             zone="hand",
         )
+        engine.permissions.invalidate_current()
+        engine.state.pending_decision = None
         engine.state.active_player = "A"
         engine.state.phase = "precombat_main"
         engine.state.step = "main"

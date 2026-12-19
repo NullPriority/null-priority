@@ -1145,8 +1145,19 @@ class HiddenSearchOwnerMixin:
                 if destination != "library" or position != expected_position or len(selected_cards) > 1:
                     raise GameRuleError("Counted search shuffle/placement changed")
                 object_ids = tuple(card.object_id for card in selected_cards)
-                owner.reveal_library_search_results(seat, object_ids, public=reveal)
+                owner.reveal_library_search_results(
+                    seat, object_ids, public=reveal, announce_public_results=reveal,
+                )
                 owner.shuffle_library(seat, reason=f"{item.label} resolved", excluded_object_ids=object_ids)
+                if depth is None:
+                    if object_ids:
+                        from ..rules.library_partition import commit_ordered_library_partition
+
+                        commit_ordered_library_partition(
+                            self.state.players[seat].zones["library"],
+                            top_top_first=object_ids,
+                        )
+                    return selected_cards
             elif len(selected_cards) > 1 and (destination == "hand"
                     or is_subtype_graveyard_search(effect) or is_ordered_creature_graveyard_search(effect)):
                 return move_counted_public_search_batch(

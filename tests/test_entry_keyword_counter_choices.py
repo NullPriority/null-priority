@@ -341,7 +341,8 @@ class EntryKeywordCounterChoiceRuntimeTests(unittest.TestCase):
         identity = current.logical_object_id
         result = session.act('pilot:A', {'action_id': 'choose',
             'choices': {'replacement': decision['ctx']['options'][0]['id']}})
-        self.assertTrue(result.ok, result.summary)
+        self.assertFalse(result.ok, result.summary)
+        self.assertIn('Entry replacement no longer matches its original object', result.summary)
         current = session.state.cards[source.object_id]
         self.assertEqual('hand', current.zone)
         self.assertEqual(identity, current.logical_object_id)

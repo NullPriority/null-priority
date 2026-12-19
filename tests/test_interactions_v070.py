@@ -91,6 +91,8 @@ class InteractionKernelTests(unittest.TestCase):
 
     @staticmethod
     def resolve_top(engine):
+        engine.permissions.invalidate_current()
+        engine.state.pending_decision = None
         engine.state.priority_player = None
         engine._prepare_stack_resolution()
 
