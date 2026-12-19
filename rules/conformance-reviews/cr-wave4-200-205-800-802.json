@@ -296,26 +296,35 @@
       "rule_id": "201.4g",
       "rule_text_sha256": "8911537062c5b7b4d3c4d6e553c3d0380bf564564660a798764d10ee80473424",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.carddb.CardDatabase"
+        "quorune.carddb.CardDatabase",
+        "quorune.card_printing.canonical_printing_name",
+        "quorune.card_printing.normalized_printing_name",
+        "quorune.carddb_characteristics.choose_rules_name",
+        "quorune.rules.named_controller_draw.bind"
       ],
       "executable_test_ids": [
-        "tests.test_different_name_creature_search.DifferentNameCreatureSearchTests.test_actual_search_rejects_two_copies_and_reveals_only_distinct_selected_cards"
+        "tests.test_different_name_creature_search.DifferentNameCreatureSearchTests.test_actual_search_rejects_two_copies_and_reveals_only_distinct_selected_cards",
+        "tests.test_rules_b14w3_701_fixes.RulesB14W3KeywordAndNameTests.test_b14w3_201_4g_interchangeable_printing_name_equivalence",
+        "tests.test_rules_b14w3_701_fixes.RulesB14W3KeywordAndNameTests.test_b14w3_201_4g_named_controller_draw_matches_interchangeable_alias"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "interchangeable_chosen_name_equivalence_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Chosen-name propagation across interchangeable-name printings remains unverified."
+        "Chosen-name propagation across interchangeable-name printings remains unverified.",
+        "Verified live in B14-w3: CardDatabase.lookup, canonical_printing_name, normalized_printing_name, choose_rules_name, same_rules_name, different_rules_names, and named_controller_draw.bind (fixed from normalize_card_name to normalized_printing_name) treat interchangeable English printing aliases identically to their canonical Oracle name."
       ]
     },
     {
