@@ -24,7 +24,7 @@ def view_hash(value: Any) -> str:
 
 def detach_projection(value: Any) -> Any:
     """Detach a projected graph with its existing Python copy protocol."""
-    if _quorune_rules_native is not None and copy.deepcopy is _standard_deepcopy:
+    if copy.deepcopy is _standard_deepcopy:
         return _quorune_rules_native.copy_characteristic_snapshot(
             value, _standard_deepcopy, deepcopy_compatible=True,
         )
@@ -33,64 +33,28 @@ def detach_projection(value: Any) -> Any:
 
 def projected_oracle_prefixes(*views: Any) -> set[str]:
     """Collect definition references from already authorized projected values."""
-    native_scan = getattr(_quorune_rules_native, "projected_oracle_prefixes", None)
-    if native_scan is not None:
-        prefixes = native_scan(views)
-        if prefixes is not None:
-            return prefixes
-
-    prefixes: set[str] = set()
-
-    def walk(value: Any) -> None:
-        if isinstance(value, dict):
-            cid = value.get("cid")
-            if cid:
-                prefixes.add(str(cid))
-            for child in value.values():
-                walk(child)
-        elif isinstance(value, list):
-            for child in value:
-                walk(child)
-
-    for view in views:
-        walk(view)
+    prefixes = _quorune_rules_native.projected_oracle_prefixes(views)
+    if prefixes is None:
+        raise ProtocolError(
+            "Projected oracle prefix scan requires exact dict/list/str values within depth limit"
+        )
     return prefixes
 
 
 def _escape_pointer(value: str) -> str:
-    if _quorune_rules_native is not None and type(value) is str:
-        try:
-            result = _quorune_rules_native.escape_pointer(value)
-        except UnicodeError:
-            result = None
-        if result is not None:
-            return result
-    return value.replace("~", "~0").replace("/", "~1")
+    return _quorune_rules_native.escape_pointer(value)
 
 
 def _unescape_pointer(value: str) -> str:
-    if _quorune_rules_native is not None and type(value) is str:
-        try:
-            result = _quorune_rules_native.unescape_pointer(value)
-        except UnicodeError:
-            result = None
-        if result is not None:
-            return result
-    return value.replace("~1", "/").replace("~0", "~")
-
-
-def _join(path: str, token: str | int) -> str:
-    escaped = _escape_pointer(str(token))
-    return f"{path}/{escaped}" if path else f"/{escaped}"
+    return _quorune_rules_native.unescape_pointer(value)
 
 
 def snapshot_json_patch(old: dict[str, Any], new: dict[str, Any]) -> list[dict[str, Any]]:
     """Create a delta between builtin trees owned by the projection producer."""
-    if _quorune_rules_native is not None:
-        result = _quorune_rules_native.diff_projection(old, new, "", projected_snapshot=True)
-        if result is not None:
-            return result
-    return json_patch(old, new)
+    result = _quorune_rules_native.diff_projection(old, new, "", projected_snapshot=True)
+    if result is None:
+        raise ProtocolError("Projection diff requires exact JSON-compatible values within depth limit")
+    return result
 
 
 def json_patch(old: Any, new: Any, path: str = "") -> list[dict[str, Any]]:
@@ -99,72 +63,10 @@ def json_patch(old: Any, new: Any, path: str = "") -> list[dict[str, Any]]:
     Preserve card positions when their projected identities agree. Insertions
     and removals use a common-prefix/common-suffix edit.
     """
-    if old == new:
-        return []
-
-    if isinstance(old, Mapping) and isinstance(new, Mapping):
-        operations: list[dict[str, Any]] = []
-        old_keys = set(old)
-        new_keys = set(new)
-        for key in sorted(old_keys - new_keys):
-            operations.append({"op": "remove", "path": _join(path, key)})
-        for key in sorted(new_keys - old_keys):
-            operations.append(
-                {"op": "add", "path": _join(path, key), "value": copy.deepcopy(new[key])}
-            )
-        for key in sorted(old_keys & new_keys):
-            operations.extend(json_patch(old[key], new[key], _join(path, key)))
-        return operations
-
-    if isinstance(old, list) and isinstance(new, list):
-        prefix = 0
-        limit = min(len(old), len(new))
-        while prefix < limit and old[prefix] == new[prefix]:
-            prefix += 1
-
-        suffix = 0
-        while (
-            suffix < len(old) - prefix
-            and suffix < len(new) - prefix
-            and old[len(old) - 1 - suffix] == new[len(new) - 1 - suffix]
-        ):
-            suffix += 1
-
-        old_stop = len(old) - suffix
-        new_stop = len(new) - suffix
-        operations = []
-        changed_indices = range(prefix, old_stop)
-        if old_stop == new_stop and all(
-            isinstance(old[index], dict)
-            and isinstance(new[index], dict)
-            and isinstance(identity := old[index].get("id"), str)
-            and identity
-            and new[index].get("id") == identity
-            for index in changed_indices
-        ):
-            for index in changed_indices:
-                card_path = _join(path, index)
-                edits = json_patch(old[index], new[index], card_path)
-                if len(edits) <= 2:
-                    operations.extend(edits)
-                else:
-                    operations.append({"op": "replace", "path": card_path, "value": copy.deepcopy(new[index])})
-            return operations
-        # Remove from the highest index so subsequent indexes stay valid.
-        for index in range(old_stop - 1, prefix - 1, -1):
-            operations.append({"op": "remove", "path": _join(path, index)})
-        # Insert the replacement middle in forward order.
-        for offset, value in enumerate(new[prefix:new_stop]):
-            operations.append(
-                {
-                    "op": "add",
-                    "path": _join(path, prefix + offset),
-                    "value": copy.deepcopy(value),
-                }
-            )
-        return operations
-
-    return [{"op": "replace", "path": path, "value": copy.deepcopy(new)}]
+    result = _quorune_rules_native.diff_projection(old, new, path)
+    if result is None:
+        raise ProtocolError("Projection diff requires exact JSON-compatible values within depth limit")
+    return result
 
 
 def _tokens(path: str) -> list[str]:
@@ -198,7 +100,7 @@ def _parent(document: Any, path: str) -> tuple[Any, str]:
 def apply_json_patch(document: Any, operations: Sequence[Mapping[str, Any]]) -> Any:
     """Apply the supported RFC-6902 subset and return a deep-copied document."""
 
-    if _quorune_rules_native is not None and type(operations) in (list, tuple):
+    if type(operations) in (list, tuple):
         result = _quorune_rules_native.patch_projection(document, operations)
         if result is not None:
             return result[0]
