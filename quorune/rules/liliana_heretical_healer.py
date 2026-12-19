@@ -261,7 +261,12 @@ def liliana_emblem_event_condition() -> dict[str, object]:
 
 def liliana_emblem_program_dependencies(program: object) -> tuple[str, ...]:
     effects = getattr(program, "effects", ())
-    if not any(isinstance(e, Mapping) and e.get("schema_version") == LILIANA_EMBLEM_VERSION for e in effects):
+    if not any(
+        isinstance(e, Mapping)
+        and e.get("op") == REANIMATE_OPERATION
+        and e.get("schema_version") == LILIANA_EMBLEM_VERSION
+        for e in effects
+    ):
         return ()
     if (
         len(effects) != 1
