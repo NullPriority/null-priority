@@ -612,6 +612,7 @@ __all__ = [
     "become_monstrous",
     "become_renowned",
     "current_class_level",
+    "current_monstrosity_x",
     "InfinityGrant",
     "effective_infinity_programs",
     "monstrosity_x",
