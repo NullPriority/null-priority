@@ -56,7 +56,6 @@ PINNED_DB = Path(
         r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3",
     )
 )
-FRAGMENT_PATH = Path(__file__).resolve().parent.parent / "scratch" / "P1_17_capabilities.json"
 
 
 def _make_card(
@@ -111,10 +110,11 @@ class _FakeHost:
 
 class P1W2BilboKellanTests(unittest.TestCase):
     def test_p1_17_capability_fragment_matches_module_constants(self) -> None:
-        frag = json.loads(FRAGMENT_PATH.read_text(encoding="utf-8"))
-        self.assertEqual(frag["slice"], "P1-17")
-        ids = {entry["id"] for entry in frag["capabilities"]}
-        self.assertEqual(ids, {BILBO_CAP, KELLAN_CAP})
+        reg = load_default_capability_registry()
+        self.assertIsNotNone(reg.capability(BILBO_CAP))
+        self.assertIsNotNone(reg.capability(KELLAN_CAP))
+        self.assertEqual(reg.capability(BILBO_CAP)["status"], "trusted")
+        self.assertEqual(reg.capability(KELLAN_CAP)["status"], "trusted")
 
     def test_p1_17_bilbo_and_kellan_oracle_ir_baseline_exact_clauses(self) -> None:
         reg = load_default_capability_registry()
