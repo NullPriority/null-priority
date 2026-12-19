@@ -213,12 +213,12 @@ class Batch4Wave4CardTests(unittest.TestCase):
         # Fail-closed amount spec rejects modified coefficient/offset.
         with self.assertRaises(EntryCounterError):
             DynamicEntryCounterAmountSpec(
-                value_source=DynamicEntryCounterValueSource.MANA_WAS_SPENT,
+                value_source=DynamicEntryCounterValueSource.MANA_SPENT_TOTAL,
                 calculation=DynamicEntryCounterCalculation.MULTIPLY,
                 coefficient=2,
             )
 
-        # Behavioral resolution: MULTIPLY returns exact mana spent (5), FIXED_IF_BELOW keeps boolean semantics (1).
+        # Behavioral resolution: MANA_SPENT_TOTAL returns exact mana spent (5), MANA_WAS_SPENT keeps boolean semantics.
         card = SimpleNamespace(object_id="k1", logical_object_id="l1", ref="k1", owner="A", zone="stack")
         item = SimpleNamespace(
             kind="spell", card_object_id="k1", stack_ref="s1",
@@ -228,7 +228,7 @@ class Batch4Wave4CardTests(unittest.TestCase):
             state=SimpleNamespace(cards={"k1": card}, stack=[item]),
         )
         spec_total = DynamicEntryCounterAmountSpec(
-            value_source=DynamicEntryCounterValueSource.MANA_WAS_SPENT,
+            value_source=DynamicEntryCounterValueSource.MANA_SPENT_TOTAL,
             calculation=DynamicEntryCounterCalculation.MULTIPLY,
         )
         spec_bool = DynamicEntryCounterAmountSpec(

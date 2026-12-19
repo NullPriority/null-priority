@@ -220,8 +220,7 @@ def _dynamic_compiled(
     uses_cast_loyalty = amount_spec.value_source is DynamicEntryCounterValueSource.CONTROLLER_INSTANT_SORCERY_CASTS
     uses_cast_revival = amount_spec.value_source is DynamicEntryCounterValueSource.CAST_BY_ENTRY_CONTROLLER
     uses_mana_spent_total = (
-        amount_spec.value_source is DynamicEntryCounterValueSource.MANA_WAS_SPENT
-        and amount_spec.calculation is DynamicEntryCounterCalculation.MULTIPLY
+        amount_spec.value_source is DynamicEntryCounterValueSource.MANA_SPENT_TOTAL
     )
     return (
         DYNAMIC_SELF_ENTRY_COUNTER_TEMPLATE,
@@ -545,7 +544,7 @@ def _dynamic_amount_body(
         body, re.IGNORECASE,
     ):
         return "+1/+1", DynamicEntryCounterAmountSpec(
-            value_source=DynamicEntryCounterValueSource.MANA_WAS_SPENT,
+            value_source=DynamicEntryCounterValueSource.MANA_SPENT_TOTAL,
             calculation=DynamicEntryCounterCalculation.MULTIPLY,
         )
     if re.fullmatch(
