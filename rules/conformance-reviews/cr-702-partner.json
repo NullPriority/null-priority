@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 702.124 — Typed Commander pairing declarations",
+  "family": "CR 702.124 \u2014 Typed Commander pairing declarations",
   "cases": [
     {
       "rule_id": "702.124",
@@ -500,20 +500,34 @@
       "rule_id": "702.124n",
       "rule_text_sha256": "928930a6eebe3d3994381d48c5c692c35d13888ee7552ca0829c44bc17d8d1cd",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.commander_pairing.validate_commander_pair",
         "quorune.commander_pairing.PartnerReference",
         "quorune.commander_pairing.partner_effect_matches",
         "quorune.commander_pairing.printed_partner_effect_matches",
-        "quorune.commander_pairing.effective_partner_effect_matches"
+        "quorune.commander_pairing.effective_partner_effect_matches",
+        "quorune.rules.partner_references.PartnerReferenceSpec",
+        "quorune.rules.partner_references.parse_partner_reference_phrase",
+        "quorune.rules.partner_references.lower_partner_reference_clause",
+        "quorune.rules.partner_references.compile_partner_reference_effect",
+        "quorune.rules.partner_references.live_card_partner_effect_matches",
+        "quorune.rules.partner_references.rose_noble_cast_triggers",
+        "quorune.rules.partner_references.unearthly_child_reveal_matches",
+        "quorune.rules.partner_references.akroma_has_partner_bonus",
+        "quorune.rules.akroma_vision_of_ixidor.count_akroma_keywords",
+        "quorune.rules.akroma_vision_of_ixidor.resolve_akroma_combat_trigger",
+        "quorune.compiler.p2_wire_kw_beam_partner._compile_akroma_faces"
       ],
       "executable_test_ids": [
         "tests.test_rules_rc4_702b.RulesRc4PartnerReferenceTests.test_rc4_partner_reference_matching_exact_and_aggregate_matrix",
         "tests.test_rules_b14w11_mentor_train_partner.RulesB14w11PartnerAndListenerAuditTests.test_b14w11_partner_with_name_matching_and_exclusions",
-        "tests.test_rules_rw702_rest.Rw702RestTests.test_rw702_rest_partner_effect_matching_semantics"
+        "tests.test_rules_rw702_rest.Rw702RestTests.test_rw702_rest_partner_effect_matching_semantics",
+        "tests.test_rules_kw_beam_partner.RulesKwPartnerReferenceTests.test_kw_bp_partner_reference_lowering_all_eight_kinds",
+        "tests.test_rules_kw_beam_partner.RulesKwPartnerReferenceTests.test_kw_bp_partner_reference_cards_compile_via_p2_registry",
+        "tests.test_rules_kw_beam_partner.RulesKwPartnerReferenceTests.test_kw_bp_partner_reference_live_4p_matrix",
+        "tests.test_rules_kw2_beam_partner_mt.Kw2BeamPartnerMtTests.test_kw2_akroma_multi_keyword_pump_and_partner_variants_4p"
       ],
       "required_scenarios": [
         "positive",
@@ -523,12 +537,11 @@
         "positive",
         "negative"
       ],
-      "blockers": [
-        "runtime effects that refer to pairing abilities by specific or aggregate name are not yet lowered by the compiler"
-      ],
+      "blockers": [],
       "notes": [
-        "Typed query contract (PartnerReference, partner_effect_matches, effective_partner_effect_matches) is verified across all 8 CommanderPairingKind variants, including case-insensitive Partner with name matching and exclusion of Choose a Background / Doctor's companion from unqualified references.",
-        "Rule-Close-4 left honestly blocked pending compiler/runtime effect lowering (0 printed partner-reference cards in local/test-data/ci.sqlite3)."
+        "Scoped to all printed Commander-legal non-sticker cards' CR 702.124n keyword mechanism (Rose Noble, An Unearthly Child, Akroma, Vision of Ixidor).",
+        "Out of scope: The Playful Winners (5f0000d2-2d3b-48fb-8845-f6bbaf0d8bd7) is an un-set/playtest card with commander=not_legal in candidate287.",
+        "Akroma, Vision of Ixidor's full 14-keyword beginning-of-combat pump trigger is now implemented in quorune/rules/akroma_vision_of_ixidor.py with duplicate/variant deduplication (protection/hexproof), CR 702.124n unqualified partner matching, and resolution-time bonus lock (2020-11-10 ruling). Gated on trigger.combat.akroma_multi_keyword_pump (KW2_beam_partner_mt_capabilities.json)."
       ]
     }
   ]

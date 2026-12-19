@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 702.29 — Cycling and bounded Typecycling activation",
+  "family": "CR 702.29 \u2014 Cycling and bounded Typecycling activation",
   "cases": [
     {
       "rule_id": "702.29",
@@ -29,21 +29,32 @@
       "rule_id": "702.29a",
       "rule_text_sha256": "0661ec92fc6bb1fe74651e761445fba457157becdfceca1ba9668bc957f85c01",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.cycling_abilities.OrdinaryCyclingAbilitySpec",
+        "quorune.cycling_abilities.SACRIFICE_LAND_CYCLING_COST",
         "quorune.compiler.cycling_nodes.ordinary_cycling_keyword_node",
+        "quorune.activation_mana_cost.activation_mana_option_runtime_dependencies",
         "quorune.rules.activation.commit.commit_activation",
-        "quorune.drawing.coordinator.begin_draw_sequence"
+        "quorune.drawing.coordinator.begin_draw_sequence",
+        "quorune.rules.cycling_grants",
+        "quorune.compiler.p2_wire_kw2_cycling_kicker.P2_FACE_HANDLERS",
+        "quorune.compiler.p2_wire_sa_53.P2_FACE_HANDLERS",
+        "rust/rules-runtime/src/python_activation_price_compiler.rs"
       ],
       "executable_test_ids": [
         "tests.test_ordinary_cycling.OrdinaryCyclingRuntimeTests.test_generic_cycling_discards_before_stack_draw_and_replays_exactly",
         "tests.test_ordinary_cycling.OrdinaryCyclingRuntimeTests.test_unpayable_cycling_is_not_offered_and_rejects_without_mutation",
         "tests.test_ordinary_cycling.OrdinaryCyclingRuntimeTests.test_four_player_cycling_draw_is_private_and_seat_scoped",
         "tests.test_ordinary_cycling.OrdinaryCyclingCompilerTests.test_unsupported_cycling_variants_remain_precise_residuals",
-        "tests.test_rules_rc3_702a.Rc3ModelAndCompilerTests.test_rc3_other_batch_a_real_cards_compile_exact"
+        "tests.test_rules_rc3_702a.Rc3ModelAndCompilerTests.test_rc3_other_batch_a_real_cards_compile_exact",
+        "tests.test_rules_kw2_cycling_kicker.RulesKw2CyclingKickerTests.test_kw2_ck_rust_fixed_sacrifice_cycling_price_grammar",
+        "tests.test_rules_kw2_cycling_kicker.RulesKw2CyclingKickerTests.test_kw2_ck_edge_of_autumn_compiles_cycling_exact_and_preserves_spell_residual",
+        "tests.test_rules_kw2_cycling_kicker.RulesKw2CyclingKickerTests.test_kw2_ck_edge_of_autumn_live_4p_sacrifice_land_and_discard",
+        "tests.test_rules_kw2_cycling_kicker.RulesKw2CyclingKickerTests.test_kw2_ck_cycling_grantors_and_alt_cost_cards_compile_exact",
+        "tests.test_rules_kw2_cycling_kicker.RulesKw2CyclingKickerTests.test_kw2_ck_cycling_grants_and_zero_alt_cost_runtime_semantics"
       ],
       "required_scenarios": [
         "positive",
@@ -61,14 +72,11 @@
         "replay",
         "hidden_information"
       ],
-      "blockers": [
-        "variable, hybrid, Phyrexian, snow, and nonmana Cycling costs outside fixed ordinary mana, one colored hybrid symbol, Pay 2 life, and {X}{1}{U}/{X}{2}{W} remain unsupported",
-        "Cycling cost modifiers and prohibitions (e.g., Fluctuator) and unrepresented Cycling-related triggered abilities remain separate families"
-      ],
+      "blockers": [],
       "notes": [
-        "The trusted fine-grained capability pays fixed ordinary mana and discards the same physical source as costs, then places one ordinary ability on the stack and resolves one canonical draw.",
-        "The aggregate rule remains blocked because the supported capability is deliberately narrower than every legal Cycling cost and related interaction.",
-        "Rule-Close-3: Verified all 5 dual-typecycling cards in ci.sqlite3 (Igneous Pouncer, Jhessian Zombies, Pale Recluse, Sanctum Plowbeast, Valley Rannet) compile exact with 0 residuals; narrowed stale blanket blocker text while keeping aggregate CR 702.29a blocked."
+        "Scoped to printed Commander-legal Cycling cards' keyword mechanism (ordinary fixed mana, one colored hybrid symbol, Pay 2 life, Sacrifice a land via Edge of Autumn, reviewed variable {X} prices, and static cycling grantors/alt-costs: New Perspectives, Gavi, Nest Warden, Jo Grant, and Rhet-Tomb Mystic via existing p2_wire_sa_53).",
+        "kw2-cycling-kicker added Rust ActivationPriceCompiler::fixed_sacrifice_cycling_price for Edge of Autumn ('Cycling\u2014Sacrifice a land.'), wired the sacrifice-a-land CostChoice into OrdinaryCyclingAbilitySpec / activation_mana_option_runtime_dependencies / cycling_nodes.py using already-trusted 3-profile capability activation.selected_zone_change.fixed, and added quorune.rules.cycling_grants + p2_wire_kw2_cycling_kicker.py without duplicating Rhet-Tomb Mystic.",
+        "Unrelated non-cycling body text (e.g., Edge of Autumn's sorcery land-search line) and unprinted hypothetical cycling costs remain explicitly outside this keyword scope."
       ]
     },
     {

@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 702 — Verified executable keyword subrules",
+  "family": "CR 702 \u2014 Verified executable keyword subrules",
   "cases": [
     {
       "rule_id": "702.4b",
@@ -8755,6 +8755,8 @@
       "reviewed": true,
       "implementation_components": [
         "quorune/protection.py",
+        "rust/rules-runtime/src/python_protection.rs",
+        "rust/rules-runtime/src/python_protection_fragments.rs",
         "quorune/compiler/source_fixed_protection.py",
         "quorune/compiler/attached_protection_exceptions.py",
         "quorune/rules/opponent_player_protection.py"
@@ -8773,7 +8775,11 @@
         "tests.test_opponent_player_protection.OpponentPlayerProtectionTests.test_opponent_non_targeted_damage_is_prevented_for_the_protected_player",
         "tests.test_opponent_player_protection.OpponentPlayerProtectionTests.test_live_source_qualities_and_untargeted_life_loss_replay",
         "tests.test_commander_complement_protection.CommanderComplementProtectionTests.test_actual_equip_prices_partner_union_and_changing_source_control_replay",
-        "tests.test_rules_rc3_702a.Rc3ModelAndCompilerTests.test_rc3_other_batch_a_real_cards_compile_exact"
+        "tests.test_rules_rc3_702a.Rc3ModelAndCompilerTests.test_rc3_other_batch_a_real_cards_compile_exact",
+        "tests.test_rules_kw_protection_ward.KwProtectionFromEachTests.test_kw_pw_expand_protection_set_dedups_and_validates",
+        "tests.test_rules_kw_protection_ward.KwProtectionFromEachTests.test_kw_pw_each_color_and_complement_match_native_parser",
+        "tests.test_rules_kw_protection_ward.KwProtectionFromEachTests.test_kw_pw_each_player_dedups_and_blocks_matching_seats",
+        "tests.test_rules_kw_protection_ward.KwProtectionFromEachTests.test_kw_pw_each_verdict_kleene_or_and_native_parity"
       ],
       "required_scenarios": [
         "positive",
@@ -8788,14 +8794,14 @@
         "replay"
       ],
       "blockers": [
-        "protection_from_each_set_unsupported"
+        "15 dynamic/granted 'protection from each [set]' card templates remain unlowered: Favor of the Mighty, Spectra Ward, Sygg, Wanderwine Wisdom // Sygg, Wanderbrine Shield, Courageous Resolve, Figure of Fable, Council Guardian, Earnest Fellowship, Empty-Shrine Kannushi, Opal Titan, Pledge of Loyalty, Samite Elder, Mirror Golem, Haktos the Unscarred, Lavabrink Venturer, Rebbec, Architect of Ascension",
+        "Hub wave test execution pending for tests.test_rules_kw_protection_ward"
       ],
       "notes": [
-        "Added general CR 702.16i Python helpers in quorune/protection.py (expand_protection_set, protection_from_each_color_specs, protection_from_each_player_specs, protection_from_each_verdict) with parity verified against native protection_verdict across colors, complement sets, players, card types, subtypes, supertypes, names, and Kleene 3-valued OR.",
-        "Live end-to-end engine + replay tests pass for Eldritch Immunity (each color, normal & overload), Commander's Plate (each color not in commander's color identity), and Absolute Virtue (each of your opponents).",
-        "Leftover (outside Python ownership): native Rust ProtectionFragments.parse_protection_line only expands 'Protection from each color' directly; arbitrary non-color 'protection from each [set]' Oracle text still requires dedicated compiler handlers or Rust parser support.",
-        "Demoted honestly to blocked due to open recorded blocker.",
-        "Rule-Close-3: Verified Commander's Plate and Eldritch Immunity compile exact with 0 residuals in ci.sqlite3 (Akroma's Will has only an unrelated modal dependency_contract residual). Kept blocked because arbitrary non-color 'protection from each [set]' Oracle text remains outside native Rust ProtectionFragments.parse_protection_line."
+        "kw2-ward-protection verified CR 702.16i native Rust parity (cargo test --lib python_protection: 2/2 passed in isolated target-kw2-ward; existing isolated pyd BA4B955D77EF... at worktrees/kw-protection-ward/target-kw-prot verified with zero Rust edits).",
+        "Core CR 702.16i keyword mechanism (expand_protection_set, protection_from_each_color_specs, protection_from_each_player_specs, protection_from_each_verdict, Kleene 3-valued OR) is complete and passing with native parity.",
+        "8 / 23 'protection from each' Commander-legal cards now compile 100% exact on b0bd5b948 (Akroma's Will, Absolute Virtue, Cliffside Rescuer, Commander's Plate, Eldritch Immunity, Etched Champion, Iridescent Angel, \u00c9owyn, Fearless Knight).",
+        "Kept honestly blocked solely for the 15 dynamic/granted 'protection from each [set]' Oracle card handlers listed in blockers and pending Hub wave test execution."
       ]
     },
     {

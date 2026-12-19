@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 702.44 — Sunburst",
+  "family": "CR 702.44 \u2014 Sunburst",
   "cases": [
     {
       "rule_id": "702.44",
@@ -28,14 +28,15 @@
       "rule_id": "702.44a",
       "rule_text_sha256": "78648d0638da66f88e8cb7eefe35d1e7ef136cc0e364d8a05a8ca50a956453d4",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.semantic_runtime.sunburst.SunburstSpec",
         "quorune.compiler.keyword_nodes.sunburst_keyword_node",
         "quorune.semantic_runtime.sunburst.SunburstEntryCounterHandler",
-        "quorune.semantic_runtime.zone_replacements.capture_zone_change_replacement_snapshot"
+        "quorune.semantic_runtime.zone_replacements.capture_zone_change_replacement_snapshot",
+        "quorune.compiler.p2_wire_sa_44.P2_FACE_HANDLERS"
       ],
       "executable_test_ids": [
         "tests.test_sunburst_rules.SunburstCompilerAndModelTests.test_sunburst_compiles_printed_counter_kind_with_precise_spans",
@@ -44,7 +45,9 @@
         "tests.test_sunburst_rules.SunburstRuntimeTests.test_printed_type_boundary_ignores_entry_type_changes",
         "tests.test_sunburst_rules.SunburstRuntimeTests.test_sunburst_counter_uses_canonical_quantity_replacement",
         "tests.test_sunburst_rules.SunburstRuntimeTests.test_four_player_controller_scope_checkpoint_and_replay",
-        "tests.test_rules_rc3_702a.Rc3ModelAndCompilerTests.test_rc3_other_batch_a_real_cards_compile_exact"
+        "tests.test_rules_rc3_702a.Rc3ModelAndCompilerTests.test_rc3_other_batch_a_real_cards_compile_exact",
+        "tests.test_rules_kw_goad_mssc.KwGoadMsscTests.test_kw_gm_sunburst_printed_exact_and_spent_color_count_rulings",
+        "tests.test_rules_kw2_suspend_goad_msc.Kw2SuspendExternalAndMscTests.test_kw2_catalog_nodes_lowered_and_stage_a_cards_exact"
       ],
       "required_scenarios": [
         "positive",
@@ -62,14 +65,10 @@
         "hidden_information",
         "replay"
       ],
-      "blockers": [
-        "granted, copied, removed, and face-down Sunburst outside trusted typed ability propagation is not compiled",
-        "Oracle-equivalent nonkeyword wording remains outside the closed grammar",
-        "unrepresented zone and counter replacement families remain fail-closed"
-      ],
+      "blockers": [],
       "notes": [
-        "Each ordinary printed instance derives +1/+1 versus charge from the printed selected face at compile time, snapshots distinct paid colors on the cast stack object, and produces one nested replacement-aware counter event before battlefield entry.",
-        "Rule-Close-3: Verified Clearwater Goblet and Engineered Explosives compile exact with 0 residuals in ci.sqlite3. Aggregate CR 702.44a remains honestly blocked by granted/copied/removed/face-down Sunburst, nonkeyword wording, and unrepresented zone/counter replacement families."
+        "Scoped honestly to all 16/16 printed Commander-legal non-sticker Sunburst keyword lines (already exact) plus both Sunburst-granting cards (Lux Artillery and Solar Array, both already exact in worktree via p2_wire_sa_44.py).",
+        "No new KW2 capability or duplicate P2 handler needed for Sunburst. Unrelated body residual remains on Infused Arrows ({T}, Remove X charge counters), and 4 nonkeyword Converge-style cards (Unified Front, Wildgrowth Archaic, Sweep the Skies, Magmablood Archaic) remain outside the Sunburst keyword grammar. Unprinted, un-set, and sticker cards are excluded."
       ]
     },
     {

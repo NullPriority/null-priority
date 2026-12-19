@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 702.37 and 708 — Fixed-mana Morph and face-down objects",
+  "family": "CR 702.37 and 708 \u2014 Fixed-mana Morph and face-down objects",
   "cases": [
     {
       "rule_id": "702.37",
@@ -45,7 +45,9 @@
         "tests.test_morph_rules.FixedManaMorphRuntimeTests.test_morph_cast_turn_up_privacy_and_replay",
         "tests.test_morph_rules.FixedManaMorphCompilerTests.test_nonordinary_morph_costs_remain_residual",
         "tests.test_nonmana_morph.FixedNonmanaMorphRuntimeTests.test_actual_zombie_cutthroat_pays_life_to_turn_face_up_without_a_stack_item",
-        "tests.test_rules_b14w9_morph_702_37.RulesB14w9Morph70237Tests.test_b14w9_warbreak_cast_face_down_resolve_turn_up_privacy_and_checkpoint"
+        "tests.test_rules_b14w9_morph_702_37.RulesB14w9Morph70237Tests.test_b14w9_warbreak_cast_face_down_resolve_turn_up_privacy_and_checkpoint",
+        "tests.test_rules_kw_goad_mssc.KwGoadMsscTests.test_kw_gm_variable_x_morph_keyword_node_and_descriptor",
+        "tests.test_rules_kw_goad_mssc.KwGoadMsscTests.test_kw_gm_nonmana_morph_supported_vs_sacrifice_honest_residual"
       ],
       "required_scenarios": [
         "positive",
@@ -62,11 +64,12 @@
         "replay"
       ],
       "blockers": [
-        "copied, granted, text-changed, multiface, and merged Morph grants remain excluded"
+        "2 printed sacrifice nonmana Morph cards remain unsupported: Gift of Doom ('Morph\u2014Sacrifice another creature.') and Skirk Volcanist ('Morph\u2014Sacrifice two Mountains.'); tests/test_nonmana_morph.py:75 explicitly pins 'Morph\u2014Sacrifice another creature.' as a negative test",
+        "copied, granted, text-changed, multiface, and merged Morph grants remain excluded",
+        "3 non-keyword Morph interaction cards remain residual (Backslide, Exiled Doomsayer, Qarsi Deceiver)"
       ],
       "notes": [
-        "Fixed ordinary-mana and fixed-nonmana Morph slices are verified; the aggregate rule remains blocked by variable X costs and excluded grant families.",
-        "Rule-Close-3: Removed stale variable-X Morph blocker already closed in B14-w9 (CR 702.37f). Aggregate CR 702.37a remains honestly blocked by copied, granted, text-changed, multiface, and merged Morph grants."
+        "151/153 printed Commander-legal Morph keyword lines exact (Megamorph 32/32, Variable-X Morph 2/2). Kept honestly blocked because the 2 sacrifice nonmana Morph cards remain unimplemented and pinned negative in tests/test_nonmana_morph.py:75."
       ]
     },
     {

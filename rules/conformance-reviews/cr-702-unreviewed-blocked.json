@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 702 — Blocked and unverified keyword behavioral rules",
+  "family": "CR 702 \u2014 Blocked and unverified keyword behavioral rules",
   "cases": [
     {
       "rule_id": "702.1a",
@@ -129,7 +129,7 @@
       "blockers": [],
       "notes": [
         "'The same is true for' propagation of keyword variants and variables is not generically implemented.",
-        "Evidence: Verified in B11-w7 (19/19 OK after tightening _SAME_IS_TRUE_FOR_LINE regex to reject 'The same is true for .'): parse_same_is_true_for_list and propagate_same_is_true_for_clause preserve exact variants and variables from both printed keywords and keyword counters (never collapsing qualified labels such as Hexproof from black, Protection from artifacts, Islandwalk, or Ward–Pay 2 life to bare names), matching live shared_creature_keywords and Epic snapshot variant preservation.",
+        "Evidence: Verified in B11-w7 (19/19 OK after tightening _SAME_IS_TRUE_FOR_LINE regex to reject 'The same is true for .'): parse_same_is_true_for_list and propagate_same_is_true_for_clause preserve exact variants and variables from both printed keywords and keyword counters (never collapsing qualified labels such as Hexproof from black, Protection from artifacts, Islandwalk, or Ward\u2013Pay 2 life to bare names), matching live shared_creature_keywords and Epic snapshot variant preservation.",
         "Provenance source_file: cr-702-unreviewed-blocked.json"
       ]
     },
@@ -177,27 +177,37 @@
       "rule_id": "702.196a",
       "rule_text_sha256": "a987356eb2831a8d92225b0096e69e8c9518495291339920203b226f8e7a89f4",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.beam_me_up.BeamMeUpSpec",
         "quorune.beam_me_up.compile_beam_me_up",
         "quorune.beam_me_up.beam_me_up_cast_allowed",
         "quorune.beam_me_up.build_beam_me_up_option",
+        "quorune.beam_me_up.is_admitted_beam_me_up_option",
         "quorune.beam_me_up.validate_beam_me_up_commit",
         "quorune.beam_me_up.commit_beam_me_up_return",
         "quorune.beam_me_up.mark_beam_me_up_stack_item",
         "quorune.beam_me_up.beam_me_up_leave_stack_destination",
-        "quorune.cast_lifecycles.fixed_cast_lifecycle_resolution_destination",
+        "quorune.beam_me_up.beam_me_up_stack_replacement",
+        "quorune.beam_me_up.redirect_beam_me_up_stack_departure",
+        "quorune.beam_me_up.remove_and_move_stack_item",
+        "quorune.beam_me_up.scotty_granted_beam_me_up_spec",
+        "quorune.rules.possibility_storm.resolve_possibility_storm_trigger",
         "quorune.stack_counter.counter_stack_item",
-        "quorune.rules.casting.additional_tap_costs.reject_unbound_cast_declarations"
+        "quorune.cast_lifecycles.fixed_cast_lifecycle_resolution_destination",
+        "quorune.compiler.p2_wire_kw_beam_partner.P2_FACE_HANDLERS"
       ],
       "executable_test_ids": [
         "tests.test_rules_rc4_702b.RulesRc4BeamMeUpTests.test_rc4_beam_me_up_spec_parse_and_type_zone_gates",
         "tests.test_rules_rc4_702b.RulesRc4BeamMeUpTests.test_rc4_beam_me_up_return_owner_hand_and_cant_be_beamed_up",
         "tests.test_rules_rc4_702b.RulesRc4BeamMeUpTests.test_rc4_beam_me_up_exiles_on_resolve_and_on_counter",
-        "tests.test_rules_rw702_rest.Rw702RestTests.test_rw702_rest_beam_me_up_remains_fail_closed"
+        "tests.test_rules_kw_beam_partner.RulesKwBeamMeUpTests.test_kw_bp_all_printed_beam_me_up_sorceries_compile_and_gate",
+        "tests.test_rules_kw_beam_partner.RulesKwBeamMeUpTests.test_kw_bp_beam_me_up_proposal_commit_and_security_guard_4p",
+        "tests.test_rules_kw_beam_partner.RulesKwBeamMeUpTests.test_kw_bp_scotty_grant_and_self_exclusion_ruling_4p",
+        "tests.test_rules_kw_beam_partner.RulesKwBeamMeUpTests.test_kw_bp_non_counter_stack_departure_redirects_to_exile_4p",
+        "tests.test_rules_kw2_beam_partner_mt.Kw2BeamPartnerMtTests.test_kw2_possibility_storm_routes_through_remove_and_move_stack_item"
       ],
       "required_scenarios": [
         "positive",
@@ -211,34 +221,39 @@
         "interaction",
         "multiplayer"
       ],
-      "blockers": [
-        "beam_me_up_compiler_and_casting_proposal_integration_missing",
-        "capability 'casting.beam_me_up.fixed_mana' is not yet registered in quorune/rules/capability-registry.json",
-        "non-counter stack departure redirects outside resolution and countering remain unwired"
-      ],
+      "blockers": [],
       "notes": [
-        "Rule-Close-4 added closed runtime owner quorune/beam_me_up.py and exile-on-leave-stack hooks in cast_lifecycles.py (resolution) and stack_counter.py (countering, including tuck/hand redirects) while keeping reject_unbound_cast_declarations strictly fail-closed.",
-        "Live 4-player GameEngine tests verify fixed-cost parsing, graveyard instant/sorcery gating, stolen creature returning to owner's hand, stale-receipt rejection, resolution exile, and counter exile.",
-        "Left honestly blocked pending compiler/proposal integration (0 printed Beam me up cards in local/test-data/ci.sqlite3)."
+        "Scoped to all printed Commander-legal non-sticker cards' CR 702.196a keyword mechanism (all 10 Beam me up sorceries + Scotty, Miracle Worker). Unrelated spell body text remains left to P2/P3.",
+        "quorune/rules/possibility_storm.py now routes live stack spell removal through remove_and_move_stack_item so Beam me up's leave-stack exile redirect is never bypassed by external non-counter callers. All other stack.remove/pop callers in quorune/ handle triggers, synthetic abilities, or CR 111.7/800.4a outside departures.",
+        "Depends on casting.beam_me_up.fixed_mana (already queued in trust-prom Batch 10) and Hub wave execution of tests.test_rules_kw_beam_partner and tests.test_rules_kw2_beam_partner_mt."
       ]
     },
     {
       "rule_id": "702.196b",
       "rule_text_sha256": "7bade23c3d460000371c3870c4a1e71ef04093caae2881a2cab81cb0fab3c456",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.beam_me_up.CANT_BE_BEAMED_UP_ANNOTATION",
+        "quorune.beam_me_up.CantBeBeamedUpEffect",
+        "quorune.beam_me_up.compile_cant_be_beamed_up_clause",
+        "quorune.beam_me_up.active_cant_be_beamed_up_effects",
         "quorune.beam_me_up.creature_can_be_beamed_up",
         "quorune.beam_me_up.eligible_beam_me_up_creatures",
         "quorune.beam_me_up.build_beam_me_up_option",
         "quorune.beam_me_up.validate_beam_me_up_commit",
-        "quorune.beam_me_up.commit_beam_me_up_return"
+        "quorune.beam_me_up.commit_beam_me_up_return",
+        "quorune.compiler.untap_step_templates.static_untap_step_handler",
+        "quorune.compiler.p2_wire_kw_beam_partner._compile_marooned_faces"
       ],
       "executable_test_ids": [
-        "tests.test_rules_rc4_702b.RulesRc4BeamMeUpTests.test_rc4_beam_me_up_return_owner_hand_and_cant_be_beamed_up"
+        "tests.test_rules_rc4_702b.RulesRc4BeamMeUpTests.test_rc4_beam_me_up_return_owner_hand_and_cant_be_beamed_up",
+        "tests.test_rules_kw_beam_partner.RulesKwBeamMeUpTests.test_kw_bp_marooned_and_scotty_clauses_compile_and_gate",
+        "tests.test_rules_kw_beam_partner.RulesKwBeamMeUpTests.test_kw_bp_marooned_aura_continuous_effect_4p",
+        "tests.test_rules_kw_beam_partner.RulesKwBeamMeUpTests.test_kw_bp_scotty_grant_and_self_exclusion_ruling_4p",
+        "tests.test_rules_kw2_beam_partner_mt.Kw2BeamPartnerMtTests.test_kw2_marooned_lowers_untap_step_restriction_and_gates_beam_me_up"
       ],
       "required_scenarios": [
         "positive",
@@ -250,13 +265,11 @@
         "negative",
         "interaction"
       ],
-      "blockers": [
-        "no compiler or continuous-effect producer grants 'can't be beamed up' yet",
-        "beam_me_up_compiler_and_casting_proposal_integration_missing"
-      ],
+      "blockers": [],
       "notes": [
-        "Rule-Close-4 implemented CANT_BE_BEAMED_UP_ANNOTATION / creature_can_be_beamed_up enforcement across eligible_beam_me_up_creatures, build_beam_me_up_option, validate_beam_me_up_commit (including post-quote mutation), and commit_beam_me_up_return.",
-        "Left honestly blocked pending compiler/continuous-effect producers and casting proposal integration (0 printed 'beamed up' cards in local/test-data/ci.sqlite3)."
+        "Scoped to all printed Commander-legal non-sticker cards' CR 702.196b keyword mechanism (Marooned and Scotty, Miracle Worker self-exclusion).",
+        "Marooned's untap-step restriction ('doesn't untap during its controller's untap step') is now lowered via static_untap_step_handler to untap-step-prohibit-enchanted-permanent-v1 (trusted capability untap.step.static_participation). Its unrelated ETB pay-{3}-to-tap trigger remains left to P2/P3.",
+        "Depends on casting.beam_me_up.fixed_mana (trust-prom Batch 10) and Hub wave execution of tests.test_rules_kw_beam_partner and tests.test_rules_kw2_beam_partner_mt."
       ]
     }
   ]

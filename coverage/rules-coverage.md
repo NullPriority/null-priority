@@ -14,7 +14,7 @@ maintenance: "generated"
 - Indexed rules: 3331
 - Trusted rules: 0
 - Trusted fraction: 0.00%
-- Semantic conformance passes: 2149
+- Semantic conformance passes: 2160
 - Unreviewed conformance cases: 345
 - Current snapshot complete: false
 

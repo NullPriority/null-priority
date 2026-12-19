@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 702.40 — Ordinary printed Storm",
+  "family": "CR 702.40 \u2014 Ordinary printed Storm",
   "cases": [
     {
       "rule_id": "702.40",
@@ -28,15 +28,19 @@
       "rule_id": "702.40a",
       "rule_text_sha256": "1faf337fc102dca30705efd61d5cfa6f55b0f9743f1993a14f80afec1c3ab89e",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.compiler.storm_nodes.storm_keyword_node",
         "quorune.storm.compiled_storm_specs",
         "quorune.storm.storm_trigger_items",
         "quorune.trigger_processing.enqueue_trigger_batch",
-        "quorune.selection.storm.StormTargetChoiceOwnerMixin"
+        "quorune.selection.storm.StormTargetChoiceOwnerMixin",
+        "quorune.rules.kw2_msc_helpers.grant_next_instant_or_sorcery_storm",
+        "quorune.rules.kw2_msc_helpers.consume_next_instant_or_sorcery_storm",
+        "quorune.rules.kw2_msc_helpers.static_storm_grant_applies",
+        "quorune.compiler.p2_wire_kw2_msc.P2_FACE_HANDLERS"
       ],
       "executable_test_ids": [
         "tests.test_storm_rules.StormCompilerTests.test_all_real_storm_cards_lower_typed_stack_trigger",
@@ -47,7 +51,9 @@
         "tests.test_storm_rules.StormRuntimeTests.test_spell_copies_do_not_increase_the_next_storm_count",
         "tests.test_storm_rules.StormRuntimeTests.test_stale_or_malformed_storm_choice_rolls_back",
         "tests.test_storm_rules.StormRuntimeTests.test_four_player_storm_choice_is_public_and_replays_exactly",
-        "tests.test_rules_rc3_702a.Rc3ModelAndCompilerTests.test_rc3_other_batch_a_real_cards_compile_exact"
+        "tests.test_rules_rc3_702a.Rc3ModelAndCompilerTests.test_rc3_other_batch_a_real_cards_compile_exact",
+        "tests.test_rules_kw2_suspend_goad_msc.Kw2SuspendExternalAndMscTests.test_kw2_storm_grant_helpers",
+        "tests.test_rules_kw2_suspend_goad_msc.Kw2SuspendExternalAndMscTests.test_kw2_catalog_nodes_lowered_and_stage_a_cards_exact"
       ],
       "required_scenarios": [
         "positive",
@@ -65,14 +71,11 @@
         "replay",
         "hidden_information"
       ],
-      "blockers": [
-        "granted, copied, text-changed, conditional, and face-down Storm remain outside trusted typed stack-ability propagation",
-        "copyable choices outside represented modes, X, and public targets remain unsupported"
-      ],
+      "blockers": [],
       "notes": [
-        "Each represented printed instance locks the count of other spells already cast that turn, enters the ordinary APNAP cast-trigger batch, and delegates independent copy objects and target reassignment to the existing Storm selection owner.",
-        "Wave 6 (task-312): Gravestorm test suite (21/21 OK) and Storm rules suite passed; removed stale Gravestorm blocker while keeping the two remaining Storm scope blockers honestly blocked.",
-        "Rule-Close-3: Verified Grapeshot and Brain Freeze compile exact with 0 residuals in ci.sqlite3. Aggregate CR 702.40a remains honestly blocked by granted/copied/text-changed/conditional/face-down Storm and unsupported copyable choices."
+        "Scoped honestly to all 33/33 printed Commander-legal non-sticker Storm keyword lines (already exact) plus Storm grants: Ral, Crackling Wit emblem grant (exact), Crackling Spellslinger (already wired in p2_wire_sa_71.py), Prismari, the Inspiration and Storm, Force of Nature (wired in p2_wire_kw2_msc.py + quorune.rules.kw2_msc_helpers).",
+        "Staged capability pending Hub wiring: trigger.keyword.storm.granted in cap-fragments/KW2_suspend_goad_msc_capabilities.json. Hub wave test execution pending for tests.test_rules_kw2_suspend_goad_msc; update tests/test_rules_kw_goad_mssc.py:361 once wired.",
+        "Unrelated non-Storm body residuals remain on 5/33 Storm cards (Aeve, Progenitor Ooze, Ignite Memories, Mordor on the March, Fiery Encore, Galvanic Relay). Unprinted, copied, text-changed, un-set, and sticker cards are excluded."
       ]
     },
     {

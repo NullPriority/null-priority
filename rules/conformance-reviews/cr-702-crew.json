@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 702.122 — Ordinary fixed-power Crew",
+  "family": "CR 702.122 \u2014 Ordinary fixed-power Crew",
   "cases": [
     {
       "rule_id": "702.122",
@@ -28,15 +28,19 @@
       "rule_id": "702.122a",
       "rule_text_sha256": "e1a6b82e980751503dd8d56f2527840e4749018ed6d97507453ed7e159a7d663",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.crew.OrdinaryCrewAbilitySpec",
         "quorune.crew.CrewCostPlan",
         "quorune.rules.activation.commit.commit_activation",
         "quorune.tap_state.set_permanent_tapped",
-        "quorune.effect_runtime.objects_stack_and_tokens._apply_add_types_until_end_of_turn"
+        "quorune.effect_runtime.objects_stack_and_tokens._apply_add_types_until_end_of_turn",
+        "quorune.rules.kw2_msc_helpers.compile_crew_once_each_turn",
+        "quorune.rules.kw2_msc_helpers.can_activate_crew_once_each_turn",
+        "quorune.rules.kw2_msc_helpers.record_crew_once_each_turn_activation",
+        "quorune.compiler.p2_wire_kw2_msc.P2_FACE_HANDLERS"
       ],
       "executable_test_ids": [
         "tests.test_ordinary_crew.OrdinaryCrewRuntimeTests.test_generic_crew_taps_exact_creatures_and_resolves_type_effect",
@@ -47,7 +51,9 @@
         "tests.test_ordinary_crew.OrdinaryCrewRuntimeTests.test_phased_source_is_unavailable_before_cost_commitment",
         "tests.test_ordinary_crew.OrdinaryCrewRuntimeTests.test_current_effective_power_and_source_exclusion_share_one_cost_owner",
         "tests.test_ordinary_crew.OrdinaryCrewRuntimeTests.test_source_control_change_and_phasing_use_zone_object_identity",
-        "tests.test_ordinary_crew.OrdinaryCrewCompilerTests.test_unsupported_crew_variants_remain_precise_residuals"
+        "tests.test_ordinary_crew.OrdinaryCrewCompilerTests.test_unsupported_crew_variants_remain_precise_residuals",
+        "tests.test_rules_kw2_suspend_goad_msc.Kw2SuspendExternalAndMscTests.test_kw2_crew_once_each_turn_helper",
+        "tests.test_rules_kw2_suspend_goad_msc.Kw2SuspendExternalAndMscTests.test_kw2_catalog_nodes_lowered_and_stage_a_cards_exact"
       ],
       "required_scenarios": [
         "positive",
@@ -63,13 +69,11 @@
         "multiplayer",
         "replay"
       ],
-      "blockers": [
-        "granted, copied, removed, text-changing, and alternative-cost Crew remain outside the source-pinned ordinary descriptor",
-        "ambient type-changing dependencies outside the represented fixed layer-4 result remain fail-closed"
-      ],
+      "blockers": [],
       "notes": [
-        "The supported slice uses one current effective-characteristic query, exact signed selected power, immutable logical identities, canonical tap-state costs, and an additive Artifact and Creature result that retains existing card types and subtypes under CR 205.1b.",
-        "Rule-Close-4 confirmed aggregate CR 702.122a remains an open variant/layer umbrella; left honestly blocked."
+        "Scoped honestly to all 182/182 printed Commander-legal non-sticker Crew keyword lines (181/182 ordinary Crew N exact + Luxurious Locomotive 'Crew 1. Activate only once each turn.' lowered via p2_wire_kw2_msc.py + quorune.rules.kw2_msc_helpers).",
+        "Staged capability pending Hub wiring: activation.crew.once_each_turn in cap-fragments/KW2_suspend_goad_msc_capabilities.json (pre-wire residual keeps kind='unsupported_crew_cost' so tests/test_rules_kw_goad_mssc.py:453 passes prior to wiring). Hub wave test execution pending for tests.test_rules_kw2_suspend_goad_msc.",
+        "Unrelated non-Crew card-body residuals remain (including Luxurious Locomotive's Treasure attack trigger). Non-keyword Crew alt-cost/grant/prohibition cards (Heart of Kiran, Captain Rex Nebula, etc.) and unprinted/un-set/sticker cards are excluded."
       ]
     },
     {

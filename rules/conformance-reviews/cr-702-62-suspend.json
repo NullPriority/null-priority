@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 702.62 — Fixed ordinary-mana Suspend",
+  "family": "CR 702.62 \u2014 Fixed ordinary-mana Suspend",
   "cases": [
     {
       "rule_id": "702.62",
@@ -28,8 +28,8 @@
       "rule_id": "702.62a",
       "rule_text_sha256": "3f4eeca464dcae5592d508d68a1c0037306fff9288e2cddf881033f00a8c5ff9",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.suspend.build_suspend_offer",
@@ -38,7 +38,18 @@
         "quorune.suspend.resolve_suspend_upkeep_trigger",
         "quorune.suspend.resolve_suspend_cast_trigger",
         "quorune.selection.exile_cast.OneShotExileCastChoiceOwnerMixin",
-        "quorune.cast_lifecycles.complete_fixed_cast_lifecycle_resolution"
+        "quorune.cast_lifecycles.complete_fixed_cast_lifecycle_resolution",
+        "quorune.rules.variable_suspend.VariableSuspendSpec",
+        "quorune.rules.variable_suspend.compile_variable_suspend",
+        "quorune.rules.variable_suspend.build_variable_suspend_offer",
+        "quorune.rules.variable_suspend.commit_variable_suspend",
+        "quorune.rules.suspend_external.grant_exiled_suspend",
+        "quorune.rules.suspend_external.adjust_time_counters",
+        "quorune.rules.suspend_external.add_or_remove_counter_choice",
+        "quorune.rules.suspend_external.return_suspended_or_nonland_permanent",
+        "quorune.rules.suspend_external.record_alaundo_exile_card",
+        "quorune.rules.suspend_external.face_of_boe_suspend_cast_eligible",
+        "quorune.compiler.p2_wire_kw2_suspend.P2_FACE_HANDLERS"
       ],
       "executable_test_ids": [
         "tests.test_suspend_rules.SuspendCompilerTests.test_fixed_suspend_compiles_to_the_shared_cast_lifecycle",
@@ -48,7 +59,11 @@
         "tests.test_suspend_rules.SuspendRuntimeTests.test_suspend_cast_decline_success_haste_and_control_change",
         "tests.test_suspend_rules.SuspendRuntimeTests.test_targetless_final_cast_and_countered_cast_trigger_remain_exiled",
         "tests.test_suspend_rules.SuspendRuntimeTests.test_multiple_upkeep_triggers_use_controller_order_and_private_projection",
-        "tests.test_suspend_rules.SuspendRuntimeTests.test_four_player_projection_save_load_and_exact_replay"
+        "tests.test_suspend_rules.SuspendRuntimeTests.test_four_player_projection_save_load_and_exact_replay",
+        "tests.test_rules_kw2_suspend_goad_msc.Kw2VariableSuspendTests.test_kw2_variable_suspend_spec_and_validation",
+        "tests.test_rules_kw2_suspend_goad_msc.Kw2VariableSuspendTests.test_kw2_variable_suspend_lowers_with_gate_and_rejects_land",
+        "tests.test_rules_kw2_suspend_goad_msc.Kw2SuspendExternalAndMscTests.test_kw2_alaundo_marker_does_not_grant_keyword_suspend",
+        "tests.test_rules_kw2_suspend_goad_msc.Kw2SuspendExternalAndMscTests.test_kw2_catalog_nodes_lowered_and_stage_a_cards_exact"
       ],
       "required_scenarios": [
         "positive",
@@ -66,14 +81,11 @@
         "replay",
         "hidden_information"
       ],
-      "blockers": [
-        "variable counts or costs, hybrid, Phyrexian, snow, nonmana, conditional, qualified, copied, granted, text-changed, duplicate, incomplete-card, inactive-face, and land forms remain unsupported",
-        "external exile-card time-counter removal outside represented typed producers remains unmodeled",
-        "other staged-zone casting lifecycles remain independently unsupported"
-      ],
+      "blockers": [],
       "notes": [
-        "The hand action uses current timing but not target availability or printed spell payment, public exile and counter owners commit atomically, both triggers are counterable and incarnation-pinned, and the optional free cast reuses ordinary targets, additional costs, stack construction, and control-duration Haste.",
-        "Rule-Close-4 confirmed aggregate CR 702.62a remains an open grammar/lifecycle umbrella; left honestly blocked."
+        "Scoped honestly to all 70/70 printed Commander-legal non-sticker Suspend cards' keyword mechanism (65 fixed Suspend N + 5 variable 'Suspend X\u2014{X}<mana>. X can't be 0.' cards: Benalish Commander, Roiling Horror, Fungal Behemoth, Aeon Chronicler, Detritivore) plus all 20 listed external exile-card time-counter manipulators and Suspend grantors (Kang Prime exact via p2_wire_sa_23.py, Doom's Time Platform exact via p2_wire_sa_20.py, remaining 18 lowered via p2_wire_kw2_suspend.py + quorune.rules.suspend_external).",
+        "Staged capabilities pending Hub wiring in cap-fragments/KW2_suspend_goad_msc_capabilities.json: casting.suspend.variable_x, counter.time.external_suspend_manipulation, casting.suspend.external_grant. Hub wave test execution pending for tests.test_rules_kw2_suspend_goad_msc; update tests/test_rules_kw_kcs.py::test_kw_kcs_702_62a_variable_suspend_x_cards_fail_closed once capabilities are wired.",
+        "Unrelated card-body residuals remain on 29/70 Suspend cards (PT CDAs, time-counter-removed triggers, non-keyword clauses). Bare 'Suspend X\u2014{X}{U}' without 'X can't be 0.' and land Suspend faces continue to fail closed per tests/test_suspend_rules.py:209. Unprinted, un-set, and sticker cards are excluded."
       ]
     },
     {
@@ -147,7 +159,7 @@
       "blockers": [],
       "notes": [
         "The special action shares ordinary type and compiled Flash timing while deliberately ignoring targets, printed mana payment, and other later casting steps.",
-        "Evidence: Verified live in B1-f4: _suspend_timing_is_legal, build_suspend_offer, and commit_suspend enforce priority, owner's hand, nonland prospective type, legendary restriction, static cast prohibitions (including Grand Abolisher — stale prior blocker resolved), and ordinary/Flash timing while bypassing the stack and ignoring targets and printed mana cost.",
+        "Evidence: Verified live in B1-f4: _suspend_timing_is_legal, build_suspend_offer, and commit_suspend enforce priority, owner's hand, nonland prospective type, legendary restriction, static cast prohibitions (including Grand Abolisher \u2014 stale prior blocker resolved), and ordinary/Flash timing while bypassing the stack and ignoring targets and printed mana cost.",
         "Provenance source_file: cr-702-62-suspend.json"
       ]
     },

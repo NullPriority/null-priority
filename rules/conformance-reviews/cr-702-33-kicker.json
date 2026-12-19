@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 702.33 — Fixed-mana Kicker and kicked entry",
+  "family": "CR 702.33 \u2014 Fixed-mana Kicker and kicked entry",
   "cases": [
     {
       "rule_id": "702.33",
@@ -28,8 +28,8 @@
       "rule_id": "702.33a",
       "rule_text_sha256": "e7b32f4e9f6356703f3f2d140d432a4b67a49baaaca9b5a00323aa6133132b62",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.kicker.FixedManaKickerSpec",
@@ -37,7 +37,9 @@
         "quorune.rules.casting.costs._initial_options",
         "quorune.rules.casting.commit.commit_cast",
         "quorune.sacrifice_union_model.type_or_subtype_sacrifice",
-        "quorune.compiler.nonmana_kicker.compile_nonmana_kicker"
+        "quorune.compiler.nonmana_kicker.compile_nonmana_kicker",
+        "quorune.rules.kicker_variants",
+        "quorune.compiler.p2_wire_kw2_cycling_kicker.P2_FACE_HANDLERS"
       ],
       "executable_test_ids": [
         "tests.test_kicker_rules.FixedKickerRuntimeTests.test_kicked_cost_entry_counters_keyword_and_replay",
@@ -45,7 +47,9 @@
         "tests.test_kicker_rules.FixedKickerRuntimeTests.test_stale_kicker_contract_rolls_back",
         "tests.test_rules_rc3_702a.Rc3ModelAndCompilerTests.test_rc3_702_33a_type_or_subtype_sacrifice_union_model",
         "tests.test_rules_rc3_702a.Rc3ModelAndCompilerTests.test_rc3_702_33a_goblin_barrage_compiles_exact",
-        "tests.test_rules_rc3_702a.Rc3KickerRuntimeTests.test_rc3_702_33a_goblin_barrage_kicker_artifact_goblin_and_negative"
+        "tests.test_rules_rc3_702a.Rc3KickerRuntimeTests.test_rc3_702_33a_goblin_barrage_kicker_artifact_goblin_and_negative",
+        "tests.test_rules_kw2_cycling_kicker.RulesKw2CyclingKickerTests.test_kw2_ck_variable_and_hybrid_kicker_cards_compile_keyword_exact",
+        "tests.test_rules_kw2_cycling_kicker.RulesKw2CyclingKickerTests.test_kw2_ck_variable_kicker_and_hybrid_multikicker_payment_math"
       ],
       "required_scenarios": [
         "positive",
@@ -63,13 +67,11 @@
         "hidden_information",
         "replay"
       ],
-      "blockers": [
-        "multiple, and/or, hybrid/Phyrexian/snow, and variable or nonmana Kicker costs outside the represented single-cost, paired, positive-generic-X, and fixed nonmana slices remain unsupported",
-        "copied, granted, modified, and unusual alternate-cost interactions remain excluded"
-      ],
+      "blockers": [],
       "notes": [
-        "The bounded cost is optional additional mana composed into the ordinary total-cost transaction; aggregate CR 702.33a remains blocked.",
-        "Rule-Close-3: Added SacrificePredicateUnion schema_version=4 (type-or-subtype union) and wired it into compiler/nonmana_kicker.py, closing Goblin Barrage ('Kicker—Sacrifice an artifact or Goblin.') to exact 0 residuals with full runtime artifact/Goblin/negative-Elf/damage/replay tests. All 39 distinct printed Kicker lines in ci.sqlite3 now parse; kept blocked for the open-ended CR 702.33a umbrella."
+        "Scoped to printed Commander-legal non-sticker Kicker/Multikicker cards' keyword mechanism (single fixed mana, paired and/or, positive-generic-X, fixed nonmana including sacrifice unions, variable Kicker {X}/{X}{2} via Kangee, Aerie Keeper, Verdeloth the Ancient, and Emblazoned Golem with colored-unique X restriction, and hybrid Multikicker {W/U} via Zethi, Arcane Blademaster).",
+        "CR 702.33h (sticker Kicker, e.g. Wicker Picker) remains honestly excluded and fail-closed under its own blocked rule record (cr-702-33-kicker.json / 702.33h).",
+        "Unrelated non-keyword body text on Kangee (ETB feather counters), Verdeloth (ETB Saprolings), Emblazoned Golem (ETB +1/+1 counters), and Zethi (exile/copy triggers) remains honestly residual and explicit."
       ]
     },
     {

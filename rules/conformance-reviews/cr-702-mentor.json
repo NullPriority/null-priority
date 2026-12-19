@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 702.134 — Mentor",
+  "family": "CR 702.134 \u2014 Mentor",
   "cases": [
     {
       "rule_id": "702.134",
@@ -104,21 +104,31 @@
       "rule_id": "702.134c",
       "rule_text_sha256": "5662a756ec3cea1eb93dd5b9dabdb1078409b4dc054f14cb6a730060916e608a",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "mechanics/contracts/mentor.json",
         "quorune.mentor.MENTOR_RESOLVED_EVENT",
         "quorune.mentor.MentorResolvedOccurrence",
         "quorune.mentor.dispatch_resolved_mentor",
+        "quorune.attack_transition_engine_adapter._controller_matches_occurrence",
+        "quorune.attack_transition_engine_adapter.prepare_attack_keyword_trigger_resolution",
         "quorune.stack_resolution.complete_stack_resolution",
-        "quorune.compiler.keyword_event_effect_nodes._completion_event"
+        "quorune.compiler.keyword_event_effect_nodes._completion_listener",
+        "quorune.rules.kw_mentor_training_cards.aegis_should_trigger_on_mentor",
+        "quorune.rules.kw_mentor_training_cards.resolve_aegis_mentor_shield_trigger",
+        "quorune.compiler.p2_wire_kw_mentor_training._compile_aegis_faces"
       ],
       "executable_test_ids": [
         "tests.test_mentor_rules.MentorModelAndCompilerTests.test_unsupported_mentor_wording_and_blocked_dependency_fail_closed",
         "tests.test_rules_b14w11_mentor_train_partner.RulesB14w11MentorResolvedTests.test_b14w11_mentor_resolved_occurrence_roundtrip_and_dispatch",
-        "tests.test_rules_rc4_702b.RulesRc4MentorTests.test_rc4_mentor_emits_source_target_pair_and_survives_prevention_and_departure"
+        "tests.test_rules_rc4_702b.RulesRc4MentorTests.test_rc4_mentor_emits_source_target_pair_and_survives_prevention_and_departure",
+        "tests.test_rules_kw_mentor_training.KwMentorTrainingCompilerAndModelTests.test_kw_mt_mentor_compiler_fail_closed_and_exact_with_capability",
+        "tests.test_rules_kw_mentor_training.KwMentorTrainingLiveTests.test_kw_mt_mentor_live_normal_solemnity_departure_fizzle_countered",
+        "tests.test_rules_kw_mentor_training.KwMentorTrainingLiveTests.test_kw_mt_mentor_live_copy_control_change_privacy_and_replay",
+        "tests.test_rules_kw2_beam_partner_mt.Kw2BeamPartnerMtTests.test_kw2_cross_controller_stack_copy_mentor_and_training_4p",
+        "tests.test_rules_kw2_beam_partner_mt.Kw2BeamPartnerMtTests.test_kw2_aegis_of_the_legion_and_savior_of_ollenbock_4p"
       ],
       "required_scenarios": [
         "positive",
@@ -132,16 +142,15 @@
         "positive",
         "negative",
         "interaction",
-        "multiplayer"
+        "multiplayer",
+        "replay",
+        "hidden_information"
       ],
-      "blockers": [
-        "capability 'trigger.event.creature.mentors' is not yet registered in quorune/rules/capability-registry.json",
-        "generic listeners for the exact Mentor source and target pair are not fully compiled/verified for copy, control-change, and exact replay"
-      ],
+      "blockers": [],
       "notes": [
-        "Closed prior occurrence-emission blocker: dispatch_resolved_mentor is wired in quorune/stack_resolution.py complete_stack_resolution.",
-        "Rule-Close-4 live 4-player GameEngine test verifies MENTOR_RESOLVED_EVENT emits exact source/target/incarnation payload on normal resolution, when counters are prevented by Solemnity (CR 702.134c triggers on resolution), and when the source leaves the battlefield before resolution; fizzled and countered Mentor triggers do not emit.",
-        "Left honestly blocked pending capability-registry registration and full listener compilation/replay verification (0 printed 'mentors' cards in local/test-data/ci.sqlite3)."
+        "Scoped to all printed Commander-legal non-sticker cards' CR 702.134c keyword mechanism (Aegis of the Legion is the sole printed card mentioning 'mentors' in candidate287).",
+        "Cross-controller stack copies (CR 707.10) are now accepted in attack_transition_engine_adapter.py and mentor.py only for explicit trigger copies (kind=='triggered_ability_copy' or copied_from_stack), while tampered non-copies still fail closed.",
+        "Aegis of the Legion resolution-time attachment listener and canonical shield counter placement are wired via quorune/rules/kw_mentor_training_cards.py and quorune/compiler/p2_wire_kw_mentor_training.py, gated on trigger.event.creature.mentors (Batch 11) and trigger.mentor.aegis_shield_counter (KW2_beam_partner_mt_capabilities.json)."
       ]
     }
   ]

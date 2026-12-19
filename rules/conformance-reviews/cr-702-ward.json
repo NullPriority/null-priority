@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 702.21 — Fixed public Ward costs",
+  "family": "CR 702.21 \u2014 Fixed public Ward costs",
   "cases": [
     {
       "rule_id": "702.21",
@@ -33,11 +33,18 @@
       "reviewed": true,
       "implementation_components": [
         "quorune.trigger_participation.WardSpec",
+        "quorune.trigger_participation.WardSacrificeScope",
         "quorune.compiler.ward_cost_templates.fixed_ward_spec",
+        "quorune.compiler.ward_sacrifice_templates.ward_sacrifice_scope",
+        "quorune.rules.ward_sacrifice.ward_sacrifice_is_eligible",
+        "quorune.rules.ward_experience.ward_price_on_resolution",
+        "quorune.rules.kw2_ward_grants",
+        "quorune.compiler.p2_wire_kw_ward.P2_FACE_HANDLERS",
+        "quorune.compiler.attached_ability_templates._fixed_query_granted_abilities",
+        "quorune.semantic_runtime.continuous_components.FixedQueryKeywordGrantHandler",
         "quorune.trigger_processing.TriggerProcessingOwner.collect_ward_occurrences",
         "quorune.semantic_choices.payments.WardPaymentChoiceHandler",
-        "quorune.trigger_participation.WARD_QUALIFIED_DISCARD_VERSION",
-        "quorune.trigger_participation.WARD_RANDOM_DISCARD_VERSION",
+        "quorune.semantic_choices.ward_sacrifice",
         "quorune.compiler.keyword_templates.printed_keyword_parts",
         "quorune.semantic_runtime.ability_fragments.WardNonmanaAbilityFragmentHandler"
       ],
@@ -51,7 +58,13 @@
         "tests.test_rules_rc3_702a.Rc3ModelAndCompilerTests.test_rc3_702_21a_saruman_and_alpharael_compile_ward_exact",
         "tests.test_rules_rc3_702a.Rc3WardRuntimeTests.test_rc3_702_21a_qualified_discard_filters_pays_rejects_and_replays",
         "tests.test_rules_rc3_702a.Rc3WardRuntimeTests.test_rc3_702_21a_qualified_discard_unpayable_counters_spell",
-        "tests.test_rules_rc3_702a.Rc3WardRuntimeTests.test_rc3_702_21a_random_discard_private_deterministic_and_declinable"
+        "tests.test_rules_rc3_702a.Rc3WardRuntimeTests.test_rc3_702_21a_random_discard_private_deterministic_and_declinable",
+        "tests.test_rules_kw_protection_ward.KwWardCostTemplateTests.test_kw_pw_ward_dash_variants_parse_consistently",
+        "tests.test_rules_kw_protection_ward.KwWardCostTemplateTests.test_kw_pw_ward_represented_nonmana_and_experience_specs",
+        "tests.test_rules_kw_protection_ward.KwWardCostTemplateTests.test_kw_pw_quoted_life_ward_rejects_combined_mana_life",
+        "tests.test_rules_kw_protection_ward.KwWardCostTemplateTests.test_kw_pw_ward_keyword_parts_and_fail_closed_catalog_gaps",
+        "tests.test_rules_kw_protection_ward.KwWardCostTemplateTests.test_kw_pw_ward_sacrifice_eligibility_and_power_resolution",
+        "tests.test_rules_kw_protection_ward.KwWardCostTemplateTests.test_kw_pw_ward_suppression_transformed_and_cast_helpers"
       ],
       "required_scenarios": [
         "positive",
@@ -70,13 +83,15 @@
         "hidden_information"
       ],
       "blockers": [
-        "multiple-card, optional, alternative, counter, energy, poison, evidence, dynamic, composite, variable, hybrid, Phyrexian, snow, and restricted Ward costs remain unsupported",
-        "arbitrary granted Ward outside the closed typed static-component grammar remains unsupported"
+        "8 capabilities for P2-wired Ward grant/animation/token/suppression cards (Invasion of Pyrulea // Gargantuan Slabhorn, Cultist of the Absolute, Dancing Sword, Fugitive of the Judoon, Hall of Storm Giants, Leyline Immersion, Nowhere to Run, The Tarrasque) are staged in cap-fragments/KW2_ward_protection_capabilities.json and not yet registered in quorune/rules/capability-registry.json",
+        "Hub wave test execution pending for tests.test_rules_kw_protection_ward"
       ],
       "notes": [
-        "A represented Ward instance freezes its current controller, payer, target stack reference, and typed cost when the targeting event is collected, then resolves through the ordinary APNAP batch and one atomic typed payment or counter choice.",
-        "The discard-one payment exposes eligible hand identities only to the payer and pins each offered card's logical incarnation.",
-        "Rule-Close-3: Added WardSpec schema_version=8 (qualified card-type discard, closing Saruman of Many Colors) and schema_version=9 (random discard via RandomDiscardIntent, closing Alpharael, Stonechosen with 0 card residuals), plus 3-part comma merging in keyword_templates.printed_keyword_parts and FrozenMap tuple deserialization in WardSpec.from_dict. All 17 distinct printed Ward lines in ci.sqlite3 now parse; kept blocked for the open-ended CR 702.21a cost/grant umbrella."
+        "Excluded sticker sheet (un-set/not standard printed Ward mechanism): Squishy Sphinx Ninja.",
+        "kw2-ward-protection closed ALL 7 formerly-missing printed Ward costs in core compiler + runtime reusing already-trusted capabilities (trigger.keyword.ward.fixed_nonmana and trigger.keyword.ward.fixed_sacrifice): Axebane Ferox (collect evidence 4, schema v10, EXACT), Emrakul, the Exigent Doom (sacrifice three permanents, WardSacrificeScope.THREE_PERMANENTS, Ward node EXACT; unrelated exile/cast activated ability residual retained), Phyrexian Fleshgorger (source-power life payment, schema v11, EXACT), Raubahn, Bull of Ala Mhigo (source-name-scoped power life payment, schema v11, Ward node EXACT; unrelated attack Equipment-attach trigger residual retained), Sauron, the Dark Lord (sacrifice legendary artifact or legendary creature, WardSacrificeScope.LEGENDARY_ARTIFACT_OR_CREATURE, Ward node EXACT; unrelated Ring-tempts discard/draw trigger residual retained), The Serpent Society (five poison counters via PlacePlayerCountersIntent, schema v12, Ward node EXACT; unrelated death sacrifice trigger residual retained), Titania, Rugged Rumbler (discard a card or pay {2}, schema v13, EXACT).",
+        "kw2-ward-protection also verified 6 / 14 non-sticker grant/modifier cards have 100% exact Ward nodes on already-trusted capabilities: Minthara, Merciless Soul (EXACT), Ulamog, the Defiler (EXACT), Valgavoth, Terror Eater (EXACT), Codsworth, Handy Helper (EXACT), Mishra, Tamer of Mak Fawa (EXACT via WardSacrificeScope.PERMANENT + fixed-query grant), Winter, Cursed Rider (both Ward nodes EXACT via artifacts-you-control life-Ward grant; unrelated Exhaust activated ability residual retained). Preserved existing other-creatures-only life-Ward guardrails.",
+        "kw2-ward-protection added real CR 702.21a multiplayer Ward suppression hook in TriggerProcessingOwner.collect_ward_occurrences (Nowhere to Run ruling) plus typed helpers and fail-closed P2 handlers in quorune/rules/kw2_ward_grants.py and quorune/compiler/p2_wire_kw_ward.py for the remaining 8 non-sticker cards (unrelated residuals preserved: Invasion of Pyrulea front face scry/reveal trigger, Fugitive of the Judoon chapter III, The Tarrasque fight trigger).",
+        "Kept honestly blocked pending Hub registration of KW2_ward_protection_capabilities.json and Hub wave test execution of tests.test_rules_kw_protection_ward."
       ]
     },
     {
