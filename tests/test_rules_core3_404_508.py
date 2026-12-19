@@ -482,6 +482,7 @@ class Core3Rules404And508Tests(unittest.TestCase):
                 program = SemanticProgram(
                     key=f"test:cr508-3c-{keyword}",
                     oracle_id=observer.oracle_id,
+                    ability_id=f"test:cr508-3c-{keyword}",
                     label=f"Whenever a player attacks with a {keyword} creature, gain 1 life",
                     event=PLAYER_ATTACK_EVENT,
                     active_zone="battlefield",

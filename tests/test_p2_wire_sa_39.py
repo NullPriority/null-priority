@@ -165,6 +165,7 @@ class TestP2WireSa39(unittest.TestCase):
                     key=f"sa39:{oid}",
                     label=f"sa39 {oid}",
                     oracle_id=oid,
+                    ability_id=f"sa39:{oid}",
                     active_zone="battlefield",
                     event=event,
                     event_condition=cond,
