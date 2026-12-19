@@ -10,9 +10,17 @@ from .all_player_turn_rule_model import ResolvedAllPlayerTurnRule
 from .as_unblocked_rule import AsUnblockedAssignmentRule
 from .block_capacity_rule_model import ResolvedBlockCapacityRule
 from .characteristic_read_frames import characteristic_read_method
+from .chosen_attack_turn_model import ResolvedChosenAttackTurn
 from .composition_characteristics import copied_static_component_instances
 from .counter_bound_attack_model import ResolvedCounterBoundAttackRestriction
+from .damage_prevention_permission import ResolvedDamagePreventionProhibition
+from .declaration_rule_effects import (
+    ResolutionDeclarationRuleEffect,
+    ResolvedActivationProhibition,
+)
 from .game_hand_size_model import ResolvedNoMaximumHandSize
+from .library_search_model import ResolvedLibrarySearchProhibition
+from .life_gain_permission import ResolvedLifeGainProhibition
 from .next_spell_cost_model import ResolvedNextSpellCostReduction
 from .next_turn_attack_restriction_model import (
     ResolvedDirectionalAttackRestriction,
@@ -20,9 +28,13 @@ from .next_turn_attack_restriction_model import (
 )
 from .protected_attack_payment_model import ResolvedProtectedAttackPayment
 from .rules.linked_entry_opponent import current_linked_entry_opponent
+from .sacrifice_prohibition_model import ResolvedSacrificeProhibition
+from .source_block_pair_model import ResolvedSourceBlockPair
+from .source_untap_rule_model import ResolvedSourceUntapRestraint
 from .static_player_restriction_model import StaticPlayerRestrictionSpec
 from .temporary_cast_rule_model import ResolvedCastRestriction, ResolvedNextTurnSorceryTiming
 from .toughness_assignment_rule import ResolvedToughnessAssignmentRule
+from .turn_match_outcome_model import ResolvedTurnMatchOutcomeProtection
 from quorune.native_rules import translated_wire as _generated_decode
 
 
@@ -181,6 +193,16 @@ _GAME_RULE_EFFECT_SPEC_TYPES = {
     "toughness_assignment_rule": ResolvedToughnessAssignmentRule,
     "as_unblocked_rule": AsUnblockedAssignmentRule,
     "block_capacity_rule": ResolvedBlockCapacityRule,
+    "library_search_prohibition": ResolvedLibrarySearchProhibition,
+    "life_gain_prohibition": ResolvedLifeGainProhibition,
+    "damage_prevention_prohibition": ResolvedDamagePreventionProhibition,
+    "activation_prohibition": ResolvedActivationProhibition,
+    "sacrifice_prohibition": ResolvedSacrificeProhibition,
+    "source_untap_restraint": ResolvedSourceUntapRestraint,
+    "source_block_pair": ResolvedSourceBlockPair,
+    "turn_match_outcome_protection": ResolvedTurnMatchOutcomeProtection,
+    "chosen_attack_turn": ResolvedChosenAttackTurn,
+    "resolution_declaration_rule": ResolutionDeclarationRuleEffect,
 }
 
 _JOURNAL_GAME_RULE_KINDS = (
@@ -194,6 +216,16 @@ _JOURNAL_GAME_RULE_KINDS = (
     (ResolvedToughnessAssignmentRule, "toughness_assignment_rule"),
     (AsUnblockedAssignmentRule, "as_unblocked_rule"),
     (ResolvedBlockCapacityRule, "block_capacity_rule"),
+    (ResolvedLibrarySearchProhibition, "library_search_prohibition"),
+    (ResolvedLifeGainProhibition, "life_gain_prohibition"),
+    (ResolvedDamagePreventionProhibition, "damage_prevention_prohibition"),
+    (ResolvedActivationProhibition, "activation_prohibition"),
+    (ResolvedSacrificeProhibition, "sacrifice_prohibition"),
+    (ResolvedSourceUntapRestraint, "source_untap_restraint"),
+    (ResolvedSourceBlockPair, "source_block_pair"),
+    (ResolvedTurnMatchOutcomeProtection, "turn_match_outcome_protection"),
+    (ResolvedChosenAttackTurn, "chosen_attack_turn"),
+    (ResolutionDeclarationRuleEffect, "resolution_declaration_rule"),
 )
 
 

@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from enum import StrEnum
 
 from ..cast_timing import CastTimingPermission, type_line_has_card_type
+from ..maximum_hand_size import collect_game_rule_effects
 from ..temporary_cast_rule_model import ResolvedNextTurnSorceryTiming
 from ..errors import GameRuleError
 
@@ -144,8 +145,10 @@ def apply_temporary_cast_timing(host, effect, *, actor, reason):
 
 def temporary_cast_timing_permissions(host, actor, card, *, face=None) -> tuple[CastTimingPermission, ...]:
     scopes = _active_scopes(host.state.players[actor].stats, host.state.turn_sequence)
-    if any(isinstance(effect, ResolvedNextTurnSorceryTiming) and effect.controller == actor
-           for effect in getattr(host.state, "continuous_effects", None) or ()):
+    if any(
+        entry.kind == "next_turn_sorcery_timing" and entry.spec.controller == actor
+        for entry in collect_game_rule_effects(getattr(host.state, "continuous_effects", None) or ())
+    ):
         scopes += (TemporaryCastTimingScope.SORCERY_SPELLS,)
     if not scopes:
         return ()
