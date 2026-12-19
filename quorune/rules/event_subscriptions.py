@@ -197,6 +197,8 @@ COMBAT_PARTICIPANT_DAMAGE_EVENT_CAPABILITIES = (
 GRAVEYARD_DEPARTURE_LOOKBACK_EVENT = "card.leave_graveyard.lookback.v1"
 GRAVEYARD_CREATURE_TRANSITIONS_TEMPLATE = "fixed-counter-graveyard-creature-transitions-v1"
 GRAVEYARD_CREATURE_TRANSITIONS_VARIANT = "graveyard_creature_transitions_damage"
+CREATURE_DEATH_OR_LIBRARY_GRAVEYARD_TEMPLATE = "fixed-counter-creature-death-or-library-graveyard-v1"
+CREATURE_DEATH_OR_LIBRARY_GRAVEYARD_VARIANT = "creature_dies_or_library_creature_to_graveyard"
 GRAVEYARD_DEPARTURE_LOOKBACK_CAPABILITY = "trigger.event.normalized_zone_change"
 _GRAVEYARD_CREATURE_TRANSITION_CAPABILITIES = (
     GRAVEYARD_DEPARTURE_LOOKBACK_CAPABILITY, "trigger.subscription.fixed_multi_event",
@@ -561,6 +563,20 @@ def graveyard_creature_transition_damage_effect() -> dict[str, Any]:
 
     group = FixedDamageSetSpec((PlayerDamageGroup(PlayerDamageRelation.OPPONENTS),))
     return {"op": "damage_fixed_set", "source": "$source", "amount": 1, **group.to_dict()}
+
+
+def creature_death_or_library_graveyard_condition() -> dict[str, Any]:
+    return fixed_event_subscription_condition((
+        FixedEventSubscription("creature.dies"),
+        FixedEventSubscription("card.enter_graveyard", {"all": [
+            {"field": "from", "op": "eq", "value": "library"},
+            {"field": "types", "op": "contains_any", "value": ["creature"]},
+        ]}),
+    ))
+
+
+def creature_death_or_library_graveyard_loss_effect() -> dict[str, Any]:
+    return {"op": "lose_life_each_opponent", "amount": 1}
 
 
 def graveyard_creature_transition_runtime_dependencies(program, subscriptions) -> tuple[str, ...]:

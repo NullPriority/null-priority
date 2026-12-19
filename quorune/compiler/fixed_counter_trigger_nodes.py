@@ -12,7 +12,10 @@ from typing import Any, Callable, Mapping, Sequence
 
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..entry_designations import LINKED_PLAYER_CAST_MILL_TEMPLATE, LINKED_PLAYER_RECEIVED_DAMAGE_TEMPLATE
-from ..rules.event_subscriptions import GRAVEYARD_CREATURE_TRANSITIONS_TEMPLATE, GRAVEYARD_CREATURE_TRANSITIONS_VARIANT
+from ..rules.event_subscriptions import (
+    CREATURE_DEATH_OR_LIBRARY_GRAVEYARD_TEMPLATE, GRAVEYARD_CREATURE_TRANSITIONS_TEMPLATE,
+    GRAVEYARD_CREATURE_TRANSITIONS_VARIANT,
+)
 from ..power_sacrifice_model import (
     ATTACK_SACRIFICE_STAT_TEMPLATE, CONTROLLER_SACRIFICE_LIFE_TEMPLATE, ENTRY_SACRIFICE_POWER_DRAW_TEMPLATE,
 )
@@ -132,6 +135,7 @@ FIXED_COUNTER_EVENT_TRIGGER_TEMPLATE_IDS = frozenset(
         "fixed-counter-public-designation-trigger-v1",
         "fixed-counter-public-multi-event-trigger-v1",
         GRAVEYARD_CREATURE_TRANSITIONS_TEMPLATE,
+        CREATURE_DEATH_OR_LIBRARY_GRAVEYARD_TEMPLATE,
         "fixed-counter-public-room-door-trigger-v1",
         "fixed-counter-opponent-card-draw-trigger-v1",
         "fixed-counter-public-second-draw-trigger-v1",
@@ -976,6 +980,11 @@ def fixed_counter_trigger_binding(
                 event=FixedCounterTriggerEvent.SOURCE_ATTACKS,
                 variant='source_attacks', body=intervening['body'], attacked_player_life=True,
             )
+        if (intervening["prefix"].casefold() == "whenever a permanent you control is turned face up"
+                and intervening["condition"].replace("’", "'").casefold() == "it's a creature"):
+            turned = _public_trigger_binding(material_line, card_name=card_name)
+            if turned is not None:
+                return turned
         return bind_public_intervening_trigger(
             intervening, card_name=card_name, compile_binding=fixed_counter_trigger_binding,
             compile_source_binding=_public_state_source_self_trigger_binding,

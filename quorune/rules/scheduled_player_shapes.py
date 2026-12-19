@@ -18,8 +18,50 @@ SCHEDULED_PLAYER_MECHANIC = 'scheduled-player-event-result'
 SCHEDULED_PLAYER_DEPARTURE_COVERAGE = 'scheduled_player_departure_v1'
 UPKEEP_SOURCE_COUNTER_DRAW_CAPABILITY = 'resolution.scheduled_player.upkeep_source_counter_draw'
 UPKEEP_SOURCE_COUNTER_DRAW_FIELD = 'upkeep_source_counter_draw'
+UPKEEP_HAND_COUNT_MILL_FIELD = 'upkeep_hand_count_mill'
 _ALL_UPKEEPS = {'all': [{'field': 'step', 'op': 'eq', 'value': 'upkeep'}]}
 _UPKEEP_DRAW_AMOUNT = ScalarEffectAmountSpec(ScalarAmountOrigin.SOURCE, counter_name='+1/+1', schema_version=2)
+
+
+def upkeep_hand_count_mill_effect():
+    return {'op': 'mill', 'player': '$context.player',
+            'count': {'kind': 'mill_upkeep_player_current_hand_count', 'schema_version': 1},
+            UPKEEP_HAND_COUNT_MILL_FIELD: 1}
+
+
+def _is_upkeep_hand_count_mill(effect):
+    return isinstance(effect, Mapping) and UPKEEP_HAND_COUNT_MILL_FIELD in effect
+
+
+def _upkeep_hand_count_mill_capabilities(effects):
+    if len(effects) != 1 or not _is_upkeep_hand_count_mill(effects[0]):
+        return ()
+    from ..query_effect_amount_model import OPPONENT_HAND_MILL_CAPABILITY
+
+    effect = effects[0]
+    if (type(effect[UPKEEP_HAND_COUNT_MILL_FIELD]) is not int
+            or thaw_value(effect) != upkeep_hand_count_mill_effect()):
+        return ()
+    return (SCHEDULED_PLAYER_CAPABILITY, OPPONENT_HAND_MILL_CAPABILITY,
+            'trigger.placement.apnap', 'zone.mill.fixed')
+
+
+def bind_upkeep_hand_count_mill(host, item, effect):
+    if not _is_upkeep_hand_count_mill(effect):
+        return effect
+    seat = item.context.get('player')
+    if (not _upkeep_hand_count_mill_capabilities((effect,)) or item.kind != 'triggered_ability'
+            or item.context.get('event') != 'step.begin' or item.context.get('step') != 'upkeep'
+            or type(seat) is not str or seat not in host.state.players):
+        raise ValueError('Scheduled hand-count mill requires its original upkeep participant')
+    player = host.state.players[seat]
+    if not player.in_game:
+        return None
+    hand = player.zones.get('hand')
+    if not isinstance(hand, list):
+        raise ValueError('Scheduled hand-count mill requires a represented hand')
+    count = len(hand)
+    return {'op': 'mill', 'player': seat, 'count': count} if count else None
 
 
 def upkeep_source_counter_draw_effect():
@@ -138,6 +180,8 @@ def scheduled_player_node_capabilities(*,effects:Sequence[Mapping[str,Any]],targ
         return end_step_nonattacker_node_capabilities(effects, target_schema, mechanic_ids)
     if any(_is_upkeep_source_counter_draw(effect) for effect in effects):
         return _upkeep_source_counter_draw_capabilities(effects)
+    if any(_is_upkeep_hand_count_mill(effect) for effect in effects):
+        return _upkeep_hand_count_mill_capabilities(effects)
     from .upkeep_source_counter_sacrifice import (
         upkeep_source_counter_sacrifice_node_capabilities, uses_upkeep_source_counter_sacrifice,
     )
@@ -335,6 +379,17 @@ def scheduled_player_departure_runtime_dependencies(program) -> tuple[str, ...]:
                 or program.target_schema is not None or program.cost_schema is not None or program.handlers
                 or SCHEDULED_PLAYER_DEPARTURE_COVERAGE not in program.coverage):
             raise ValueError('Scheduled source-counter draw requires the exact original battlefield upkeep trigger')
+        return required
+
+    marked_mills = tuple(effect for effect in nested_effects((program.effects, program.handlers))
+                         if _is_upkeep_hand_count_mill(effect))
+    if marked_mills:
+        required = _upkeep_hand_count_mill_capabilities(program.effects)
+        if (not required or tuple(program.effects) != marked_mills or program.event != 'step.begin'
+                or program.active_zone != 'battlefield' or thaw_value(program.event_condition) != _ALL_UPKEEPS
+                or program.target_schema is not None or program.cost_schema is not None or program.handlers
+                or SCHEDULED_PLAYER_DEPARTURE_COVERAGE not in program.coverage):
+            raise ValueError('Scheduled hand-count mill requires the exact original battlefield upkeep trigger')
         return required
 
     if required := upkeep_source_counter_sacrifice_program_dependencies(program):

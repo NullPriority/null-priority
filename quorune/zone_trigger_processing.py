@@ -96,6 +96,7 @@ def _entry_facts(departure: ZoneDepartureSnapshot, destination: str) -> dict[str
         "cast_option": departure.cast_option if resolving else None,
         "paid_entry_copy": departure.paid_entry_copy if resolving else None,
         "multikicker_paid": departure.multikicker_paid if resolving else None,
+        "paired_kicker_paid": departure.paired_kicker_paid if resolving else None,
         "declared_cast_costs": departure.declared_cast_costs if resolving else None,
         "putting_player": departure.putting_player if entry else None,
     }
@@ -602,6 +603,7 @@ def _dispatch_batch_zone_members(host, snapshots, occurrences, *, trigger_batch)
             cast_option=occurrence.cast_option,
             paid_entry_copy=occurrence.paid_entry_copy,
             multikicker_paid=occurrence.multikicker_paid,
+            paired_kicker_paid=occurrence.paired_kicker_paid,
             declared_cast_costs=occurrence.declared_cast_costs,
             departure_sources=sources.sources,
             departure_source_zones=sources.source_zones,

@@ -333,6 +333,12 @@ def _scheduled_upkeep_and_clause_result(binding, body, result, *, effect_templat
             r"That player draws a card for each \+1/\+1 counter on this creature\.", body, re.I)):
         return ("scheduled-upkeep-source-counter-draw-v1", (upkeep_source_counter_draw_effect(),), None,
                 (SCHEDULED_PLAYER_MECHANIC,)), True
+    if (binding.variant == "each_player_upkeep" and body == binding.body and re.fullmatch(
+            r"That player mills X cards, where X is the number of cards in their hand\.", body, re.I)):
+        from ..rules.scheduled_player_shapes import upkeep_hand_count_mill_effect
+
+        return ("scheduled-upkeep-hand-count-mill-v1", (upkeep_hand_count_mill_effect(),), None,
+                (SCHEDULED_PLAYER_MECHANIC,)), True
     if (binding.variant == "each_player_upkeep" and body == binding.body
             and re.fullmatch(r"That player sacrifices a permanent of their choice for each soot counter on this artifact\.", body, re.I)):
         from ..rules.upkeep_source_counter_sacrifice import upkeep_source_counter_sacrifice_effect

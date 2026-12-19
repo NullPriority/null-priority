@@ -159,6 +159,49 @@ def bound_trigger_effect_template(binding, body, *, card_name, effect_template, 
         return reanimation, True
     if refill := _controller_end_step_hand_refill_result(binding, body):
         return refill, True
+    from ..face_up_effect_model import TURN_FACE_UP_EVENT
+    from ..rules.turned_face_up_pump import (
+        TURNED_FACE_UP_PUMP_MECHANIC,
+        TURNED_FACE_UP_PUMP_TEMPLATE,
+        turned_face_up_pump_effect,
+    )
+
+    if ((binding.event.value, binding.variant, binding.active_zone)
+            == (TURN_FACE_UP_EVENT, "controlled_permanent_turned_face_up", "battlefield")
+            and body == binding.body):
+        normalized_body = " ".join(body.replace("’", "'").split())
+        pump = re.fullmatch(
+            r"if it's a creature, it gets (?P<power>[+-]\d+)/(?P<toughness>[+-]\d+) until end of turn\.?",
+            normalized_body, re.IGNORECASE,
+        )
+        if pump is not None:
+            power, toughness = int(pump["power"]), int(pump["toughness"])
+            if power != 0 or toughness != 0:
+                return (
+                    TURNED_FACE_UP_PUMP_TEMPLATE,
+                    (turned_face_up_pump_effect(power, toughness),),
+                    None,
+                    (TURNED_FACE_UP_PUMP_MECHANIC,),
+                ), False
+    if (binding.active_zone == "battlefield" and body == binding.body
+            and " ".join(body.replace("’", "'").split()).casefold() == (
+                "you may reveal the top card of your library and put it into your hand. "
+                "if you do, you lose life equal to its mana value."
+            )):
+        from ..rules.library_selection_capability_shapes import revealed_top_hand_life_effect
+        from .fixed_library_selection_templates import FIXED_LIBRARY_SELECTION_MECHANIC
+        from .optional_effect_templates import FIXED_OPTIONAL_EFFECT_MECHANIC, OPTIONAL_EFFECT_OPERATION
+
+        return (
+            "optional-revealed-top-hand-life-v1",
+            ({
+                "op": OPTIONAL_EFFECT_OPERATION,
+                "player": "$controller",
+                "effects": [revealed_top_hand_life_effect()],
+            },),
+            None,
+            (FIXED_OPTIONAL_EFFECT_MECHANIC, FIXED_LIBRARY_SELECTION_MECHANIC),
+        ), False
     if damage := artifact_arrival_damage_result(binding, body):
         return damage, True
     from .token_creation_reflexive_templates import optional_upkeep_treasure_reflexive_template

@@ -16,6 +16,7 @@ from .kicker import KICKER_ANNOTATION
 from .impending_model import PAID_IMPENDING_FIELD
 from .stack_resolution_authority_model import COPIED_SPELL_ENTRY_AUTHORITY_VERSION
 from .multikicker_model import MULTIKICKER_FIELD, validate_multikicker_fact
+from .paired_kicker import PAIRED_KICKER_PAID_FIELD, PairedKickerPaid
 from .flashback import FLASHBACK_CAST_ANNOTATION
 from .harmonize import ANNOTATION as HARMONIZE_ANNOTATION
 from .cast_lifecycles import (
@@ -165,7 +166,24 @@ def mark_multikicker_paid(card: CardInstance, context) -> None:
     card.annotations[KICKER_ANNOTATION] = True
 
 
-def stack_entry_cast_facts(card: CardInstance, *, include_multikicker_result=False):
+def mark_paired_kicker_paid(card: CardInstance, context) -> None:
+    """Commit a paired kicker decision to this stack incarnation."""
+    value = context.get(PAIRED_KICKER_PAID_FIELD)
+    if value is None:
+        return
+    if not isinstance(card, CardInstance) or card.zone != "stack":
+        raise ZoneObjectStateError("Paired kicker facts require a stack incarnation")
+    fact = PairedKickerPaid.from_dict(value).to_dict()
+    previous = card.annotations.get(PAIRED_KICKER_PAID_FIELD)
+    if previous is not None and PairedKickerPaid.from_dict(previous).to_dict() != fact:
+        raise ZoneObjectStateError("Paired kicker payment history changed")
+    card.annotations[PAIRED_KICKER_PAID_FIELD] = fact
+    card.annotations[KICKER_ANNOTATION] = True
+
+
+def stack_entry_cast_facts(
+    card: CardInstance, *, include_multikicker_result=False, include_paired_kicker_result=False,
+):
     from .beheld_exile_state import PAID_BEHELD_EXILE_FIELD, PaidBeheldExile
 
     value = card.annotations.get(PAID_ENTRY_COPY_FIELD)
@@ -174,6 +192,8 @@ def stack_entry_cast_facts(card: CardInstance, *, include_multikicker_result=Fal
            if card.zone == 'stack' and PAID_BEHELD_EXILE_FIELD in card.annotations else {}),
         **({MULTIKICKER_FIELD: validate_multikicker_fact(card.annotations[MULTIKICKER_FIELD])}
            if include_multikicker_result and card.zone == 'stack' and MULTIKICKER_FIELD in card.annotations else {}),
+        **({PAIRED_KICKER_PAID_FIELD: PairedKickerPaid.from_dict(card.annotations[PAIRED_KICKER_PAID_FIELD]).to_dict()}
+           if include_paired_kicker_result and card.zone == 'stack' and PAIRED_KICKER_PAID_FIELD in card.annotations else {}),
         **({'declared_cast_costs': DeclaredCastCostFacts.from_dict(card.annotations[DECLARED_CAST_COSTS_FIELD]).to_dict()}
            if card.zone == 'stack' and DECLARED_CAST_COSTS_FIELD in card.annotations else {}),
         'paid_entry_copy': validate_paid_entry_copy_fact(value)

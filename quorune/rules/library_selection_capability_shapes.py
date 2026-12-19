@@ -37,6 +37,7 @@ RESOLVED_TOP_RANDOM_BOTTOM_VERSION = 26
 TOP_RANDOM_BOTTOM_VERSIONS = (FIXED_TOP_RANDOM_BOTTOM_VERSION, RESOLVED_TOP_RANDOM_BOTTOM_VERSION)
 FIXED_UP_TO_TWO_HAND_SELECTION_VERSION = 12
 REVEALED_TOP_HAND_LIFE_VERSION = 13
+SADDLED_TOP_HAND_BRANCH_FIELD = "saddled_opponent_life_branch"
 REVEALED_TOP_CREATURE_OR_GRAVEYARD_VERSION = 44
 REVEALED_TOP_RANDOM_BOTTOM_VERSION = 45
 REVEALED_TO_HAND_RANDOM_BOTTOM_VERSION = 46
@@ -125,18 +126,27 @@ def validate_revealed_top_creature_or_graveyard_effect(effect, *, player="$contr
         raise ValueError("Reveal the exact library top for its mandatory creature or optional noncreature destination")
 
 
-def revealed_top_hand_life_effect(*, player="$controller"):
-    return {
+def revealed_top_hand_life_effect(*, player="$controller", saddled_opponent_branch=False):
+    effect = {
         "op": "fixed_library_selection",
         "schema_version": REVEALED_TOP_HAND_LIFE_VERSION,
         "player": player,
         "life_loss": "revealed_top_mana_value",
     }
+    if saddled_opponent_branch:
+        effect[SADDLED_TOP_HAND_BRANCH_FIELD] = 1
+    return effect
 
 
-def validate_revealed_top_hand_life(effect, *, player="$controller"):
+def validate_revealed_top_hand_life(effect, *, player="$controller", allow_saddled_branch=False):
+    expected = revealed_top_hand_life_effect(
+        player=player,
+        saddled_opponent_branch=bool(allow_saddled_branch and SADDLED_TOP_HAND_BRANCH_FIELD in effect),
+    )
     if (not isinstance(effect, Mapping) or type(effect.get("schema_version")) is not int
-            or dict(effect) != revealed_top_hand_life_effect(player=player)):
+            or (SADDLED_TOP_HAND_BRANCH_FIELD in effect
+                and type(effect.get(SADDLED_TOP_HAND_BRANCH_FIELD)) is not int)
+            or dict(effect) != expected):
         raise ValueError("Reveal the current top card, move it to hand, then lose its mana value")
 
 
@@ -507,6 +517,17 @@ def _fixed_hand_and_top_capabilities(effect):
             return ()
         return (FIXED_LIBRARY_SELECTION_CAPABILITY, REVEALED_TOP_HAND_OPPONENT_LIFE_CAPABILITY, "life.change.effect")
     if effect.get("schema_version") == REVEALED_TOP_HAND_LIFE_VERSION:
+        if SADDLED_TOP_HAND_BRANCH_FIELD in effect:
+            try:
+                validate_revealed_top_hand_life(effect, allow_saddled_branch=True)
+            except (TypeError, ValueError):
+                return ()
+            return (
+                FIXED_LIBRARY_SELECTION_CAPABILITY,
+                REVEALED_TOP_HAND_OPPONENT_LIFE_CAPABILITY,
+                "life.change.effect",
+                "trigger.combat.source_attacks_while_saddled",
+            )
         try:
             validate_revealed_top_hand_life(effect)
         except (TypeError, ValueError):

@@ -13,7 +13,10 @@ from ..attack_batch_model import DIRECT_PLAYER_ATTACK_VARIANTS
 from ..dungeon_progress import DUNGEON_COMPLETION_TRIGGER_VARIANT
 from ..token_copy_recipient_model import OTHER_NONTOKEN_CREATURE_ENTRY
 from ..rules.opponent_blight import OPPONENT_BLIGHT_ENTRY_VARIANT
-from ..rules.event_subscriptions import COMBAT_PARTICIPANT_DAMAGE_VARIANT, GRAVEYARD_CREATURE_TRANSITIONS_VARIANT
+from ..rules.event_subscriptions import (
+    COMBAT_PARTICIPANT_DAMAGE_VARIANT, CREATURE_DEATH_OR_LIBRARY_GRAVEYARD_VARIANT,
+    GRAVEYARD_CREATURE_TRANSITIONS_VARIANT,
+)
 from ..rules.source_power_opponent_damage import SOURCE_POWER_OPPONENT_DAMAGE_VARIANT
 from ..rules.target_announcements import SOURCE_ATTACK_OR_SPELL_TARGET_VARIANT
 
@@ -101,6 +104,7 @@ MULTI_EVENT_BINDING_CLOSURE_VARIANTS = frozenset(
         "opponent_sacrifice_or_permanent_discard",
         "qualified_zone_event_pair",
         GRAVEYARD_CREATURE_TRANSITIONS_VARIANT,
+        CREATURE_DEATH_OR_LIBRARY_GRAVEYARD_VARIANT,
         "source_enters_or_attacks",
         "source_enters_or_dies",
         "source_attacks_or_blocks",

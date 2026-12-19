@@ -364,7 +364,7 @@ def _bind_event_resolution_results(host, item, raw_effect):
 def _bind_referenced_resolution_results(host, bind_combat_damaged_player_metric, bind_damaged_player_artifact_treasures, bind_emblem_cast_target_control, bind_event_player_count_effect, bind_grouped_controlled_tap_state, item, raw_effect, scoped_cast_text_instruction):
     from ..rules.fractional_player_result_shapes import bind_half_library_draw
     from ..rules.other_spell_history_shapes import bind_other_spell_draw
-    from ..rules.scheduled_player_shapes import bind_upkeep_source_counter_draw
+    from ..rules.scheduled_player_shapes import bind_upkeep_hand_count_mill, bind_upkeep_source_counter_draw
     from ..rules.owner_library_position_shapes import bind_draw_source_owner_top_move
     from ..rules.attack_batches import bind_attacking_opponent_draw, bind_attacking_opponent_token
     from ..rules.death_controller_opponents import bind_death_opponent_result
@@ -447,6 +447,50 @@ def _bind_referenced_resolution_results(host, bind_combat_damaged_player_metric,
         raw_effect = bind_event_player_count_effect(host.state, scoped_item, raw_effect)
         raw_effect = bind_damaged_player_artifact_treasures(host, scoped_item, raw_effect)
         raw_effect = bind_upkeep_source_counter_draw(host, scoped_item, raw_effect)
+        raw_effect = bind_upkeep_hand_count_mill(host, scoped_item, raw_effect)
+        if raw_effect is None:
+            return scoped_item, None
+        from ..rules.turned_face_up_pump import bind_turned_face_up_pump
+
+        raw_effect = bind_turned_face_up_pump(host, scoped_item, raw_effect)
+        if raw_effect is None:
+            return scoped_item, None
+        from ..rules.paired_kicker_entry_life import bind_paired_kicker_entry_life
+
+        raw_effect = bind_paired_kicker_entry_life(host, scoped_item, raw_effect)
+        if raw_effect is None:
+            return scoped_item, None
+        from ..rules.library_selection_capability_shapes import (
+            SADDLED_TOP_HAND_BRANCH_FIELD,
+            revealed_top_hand_life_effect,
+            revealed_top_hand_opponent_life_effect,
+            validate_revealed_top_hand_life,
+        )
+
+        if SADDLED_TOP_HAND_BRANCH_FIELD in raw_effect:
+            from ..saddle import SADDLED_ATTACK_FIELD, is_saddled
+
+            try:
+                validate_revealed_top_hand_life(raw_effect, allow_saddled_branch=True)
+            except (TypeError, ValueError) as exc:
+                raise SemanticNodeError(str(exc)) from exc
+            source_card = (
+                host.state.cards.get(scoped_item.source_object_id)
+                if scoped_item.source_object_id
+                else None
+            )
+            if (source_card is not None
+                    and source_card.zone == "battlefield"
+                    and not source_card.phased_out
+                    and source_card.logical_object_id == scoped_item.source_logical_object_id):
+                saddled = is_saddled(source_card)
+            else:
+                saddled = (scoped_item.context or {}).get(SADDLED_ATTACK_FIELD) is True
+            raw_effect = (
+                revealed_top_hand_opponent_life_effect("lose_life_each_opponent")
+                if saddled
+                else revealed_top_hand_life_effect()
+            )
         raw_effect = bind_experience_graveyard_return(host, scoped_item, raw_effect)
         raw_effect = bind_experience_scheduled_result(host, scoped_item, raw_effect)
         if raw_effect is None:
