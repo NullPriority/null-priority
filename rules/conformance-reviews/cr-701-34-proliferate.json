@@ -67,7 +67,6 @@
       ]
     },
     {
-      "source_file": "cr-701-34-proliferate.json",
       "rule_id": "701.34b",
       "rule_text_sha256": "be4be3af3fdfc93ff6ab52e8a79cbb8a91d72aad7848a2701ca4acfdac2006ed",
       "classification": "behavioral",
@@ -88,20 +87,24 @@
       ],
       "required_scenarios": [
         "negative",
-        "multiplayer"
+        "multiplayer",
+        "positive",
+        "interaction",
+        "replay"
       ],
       "covered_scenarios": [
-        "positive",
         "negative",
-        "interaction",
         "multiplayer",
+        "positive",
+        "interaction",
         "replay"
       ],
       "blockers": [],
-      "evidence": "Added dedicated quorune.rules.proliferate_team_poison module and wired it into ProliferateChoiceHandler, SnapshotSemanticChoiceQuery, engine_coordination, and proliferate_intent. Live 4-player Two-Headed Giant CommanderEngine test verifies that choosing both poisoned teammates (C, D) prompts the proliferating player for one poison recipient (rejecting invalid seats), strips poison from the unchosen teammate while preserving non-poison counters (energy), increments shared team poison by exactly +1 (2->3, then 3->4, never +2), rejects direct duplicate-team poison ProliferateIntent bypasses, and replays identically across checkpoint JSON round-trip and transaction rollback.",
       "notes": [
         "Replaces stale blocker claiming Two-Headed Giant shared-team poison counters were unsupported.",
-        "B4w12 verification: 8/8 new tests + 64/64 proliferate/adapt/monstrosity + 163/163 scry/surveil/attach/explore/goad regression suites (235/235 OK)."
+        "B4w12 verification: 8/8 new tests + 64/64 proliferate/adapt/monstrosity + 163/163 scry/surveil/attach/explore/goad regression suites (235/235 OK).",
+        "Evidence: Added dedicated quorune.rules.proliferate_team_poison module and wired it into ProliferateChoiceHandler, SnapshotSemanticChoiceQuery, engine_coordination, and proliferate_intent. Live 4-player Two-Headed Giant CommanderEngine test verifies that choosing both poisoned teammates (C, D) prompts the proliferating player for one poison recipient (rejecting invalid seats), strips poison from the unchosen teammate while preserving non-poison counters (energy), increments shared team poison by exactly +1 (2->3, then 3->4, never +2), rejects direct duplicate-team poison ProliferateIntent bypasses, and replays identically across checkpoint JSON round-trip and transaction rollback.",
+        "Provenance source_file: cr-701-34-proliferate.json"
       ]
     }
   ]

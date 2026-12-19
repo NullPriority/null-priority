@@ -31,14 +31,22 @@
         "tests.test_rules_b4w7_702_meta.RulesB4w7Cr7021aMetaTests.test_aura_swap_live_variable_cost_is_mana_only",
         "tests.test_impl255_16.KeywordInstanceTests.test_cycling_variable_price_excludes_mandatory_source_discard"
       ],
-      "required_scenarios": [],
-      "covered_scenarios": [],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "blockers": [],
       "notes": [
-        "General '[keyword ability] cost' variable-only extraction is not uniformly enforced across all keyword abilities."
-      ],
-      "source_file": "cr-702-unreviewed-blocked.json",
-      "evidence": "Verified in B11-w7 (19/19 OK in B11-w7/B4-w6/B4-w7 plus prior 53/55 batch run): KeywordCostSpec enforces variable-only cost extraction excluding fixed activation costs across cycling, typecycling, transmute, reinforce, bloodrush, channel, transfigure, scavenge, embalm, eternalize, encore, outlast ({T}), ninjutsu, and commander ninjutsu (normalizing curly/straight apostrophes), with live owner parity in transfigure, aura_swap, cycling_abilities, transmute, and echo_nodes."
+        "General '[keyword ability] cost' variable-only extraction is not uniformly enforced across all keyword abilities.",
+        "Evidence: Verified in B11-w7 (19/19 OK in B11-w7/B4-w6/B4-w7 plus prior 53/55 batch run): KeywordCostSpec enforces variable-only cost extraction excluding fixed activation costs across cycling, typecycling, transmute, reinforce, bloodrush, channel, transfigure, scavenge, embalm, eternalize, encore, outlast ({T}), ninjutsu, and commander ninjutsu (normalizing curly/straight apostrophes), with live owner parity in transfigure, aura_swap, cycling_abilities, transmute, and echo_nodes.",
+        "Provenance source_file: cr-702-unreviewed-blocked.json"
+      ]
     },
     {
       "rule_id": "702.1b",
@@ -68,14 +76,22 @@
         "tests.test_rules_b4w8_702_1.GrantedFlashbackVariableTests.test_live_engine_fire_ice_graveyard_reevaluation_and_round_trip",
         "tests.test_impl255_16.KeywordInstanceTests.test_mixed_ward_instances_keep_live_and_fixed_quotes_separate"
       ],
-      "required_scenarios": [],
-      "covered_scenarios": [],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "blockers": [],
       "notes": [
-        "Continuous reevaluation of variables inside granted keyword abilities is not verified across all keyword families."
-      ],
-      "source_file": "cr-702-unreviewed-blocked.json",
-      "evidence": "Verified in B11-w7 (19/19 OK in B11-w7/B4-w6/B4-w7 plus all B4-w8 and impl255_16 tests passing): GrantedKeywordVariableSpec performs uncached live reevaluation across granted Flashback (Fire // Ice split-card faces and CR 400.7 incarnation invalidation), variable Echo, Haunt, Epic upkeep copies, and experience-based Ward, rejecting malformed evaluator outputs and preserving exact checkpoint state hashes."
+        "Continuous reevaluation of variables inside granted keyword abilities is not verified across all keyword families.",
+        "Evidence: Verified in B11-w7 (19/19 OK in B11-w7/B4-w6/B4-w7 plus all B4-w8 and impl255_16 tests passing): GrantedKeywordVariableSpec performs uncached live reevaluation across granted Flashback (Fire // Ice split-card faces and CR 400.7 incarnation invalidation), variable Echo, Haunt, Epic upkeep copies, and experience-based Ward, rejecting malformed evaluator outputs and preserving exact checkpoint state hashes.",
+        "Provenance source_file: cr-702-unreviewed-blocked.json"
+      ]
     },
     {
       "rule_id": "702.1c",
@@ -100,14 +116,22 @@
         "tests.test_rules_b4w7_702_meta.RulesB4w7Cr7021bAnd1cLiveTests.test_epic_copy_preserves_variants_and_reevaluates_granted_variables_live",
         "tests.test_impl255_16.KeywordInstanceTests.test_exact_share_is_deterministic_for_compact_and_counter_sources"
       ],
-      "required_scenarios": [],
-      "covered_scenarios": [],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "blockers": [],
       "notes": [
-        "'The same is true for' propagation of keyword variants and variables is not generically implemented."
-      ],
-      "source_file": "cr-702-unreviewed-blocked.json",
-      "evidence": "Verified in B11-w7 (19/19 OK after tightening _SAME_IS_TRUE_FOR_LINE regex to reject 'The same is true for .'): parse_same_is_true_for_list and propagate_same_is_true_for_clause preserve exact variants and variables from both printed keywords and keyword counters (never collapsing qualified labels such as Hexproof from black, Protection from artifacts, Islandwalk, or Ward–Pay 2 life to bare names), matching live shared_creature_keywords and Epic snapshot variant preservation."
+        "'The same is true for' propagation of keyword variants and variables is not generically implemented.",
+        "Evidence: Verified in B11-w7 (19/19 OK after tightening _SAME_IS_TRUE_FOR_LINE regex to reject 'The same is true for .'): parse_same_is_true_for_list and propagate_same_is_true_for_clause preserve exact variants and variables from both printed keywords and keyword counters (never collapsing qualified labels such as Hexproof from black, Protection from artifacts, Islandwalk, or Ward–Pay 2 life to bare names), matching live shared_creature_keywords and Epic snapshot variant preservation.",
+        "Provenance source_file: cr-702-unreviewed-blocked.json"
+      ]
     },
     {
       "rule_id": "702.174b",

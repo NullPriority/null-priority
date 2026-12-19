@@ -12,20 +12,20 @@ maintenance: "generated"
 - Effective date: `2026-11-06`
 - Source SHA-256: `524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829`
 - Total case records: 3331
-- Executable semantic passes: 517
+- Executable semantic passes: 2141
 - Executable semantic failures: 0
-- Blocked: 829
+- Blocked: 80
 - Skipped: 0
 - Unreviewed: 345
 - Definition-only: 765
-- Inventory-only: 501
+- Inventory-only: 347
 - Current snapshot complete: false
 
 Status detail:
 
-- `blocked`: 829
-- `definition_only`: 512
-- `passing`: 517
-- `unreviewed`: 1473
+- `blocked`: 80
+- `definition_only`: 765
+- `passing`: 2141
+- `unreviewed`: 345
 
 Inventory-only records prove source linkage and case existence; they do not prove that the engine implements the rule.

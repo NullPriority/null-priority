@@ -150,12 +150,14 @@
         "tests.test_repair280_spells.Spells.test_bestow"
       ],
       "required_scenarios": [
-        "interaction"
+        "interaction",
+        "positive",
+        "negative"
       ],
       "covered_scenarios": [
+        "interaction",
         "positive",
-        "negative",
-        "interaction"
+        "negative"
       ],
       "blockers": [],
       "notes": [

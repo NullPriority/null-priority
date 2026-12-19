@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 702 \u2014 Verified executable keyword subrules",
+  "family": "CR 702 — Verified executable keyword subrules",
   "cases": [
     {
       "rule_id": "702.4b",
@@ -6432,9 +6432,9 @@
         "quorune.cast_lifecycles"
       ],
       "executable_test_ids": [
-        "test_fixed_zone_cast_lifecycles.FixedZoneCastLifecycleRuntimeTests.test_rebound_schedules_identity_pinned_optional_free_cast",
-        "test_fixed_zone_cast_lifecycles.FixedZoneCastLifecycleRuntimeTests.test_all_targets_illegal_and_nonhand_rebound_do_not_apply",
-        "test_fixed_zone_cast_lifecycles.FixedZoneCastLifecycleRuntimeTests.test_countered_and_stale_rebound_cards_do_not_receive_a_cast"
+        "tests.test_fixed_zone_cast_lifecycles.FixedZoneCastLifecycleRuntimeTests.test_rebound_schedules_identity_pinned_optional_free_cast",
+        "tests.test_fixed_zone_cast_lifecycles.FixedZoneCastLifecycleRuntimeTests.test_all_targets_illegal_and_nonhand_rebound_do_not_apply",
+        "tests.test_fixed_zone_cast_lifecycles.FixedZoneCastLifecycleRuntimeTests.test_countered_and_stale_rebound_cards_do_not_receive_a_cast"
       ],
       "required_scenarios": [
         "positive",
@@ -6460,9 +6460,9 @@
         "quorune.cast_lifecycles"
       ],
       "executable_test_ids": [
-        "test_fixed_zone_cast_lifecycles.FixedZoneCastLifecycleRuntimeTests.test_rebound_schedules_identity_pinned_optional_free_cast",
-        "test_fixed_zone_cast_lifecycles.FixedZoneCastLifecycleRuntimeTests.test_declined_rebound_cast_leaves_the_exiled_incarnation",
-        "test_fixed_zone_cast_lifecycles.FixedZoneCastLifecycleRuntimeTests.test_rebound_competing_exile_choices_checkpoint_and_replay"
+        "tests.test_fixed_zone_cast_lifecycles.FixedZoneCastLifecycleRuntimeTests.test_rebound_schedules_identity_pinned_optional_free_cast",
+        "tests.test_fixed_zone_cast_lifecycles.FixedZoneCastLifecycleRuntimeTests.test_declined_rebound_cast_leaves_the_exiled_incarnation",
+        "tests.test_fixed_zone_cast_lifecycles.FixedZoneCastLifecycleRuntimeTests.test_rebound_competing_exile_choices_checkpoint_and_replay"
       ],
       "required_scenarios": [
         "positive",
@@ -7179,9 +7179,9 @@
         "quorune.cast_lifecycles"
       ],
       "executable_test_ids": [
-        "test_fixed_zone_cast_lifecycles.FixedZoneCastLifecycleRuntimeTests.test_jump_start_discards_then_self_exiles_when_countered",
-        "test_fixed_zone_cast_lifecycles.FixedZoneCastLifecycleRuntimeTests.test_jump_start_resolution_departure_replays_exactly",
-        "test_fixed_zone_cast_lifecycles.FixedZoneCastLifecycleRuntimeTests.test_jump_start_resulting_spell_rechecked_before_discard",
+        "tests.test_fixed_zone_cast_lifecycles.FixedZoneCastLifecycleRuntimeTests.test_jump_start_discards_then_self_exiles_when_countered",
+        "tests.test_fixed_zone_cast_lifecycles.FixedZoneCastLifecycleRuntimeTests.test_jump_start_resolution_departure_replays_exactly",
+        "tests.test_fixed_zone_cast_lifecycles.FixedZoneCastLifecycleRuntimeTests.test_jump_start_resulting_spell_rechecked_before_discard",
         "tests.test_recovered265_02.KeywordBoundaries.test_jump_start_and_escape_have_different_stack_exit_rules"
       ],
       "required_scenarios": [
@@ -7484,7 +7484,7 @@
       "executable_test_ids": [
         "tests.test_recovered265_08.StagingBoundaries.test_foretell_denies_same_turn_then_accepts_only_owner_and_current_incarnation",
         "tests.test_recovered265_08.StagingBoundaries.test_foretell_special_action_can_respond_on_own_turn_without_touching_the_stack",
-        "test_fixed_zone_cast_lifecycles.FixedZoneCastLifecycleRuntimeTests.test_foretell_private_staging_persists_without_current_ability_and_replays"
+        "tests.test_fixed_zone_cast_lifecycles.FixedZoneCastLifecycleRuntimeTests.test_foretell_private_staging_persists_without_current_ability_and_replays"
       ],
       "required_scenarios": [
         "positive",
@@ -7883,7 +7883,7 @@
       ],
       "executable_test_ids": [
         "tests.test_702_disguise.ConcealedCastTests.test_exile_needs_permission_then_preserves_public_values_through_entry",
-        "test_morph_rules.FixedManaMorphRuntimeTests.test_disguise_ward_uses_face_down_characteristics_only"
+        "tests.test_morph_rules.FixedManaMorphRuntimeTests.test_disguise_ward_uses_face_down_characteristics_only"
       ],
       "required_scenarios": [
         "positive",
@@ -7916,7 +7916,7 @@
       "executable_test_ids": [
         "tests.test_702_disguise.ConcealedCastTests.test_anonymous_name_and_creature_type_control_prohibitions",
         "tests.test_702_disguise.ConcealedCastTests.test_exile_needs_permission_then_preserves_public_values_through_entry",
-        "test_morph_rules.FixedManaMorphRuntimeTests.test_actual_hybrid_disguise_cast_and_green_turn_up_preserve_privacy_and_replay"
+        "tests.test_morph_rules.FixedManaMorphRuntimeTests.test_actual_hybrid_disguise_cast_and_green_turn_up_preserve_privacy_and_replay"
       ],
       "required_scenarios": [
         "positive",
@@ -7949,7 +7949,7 @@
       "executable_test_ids": [
         "tests.test_rules_b7w2_keywords.B7w2DisguiseTurnUpTests.test_b7w2_702_168d_turn_face_up_uses_no_stack_and_does_not_trigger_etb",
         "tests.test_702_disguise.ConcealedCastTests.test_malformed_or_wrong_method_cannot_pay_or_reveal",
-        "test_morph_rules.FixedManaMorphRuntimeTests.test_actual_manifested_hybrid_original_uses_its_disguise_alternative_after_load"
+        "tests.test_morph_rules.FixedManaMorphRuntimeTests.test_actual_manifested_hybrid_original_uses_its_disguise_alternative_after_load"
       ],
       "required_scenarios": [
         "positive",
@@ -8750,8 +8750,8 @@
       "rule_id": "702.16i",
       "rule_text_sha256": "bba846a814670fedb62375b53f81c0aba0e1cde082b3645a0729e10130f0f7d2",
       "classification": "behavioral",
-      "status": "passing",
-      "assertion_kind": "inventory_only",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
       "implementation_components": [
         "quorune/protection.py",
@@ -8774,7 +8774,12 @@
         "tests.test_opponent_player_protection.OpponentPlayerProtectionTests.test_live_source_qualities_and_untargeted_life_loss_replay",
         "tests.test_commander_complement_protection.CommanderComplementProtectionTests.test_actual_equip_prices_partner_union_and_changing_source_control_replay"
       ],
-      "required_scenarios": [],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
       "covered_scenarios": [
         "positive",
         "negative",
@@ -8787,7 +8792,8 @@
       "notes": [
         "Added general CR 702.16i Python helpers in quorune/protection.py (expand_protection_set, protection_from_each_color_specs, protection_from_each_player_specs, protection_from_each_verdict) with parity verified against native protection_verdict across colors, complement sets, players, card types, subtypes, supertypes, names, and Kleene 3-valued OR.",
         "Live end-to-end engine + replay tests pass for Eldritch Immunity (each color, normal & overload), Commander's Plate (each color not in commander's color identity), and Absolute Virtue (each of your opponents).",
-        "Leftover (outside Python ownership): native Rust ProtectionFragments.parse_protection_line only expands 'Protection from each color' directly; arbitrary non-color 'protection from each [set]' Oracle text still requires dedicated compiler handlers or Rust parser support."
+        "Leftover (outside Python ownership): native Rust ProtectionFragments.parse_protection_line only expands 'Protection from each color' directly; arbitrary non-color 'protection from each [set]' Oracle text still requires dedicated compiler handlers or Rust parser support.",
+        "Demoted honestly to blocked due to open recorded blocker."
       ]
     },
     {
@@ -9031,8 +9037,8 @@
       "rule_id": "702.168e",
       "rule_text_sha256": "4adc7bc2dffde147dd5e241c4c923d240976557c939b5f65df2964618b29ea63",
       "classification": "behavioral",
-      "status": "passing",
-      "assertion_kind": "executable_engine",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
       "implementation_components": [
         "quorune/morph.py",
@@ -9068,7 +9074,8 @@
       "notes": [
         "Disguise {X} reuses VariableXFaceDownMethodSpec (schema 4), default_variable_x_morph_registry(), compiled_morph, and morph_actions; added compile_variable_x_disguise and current_disguise_turn_up_x symmetry helpers in quorune/morph.py.",
         "Live 4-player GameEngine test verifies quote/offer enumeration, stackless {X}{X}{U} payment (X=2 and X=0), Ward {2} hidden-info state and removal on turn-up, permanent.turn_face_up (and mode-1 permanent.show_disguise_cost) announced_x logging, incarnation-bound X visibility before TURN_FACE_UP_EVENT, payment-failure rollback, and CR 400.7 zone reset.",
-        "Leftover (outside Python ownership): capability 'casting.disguise.variable_x' is not yet registered in quorune/rules/capability-registry.json (Wave 10 registration); local/test-data/ci.sqlite3 currently has 0 printed Disguise {X} cards."
+        "Leftover (outside Python ownership): capability 'casting.disguise.variable_x' is not yet registered in quorune/rules/capability-registry.json (Wave 10 registration); local/test-data/ci.sqlite3 currently has 0 printed Disguise {X} cards.",
+        "Demoted honestly to blocked due to open recorded blocker."
       ]
     }
   ]

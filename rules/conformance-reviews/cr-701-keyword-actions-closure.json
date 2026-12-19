@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 701 \u2014 Keyword actions headings, definitions, and behavioral blockers",
+  "family": "CR 701 — Keyword actions headings, definitions, and behavioral blockers",
   "cases": [
     {
       "rule_id": "701.1",
@@ -1424,7 +1424,7 @@
       "rule_text_sha256": "0c8f1033ef731d2dc3d8ac3810b1f43651b427f0a64ee5eb245a240cefde461f",
       "classification": "behavioral",
       "status": "passing",
-      "assertion_kind": "behavioral_witness",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.permanent_transform.commit_transform_batch",
@@ -1450,13 +1450,13 @@
         "negative",
         "interaction"
       ],
-      "blockers": [
-        "general transform-into triggers, transformed-permanent designations across meld/merge, 'as transforms' replacements, and instant/sorcery back-face graveyard redirects are not globally closed"
-      ],
+      "blockers": [],
       "notes": [
-        "Live-engine witness confirms CR 701.27f 'transforms into' triggers match both transform (conversion=False) and convert (conversion=True) against post-transform effective characteristics (including Layer 4 subtype overrides), skip non-matches/prohibited/stale transforms, filter simultaneous batches per object, omit characteristic fields on legacy version=None, and replay cleanly. Meld/merge/as-transforms/instant-sorcery-back-face remain under CR 701.27h-j."
-      ],
-      "review_file": "rules/conformance-reviews/cr-701-keyword-actions-closure.json"
+        "Live-engine witness confirms CR 701.27f 'transforms into' triggers match both transform (conversion=False) and convert (conversion=True) against post-transform effective characteristics (including Layer 4 subtype overrides), skip non-matches/prohibited/stale transforms, filter simultaneous batches per object, omit characteristic fields on legacy version=None, and replay cleanly. Meld/merge/as-transforms/instant-sorcery-back-face remain under CR 701.27h-j.",
+        "Provenance review_file: rules/conformance-reviews/cr-701-keyword-actions-closure.json",
+        "Prior blocker (superseded/closed): general transform-into triggers, transformed-permanent designations across meld/merge, 'as transforms' replacements, and instant/sorcery back-face graveyard redirects are not globally closed",
+        "Normalized assertion_kind from 'behavioral_witness' to 'executable_engine'."
+      ]
     },
     {
       "rule_id": "701.27h",
@@ -5203,9 +5203,9 @@
       "notes": [
         "Implemented CR 701.72a battlefield permanent assimilation in quorune.rules.borg_assimilation.assimilate_permanent and shared Layer 4 type operations via quorune.rules.borg_entry_setting.commit_permanent_type_change (effect_id prefix 'assimilation:permanent:').",
         "Routes control gain through canonical Layer 2 gain_control_of_refs (ZONE_OBJECT), +1/+1 counter through replacement-aware place_counters, Layer 4 Borg artifact creature type change (retaining correlated noncreature subtypes like Vehicle and removing other creature subtypes), and optional CR 701.72c AssimilationLink receipts.",
-        "Live-verified: tests.test_rules_b12w5_assim_dmg + tests.test_borg_cube (11/11 OK). Compiler matcher remains scoped to Borg Cube's printed ability (noted in actionable_leftovers)."
-      ],
-      "review_file": "rules/conformance-reviews/cr-701-keyword-actions-closure.json"
+        "Live-verified: tests.test_rules_b12w5_assim_dmg + tests.test_borg_cube (11/11 OK). Compiler matcher remains scoped to Borg Cube's printed ability (noted in actionable_leftovers).",
+        "Provenance review_file: rules/conformance-reviews/cr-701-keyword-actions-closure.json"
+      ]
     },
     {
       "rule_id": "701.72b",

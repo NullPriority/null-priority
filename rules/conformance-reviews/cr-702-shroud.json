@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 702.18 \u2014 Shroud",
+  "family": "CR 702.18 — Shroud",
   "cases": [
     {
       "rule_id": "702.18",
@@ -29,7 +29,7 @@
       "rule_text_sha256": "f53769f49fdfb357e8de8ec0403eece246119cd01d702faaf59567dcd60cdb6c",
       "classification": "behavioral",
       "status": "passing",
-      "assertion_kind": "behavioral_contract",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.target_protection.TargetProtectionSnapshot",
@@ -66,7 +66,8 @@
       ],
       "blockers": [],
       "notes": [
-        "Both permanent and player Shroud reject every controller (self and opponents) at offer, command, and resolution through one current typed target-protection snapshot evaluated in CR 613.10 order, with rollback, hidden-information, and replay coverage."
+        "Both permanent and player Shroud reject every controller (self and opponents) at offer, command, and resolution through one current typed target-protection snapshot evaluated in CR 613.10 order, with rollback, hidden-information, and replay coverage.",
+        "Normalized assertion_kind from 'behavioral_contract' to 'executable_engine'."
       ]
     },
     {
@@ -74,7 +75,7 @@
       "rule_text_sha256": "01b1de835ef74ac30da9ec584235868cd158b584d589c5fdea3395dbc229a20c",
       "classification": "behavioral",
       "status": "passing",
-      "assertion_kind": "behavioral_contract",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.keyword_abilities.normalized_characteristic_keywords",
@@ -96,7 +97,8 @@
       ],
       "blockers": [],
       "notes": [
-        "Multiple instances of Shroud on the same permanent or player deduplicate to a single redundant 'shroud' keyword entry; removing one of two player-shroud sources preserves Shroud until the last source leaves."
+        "Multiple instances of Shroud on the same permanent or player deduplicate to a single redundant 'shroud' keyword entry; removing one of two player-shroud sources preserves Shroud until the last source leaves.",
+        "Normalized assertion_kind from 'behavioral_contract' to 'executable_engine'."
       ]
     }
   ]

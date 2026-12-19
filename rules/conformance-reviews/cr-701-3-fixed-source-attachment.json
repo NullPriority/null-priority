@@ -25,7 +25,6 @@
       ]
     },
     {
-      "source_file": "cr-701-3-fixed-source-attachment.json",
       "rule_id": "701.3a",
       "rule_text_sha256": "6b48052f00c1e4a6da44840e5e0e2c913396a040f9125e798c8223bbe967c490",
       "classification": "behavioral",
@@ -70,10 +69,11 @@
         "hidden_information"
       ],
       "blockers": [],
-      "evidence": "Live CommanderEngine tests verify Aura, Equipment, and Fortification attachment movement and legality (reciprocal attach_objects move from creature 1 to creature 2; Fortify ability parsing, land-only/controller-only/non-creature enforcement, atomic commit_fortify_attachment, and rejection of opponent land).",
       "notes": [
         "Verified live in B4w12 alongside existing FixedAttachmentAction test suites.",
-        "B4w12 verification: 8/8 new tests + 64/64 proliferate/adapt/monstrosity + 163/163 scry/surveil/attach/explore/goad regression suites (235/235 OK)."
+        "B4w12 verification: 8/8 new tests + 64/64 proliferate/adapt/monstrosity + 163/163 scry/surveil/attach/explore/goad regression suites (235/235 OK).",
+        "Evidence: Live CommanderEngine tests verify Aura, Equipment, and Fortification attachment movement and legality (reciprocal attach_objects move from creature 1 to creature 2; Fortify ability parsing, land-only/controller-only/non-creature enforcement, atomic commit_fortify_attachment, and rejection of opponent land).",
+        "Provenance source_file: cr-701-3-fixed-source-attachment.json"
       ]
     },
     {

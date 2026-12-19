@@ -194,10 +194,10 @@
       ],
       "blockers": [],
       "notes": [
-        "Complete-card admission prevents a represented cost from exposing an unsupported linked result."
-      ],
-      "source_file": "cr-702-33-kicker.json",
-      "evidence": "Verified live in B1-f4: KickerSource and KickerReceipt.linked_to strictly bind single, paired, and multikicker receipts to the source object's physical/logical incarnation, printed oracle_id, ability_id, descriptor fingerprint, and ordinal; KickerSource.from_cast rejects foreign/stale/mixed-schema casts, and CompleteCardProgramAdmission withholds options on partial cards."
+        "Complete-card admission prevents a represented cost from exposing an unsupported linked result.",
+        "Evidence: Verified live in B1-f4: KickerSource and KickerReceipt.linked_to strictly bind single, paired, and multikicker receipts to the source object's physical/logical incarnation, printed oracle_id, ability_id, descriptor fingerprint, and ordinal; KickerSource.from_cast rejects foreign/stale/mixed-schema casts, and CompleteCardProgramAdmission withholds options on partial cards.",
+        "Provenance source_file: cr-702-33-kicker.json"
+      ]
     },
     {
       "rule_id": "702.33f",
@@ -216,7 +216,6 @@
         "tests.test_kicker_rules.FixedKickerRuntimeTests.test_kicked_cost_entry_counters_keyword_and_replay",
         "tests.test_kicker_rules.FixedKickerRuntimeTests.test_kicked_counter_replacement_is_nested_and_replays",
         "tests.test_kicker_rules.FixedKickerRuntimeTests.test_kicked_haste_consumes_existing_attack_legality",
-        "tests.test_kicker_rules.PairedKickerPriceModelTests.test_paired_kicker_schema_v2_accepts_equal_prices_with_ordinals",
         "tests.test_rules_rw702_kc.Rw702KickerAndCyclingTests.test_rw702_kc_702_33f_paired_kicker_links_distinct_and_equal_prices"
       ],
       "required_scenarios": [
@@ -236,7 +235,8 @@
       "blockers": [],
       "notes": [
         "The paid fact selects only the closed counter-plus-keyword self-replacement; no runtime prose decides a result.",
-        "Promoted in rw-702-kc: prior review entry had stale FixedKickedEntrySpec notes unrelated to CR 702.33f. Verified live across PairedManaKickerSpec (v1 distinct and v2 equal-price ordinal links), KickerReceipt.linked_to, recheck_source_paired_kicker, _matches_printed_kicker printed-order check, and paired_kicker_trigger_node compiler."
+        "Promoted in rw-702-kc: prior review entry had stale FixedKickedEntrySpec notes unrelated to CR 702.33f. Verified live across PairedManaKickerSpec (v1 distinct and v2 equal-price ordinal links), KickerReceipt.linked_to, recheck_source_paired_kicker, _matches_printed_kicker printed-order check, and paired_kicker_trigger_node compiler.",
+        "Dropped non-method/missing test ref: tests.test_kicker_rules.PairedKickerPriceModelTests.test_paired_kicker_schema_v2_accepts_equal_prices_with_ordinals"
       ]
     },
     {

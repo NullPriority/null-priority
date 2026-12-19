@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 702.79 and 702.93 \u2014 Persist and Undying",
+  "family": "CR 702.79 and 702.93 — Persist and Undying",
   "cases": [
     {
       "rule_id": "702.79",
@@ -29,7 +29,7 @@
       "rule_text_sha256": "b4b88f393a44099ca5c9c337496a99e04fbc3336d249ce55f6c96adcc68e458d",
       "classification": "behavioral",
       "status": "passing",
-      "assertion_kind": "behavioral_contract",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.death_return.DeathReturnSpec",
@@ -66,7 +66,8 @@
       ],
       "blockers": [],
       "notes": [
-        "Both printed and granted Persist use last-known -1/-1 counter state, return only the matching graveyard incarnation under its owner, place the -1/-1 counter through the replacement-aware entry transaction with the entering controller as placing player under CR 122.6a, handle repeated instances, tokens, 4-player APNAP, replay, and process restart."
+        "Both printed and granted Persist use last-known -1/-1 counter state, return only the matching graveyard incarnation under its owner, place the -1/-1 counter through the replacement-aware entry transaction with the entering controller as placing player under CR 122.6a, handle repeated instances, tokens, 4-player APNAP, replay, and process restart.",
+        "Normalized assertion_kind from 'behavioral_contract' to 'executable_engine'."
       ]
     },
     {
@@ -94,7 +95,7 @@
       "rule_text_sha256": "c07a2d9fe39c78593daa30c485cc52fbfe5a69bfedaf53a96c54bf5edc5f991c",
       "classification": "behavioral",
       "status": "passing",
-      "assertion_kind": "behavioral_contract",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.death_return.DeathReturnSpec",
@@ -131,7 +132,8 @@
       ],
       "blockers": [],
       "notes": [
-        "Both printed and granted Undying (static, conditional, attached, temporary spell, and Mikaeus anthem) use last-known +1/+1 counter state, return only the matching graveyard incarnation under its owner, place the +1/+1 counter through the replacement-aware entry transaction, handle tokens, 4-player APNAP, replay, and process restart."
+        "Both printed and granted Undying (static, conditional, attached, temporary spell, and Mikaeus anthem) use last-known +1/+1 counter state, return only the matching graveyard incarnation under its owner, place the +1/+1 counter through the replacement-aware entry transaction, handle tokens, 4-player APNAP, replay, and process restart.",
+        "Normalized assertion_kind from 'behavioral_contract' to 'executable_engine'."
       ]
     }
   ]

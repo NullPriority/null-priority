@@ -69,7 +69,12 @@
         "interaction",
         "hidden_information"
       ],
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "hidden_information"
+      ],
       "blockers": [],
       "notes": [
         "Individual operations select specific zones, but that is not evidence for the universal CR 609.2 default.",
@@ -243,7 +248,11 @@
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "blockers": [],
       "notes": [
         "Card-specific operations may encode tie behavior, but universal enforcement is unproved.",

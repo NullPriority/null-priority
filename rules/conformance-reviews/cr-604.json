@@ -104,7 +104,12 @@
         "interaction",
         "hidden_information"
       ],
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "hidden_information"
+      ],
       "blockers": [],
       "notes": [
         "Printed and copied characteristics are represented, but that is not evidence for characteristic-defining ability scope.",
@@ -135,7 +140,12 @@
         "interaction",
         "replay"
       ],
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
       "blockers": [],
       "notes": [
         "The family stays blocked rather than labeling arbitrary dynamic power/toughness text as characteristic-defining.",

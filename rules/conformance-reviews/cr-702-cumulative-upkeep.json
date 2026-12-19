@@ -95,11 +95,13 @@
         "tests.test_cumulative_upkeep_counter_placement.CumulativeUpkeepRuntimeTests.test_one_unit_of_mana_cannot_partially_pay_two_age_counters"
       ],
       "required_scenarios": [
-        "negative"
+        "negative",
+        "positive",
+        "interaction"
       ],
       "covered_scenarios": [
-        "positive",
         "negative",
+        "positive",
         "interaction"
       ],
       "blockers": [],

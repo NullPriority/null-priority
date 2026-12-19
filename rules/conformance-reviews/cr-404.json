@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 404 \u2014 Graveyard",
+  "family": "CR 404 — Graveyard",
   "cases": [
     {
       "rule_id": "404",
@@ -144,9 +144,9 @@
       ],
       "blockers": [],
       "notes": [
-        "CommanderEngine._move_cards_simultaneously now forwards graveyard_orders/require_graveyard_order and supports prompt_graveyard_order=True for generic resumable CR 404.3 ordering via graveyard.order DecisionGroup. Single-card moves, token+card moves, and replacement-redirected moves skip prompting; multi-owner simultaneous arrivals collect owner-private bottom-to-top orders in APNAP order without leaking prior owners' choices, reject malformed/wrong-actor submissions atomically, commit with one shared zone_timestamp, and replay deterministically with verify=True. Legacy callers keep default caller-order compatibility and require_graveyard_order=True continues raising GraveyardArrivalChoiceRequired."
-      ],
-      "review_file": "rules/conformance-reviews/cr-404.json"
+        "CommanderEngine._move_cards_simultaneously now forwards graveyard_orders/require_graveyard_order and supports prompt_graveyard_order=True for generic resumable CR 404.3 ordering via graveyard.order DecisionGroup. Single-card moves, token+card moves, and replacement-redirected moves skip prompting; multi-owner simultaneous arrivals collect owner-private bottom-to-top orders in APNAP order without leaking prior owners' choices, reject malformed/wrong-actor submissions atomically, commit with one shared zone_timestamp, and replay deterministically with verify=True. Legacy callers keep default caller-order compatibility and require_graveyard_order=True continues raising GraveyardArrivalChoiceRequired.",
+        "Provenance review_file: rules/conformance-reviews/cr-404.json"
+      ]
     }
   ]
 }

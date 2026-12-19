@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 614 \u2014 Replacement Effects",
+  "family": "CR 614 — Replacement Effects",
   "cases": [
     {
       "rule_id": "614",
@@ -354,7 +354,7 @@
       ],
       "blockers": [],
       "notes": [
-        "Verified live in B1 Wave 1\u20132: replaced events never occur and dispatch only the modified event to observers (life gain\u2192loss, damage prevention/final-amount dispatch, replacement-aware graveyard arrivals), an impossible instruction on a departed recipient is ignored while keeping the skip in effect, and choices replay privately."
+        "Verified live in B1 Wave 1–2: replaced events never occur and dispatch only the modified event to observers (life gain→loss, damage prevention/final-amount dispatch, replacement-aware graveyard arrivals), an impossible instruction on a departed recipient is ignored while keeping the skip in effect, and choices replay privately."
       ]
     },
     {
@@ -768,7 +768,7 @@
       ],
       "blockers": [],
       "notes": [
-        "Verified live in B1 Wave 1\u20132: choice-bearing entry replacements (typed land entry, anchor-word/faction entry, simultaneous Devour sacrifice choices) suspend and collect a seat-scoped choice while the object is still in its origin zone before entering the battlefield, reject invalid/stale selections without mutation, and replay exactly."
+        "Verified live in B1 Wave 1–2: choice-bearing entry replacements (typed land entry, anchor-word/faction entry, simultaneous Devour sacrifice choices) suspend and collect a seat-scoped choice while the object is still in its origin zone before entering the battlefield, reject invalid/stale selections without mutation, and replay exactly."
       ]
     },
     {
@@ -1024,7 +1024,7 @@
       ],
       "blockers": [],
       "notes": [
-        "Verified live in B1 Wave 1\u20132: effect-generated token/counter replacements apply to RESOLUTION, REPLACEMENT, and PREVENTION origins (including nested replacement-created events marked effect_generated=True and replacements adding tokens to non-effect events), while excluding NONEFFECT origins when the condition requires effect_generated."
+        "Verified live in B1 Wave 1–2: effect-generated token/counter replacements apply to RESOLUTION, REPLACEMENT, and PREVENTION origins (including nested replacement-created events marked effect_generated=True and replacements adding tokens to non-effect events), while excluding NONEFFECT origins when the condition requires effect_generated."
       ]
     },
     {
@@ -1147,9 +1147,9 @@
       ],
       "blockers": [],
       "notes": [
-        "Prohibited counter placement events now collect SELF_REPLACEMENT effects through applicability.py while keeping non-self replacements strictly excluded, and apply_counter_permissions accepts typed SELF_REPLACEMENT receipts while rejecting non-self replacement receipts."
-      ],
-      "review_file": "rules/conformance-reviews/cr-614.json"
+        "Prohibited counter placement events now collect SELF_REPLACEMENT effects through applicability.py while keeping non-self replacements strictly excluded, and apply_counter_permissions accepts typed SELF_REPLACEMENT receipts while rejecting non-self replacement receipts.",
+        "Provenance review_file: rules/conformance-reviews/cr-614.json"
+      ]
     },
     {
       "rule_id": "614.17d",

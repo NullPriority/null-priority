@@ -62,11 +62,8 @@
       "notes": [
         "Tightened quorune.rules.damage_snapshots.source_snapshot to resolve StackItem.source_object_id (with CR 400.7 source_logical_object_id incarnation check and CR 708 face_down oracle_id masking) and captured SOURCE_DAMAGE_CONTEXT LKI snapshots via DamageSourceSnapshot.from_dict before falling back to unrepresented:{ref}.",
         "Live-verified: test_damage_rejects_nondamageable_permanent, test_damage_to_multityped_permanent_applies_every_result, test_departed_combat_source_deals_no_damage, test_120_source_snapshot_resolves_stack_spell_ability_lki_and_hidden_info, and test_702_protection (14/14 OK).",
-        "Verified live in B1-f2w2: objects deal damage to all four CR 120.1 recipient kinds (battle, creature, planeswalker, player) in one atomic batch with exact source attribution, multityped permanents apply every applicable result, non-damageable permanents and departed players are rejected atomically, and source_snapshot resolves live cards, stack items, pending_trigger_batches, and active delayed_triggers (with pin_stack_damage_departures now capturing SOURCE_DAMAGE_CONTEXT LKI for active delayed triggers whose template carries a $source damage effect). The unrepresented:{ref} fallback remains solely as a fail-closed compatibility boundary for handle-less legacy refs without object or frame provenance (and damage_prevention_creation rejects it)."
-      ],
-      "review_file": "rules/conformance-reviews/cr-120.json",
-      "added_test_ids": [
-        "tests.test_rules_b12w5_assim_dmg.RulesB12W5AssimilationAndDamageTests.test_120_source_snapshot_resolves_stack_spell_ability_lki_and_hidden_info"
+        "Verified live in B1-f2w2: objects deal damage to all four CR 120.1 recipient kinds (battle, creature, planeswalker, player) in one atomic batch with exact source attribution, multityped permanents apply every applicable result, non-damageable permanents and departed players are rejected atomically, and source_snapshot resolves live cards, stack items, pending_trigger_batches, and active delayed_triggers (with pin_stack_damage_departures now capturing SOURCE_DAMAGE_CONTEXT LKI for active delayed triggers whose template carries a $source damage effect). The unrepresented:{ref} fallback remains solely as a fail-closed compatibility boundary for handle-less legacy refs without object or frame provenance (and damage_prevention_creation rejects it).",
+        "Provenance review_file: rules/conformance-reviews/cr-120.json"
       ]
     },
     {
@@ -131,11 +128,8 @@
       "blockers": [],
       "notes": [
         "Stack ability source_object_id lookup, CR 400.7 blink/departure LKI resolution, and CR 708 face-down oracle_id redaction verified live in test_120_source_snapshot_resolves_stack_spell_ability_lki_and_hidden_info.",
-        "Verified live in B1-f2w2: creature, artifact, enchantment, land, planeswalker, battle, instant on stack, stack ability, pending trigger occurrence, and active delayed trigger all resolve with characteristics_known=True and deal damage with exact source identity, CR 400.7 incarnation isolation across zone changes, CR 708 face-down oracle_id redaction, and exact GameState replay hash match."
-      ],
-      "review_file": "rules/conformance-reviews/cr-120.json",
-      "added_test_ids": [
-        "tests.test_rules_b12w5_assim_dmg.RulesB12W5AssimilationAndDamageTests.test_120_source_snapshot_resolves_stack_spell_ability_lki_and_hidden_info"
+        "Verified live in B1-f2w2: creature, artifact, enchantment, land, planeswalker, battle, instant on stack, stack ability, pending trigger occurrence, and active delayed trigger all resolve with characteristics_known=True and deal damage with exact source identity, CR 400.7 incarnation isolation across zone changes, CR 708 face-down oracle_id redaction, and exact GameState replay hash match.",
+        "Provenance review_file: rules/conformance-reviews/cr-120.json"
       ]
     },
     {
@@ -214,11 +208,8 @@
       "blockers": [],
       "notes": [
         "Live-verified: test_reckless_fireweaver_damages_each_opponent, test_compiled_mass_damage_resolves_one_canonical_batch, test_compiled_mass_damage_replays_exactly, and test_120_source_snapshot_resolves_stack_spell_ability_lki_and_hidden_info.",
-        "Verified live in B1-f2w2: pin_stack_damage_departures now captures SOURCE_DAMAGE_CONTEXT LKI on departure for active delayed triggers whose template contains a $source damage effect even when no prior snapshot was stored, rejects malformed prior snapshots without mutating state, skips inactive delayed triggers and phase-outs (CR 702.26), redacts oracle_id for face-down sources (CR 708), and resolves exact original source_logical_object_id and replay hash when damage is dealt after departure/blink."
-      ],
-      "review_file": "rules/conformance-reviews/cr-120.json",
-      "added_test_ids": [
-        "tests.test_rules_b12w5_assim_dmg.RulesB12W5AssimilationAndDamageTests.test_120_source_snapshot_resolves_stack_spell_ability_lki_and_hidden_info"
+        "Verified live in B1-f2w2: pin_stack_damage_departures now captures SOURCE_DAMAGE_CONTEXT LKI on departure for active delayed triggers whose template contains a $source damage effect even when no prior snapshot was stored, rejects malformed prior snapshots without mutating state, skips inactive delayed triggers and phase-outs (CR 702.26), redacts oracle_id for face-down sources (CR 708), and resolves exact original source_logical_object_id and replay hash when damage is dealt after departure/blink.",
+        "Provenance review_file: rules/conformance-reviews/cr-120.json"
       ]
     },
     {

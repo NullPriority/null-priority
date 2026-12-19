@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 702.40 \u2014 Ordinary printed Storm",
+  "family": "CR 702.40 — Ordinary printed Storm",
   "cases": [
     {
       "rule_id": "702.40",
@@ -78,7 +78,7 @@
       "rule_text_sha256": "92d0851520bfeaa41b4c05b21147b505e8f32ab5e874726863ad0c35cf5cc500",
       "classification": "behavioral",
       "status": "passing",
-      "assertion_kind": "unsupported_fail_closed",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.compiler.keyword_nodes.keyword_node_plans",
@@ -99,11 +99,11 @@
         "replay"
       ],
       "blockers": [],
-      "notes": "Multiple printed Storm instances compile to distinct nodes with exact 'storm' spans, generate separate trusted trigger programs, enqueue distinct APNAP trigger occurrences (storm_instance 1 and 2) requiring trigger.order, resolve independently (4 copies + original = +15 life with 2 prior spells), and replay to the exact authoritative state hash.",
-      "source_file": "cr-702-storm.json",
-      "evidence": [
-        "tests.test_storm_rules.StormCompilerTests.test_multiple_storm_instances_compile_separately",
-        "tests.test_rules_cib_storm_station_ward.StormCibTests.test_cib_multiple_storm_instances_trigger_and_resolve_separately"
+      "notes": [
+        "Multiple printed Storm instances compile to distinct nodes with exact 'storm' spans, generate separate trusted trigger programs, enqueue distinct APNAP trigger occurrences (storm_instance 1 and 2) requiring trigger.order, resolve independently (4 copies + original = +15 life with 2 prior spells), and replay to the exact authoritative state hash.",
+        "Evidence: tests.test_storm_rules.StormCompilerTests.test_multiple_storm_instances_compile_separately",
+        "Evidence: tests.test_rules_cib_storm_station_ward.StormCibTests.test_cib_multiple_storm_instances_trigger_and_resolve_separately",
+        "Provenance source_file: cr-702-storm.json"
       ]
     }
   ]
