@@ -1312,6 +1312,7 @@ class SemanticChoiceCoordinationMixin:
             time_travel_subjects=time_subjects(self, actor) if choice_effect.get("op") == "time_travel" else (),
             influence_snapshot=influence_snapshot(self.state),
             team_groups=TeamLedger.read(self.state).opposition_groups(tuple(self.seats)),
+            shared_poison_groups=TeamLedger.read(self.state).pairs,
             target_chooser=actor,
             manifest_dread_entry_prohibited=manifest_dread_entry_is_prohibited(self, actor, choice_effect),
             prohibited_library_entry_refs=(

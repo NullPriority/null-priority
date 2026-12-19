@@ -1531,6 +1531,18 @@ class SemanticChoiceIntentHostMixin:
         execute_time_travel(self, intent)
 
     def proliferate_intent(self, intent: ProliferateIntent) -> CommittedQuantityFollowup | None:
+        from ..rules.proliferate_team_poison import (
+            teams_receiving_poison,
+            validate_no_duplicate_team_poison_subjects,
+        )
+        from ..team import TeamLedger
+
+        ledger = TeamLedger.read(self.state)
+        try:
+            validate_no_duplicate_team_poison_subjects(intent.subjects, ledger)
+        except ValueError as exc:
+            raise GameRuleError(str(exc)) from exc
+        poisoned_teams = teams_receiving_poison(intent.subjects, ledger)
         requests: list[CounterPlacementRequest] = []
         for subject in intent.subjects:
             if subject.subject_kind == "player":
@@ -1540,6 +1552,15 @@ class SemanticChoiceIntentHostMixin:
                         "A Proliferate player is no longer in the game"
                     )
                 current_names = tuple(player_counter_snapshot(player))
+                if (
+                    ledger.pairs
+                    and "poison" in current_names
+                    and "poison" not in subject.counter_names
+                    and tuple(sorted(ledger.poison_members(subject.subject_id))) in poisoned_teams
+                ):
+                    expected_current = tuple(sorted((*subject.counter_names, "poison")))
+                else:
+                    expected_current = subject.counter_names
             else:
                 card = self.state.cards.get(subject.subject_id)
                 if (
@@ -1560,7 +1581,8 @@ class SemanticChoiceIntentHostMixin:
                         if int(amount) > 0
                     )
                 )
-            if current_names != subject.counter_names:
+                expected_current = subject.counter_names
+            if current_names != expected_current:
                 raise GameRuleError(
                     "A Proliferate subject's counter set changed before commit"
                 )
