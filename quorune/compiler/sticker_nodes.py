@@ -21,6 +21,7 @@ from typing import Sequence
 
 from ..errors import GameRuleError
 from ..rules.name_stickers import MarkerKind
+from ..rules.sticker_ability_grants import sticker_ability_slot_spec
 from ..rules.stickers import (
     is_sticker_sheet_type_line,
     parse_sticker_slot_line,
@@ -155,7 +156,12 @@ def _compile_single_sticker_face(record, face: OracleFaceIR) -> OracleFaceIR:
             )
             continue
 
-        if coverage_by_slot.get((slot.kind, slot_index), False):
+        slot_spec = (
+            sticker_ability_slot_spec(spec.oracle_id, slot_index)
+            if slot.kind is MarkerKind.ABILITY
+            else None
+        )
+        if coverage_by_slot.get((slot.kind, slot_index), False) or slot_spec is not None:
             nodes.append(
                 _residual_node(
                     node_id=node_id,
@@ -164,8 +170,8 @@ def _compile_single_sticker_face(record, face: OracleFaceIR) -> OracleFaceIR:
                     kind="sticker_slot_outside_game",
                     reason=(
                         f"CR 123 {slot.kind.value} sticker slot (cost {slot.ticket_cost} ticket(s)) "
-                        "is represented in quorune.rules.name_stickers for placement on owned objects, "
-                        "not as a playable CardProgram ability on the sheet itself"
+                        "is represented in quorune.rules.name_stickers / sticker_ability_grants for "
+                        "placement on owned objects, not as a playable CardProgram ability on the sheet itself"
                     ),
                     blockers=("sticker_sheet_outside_game", "sticker_marker_runtime_slot"),
                     mechanics=(STICKER_SHEET_NON_GAME_MECHANIC, STICKER_SLOT_MECHANIC),

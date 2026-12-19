@@ -12,6 +12,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from quorune.abilities import _parse_activated_line
 from quorune.carddb import CardDatabase
 from quorune.continuous_effect_model import (
     ContinuousEffectDuration,
@@ -29,14 +30,18 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.name_sticker_sheets import NAME_STICKER_SHEETS
 from quorune.rules.name_stickers import (
+    ACCESS,
     Marker,
     MarkerKind,
     StickerInstruction,
     StickerMove,
     _ABILITIES,
     _GRANTS,
+    characteristic_effects,
+    limited_registration,
     placement_view,
     placements,
+    printed_grants,
     resolve_sticker,
     revealed_sheets,
 )
@@ -428,6 +433,107 @@ class StickerAbilityGrantLiveRuntimeTests(InheritedNativeFixture, unittest.TestC
         # Hidden-zone stripping (CR 123.3 / 400.2): returning bearer to hand strips stickers.
         replayed.engine.move_card(second.object_id, "hand", reason="CR 123.3 hidden zone strip")
         self.assertEqual(placements(replayed.state.cards[second.object_id]), ())
+
+    def test_p1_27_live_characteristic_effects_graveyard_cast_and_mana_parse(self) -> None:
+        game = self.session(74270002)
+        chosen_sheets = [
+            ELDRAZI_GUACAMOLE_TIGHTROPE_ID,
+            UNGLUED_PEA_BRAINED_DINOSAUR_ID,
+            ANCESTRAL_HOT_DOG_MINOTAUR_ID,
+        ]
+        game.state.players["A"].stats[ACCESS] = limited_registration(
+            opened=chosen_sheets, chosen=chosen_sheets
+        )
+        host = self.add(game.engine, "Isamaru, Hound of Konda", seat="A", ref="p1-27-e2e")
+        self.prepare(game, actor="A", active="A")
+
+        gy_cast_marker = Marker(ELDRAZI_GUACAMOLE_TIGHTROPE_ID, MarkerKind.ABILITY, 1)
+        mana_marker = Marker(UNGLUED_PEA_BRAINED_DINOSAUR_ID, MarkerKind.ABILITY, 0)
+        afflict_marker = Marker(ANCESTRAL_HOT_DOG_MINOTAUR_ID, MarkerKind.ABILITY, 0)
+        self.assertEqual((), printed_grants(gy_cast_marker))
+        self.assertEqual((), printed_grants(mana_marker))
+        self.assertEqual((), printed_grants(afflict_marker))
+
+        game.state.players["A"].counters["ticket"] = (
+            gy_cast_marker.tickets + mana_marker.tickets + afflict_marker.tickets
+        )
+        for marker in (gy_cast_marker, mana_marker, afflict_marker):
+            resolve_sticker(
+                game.engine,
+                StickerInstruction("A", host.object_id, host.logical_object_id, marker),
+            )
+        self.assertNotIn("ticket", game.state.players["A"].counters)
+
+        # Battlefield: all 3 wired ability sticker effects fire via name_stickers.characteristic_effects.
+        bf_card = game.state.cards[host.object_id]
+        bf_effects = characteristic_effects(bf_card)
+        bf_ids = {eff.effect_id for eff in bf_effects}
+        self.assertEqual(
+            bf_ids,
+            {
+                f"sticker-ability:{ELDRAZI_GUACAMOLE_TIGHTROPE_ID}:1:{host.object_id}",
+                f"sticker-ability:{UNGLUED_PEA_BRAINED_DINOSAUR_ID}:0:{host.object_id}",
+                f"sticker-ability:{ANCESTRAL_HOT_DOG_MINOTAUR_ID}:0:{host.object_id}",
+            },
+        )
+
+        # Effective card characteristics receive Afflict 2, normalized mana text, and graveyard-cast text.
+        bf_data = game.engine._effective_card_data(bf_card)
+        self.assertIn("Afflict 2", bf_data["keywords"])
+        self.assertIn(UNGLUED_DINOSAUR_SLOT0_NORMALIZED, bf_data["oracle_text"])
+        gy_cast_text = _ABILITIES[ELDRAZI_GUACAMOLE_TIGHTROPE_ID][1][1]
+        self.assertIn(gy_cast_text, bf_data["oracle_text"])
+
+        # Hook 3: abilities.py normalizes printed Unglued Pea-Brained Dinosaur slot 0 text.
+        parsed_printed = _parse_activated_line(
+            UNGLUED_DINOSAUR_SLOT0_TEXT, 0, "Isamaru, Hound of Konda", ()
+        )
+        self.assertEqual(len(parsed_printed), 1)
+        mana_ab = parsed_printed[0]
+        self.assertTrue(mana_ab.mana_ability)
+        self.assertEqual(
+            mana_ab.effect_text,
+            UNGLUED_DINOSAUR_SLOT0_NORMALIZED.split(": ", 1)[1],
+        )
+        self.assertEqual(
+            mana_ab.mana_spend_restriction,
+            "mana-restriction-v1|spell.types_any=creature",
+        )
+        parsed_normalized = _parse_activated_line(
+            UNGLUED_DINOSAUR_SLOT0_NORMALIZED, 0, "Isamaru, Hound of Konda", ()
+        )
+        self.assertEqual(len(parsed_normalized), 1)
+        self.assertTrue(parsed_normalized[0].mana_ability)
+        self.assertEqual(
+            parsed_normalized[0].mana_spend_restriction,
+            mana_ab.mana_spend_restriction,
+        )
+
+        # Checkpoint + replay determinism with non-simple ability stickers attached.
+        self.checkpoint(game)
+        replayed = self.replay(game, load=True)
+        self.assertEqual(
+            authoritative_state_hash(game.state),
+            authoritative_state_hash(replayed.state),
+        )
+
+        # CR 123.7 graveyard transition: only graveyard-cast ability stays active.
+        replayed.engine.move_card(host.object_id, "graveyard", reason="CR 123.7 graveyard cast check")
+        gy_card = replayed.state.cards[host.object_id]
+        gy_effects = characteristic_effects(gy_card)
+        self.assertEqual(
+            [eff.effect_id for eff in gy_effects],
+            [f"sticker-ability:{ELDRAZI_GUACAMOLE_TIGHTROPE_ID}:1:{host.object_id}"],
+        )
+        gy_data = replayed.engine._effective_card_data(gy_card)
+        self.assertIn(gy_cast_text, gy_data["oracle_text"])
+        self.assertNotIn(UNGLUED_DINOSAUR_SLOT0_NORMALIZED, gy_data["oracle_text"])
+        self.assertNotIn("Afflict 2", gy_data["keywords"])
+
+        # Exile: even graveyard-cast ability is inactive in exile.
+        replayed.engine.move_card(host.object_id, "exile", reason="CR 123.7 exile inactive check")
+        exile_card = replayed.state.cards[host.object_id]
+        self.assertEqual(characteristic_effects(exile_card), ())
 
 
 if __name__ == "__main__":

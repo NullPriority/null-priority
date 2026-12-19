@@ -188,7 +188,7 @@ def _slots(sheet, kind):
     if kind is MarkerKind.STATS:
         return range(len(_STATS.get(sheet, ())))
     if kind is MarkerKind.ABILITY:
-        return tuple(i for i, (_, text) in enumerate(_ABILITIES.get(sheet, ())) if text in _GRANTS)
+        return range(len(_ABILITIES.get(sheet, ())))
     # Only the first art position is represented.
     return (0,)
 
@@ -487,6 +487,8 @@ def printed_grants(sticker):
     """Resolve by physical ID even under ability removal (CR 123.7a)."""
     if type(sticker) is not Marker or sticker.kind is not MarkerKind.ABILITY:
         return ()
+    if sticker.keyword not in _GRANTS:
+        return ()
     return tuple(word.capitalize() for word in sticker.keyword.split(", "))
 
 
@@ -527,6 +529,7 @@ def characteristic_effects(card):
     )
 
     from ..object_predicate import ObjectQuerySpec
+    from .sticker_ability_grants import build_sticker_ability_continuous_effect
 
     identity = ContinuousObjectIdentity(card.object_id, card.logical_object_id)
     effects = []
@@ -541,11 +544,19 @@ def characteristic_effects(card):
             # A spell copy can carry a marker without being a card.
             # CR 123.7 and 123.8 restrict off-field grants and base settings.
             continue
-        elif not ((printed := _PrintedMarker.read(sticker)).abilities or printed.stats):
+        elif sticker.kind is MarkerKind.ABILITY:
+            if (printed := _PrintedMarker.read(sticker)).abilities:
+                layer, sublayer = Layer.ABILITY, "6"
+                operations = tuple(ContinuousOperation("add_ability", grant) for grant in printed.abilities)
+            else:
+                effect = build_sticker_ability_continuous_effect(
+                    card, sticker.sheet, sticker.slot, timestamp=row.timestamp, insert=sticker.insert
+                )
+                if effect is not None:
+                    effects.append(effect)
+                continue
+        elif not (printed := _PrintedMarker.read(sticker)).stats:
             continue
-        elif printed.abilities:
-            layer, sublayer = Layer.ABILITY, "6"
-            operations = tuple(ContinuousOperation("add_ability", grant) for grant in printed.abilities)
         else:
             layer, sublayer = Layer.POWER_TOUGHNESS, "7b"
             operation = ContinuousOperation("set_power_toughness", list(printed.stats))

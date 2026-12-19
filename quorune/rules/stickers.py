@@ -208,11 +208,13 @@ def validate_outside_the_game_sheet(record: Any) -> None:
 
 def sheet_slot_coverage(oracle_id: str) -> tuple[StickerSlotCoverage, ...]:
     """Report exact runtime-support status for each printed ability/stats slot."""
+    from .sticker_ability_grants import sticker_ability_slot_spec
+
     if oracle_id not in NAME_STICKER_SHEETS:
         return ()
     entries: list[StickerSlotCoverage] = []
     for index, (tickets, text) in enumerate(_ABILITIES.get(oracle_id, ())):
-        supported = text in _GRANTS
+        supported = text in _GRANTS or sticker_ability_slot_spec(oracle_id, index) is not None
         marker_key = (
             Marker(oracle_id, MarkerKind.ABILITY, index).key if supported else None
         )
