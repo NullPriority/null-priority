@@ -113,17 +113,23 @@
       "rule_id": "702.37c",
       "rule_text_sha256": "2d75975239b4b70e9221449cad060f853b84dbd65a644a8eea7d76d1e0256766",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.rules.casting.costs.build_cast_cost_options",
         "quorune.rules.casting.proposal.build_cast_proposal",
         "quorune.rules.casting.commit.commit_cast",
+        "quorune.compiled_morph.current_face_down_spell_is_trusted",
+        "quorune.zone_object_state.mark_card_face_down_for_morph",
         "quorune.characteristic_evaluation.evaluate_card_characteristics",
         "quorune.zone_transitions.ZoneTransitionOwner"
       ],
       "executable_test_ids": [
+        "tests.test_rules_b11w7_702_morph_unrev.RulesB11w7MorphAndGuardsTests.test_b11w7_702_37c_face_down_cast_characteristics_privacy_rollback_and_replay",
+        "tests.test_rules_b14w9_morph_702_37.RulesB14w9Morph70237Tests.test_b14w9_warbreak_cast_face_down_resolve_turn_up_privacy_and_checkpoint",
+        "tests.test_rules_b14w9_morph_702_37.RulesB14w9Morph70237Tests.test_b14w9_stale_variable_x_contract_and_negative_gates_fail_closed",
+        "tests.test_rules_b8w5_morph_121_8.RulesB8W5Schema4MorphCastCommitTests.test_zone_object_state_accepts_variable_x_spec",
         "tests.test_morph_rules.FixedManaMorphRuntimeTests.test_morph_cast_turn_up_privacy_and_replay",
         "tests.test_morph_rules.FixedManaMorphRuntimeTests.test_land_card_has_only_the_trusted_morph_cast_offer",
         "tests.test_morph_rules.FixedManaMorphRuntimeTests.test_stale_morph_cast_contract_rolls_back_before_payment",
@@ -146,13 +152,12 @@
         "hidden_information",
         "replay"
       ],
-      "blockers": [
-        "cards with variable X-valued or residual Morph costs cannot be cast face down for {3} because the compiler leaves them residual",
-        "unrepresented external alternate-cost prohibitions and replacement-sensitive mana-source costs remain fail-closed"
-      ],
+      "blockers": [],
       "notes": [
         "Hand, command, library-top, and permitted-exile face-down casting plus face-down characteristic prohibitions are verified; residual Morph cards remain excluded from cast-morph offers."
-      ]
+      ],
+      "source_file": "cr-702-37-708-morph-face-down.json",
+      "evidence": "Verified live in 4-player CommanderEngine in B11-w7 and B14-w9: fixed-mana, fixed-nonmana, Megamorph, Disguise, and variable-{X} Morph cards (Warbreak Trumpeter) cast face down for {3} from hand/command/library-top/permitted-exile as anonymous 2/2 creatures with no name/subtypes/text/mana cost, enforce face-down characteristic prohibitions and CR 708.5 privacy, roll back on untrusted or stale contracts, resolve with identical 2/2 characteristics, preserve exact checkpoint hashes, and reset on CR 400.7 zone departure. Residual unparsed Morph costs and unrepresented external alternate-cost prohibitions remain fail-closed."
     },
     {
       "rule_id": "702.37d",
@@ -178,17 +183,23 @@
       "rule_id": "702.37e",
       "rule_text_sha256": "16496e943eb1020702e2938c19ad593b3f994bfc8e84e7e5ca46f99b9c2af736",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.rules.morph_actions.build_turn_face_up_offer",
+        "quorune.rules.morph_actions.build_turn_face_up_offers",
         "quorune.rules.morph_actions.commit_turn_face_up",
         "quorune.nonmana_morph_model.FixedNonmanaMorphSpec",
         "quorune.turn_priority_owner.TurnPriorityDecisionOwner.complete_special_action",
-        "quorune.zone_object_state.turn_card_face_up"
+        "quorune.zone_object_state.turn_card_face_up",
+        "quorune.rules.composition_face_up.composed_turn_up_options"
       ],
       "executable_test_ids": [
+        "tests.test_rules_b11w7_702_morph_unrev.RulesB11w7MorphAndGuardsTests.test_b11w7_702_37e_turn_face_up_special_action_no_stack_no_etb_and_replay",
+        "tests.test_rules_b14w9_morph_702_37.RulesB14w9Morph70237Tests.test_b14w9_warbreak_cast_face_down_resolve_turn_up_privacy_and_checkpoint",
+        "tests.test_rules_b14w9_morph_702_37.RulesB14w9Morph70237Tests.test_b14w9_manifested_warbreak_offers_manifest_and_variable_x_morph_paths",
+        "tests.test_rules_b14w9_morph_702_37.RulesB14w9Morph70237Tests.test_b14w9_variable_x_megamorph_and_disguise_cast_and_turn_up_round_trip",
         "tests.test_morph_rules.FixedManaMorphRuntimeTests.test_morph_cast_turn_up_privacy_and_replay",
         "tests.test_morph_rules.FixedManaMorphRuntimeTests.test_stale_or_ability_removed_turn_up_rolls_back",
         "tests.test_morph_rules.FixedManaMorphRuntimeTests.test_face_down_static_source_is_inert_until_turned_face_up",
@@ -211,13 +222,12 @@
         "hidden_information",
         "replay"
       ],
-      "blockers": [
-        "variable X-valued Morph turn-up costs remain unrepresented",
-        "arbitrary copied or granted Morph and broader static ability applicability remain excluded"
-      ],
+      "blockers": [],
       "notes": [
         "Fixed-mana, hybrid, Megamorph, and fixed-nonmana (life/reveal/discard/return) turn-face-up special actions are verified without stack objects or response windows; variable X costs remain blocked."
-      ]
+      ],
+      "source_file": "cr-702-37-708-morph-face-down.json",
+      "evidence": "Verified live in 4-player CommanderEngine in B11-w7 and B14-w9: fixed-mana, hybrid, Megamorph, fixed-nonmana (life/reveal/discard/return), and variable-{X} Morph/Megamorph/Disguise turn face up via stackless priority special action without creating a stack object or firing permanent.enter/permanent.enter.self events, preserving logical_object_id, retaining priority, lifting opponent privacy, binding announced_x, rejecting opponent/phased-out/copy-override/missing-X/tampered-X/stale requests without spending mana, and matching checkpoint replay hashes. Externally granted Morph without printed Morph remains fail-closed."
     },
     {
       "rule_id": "702.37f",

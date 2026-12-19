@@ -8,55 +8,106 @@
       "rule_id": "702.1a",
       "rule_text_sha256": "7b29b1375610df9d99d5d3da424a43057f9309f5974a3771b8a82141d2e2e0c7",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
+      "implementation_components": [
+        "quorune.rules.keyword_meta.KeywordCostSpec",
+        "quorune.rules.keyword_meta.KEYWORD_FIXED_ACTIVATION_COSTS",
+        "quorune.rules.keyword_meta.extract_keyword_variable_cost",
+        "quorune.rules.keyword_meta.parse_keyword_variable_cost",
+        "quorune.rules.keyword_meta.cycling_variable_cost_from_activation",
+        "quorune.cycling_abilities.CyclingActivation",
+        "quorune.transmute.fixed_transmute_ability",
+        "quorune.rules.transfigure.transfigure_variable_cost",
+        "quorune.rules.aura_swap.aura_swap_variable_cost",
+        "quorune.compiler.echo_nodes.VariableEchoCostSpec"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_b11w7_702_morph_unrev.RulesB11w7KeywordMetaTests.test_b11w7_702_1a_variable_cost_exclusion_across_fixed_activation_keywords",
+        "tests.test_rules_b4w6_702_final.RulesB4w6KeywordMetaTests.test_702_1a_variable_only_keyword_cost_excludes_fixed_costs",
+        "tests.test_rules_b4w7_702_meta.RulesB4w7Cr7021aMetaTests.test_keyword_meta_typecycling_endash_reinforce_x_and_transmute_parity",
+        "tests.test_rules_b4w7_702_meta.RulesB4w7Cr7021aMetaTests.test_transfigure_live_variable_cost_separate_from_fixed_sacrifice",
+        "tests.test_rules_b4w7_702_meta.RulesB4w7Cr7021aMetaTests.test_aura_swap_live_variable_cost_is_mana_only",
+        "tests.test_impl255_16.KeywordInstanceTests.test_cycling_variable_price_excludes_mandatory_source_discard"
+      ],
       "required_scenarios": [],
       "covered_scenarios": [],
-      "blockers": [
-        "keyword_cost_variable_reference_incomplete"
-      ],
+      "blockers": [],
       "notes": [
         "General '[keyword ability] cost' variable-only extraction is not uniformly enforced across all keyword abilities."
-      ]
+      ],
+      "source_file": "cr-702-unreviewed-blocked.json",
+      "evidence": "Verified in B11-w7 (19/19 OK in B11-w7/B4-w6/B4-w7 plus prior 53/55 batch run): KeywordCostSpec enforces variable-only cost extraction excluding fixed activation costs across cycling, typecycling, transmute, reinforce, bloodrush, channel, transfigure, scavenge, embalm, eternalize, encore, outlast ({T}), ninjutsu, and commander ninjutsu (normalizing curly/straight apostrophes), with live owner parity in transfigure, aura_swap, cycling_abilities, transmute, and echo_nodes."
     },
     {
       "rule_id": "702.1b",
       "rule_text_sha256": "f75622dd18506d08836e91d966d848eb78047c1af2d8f6c3983e48e19c670fe5",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "inventory_only",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
+      "implementation_components": [
+        "quorune.rules.keyword_meta.GrantedKeywordVariableSpec",
+        "quorune.rules.keyword_meta.evaluate_granted_keyword_variable",
+        "quorune.rules.keyword_meta.reevaluate_granted_keyword_instance",
+        "quorune.compiler.echo_nodes.variable_echo_keyword_spec",
+        "quorune.flashback.live_card_flashback_variable_spec",
+        "quorune.flashback.split_card_flashback_variable_spec",
+        "quorune.rules.casting.flashback_grants.granted_flashback_variable_spec_for_card",
+        "quorune.rules.epic.dispatch_epic_upkeep_copies",
+        "quorune.rules.haunt.haunted_object_variable_spec",
+        "quorune.rules.ward_experience.ward_price_on_resolution"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_b11w7_702_morph_unrev.RulesB11w7KeywordMetaTests.test_b11w7_702_1b_granted_keyword_variable_live_reevaluation_and_checkpoint",
+        "tests.test_rules_b4w6_702_final.RulesB4w6KeywordMetaTests.test_702_1b_granted_keyword_variable_reevaluates_live",
+        "tests.test_rules_b4w7_702_meta.RulesB4w7Cr7021bAnd1cLiveTests.test_haunt_granted_keyword_variable_reevaluates_live_and_fails_closed",
+        "tests.test_rules_b4w7_702_meta.RulesB4w7Cr7021bAnd1cLiveTests.test_epic_copy_preserves_variants_and_reevaluates_granted_variables_live",
+        "tests.test_rules_b4w8_702_1.VariableEchoCostTests.test_variable_echo_reevaluates_live_without_caching",
+        "tests.test_rules_b4w8_702_1.GrantedFlashbackVariableTests.test_live_engine_fire_ice_graveyard_reevaluation_and_round_trip",
+        "tests.test_impl255_16.KeywordInstanceTests.test_mixed_ward_instances_keep_live_and_fixed_quotes_separate"
+      ],
       "required_scenarios": [],
       "covered_scenarios": [],
-      "blockers": [
-        "granted_keyword_variable_reevaluation_incomplete"
-      ],
+      "blockers": [],
       "notes": [
         "Continuous reevaluation of variables inside granted keyword abilities is not verified across all keyword families."
-      ]
+      ],
+      "source_file": "cr-702-unreviewed-blocked.json",
+      "evidence": "Verified in B11-w7 (19/19 OK in B11-w7/B4-w6/B4-w7 plus all B4-w8 and impl255_16 tests passing): GrantedKeywordVariableSpec performs uncached live reevaluation across granted Flashback (Fire // Ice split-card faces and CR 400.7 incarnation invalidation), variable Echo, Haunt, Epic upkeep copies, and experience-based Ward, rejecting malformed evaluator outputs and preserving exact checkpoint state hashes."
     },
     {
       "rule_id": "702.1c",
       "rule_text_sha256": "cc1e6b54578df3fe7d206273d7e0b492af2362245fbafd2ac366fc148588ca3f",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "inventory_only",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
+      "implementation_components": [
+        "quorune.rules.keyword_meta.VARIANT_KEYWORD_FAMILIES",
+        "quorune.rules.keyword_meta.parse_same_is_true_for_list",
+        "quorune.rules.keyword_meta.propagate_same_is_true_for_keywords",
+        "quorune.rules.keyword_meta.propagate_same_is_true_for_clause",
+        "quorune.rules.combat_keyword_share.shared_creature_keywords",
+        "quorune.keyword_counters.keyword_counter_abilities",
+        "quorune.rules.epic.create_epic_snapshot"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_b11w7_702_morph_unrev.RulesB11w7KeywordMetaTests.test_b11w7_702_1c_same_is_true_for_counters_variants_and_combat_share",
+        "tests.test_rules_b4w6_702_final.RulesB4w6KeywordMetaTests.test_702_1c_same_is_true_for_preserves_variants_and_variables",
+        "tests.test_rules_b4w7_702_meta.RulesB4w7Cr7021bAnd1cLiveTests.test_702_1c_propagation_preserves_aura_swap_transfigure_and_endash_variants",
+        "tests.test_rules_b4w7_702_meta.RulesB4w7Cr7021bAnd1cLiveTests.test_epic_copy_preserves_variants_and_reevaluates_granted_variables_live",
+        "tests.test_impl255_16.KeywordInstanceTests.test_exact_share_is_deterministic_for_compact_and_counter_sources"
+      ],
       "required_scenarios": [],
       "covered_scenarios": [],
-      "blockers": [
-        "the_same_is_true_for_keyword_variants_unsupported"
-      ],
+      "blockers": [],
       "notes": [
         "'The same is true for' propagation of keyword variants and variables is not generically implemented."
-      ]
+      ],
+      "source_file": "cr-702-unreviewed-blocked.json",
+      "evidence": "Verified in B11-w7 (19/19 OK after tightening _SAME_IS_TRUE_FOR_LINE regex to reject 'The same is true for .'): parse_same_is_true_for_list and propagate_same_is_true_for_clause preserve exact variants and variables from both printed keywords and keyword counters (never collapsing qualified labels such as Hexproof from black, Protection from artifacts, Islandwalk, or Ward\u2013Pay 2 life to bare names), matching live shared_creature_keywords and Epic snapshot variant preservation."
     },
     {
       "rule_id": "702.174b",
