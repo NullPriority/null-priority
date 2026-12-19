@@ -147,26 +147,34 @@ def _option_uses_constraint(
     participant_id: str,
     source: Any,
     template: Any,
-) -> DeclarationRestriction:
-    constrained_option = (
-        source.controller
-        if kind == "attack" and template.option_relation == "source_controller"
-        else source.ref
-    )
+) -> DeclarationRestriction | None:
+    label_object_id = source.object_id
+    if kind == "block" and template.scope == "attached_option":
+        attached = engine.state.cards.get(source.attached_to or "")
+        if attached is None:
+            return None
+        constrained_option = attached.ref
+        label_object_id = attached.object_id
+    else:
+        constrained_option = (
+            source.controller
+            if kind == "attack" and template.option_relation == "source_controller"
+            else source.ref
+        )
     if kind == "attack":
         constraint_label = (
-            f"{engine.display_name(source.object_id)} allows at "
+            f"{engine.display_name(label_object_id)} allows at "
             f"most {template.count} creature(s) to attack "
             + ("it." if template.scope == "source_option" else "its controller.")
         )
     elif template.mode == "minimum_option_uses":
         constraint_label = (
-            f"{engine.display_name(source.object_id)} requires "
+            f"{engine.display_name(label_object_id)} requires "
             f"{template.count} blocker(s) when blocked."
         )
     else:
         constraint_label = (
-            f"{engine.display_name(source.object_id)} allows at "
+            f"{engine.display_name(label_object_id)} allows at "
             f"most {template.count} blocker(s)."
         )
     return DeclarationRestriction(
@@ -225,15 +233,23 @@ def evaluate_declaration_restrictions(
                 )
                 continue
             if template.mode in {"minimum_option_uses", "maximum_option_uses"}:
-                constraints.append(
-                    _option_uses_constraint(
-                        engine, kind, participant_id, source, template,
-                    )
+                constraint = _option_uses_constraint(
+                    engine, kind, participant_id, source, template,
                 )
+                if constraint is not None:
+                    constraints.append(constraint)
                 continue
             for variable in variables:
                 subject = by_ref.get(variable)
-                if subject is None or not engine._matches_declaration_predicate(
+                if subject is None:
+                    continue
+                if (
+                    kind == "block"
+                    and participant.block_opponents_of is not None
+                    and subject.controller == participant.block_opponents_of
+                ):
+                    continue
+                if not engine._matches_declaration_predicate(
                     subject, template.subject, source=source,
                 ):
                     continue
