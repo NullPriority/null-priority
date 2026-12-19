@@ -21,9 +21,9 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
-from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
+from .ir_model import OracleFaceIR
 from .p2_face_registry import P2FaceHandler
+from .p2_wire_helpers import NodeWireSpec, normalize_line, rewrite_residual_nodes
 
 # ---------------------------------------------------------------------------
 # Capability IDs (fragment: P2_wire_haste_combat_capabilities.json)
@@ -162,77 +162,30 @@ def _wire_single_residual_node(
     capability_registry: Any,
     capability_profile: str,
 ) -> tuple[OracleFaceIR, ...]:
-    updated: list[OracleFaceIR] = []
-    for face in faces:
-        nodes = list(face.nodes)
-        if face.face_name != face_name or len(nodes) != expected_node_count:
-            updated.append(face)
-            continue
-        target_node = nodes[target_index]
-        if _normalize_line(material_line_for, target_node.text).casefold() != expected_text.casefold():
-            updated.append(face)
-            continue
-        if any(nodes[i].residual_ids for i in range(len(nodes)) if i != target_index):
-            updated.append(face)
-            continue
-
-        # Preserve any residuals belonging to other nodes (none expected).
-        target_res_ids = set(target_node.residual_ids)
-        residuals = [r for r in face.residuals if r.residual_id not in target_res_ids]
-
-        gate = explicit_capabilities_gate(
-            dependencies,
-            capability_registry=capability_registry,
-            capability_profile=capability_profile,
-        )
-        closure = gate.closure
-        span = SourceSpan(target_node.span.start, target_node.span.end, target_node.span.line)
-        text = face.oracle_text[span.start:span.end]
-        blocked = (
-            (
-                append_residual(
-                    residuals,
-                    kind="dependency_contract",
-                    text=text,
-                    span=span,
-                    reason=blocked_reason,
-                    blockers=gate.blockers,
-                ),
-            )
-            if gate.blockers
-            else ()
-        )
-        new_node = OracleNode(
-            node_id=target_node.node_id,
-            kind=kind,
-            text=text,
-            span=span,
-            active_zone=active_zone,
-            event=event,
-            event_condition=event_condition,
-            # Dedicated P2 wire handler; op is not a generic SemanticProgram op.
-            lowerable=False,
-            exact=not blocked,
-            template_id=template_id,
-            effects=(effect_spec,),
-            mechanics=mechanics,
-            residual_ids=blocked,
-            capability_dependencies=gate.capabilities,
-            capability_closure=closure.reachable if closure else (),
-            capability_profile=closure.profile if closure else None,
-            capability_fingerprint=closure.fingerprint if closure else None,
-        )
-        nodes[target_index] = new_node
-        updated.append(
-            OracleFaceIR(
-                face_id=face.face_id,
-                face_name=face.face_name,
-                oracle_text=face.oracle_text,
-                nodes=tuple(nodes),
-                residuals=tuple(residuals),
-            )
-        )
-    return tuple(updated)
+    expected_norm = normalize_line(expected_text)
+    spec = NodeWireSpec(
+        kind=kind,
+        active_zone=active_zone,
+        event=event,
+        event_condition=event_condition,
+        template_id=template_id,
+        effects=(effect_spec,),
+        capability_deps=dependencies,
+        reason=blocked_reason,
+        mechanics=mechanics,
+        node_index=target_index,
+        matcher=lambda node, mlf: normalize_line(_normalize_line(mlf, node.text)) == expected_norm,
+    )
+    return rewrite_residual_nodes(
+        faces,
+        face_name=face_name,
+        node_specs=(spec,),
+        material_line_for=material_line_for,
+        capability_registry=capability_registry,
+        capability_profile=capability_profile,
+        expected_node_count=expected_node_count,
+        require_siblings_exact=True,
+    )
 
 
 # ---------------------------------------------------------------------------

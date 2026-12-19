@@ -16,9 +16,9 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
-from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
+from .ir_model import OracleFaceIR, OracleNode
 from .p2_face_registry import P2FaceHandler
+from .p2_wire_helpers import NodeWireSpec, normalize_line, rewrite_residual_nodes
 
 ABANDONED_SARCOPHAGUS_CAST_CAPABILITY = "static.graveyard.cast_cycling_spells"
 ABANDONED_SARCOPHAGUS_REPLACEMENT_CAPABILITY = "replacement.graveyard.exile_noncycled_cycling_cards"
@@ -157,7 +157,7 @@ _ACORN_CATAPULT_TEXT = (
 
 
 def _norm_text(text: str) -> str:
-    return " ".join(text.split()).casefold()
+    return normalize_line(text)
 
 
 def _node_matches(node: OracleNode, expected_text: str, material_line_for: Any) -> bool:
@@ -186,53 +186,70 @@ def _wired_node(
     event_condition: dict[str, Any] | None = None,
     effect_extra: dict[str, Any] | None = None,
 ) -> OracleNode:
-    gate = explicit_capabilities_gate(
-        required_capabilities,
-        capability_registry=capability_registry,
-        capability_profile=capability_profile,
-    )
-    closure = gate.closure
-    span = SourceSpan(node.span.start, node.span.end, node.span.line)
-    text = face.oracle_text[span.start : span.end]
-    blocked = (
-        (
-            append_residual(
-                residuals,
-                kind="dependency_contract",
-                text=text,
-                span=span,
-                reason=reason,
-                blockers=gate.blockers,
-            ),
-        )
-        if gate.blockers
-        else ()
-    )
     effect_payload: dict[str, Any] = {"op": operation, _MARKER_FIELD: 1}
     if effect_extra:
         effect_payload.update(effect_extra)
-    return OracleNode(
-        node_id=node.node_id,
+    spec = NodeWireSpec(
         kind=kind,
-        text=text,
-        span=span,
         active_zone=active_zone,
         event=event,
-        # Dedicated p2-b49 runtime hook; op is not a generic SemanticProgram op.
-        lowerable=False,
-        exact=not blocked,
         template_id=template_id,
-        cost=cost if cost is not None else node.cost,
         effects=(effect_payload,),
-        target_schema=target_schema if target_schema is not None else node.target_schema,
-        event_condition=event_condition if event_condition is not None else node.event_condition,
+        capability_deps=required_capabilities,
+        reason=reason,
         mechanics=mechanics,
-        residual_ids=blocked,
-        capability_dependencies=gate.capabilities,
-        capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None,
+        node_id=node.node_id,
+        cost=cost,
+        target_schema=target_schema,
+        event_condition=event_condition,
+        preserve_fields=frozenset({"cost", "target_schema", "event_condition"}),
+        matcher=lambda _n, _mlf: True,
     )
+    existing_ids = {r.residual_id for r in residuals}
+    sentinel = OracleNode(
+        node_id="__preserve__",
+        kind="keyword",
+        text="",
+        span=node.span,
+        active_zone=node.active_zone,
+        event=None,
+        lowerable=False,
+        exact=True,
+        residual_ids=tuple(sorted(existing_ids)),
+    )
+    target = node if not (node.exact and not node.residual_ids) else OracleNode(
+        node_id=node.node_id,
+        kind=node.kind,
+        text=node.text,
+        span=node.span,
+        active_zone=node.active_zone,
+        event=node.event,
+        lowerable=node.lowerable,
+        exact=False,
+        cost=node.cost,
+        target_schema=node.target_schema,
+        event_condition=node.event_condition,
+        residual_ids=node.residual_ids,
+    )
+    temp_face = OracleFaceIR(
+        face_id=face.face_id,
+        face_name=face.face_name,
+        oracle_text=face.oracle_text,
+        nodes=(target, sentinel),
+        residuals=tuple(residuals),
+    )
+    rewritten = rewrite_residual_nodes(
+        (temp_face,),
+        face_name=face.face_name,
+        node_specs=(spec,),
+        material_line_for=lambda t: t,
+        capability_registry=capability_registry,
+        capability_profile=capability_profile,
+    )[0]
+    for res in rewritten.residuals:
+        if res.residual_id not in existing_ids:
+            residuals.append(res)
+    return rewritten.nodes[0]
 
 
 def _matches_single_node(

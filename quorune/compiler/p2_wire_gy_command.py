@@ -26,6 +26,7 @@ from typing import Any
 from .dependency_gate import explicit_capabilities_gate
 from .ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
 from .p2_face_registry import P2FaceHandler
+from .p2_wire_helpers import normalize_line
 
 CAP_SHARED_X_MODAL = "spell.modal.shared_x_multi_effect"
 CAP_SACRIFICE_X_AND_SELF_TOP = "activation.graveyard.sacrifice_x_reanimate_and_self_top"
@@ -74,7 +75,7 @@ _UNFINISHED_BUSINESS_LINE = (
 
 
 def _norm_line(material_line_for: Any, text: str) -> str:
-    return " ".join(material_line_for(text).split())
+    return normalize_line(material_line_for(text))
 
 
 def _wire_node(

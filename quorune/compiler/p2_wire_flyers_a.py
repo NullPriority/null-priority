@@ -25,6 +25,7 @@ from ..rules import p2_flyers_a as _rules
 from .dependency_gate import explicit_capabilities_gate
 from .ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
 from .p2_face_registry import P2FaceHandler
+from .p2_wire_helpers import normalize_line
 
 ARCHANGEL_OF_STRIFE_NAME = "Archangel of Strife"
 COMBAT_CALLIGRAPHER_NAME = "Combat Calligrapher"
@@ -113,7 +114,7 @@ DRAGON_WHELP_ACTIVATED_TEXT = (
 
 
 def _norm_line(material_line_for: Any, text: str) -> str:
-    return " ".join(material_line_for(text).split()).casefold()
+    return normalize_line(material_line_for(text))
 
 
 def _node_span_and_text(face: OracleFaceIR, node: OracleNode) -> tuple[SourceSpan, str]:

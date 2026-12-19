@@ -27,9 +27,9 @@ from ..rules.p2_deathtouch_saboteur import (
     CAPABILITY_SILAS_GRAVEYARD_ARTIFACT_CAST,
     SHADOW_DRAW_COUNT,
 )
-from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
+from .ir_model import OracleFaceIR
 from .p2_face_registry import P2FaceHandler
+from .p2_wire_helpers import NodeWireSpec, normalize_line, rewrite_residual_nodes
 
 SOURCE = "p2_wire_deathtouch_saboteur"
 
@@ -102,7 +102,7 @@ ASHNOD_DEPENDENCIES: tuple[str, ...] = tuple(
 
 
 def _normalize_line(text: str) -> str:
-    return " ".join(text.split()).casefold()
+    return normalize_line(text)
 
 
 def _replace_single_node(
@@ -124,77 +124,31 @@ def _replace_single_node(
     mechanics: tuple[str, ...],
     target_schema: dict[str, Any] | None = None,
 ) -> tuple[OracleFaceIR, ...]:
-    normalized_expected = _normalize_line(expected_line)
-    updated: list[OracleFaceIR] = []
-    for face in faces:
-        nodes = list(face.nodes)
-        if face.face_name != face_name or len(nodes) != expected_node_count:
-            updated.append(face)
-            continue
-        if any(i != target_index and node.residual_ids for i, node in enumerate(nodes)):
-            updated.append(face)
-            continue
-        target_node = nodes[target_index]
-        actual_line = _normalize_line(target_node.text)
-        if actual_line != normalized_expected:
-            updated.append(face)
-            continue
-
-        residuals: list[Any] = []
-        gate = explicit_capabilities_gate(
-            dependencies,
-            capability_registry=capability_registry,
-            capability_profile=capability_profile,
-        )
-        closure = gate.closure
-        span = SourceSpan(target_node.span.start, target_node.span.end, target_node.span.line)
-        text = face.oracle_text[span.start:span.end]
-        blocked = (
-            (
-                append_residual(
-                    residuals,
-                    kind="dependency_contract",
-                    text=text,
-                    span=span,
-                    reason=reason,
-                    blockers=gate.blockers,
-                ),
-            )
-            if gate.blockers
-            else ()
-        )
-        new_node = OracleNode(
-            node_id=target_node.node_id,
-            kind=node_kind,
-            text=text,
-            span=span,
-            active_zone="battlefield",
-            event=event,
-            event_condition=event_condition,
-            target_schema=target_schema,
-            # Dedicated p2_deathtouch_saboteur contract; op is not a generic SemanticProgram op.
-            lowerable=False,
-            exact=not blocked,
-            template_id=template_id,
-            effects=effects,
-            mechanics=mechanics,
-            residual_ids=blocked,
-            capability_dependencies=gate.capabilities,
-            capability_closure=closure.reachable if closure else (),
-            capability_profile=closure.profile if closure else None,
-            capability_fingerprint=closure.fingerprint if closure else None,
-        )
-        nodes[target_index] = new_node
-        updated.append(
-            OracleFaceIR(
-                face_id=face.face_id,
-                face_name=face.face_name,
-                oracle_text=face.oracle_text,
-                nodes=tuple(nodes),
-                residuals=tuple(residuals),
-            )
-        )
-    return tuple(updated)
+    normalized_expected = normalize_line(expected_line)
+    spec = NodeWireSpec(
+        kind=node_kind,
+        active_zone="battlefield",
+        event=event,
+        event_condition=event_condition,
+        target_schema=target_schema,
+        template_id=template_id,
+        effects=effects,
+        capability_deps=dependencies,
+        reason=reason,
+        mechanics=mechanics,
+        node_index=target_index,
+        matcher=lambda node, _mlf: normalize_line(node.text) == normalized_expected,
+    )
+    return rewrite_residual_nodes(
+        faces,
+        face_name=face_name,
+        node_specs=(spec,),
+        material_line_for=lambda text: text,
+        capability_registry=capability_registry,
+        capability_profile=capability_profile,
+        expected_node_count=expected_node_count,
+        require_siblings_exact=True,
+    )
 
 
 def compile_shadow_faces(

@@ -15,9 +15,9 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
-from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
+from .ir_model import OracleFaceIR
 from .p2_face_registry import P2FaceHandler
+from .p2_wire_helpers import NodeWireSpec, normalize_line, rewrite_residual_nodes
 
 INCITE_REBELLION_CAPABILITY = "spell.damage.each_player_and_their_creatures_equal_creature_count"
 INFERNAL_OFFERING_CAPABILITY = "spell.offering.choose_opponents_sacrifice_draw_sequential_reanimate"
@@ -138,82 +138,7 @@ _KEEN_DUELIST_TEXT = (
 
 
 def _norm_text(text: str) -> str:
-    return " ".join(text.split()).casefold()
-
-
-def _node_matches(node: OracleNode, expected_text: str, material_line_for: Any) -> bool:
-    expected = _norm_text(expected_text)
-    line = material_line_for(node.text)
-    return _norm_text(line) == expected or _norm_text(node.text) == expected
-
-
-def _wired_node(
-    *,
-    face: OracleFaceIR,
-    node: OracleNode,
-    residuals: list[Any],
-    kind: str,
-    event: str,
-    active_zone: str,
-    template_id: str,
-    operation: str,
-    mechanics: tuple[str, ...],
-    required_capabilities: tuple[str, ...],
-    reason: str,
-    capability_registry: Any,
-    capability_profile: str,
-    cost: dict[str, Any] | None = None,
-    target_schema: dict[str, Any] | None = None,
-    event_condition: dict[str, Any] | None = None,
-    effect_extra: dict[str, Any] | None = None,
-) -> OracleNode:
-    gate = explicit_capabilities_gate(
-        required_capabilities,
-        capability_registry=capability_registry,
-        capability_profile=capability_profile,
-    )
-    closure = gate.closure
-    span = SourceSpan(node.span.start, node.span.end, node.span.line)
-    text = face.oracle_text[span.start : span.end]
-    blocked = (
-        (
-            append_residual(
-                residuals,
-                kind="dependency_contract",
-                text=text,
-                span=span,
-                reason=reason,
-                blockers=gate.blockers,
-            ),
-        )
-        if gate.blockers
-        else ()
-    )
-    effect_payload: dict[str, Any] = {"op": operation, _MARKER_FIELD: 1}
-    if effect_extra:
-        effect_payload.update(effect_extra)
-    return OracleNode(
-        node_id=node.node_id,
-        kind=kind,
-        text=text,
-        span=span,
-        active_zone=active_zone,
-        event=event,
-        # Dedicated p2-b35 runtime hook; op is not a generic SemanticProgram op.
-        lowerable=False,
-        exact=not blocked,
-        template_id=template_id,
-        cost=cost if cost is not None else node.cost,
-        effects=(effect_payload,),
-        target_schema=target_schema if target_schema is not None else node.target_schema,
-        event_condition=event_condition if event_condition is not None else node.event_condition,
-        mechanics=mechanics,
-        residual_ids=blocked,
-        capability_dependencies=gate.capabilities,
-        capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None,
-    )
+    return normalize_line(text)
 
 
 def _rewrite_matching_nodes(
@@ -225,62 +150,38 @@ def _rewrite_matching_nodes(
     capability_registry: Any,
     capability_profile: str,
 ) -> tuple[OracleFaceIR, ...]:
-    updated: list[OracleFaceIR] = []
-    for face in faces:
-        if face.face_name != face_name:
-            updated.append(face)
-            continue
-        matched_any = False
-        new_nodes: list[OracleNode] = []
-        new_residuals: list[Any] = []
-        existing_residuals = {r.residual_id: r for r in face.residuals}
-        for node in face.nodes:
-            spec = specs.get(node.node_id)
-            if (
-                spec is None
-                or node.exact
-                or not _node_matches(node, spec["expected_text"], material_line_for)
-            ):
-                new_nodes.append(node)
-                for rid in node.residual_ids:
-                    if rid in existing_residuals:
-                        new_residuals.append(existing_residuals[rid])
-                continue
-            matched_any = True
-            new_nodes.append(
-                _wired_node(
-                    face=face,
-                    node=node,
-                    residuals=new_residuals,
-                    kind=spec["kind"],
-                    event=spec["event"],
-                    active_zone=spec["active_zone"],
-                    template_id=spec["template_id"],
-                    operation=spec["operation"],
-                    mechanics=spec["mechanics"],
-                    required_capabilities=spec["required_capabilities"],
-                    reason=spec["reason"],
-                    capability_registry=capability_registry,
-                    capability_profile=capability_profile,
-                    cost=spec.get("cost"),
-                    target_schema=spec.get("target_schema"),
-                    event_condition=spec.get("event_condition"),
-                    effect_extra=spec.get("effect_extra"),
-                )
-            )
-        if not matched_any:
-            updated.append(face)
-            continue
-        updated.append(
-            OracleFaceIR(
-                face_id=face.face_id,
-                face_name=face.face_name,
-                oracle_text=face.oracle_text,
-                nodes=tuple(new_nodes),
-                residuals=tuple(new_residuals),
+    node_specs: list[NodeWireSpec] = []
+    for node_id, spec in specs.items():
+        effect_payload: dict[str, Any] = {"op": spec["operation"], _MARKER_FIELD: 1}
+        if spec.get("effect_extra"):
+            effect_payload.update(spec["effect_extra"])
+        node_specs.append(
+            NodeWireSpec(
+                kind=spec["kind"],
+                active_zone=spec["active_zone"],
+                event=spec["event"],
+                template_id=spec["template_id"],
+                effects=(effect_payload,),
+                capability_deps=spec["required_capabilities"],
+                reason=spec["reason"],
+                mechanics=spec["mechanics"],
+                node_id=node_id,
+                exact_text=spec["expected_text"],
+                cost=spec.get("cost"),
+                target_schema=spec.get("target_schema"),
+                event_condition=spec.get("event_condition"),
+                preserve_fields=frozenset({"cost", "target_schema", "event_condition"}),
             )
         )
-    return tuple(updated)
+    return rewrite_residual_nodes(
+        faces,
+        face_name=face_name,
+        node_specs=node_specs,
+        material_line_for=material_line_for,
+        capability_registry=capability_registry,
+        capability_profile=capability_profile,
+        require_all_specs_matched=False,
+    )
 
 
 def compile_incite_rebellion_faces(

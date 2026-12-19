@@ -26,9 +26,9 @@ from ..rules.p2_flash_tricks import (
     SEHTS_TIGER_CAPABILITY,
     validate_portal_mage_oracle_line,
 )
-from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
+from .ir_model import OracleFaceIR
 from .p2_face_registry import P2FaceHandler
+from .p2_wire_helpers import NodeWireSpec, normalize_line, rewrite_residual_nodes
 
 ABOLETH_SPAWN_NAME = "Aboleth Spawn"
 ALMS_COLLECTOR_NAME = "Alms Collector"
@@ -77,7 +77,7 @@ SEHTS_TIGER_DEPENDENCIES: tuple[str, ...] = tuple(
 
 
 def _normalize_material_line(material_line_for: Any, text: str) -> str:
-    return " ".join(material_line_for(text).casefold().split())
+    return normalize_line(material_line_for(text))
 
 
 def _lower_residual_node(
@@ -96,65 +96,28 @@ def _lower_residual_node(
     capability_profile: str,
     target_schema: dict[str, Any] | None = None,
 ) -> OracleFaceIR:
-    nodes = list(face.nodes)
-    # Preserve every already-exact node untouched; refuse to rewrite if another node is unresolved.
-    for idx, node in enumerate(nodes):
-        if idx != target_node_index and node.residual_ids:
-            return face
-
-    target = nodes[target_node_index]
-    span = SourceSpan(target.span.start, target.span.end, target.span.line)
-    text = face.oracle_text[span.start:span.end]
-
-    residuals: list[Any] = []
-    gate = explicit_capabilities_gate(
-        required_capabilities,
-        capability_registry=capability_registry,
-        capability_profile=capability_profile,
-    )
-    closure = gate.closure
-    blocked = (
-        (
-            append_residual(
-                residuals,
-                kind="dependency_contract",
-                text=text,
-                span=span,
-                reason=reason,
-                blockers=gate.blockers,
-            ),
-        )
-        if gate.blockers
-        else ()
-    )
-    updated_node = OracleNode(
-        node_id=target.node_id,
+    spec = NodeWireSpec(
         kind=node_kind,
-        text=text,
-        span=span,
         active_zone=active_zone,
         event=event,
-        # Dedicated P2 rules helper semantics; not a generic SemanticProgram op.
-        lowerable=False,
-        exact=not blocked,
         template_id=template_id,
         effects=effects,
-        target_schema=target_schema,
+        capability_deps=required_capabilities,
+        reason=reason,
         mechanics=mechanics,
-        residual_ids=blocked,
-        capability_dependencies=gate.capabilities,
-        capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None,
+        target_schema=target_schema,
+        node_index=target_node_index,
+        matcher=lambda _node, _mlf: True,
     )
-    nodes[target_node_index] = updated_node
-    return OracleFaceIR(
-        face_id=face.face_id,
+    return rewrite_residual_nodes(
+        (face,),
         face_name=face.face_name,
-        oracle_text=face.oracle_text,
-        nodes=tuple(nodes),
-        residuals=tuple(residuals),
-    )
+        node_specs=(spec,),
+        material_line_for=lambda text: text,
+        capability_registry=capability_registry,
+        capability_profile=capability_profile,
+        require_siblings_exact=True,
+    )[0]
 
 
 def compile_aboleth_spawn_faces(
