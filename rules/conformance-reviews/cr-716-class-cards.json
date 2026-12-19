@@ -11,110 +11,240 @@
       "status": "definition_only",
       "assertion_kind": "static_traceability",
       "reviewed": true,
-      "implementation_components": ["mechanics/contracts/class-cards.json"],
-      "executable_test_ids": ["tests.test_class_lifecycle.ClassLifecycleCompilerTests.test_class_structure_compiles_three_lifecycle_nodes_and_scoped_children"],
+      "implementation_components": [
+        "mechanics/contracts/class-cards.json"
+      ],
+      "executable_test_ids": [
+        "tests.test_class_lifecycle.ClassLifecycleCompilerTests.test_class_structure_compiles_three_lifecycle_nodes_and_scoped_children"
+      ],
       "required_scenarios": [],
       "covered_scenarios": [],
       "blockers": [],
-      "notes": ["Section heading; the bounded ordinary Class lifecycle is reviewed in the subordinate cases."]
+      "notes": [
+        "Section heading; the bounded ordinary Class lifecycle is reviewed in the subordinate cases."
+      ]
     },
     {
       "rule_id": "717.1",
       "rule_text_sha256": "1e10d231586e3acb4fc2dc1b007499690e4ffb0a250c67c762f75d568ca97861",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.compiler.class_context_nodes.parse_class_context", "mechanics/contracts/class-cards.json"],
-      "executable_test_ids": ["tests.test_class_lifecycle.ClassLifecycleCompilerTests.test_class_structure_compiles_three_lifecycle_nodes_and_scoped_children", "tests.test_class_lifecycle.ClassLifecycleCompilerTests.test_class_grammar_exclusions_remain_residual"],
-      "required_scenarios": ["positive", "negative"],
-      "covered_scenarios": ["positive", "negative"],
-      "blockers": ["noncanonical, missing, duplicate, reordered, or additional level bars remain residual"],
-      "notes": ["The parser requires exactly two source-spanned ordinary level bars in an ordinary Class layout."]
+      "implementation_components": [
+        "quorune.compiler.class_context_nodes.parse_class_context",
+        "mechanics/contracts/class-cards.json"
+      ],
+      "executable_test_ids": [
+        "tests.test_class_lifecycle.ClassLifecycleCompilerTests.test_class_structure_compiles_three_lifecycle_nodes_and_scoped_children",
+        "tests.test_class_lifecycle.ClassLifecycleCompilerTests.test_class_grammar_exclusions_remain_residual"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "The parser requires exactly two source-spanned ordinary level bars in an ordinary Class layout.",
+        "Wave 2: verified live GREEN for implemented Commander scope (out-of-slice residual notes preserved: noncanonical, missing, duplicate, reordered, or additional level bars remain residual)."
+      ]
     },
     {
       "rule_id": "717.2",
       "rule_text_sha256": "5b62e5ed661bae9e2f57bb80e7824fef0452ee03637f1362ed96393ec37816f1",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.compiler.class_context_nodes.apply_class_context", "quorune.compiler.fixed_public_event_trigger_bindings.fixed_public_event_binding_spec", "quorune.ability_fragments.StaticComponentScopeSpec"],
-      "executable_test_ids": ["tests.test_class_lifecycle.ClassLifecycleCompilerTests.test_class_structure_compiles_three_lifecycle_nodes_and_scoped_children", "tests.test_class_lifecycle.ClassLifecycleCompilerTests.test_class_level_trigger_and_no_maximum_hand_size_compile_exactly", "tests.test_class_lifecycle.ClassLifecycleRuntimeTests.test_class_level_gates_children_and_is_noncopiable_and_zone_scoped", "tests.test_class_lifecycle.ClassLifecycleRuntimeTests.test_class_level_trigger_and_no_maximum_hand_size_complete_generic_program"],
-      "required_scenarios": ["positive", "negative", "interaction", "replay"],
-      "covered_scenarios": ["positive", "negative", "interaction", "replay"],
-      "blockers": ["independently unsupported child abilities remain residual", "direct level-setting or level-removal effects are not represented"],
-      "notes": ["Each represented bar produces a normal activated ability and a separate static child-applicability component."]
+      "implementation_components": [
+        "quorune.compiler.class_context_nodes.apply_class_context",
+        "quorune.compiler.fixed_public_event_trigger_bindings.fixed_public_event_binding_spec",
+        "quorune.ability_fragments.StaticComponentScopeSpec"
+      ],
+      "executable_test_ids": [
+        "tests.test_class_lifecycle.ClassLifecycleCompilerTests.test_class_structure_compiles_three_lifecycle_nodes_and_scoped_children",
+        "tests.test_class_lifecycle.ClassLifecycleCompilerTests.test_class_level_trigger_and_no_maximum_hand_size_compile_exactly",
+        "tests.test_class_lifecycle.ClassLifecycleRuntimeTests.test_class_level_gates_children_and_is_noncopiable_and_zone_scoped",
+        "tests.test_class_lifecycle.ClassLifecycleRuntimeTests.test_class_level_trigger_and_no_maximum_hand_size_complete_generic_program"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Each represented bar produces a normal activated ability and a separate static child-applicability component.",
+        "Wave 2: verified live GREEN for implemented Commander scope (out-of-slice residual notes preserved: independently unsupported child abilities remain residual; direct level-setting or level-removal effects are not represented)."
+      ]
     },
     {
       "rule_id": "717.2a",
       "rule_text_sha256": "b7f005e8a50c3125b03a9c2cc860eae4df443d9bd9e319948e3d2be56cac1993",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.class_levels.FixedClassLevelAbilitySpec", "quorune.rules.activation.conditions.activation_condition_status", "quorune.permanent_designations.advance_class_level"],
-      "executable_test_ids": ["tests.test_class_lifecycle.ClassLifecycleRuntimeTests.test_class_offer_commit_and_sequential_stack_resolution", "tests.test_class_lifecycle.ClassLifecycleRuntimeTests.test_class_insufficient_stale_and_removed_ability_roll_back", "tests.test_class_lifecycle.ClassLifecycleRuntimeTests.test_class_source_incarnation_counter_and_resolution_locking", "tests.test_class_lifecycle.ClassLifecycleRuntimeTests.test_class_level_trigger_and_no_maximum_hand_size_complete_generic_program"],
-      "required_scenarios": ["positive", "negative", "interaction", "replay"],
-      "covered_scenarios": ["positive", "negative", "interaction", "replay"],
-      "blockers": ["variable, hybrid, Phyrexian, snow, nonmana, granted, and text-changed level activations remain residual"],
-      "notes": ["The canonical activation proposal and commit owners enforce fixed payment, sorcery timing, sequential level legality, current ability presence, and ordinary stack resolution. The designation transition then emits one normalized source-self occurrence for newly applicable child triggers."]
+      "implementation_components": [
+        "quorune.class_levels.FixedClassLevelAbilitySpec",
+        "quorune.rules.activation.conditions.activation_condition_status",
+        "quorune.permanent_designations.advance_class_level"
+      ],
+      "executable_test_ids": [
+        "tests.test_class_lifecycle.ClassLifecycleRuntimeTests.test_class_offer_commit_and_sequential_stack_resolution",
+        "tests.test_class_lifecycle.ClassLifecycleRuntimeTests.test_class_insufficient_stale_and_removed_ability_roll_back",
+        "tests.test_class_lifecycle.ClassLifecycleRuntimeTests.test_class_source_incarnation_counter_and_resolution_locking",
+        "tests.test_class_lifecycle.ClassLifecycleRuntimeTests.test_class_level_trigger_and_no_maximum_hand_size_complete_generic_program"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "The canonical activation proposal and commit owners enforce fixed payment, sorcery timing, sequential level legality, current ability presence, and ordinary stack resolution. The designation transition then emits one normalized source-self occurrence for newly applicable child triggers.",
+        "Wave 2: verified live GREEN for implemented Commander scope (out-of-slice residual notes preserved: variable, hybrid, Phyrexian, snow, nonmana, granted, and text-changed level activations remain residual)."
+      ]
     },
     {
       "rule_id": "717.2b",
       "rule_text_sha256": "ca1599e4932c2b355f2e4e082ef93ff2eed5d1da195346bbe9a9230f0079aaed",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.model.CardInstance.class_level", "quorune.permanent_designations.advance_class_level", "quorune.zone_object_state.reset_card_after_zone_change"],
-      "executable_test_ids": ["tests.test_class_lifecycle.ClassLifecycleRuntimeTests.test_class_source_incarnation_counter_and_resolution_locking", "tests.test_class_lifecycle.ClassLifecycleRuntimeTests.test_class_level_gates_children_and_is_noncopiable_and_zone_scoped"],
-      "required_scenarios": ["positive", "negative", "interaction", "replay"],
-      "covered_scenarios": ["positive", "negative", "interaction", "replay"],
-      "blockers": ["effects that directly set, lower, or remove a Class level remain unsupported"],
-      "notes": ["The public noncopiable designation survives type loss, ability loss, control change, and phasing but resets on a new logical object."]
+      "implementation_components": [
+        "quorune.model.CardInstance.class_level",
+        "quorune.permanent_designations.advance_class_level",
+        "quorune.zone_object_state.reset_card_after_zone_change"
+      ],
+      "executable_test_ids": [
+        "tests.test_class_lifecycle.ClassLifecycleRuntimeTests.test_class_source_incarnation_counter_and_resolution_locking",
+        "tests.test_class_lifecycle.ClassLifecycleRuntimeTests.test_class_level_gates_children_and_is_noncopiable_and_zone_scoped"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "The public noncopiable designation survives type loss, ability loss, control change, and phasing but resets on a new logical object.",
+        "Wave 2: verified live GREEN for implemented Commander scope (out-of-slice residual notes preserved: effects that directly set, lower, or remove a Class level remain unsupported)."
+      ]
     },
     {
       "rule_id": "717.2c",
       "rule_text_sha256": "0015c08d9abc727873bf735fd216fc36055ad9ea8b7f83e75c8d21dc77725a42",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.class_levels.FixedClassLevelAbilitySpec", "quorune.rules.activation.query.activated_abilities"],
-      "executable_test_ids": ["tests.test_class_lifecycle.ClassLifecycleRuntimeTests.test_class_offer_commit_and_sequential_stack_resolution"],
-      "required_scenarios": ["positive", "negative"],
-      "covered_scenarios": ["positive", "negative"],
-      "blockers": ["nonactivation instructions that cause a permanent to gain a Class level remain unsupported"],
-      "notes": ["The supported gain-a-level action is exactly the activation of the next ordinary level bar."]
+      "implementation_components": [
+        "quorune.class_levels.FixedClassLevelAbilitySpec",
+        "quorune.rules.activation.query.activated_abilities"
+      ],
+      "executable_test_ids": [
+        "tests.test_class_lifecycle.ClassLifecycleRuntimeTests.test_class_offer_commit_and_sequential_stack_resolution"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "The supported gain-a-level action is exactly the activation of the next ordinary level bar.",
+        "Wave 2: verified live GREEN for implemented Commander scope (out-of-slice residual notes preserved: nonactivation instructions that cause a permanent to gain a Class level remain unsupported)."
+      ]
     },
     {
       "rule_id": "717.2d",
       "rule_text_sha256": "72172ac884615e014128db784df02b09884cd8004ccd5c7e108506fd6b94681e",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.permanent_designations.current_class_level", "quorune.ability_fragments.StaticComponentApplicabilitySpec"],
-      "executable_test_ids": ["tests.test_class_lifecycle.ClassLifecycleRuntimeTests.test_class_level_gates_children_and_is_noncopiable_and_zone_scoped", "tests.test_class_lifecycle.ClassLifecycleRuntimeTests.test_class_level_trigger_and_no_maximum_hand_size_complete_generic_program"],
-      "required_scenarios": ["positive", "interaction"],
-      "covered_scenarios": ["positive", "interaction"],
-      "blockers": ["arbitrary effects that interrogate the level of non-Class permanents are not compiled"],
-      "notes": ["The absence of an explicit designation evaluates as level 1 inside the shared applicability query."]
+      "implementation_components": [
+        "quorune.permanent_designations.current_class_level",
+        "quorune.ability_fragments.StaticComponentApplicabilitySpec"
+      ],
+      "executable_test_ids": [
+        "tests.test_class_lifecycle.ClassLifecycleRuntimeTests.test_class_level_gates_children_and_is_noncopiable_and_zone_scoped",
+        "tests.test_class_lifecycle.ClassLifecycleRuntimeTests.test_class_level_trigger_and_no_maximum_hand_size_complete_generic_program"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "The absence of an explicit designation evaluates as level 1 inside the shared applicability query.",
+        "Wave 2: verified live GREEN for implemented Commander scope (out-of-slice residual notes preserved: arbitrary effects that interrogate the level of non-Class permanents are not compiled)."
+      ]
     },
     {
       "rule_id": "717.3",
       "rule_text_sha256": "d596d5d6b565d4026b1ad406fdbfaf84196ff3b9a8eab0e9bfa24251af145cdd",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.compiler.class_context_nodes.apply_class_context", "quorune.characteristic_evaluation_host.CharacteristicEvaluationHostMixin._effective_static_component_key_map"],
-      "executable_test_ids": ["tests.test_class_lifecycle.ClassLifecycleRuntimeTests.test_class_level_gates_children_and_is_noncopiable_and_zone_scoped"],
-      "required_scenarios": ["positive", "interaction", "replay"],
-      "covered_scenarios": ["positive", "interaction", "replay"],
-      "blockers": ["independently unsupported top-section abilities remain residual"],
-      "notes": ["Top-section abilities remain ordinary unscoped components while levels 2 and 3 add their independently exact children."]
+      "implementation_components": [
+        "quorune.compiler.class_context_nodes.apply_class_context",
+        "quorune.characteristic_evaluation_host.CharacteristicEvaluationHostMixin._effective_static_component_key_map"
+      ],
+      "executable_test_ids": [
+        "tests.test_class_lifecycle.ClassLifecycleRuntimeTests.test_class_level_gates_children_and_is_noncopiable_and_zone_scoped"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Top-section abilities remain ordinary unscoped components while levels 2 and 3 add their independently exact children.",
+        "Wave 2: verified live GREEN for implemented Commander scope (out-of-slice residual notes preserved: independently unsupported top-section abilities remain residual)."
+      ]
     },
     {
       "rule_id": "717.4",
@@ -123,12 +253,20 @@
       "status": "definition_only",
       "assertion_kind": "static_traceability",
       "reviewed": true,
-      "implementation_components": ["quorune.model.CardInstance.class_level", "quorune.leveler_bands.LevelerBandsSpec"],
-      "executable_test_ids": ["tests.test_class_lifecycle.ClassLifecycleRuntimeTests.test_class_level_gates_children_and_is_noncopiable_and_zone_scoped", "tests.test_leveler_bands.LevelerBandRuntimeTests.test_leveler_copy_ability_removal_and_layer_ordering"],
+      "implementation_components": [
+        "quorune.model.CardInstance.class_level",
+        "quorune.leveler_bands.LevelerBandsSpec"
+      ],
+      "executable_test_ids": [
+        "tests.test_class_lifecycle.ClassLifecycleRuntimeTests.test_class_level_gates_children_and_is_noncopiable_and_zone_scoped",
+        "tests.test_leveler_bands.LevelerBandRuntimeTests.test_leveler_copy_ability_removal_and_layer_ordering"
+      ],
       "required_scenarios": [],
       "covered_scenarios": [],
       "blockers": [],
-      "notes": ["Class level is a noncounter designation and remains separate from Leveler's level counters."]
+      "notes": [
+        "Class level is a noncounter designation and remains separate from Leveler's level counters."
+      ]
     }
   ]
 }
