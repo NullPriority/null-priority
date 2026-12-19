@@ -739,7 +739,7 @@ def _keyword_nodes(
 
 
 _SOURCE_SELF_ZONE_TRIGGER = re.compile(
-    r"(?:when|whenever) (?s:.*?) (?:enters|enter|dies|leaves the battlefield), .+",
+    r"(?:when|whenever) (?s:.*?) (?:enters|enter|dies|die|leaves the battlefield), .+",
     re.IGNORECASE,
 )
 
@@ -757,15 +757,15 @@ def _source_self_zone_trigger_match(
     match = re.fullmatch(
         rf"(?:when|whenever) "
         rf"(?P<subject>this (?:artifact|aura|card|creature|"
-        rf"enchantment|equipment|land|permanent|class|siege)|{source_name}) "
-        rf"(?P<event>enters|enter|dies|leaves the battlefield), "
+        rf"enchantment|equipment|land|permanent|class|siege|vehicle)|{source_name}) "
+        rf"(?P<event>enters|enter|dies|die|leaves the battlefield), "
         rf"(?P<body>.+)",
         material_line,
         re.IGNORECASE,
     )
     if (
         match is not None
-        and match.group("event").casefold() == "enter"
+        and match.group("event").casefold() in {"enter", "die"}
         and match.group("subject").casefold().startswith("this ")
     ):
         return None
@@ -816,8 +816,7 @@ def _trigger_node(
         recognized = True
     elif trigger:
         event_phrase = trigger.group("event").casefold()
-        if event_phrase == "enter":
-            event_phrase = "enters"
+        event_phrase = {"enter": "enters", "die": "dies"}.get(event_phrase, event_phrase)
         from .compiler.source_self_effect_templates import (
             compile_source_self_zone_effect, normalized_source_self_zone_event,
         )

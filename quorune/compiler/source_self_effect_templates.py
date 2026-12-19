@@ -555,6 +555,7 @@ def _source_self_reflexive_payment(body, *, card_name, event_phrase, effect_temp
 _SOURCE_EVENT = re.compile(
     r"(?P<prefix>(?:When|Whenever) )(?P<subject>.+?)"
     r"(?P<tail> (?:attacks|blocks|becomes blocked|deals combat damage to a player|"
+    r"deal combat damage to a player|"
     r"deals combat damage to an opponent|deals damage to an opponent|is dealt damage), .+)",
     re.IGNORECASE,
 )
@@ -579,11 +580,19 @@ def normalized_source_event_line(text: str, *, source_name: str, named_only: boo
         rf"(?P<prefix>(?:When|Whenever) )(?P<subject>{SourceReferenceSpec(source_name).regex_pattern}"
         r"|this (?:artifact|enchantment|land|permanent|planeswalker|Saga|Spacecraft|Class|Vehicle))"
         r"(?P<tail> (?:attacks|blocks|becomes blocked|deals combat damage to a player|"
+        r"deal combat damage to a player|"
         r"deals combat damage to an opponent|deals damage to an opponent|is dealt damage), .+)",
         text, re.IGNORECASE,
     )
+    if source is None:
+        return None
+    tail = source["tail"]
+    if tail.casefold().startswith(" deal combat damage to a player,"):
+        if source["subject"].casefold().startswith("this "):
+            return None
+        tail = " deals" + tail[5:]
     # The label identifies this object under CR 201.5, not a type predicate.
-    return source["prefix"] + "this creature" + source["tail"] if source is not None else None
+    return source["prefix"] + "this creature" + tail
 
 
 def _source_entry_opponent_damage_and_token(body):
