@@ -23,6 +23,7 @@ from ..continuous_effect_model import ContinuousObjectIdentity
 from ..fixed_mana_model import FIXED_MANA_COST_PATTERN, fixed_mana_variants
 from ..model import StackItem
 from ..util import pay_mana_from_pool
+from .keyword_meta import KeywordCostSpec, extract_keyword_variable_cost
 from .zone_exchange import ZoneExchangePlan
 
 AURA_SWAP_MECHANIC = "aura swap"
@@ -55,6 +56,16 @@ class AuraSwapSpec:
     @property
     def mana_requirements(self):
         return fixed_mana_variants(self.mana_cost)[0]
+
+    @property
+    def variable_cost_spec(self) -> KeywordCostSpec:
+        """Return the CR 702.1a variable-only Aura swap cost descriptor."""
+        return extract_keyword_variable_cost(
+            AURA_SWAP_MECHANIC,
+            variable_cost=self.mana_cost,
+            fixed_costs=(),
+            source_text=f"Aura swap {self.mana_cost}",
+        )
 
     def to_descriptor(self) -> dict[str, object]:
         return {
@@ -178,6 +189,11 @@ def execute_aura_swap(
     return plan.commit(host, reason=reason)
 
 
+def aura_swap_variable_cost(spec: AuraSwapSpec) -> KeywordCostSpec:
+    """Return the CR 702.1a variable-only cost for an Aura swap ability."""
+    return spec.variable_cost_spec
+
+
 def build_aura_swap_activation_spec(material_line: str) -> dict[str, object] | None:
     """Return a compiler-ready activation descriptor for ``Aura swap [cost]``."""
     spec = parse_aura_swap_line(material_line)
@@ -291,6 +307,7 @@ __all__ = [
     "AURA_SWAP_MECHANIC",
     "AuraSwapSpec",
     "aura_swap_candidate_ids",
+    "aura_swap_variable_cost",
     "build_aura_swap_activation_spec",
     "can_pay_aura_swap_cost",
     "dispatch_aura_swap",

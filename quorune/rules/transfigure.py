@@ -15,6 +15,7 @@ import re
 from ..fixed_mana_model import FIXED_MANA_COST_PATTERN, fixed_mana_variants
 from ..model import StackItem
 from ..util import pay_mana_from_pool
+from .keyword_meta import KeywordCostSpec, extract_keyword_variable_cost
 
 TRANSFIGURE_MECHANIC = "transfigure"
 TRANSFIGURE_HANDLER_ID = "ability.activated.transfigure.v1"
@@ -46,6 +47,15 @@ class TransfigureSpec:
     @property
     def mana_requirements(self):
         return fixed_mana_variants(self.mana_cost)[0]
+
+    @property
+    def variable_cost_spec(self) -> KeywordCostSpec:
+        """Return the CR 702.1a variable-only Transfigure cost excluding sacrifice."""
+        return extract_keyword_variable_cost(
+            TRANSFIGURE_MECHANIC,
+            variable_cost=self.mana_cost,
+            source_text=f"Transfigure {self.mana_cost}",
+        )
 
     def to_descriptor(self) -> dict[str, object]:
         return {
@@ -151,6 +161,11 @@ def resolve_transfigure(
             entered_id = selected_library_object_id
         host.shuffle_library(actor, reason=reason)
     return entered_id
+
+
+def transfigure_variable_cost(spec: TransfigureSpec) -> KeywordCostSpec:
+    """Return the CR 702.1a variable-only cost for a Transfigure ability."""
+    return spec.variable_cost_spec
 
 
 def build_transfigure_activation_spec(material_line: str) -> dict[str, object] | None:
@@ -265,4 +280,5 @@ __all__ = [
     "parse_transfigure_line",
     "resolve_transfigure",
     "transfigure_candidate_ids",
+    "transfigure_variable_cost",
 ]

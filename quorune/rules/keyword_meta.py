@@ -39,13 +39,13 @@ KEYWORD_FIXED_ACTIVATION_COSTS: dict[str, tuple[str, ...]] = {
 _KEYWORD_COST_LINE = re.compile(
     r"^(?P<keyword>[A-Za-z][A-Za-z' -]*?)"
     r"(?:\s+\d+)?"
-    r"(?:\s*[\u2014-]\s*|\s+)"
+    r"(?:\s*[\u2013\u2014-]\s*|\s+)"
     r"(?P<cost>(?:\{[^}]+\})+.*|Pay\s+.+)$",
     re.IGNORECASE,
 )
 
 _REINFORCE_LINE = re.compile(
-    r"^Reinforce\s+(?P<n>\d+)\s*[\u2014-]\s*(?P<cost>.+)$",
+    r"^Reinforce\s+(?P<n>\d+|X)\s*[\u2013\u2014-]\s*(?P<cost>.+)$",
     re.IGNORECASE,
 )
 
@@ -97,7 +97,10 @@ def extract_keyword_variable_cost(
         raise KeywordMetaError("Keyword name must be a non-empty string")
     norm_key = _normalize_label(keyword)
     if fixed_costs is None:
-        resolved_fixed = KEYWORD_FIXED_ACTIVATION_COSTS.get(norm_key, ())
+        if norm_key.endswith("cycling") and norm_key != "cycling":
+            resolved_fixed = KEYWORD_FIXED_ACTIVATION_COSTS["typecycling"]
+        else:
+            resolved_fixed = KEYWORD_FIXED_ACTIVATION_COSTS.get(norm_key, ())
     else:
         resolved_fixed = tuple(
             cost.strip() for cost in fixed_costs if type(cost) is str and cost.strip()
@@ -219,6 +222,7 @@ VARIANT_KEYWORD_FAMILIES: frozenset[str] = frozenset({
     "absorb",
     "affinity",
     "annihilator",
+    "aura swap",
     "bushido",
     "cumulative upkeep",
     "cycling",
@@ -238,6 +242,7 @@ VARIANT_KEYWORD_FAMILIES: frozenset[str] = frozenset({
     "soulshift",
     "suspend",
     "toxic",
+    "transfigure",
     "tribute",
     "typecycling",
     "vanishing",
@@ -283,6 +288,7 @@ def _matches_keyword_entry(label_cf: str, target_cf: str) -> bool:
     if target_cf in VARIANT_KEYWORD_FAMILIES:
         return (
             label_cf.startswith(f"{target_cf} ")
+            or label_cf.startswith(f"{target_cf}\u2013")
             or label_cf.startswith(f"{target_cf}\u2014")
             or label_cf.startswith(f"{target_cf}:")
         )

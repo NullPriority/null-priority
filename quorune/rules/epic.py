@@ -12,11 +12,16 @@ of spells onto the stack.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 import re
+from typing import Any
 
 from ..model import DelayedTrigger, StackItem
+from .keyword_meta import (
+    GrantedKeywordVariableSpec,
+    reevaluate_granted_keyword_instance,
+)
 
 EPIC_MECHANIC = "epic"
 EPIC_HANDLER_ID = "ability.spell.epic.v1"
@@ -150,6 +155,8 @@ def build_upkeep_epic_copy(
     *,
     active_seat: str,
     new_targets: tuple[str, ...] | None = None,
+    granted_keyword_variables: Sequence[GrantedKeywordVariableSpec] = (),
+    state: Any = None,
 ) -> dict[str, object] | None:
     """Build the upkeep delayed-trigger spell copy payload (CR 702.50a, 702.50b).
 
@@ -158,6 +165,10 @@ def build_upkeep_epic_copy(
     the copy uses ``new_targets`` (must match target count); otherwise it retains
     the original ``snapshot.targets``. Copies are placed directly on the stack
     (not cast), so they remain legal under the epic cast prohibition.
+
+    Any ``granted_keyword_variables`` are reevaluated live against ``state``
+    (CR 702.1b) while preserving all existing snapshot keyword variants
+    (CR 702.1c) and forbidding re-addition of ``epic``.
     """
     if active_seat != snapshot.controller:
         return None
@@ -169,6 +180,16 @@ def build_upkeep_epic_copy(
         chosen_targets = tuple(new_targets)
     else:
         chosen_targets = snapshot.targets
+    keywords = snapshot.keywords
+    if granted_keyword_variables:
+        if state is None:
+            raise ValueError("state is required to reevaluate granted keyword variables")
+        evaluated: list[str] = []
+        for spec in granted_keyword_variables:
+            if spec.keyword.strip().casefold() == EPIC_MECHANIC:
+                raise ValueError("Epic upkeep copy must not grant the epic keyword")
+            evaluated.append(reevaluate_granted_keyword_instance(spec, state))
+        keywords = (*keywords, *evaluated)
     return {
         "kind": "spell_copy",
         "is_cast": False,
@@ -178,7 +199,7 @@ def build_upkeep_epic_copy(
         "name": snapshot.name,
         "type_line": snapshot.type_line,
         "mana_cost": snapshot.mana_cost,
-        "keywords": snapshot.keywords,
+        "keywords": keywords,
         "oracle_lines": snapshot.oracle_lines,
         "targets": chosen_targets,
         "has_epic": False,
@@ -244,6 +265,7 @@ def dispatch_epic_upkeep_copies(
     *,
     active_seat: str,
     new_targets_by_trigger_id: Mapping[str, tuple[str, ...]] | None = None,
+    granted_keyword_variables_by_trigger_id: Mapping[str, Sequence[GrantedKeywordVariableSpec]] | None = None,
 ) -> tuple[StackItem, ...]:
     """Place non-cast upkeep spell copies on ``host.state.stack`` for ``active_seat`` (CR 702.50a, 702.50b)."""
     state = host.state
@@ -252,6 +274,7 @@ def dispatch_epic_upkeep_copies(
         return ()
     created: list[StackItem] = []
     target_overrides = new_targets_by_trigger_id or {}
+    variable_overrides = granted_keyword_variables_by_trigger_id or {}
     with host.transaction():
         for trigger in triggers:
             snapshot = EpicSpellSnapshot.from_dict(trigger.stack_template["epic_snapshot"])
@@ -259,6 +282,8 @@ def dispatch_epic_upkeep_copies(
                 snapshot,
                 active_seat=active_seat,
                 new_targets=target_overrides.get(trigger.trigger_id),
+                granted_keyword_variables=variable_overrides.get(trigger.trigger_id, ()),
+                state=state,
             )
             if payload is None:
                 continue
@@ -276,6 +301,7 @@ def dispatch_epic_upkeep_copies(
                     "is_cast": False,
                     "has_epic": False,
                     "epic_trigger_id": trigger.trigger_id,
+                    "keywords": list(payload["keywords"]),
                     "oracle_lines": list(snapshot.oracle_lines),
                     "type_line": snapshot.type_line,
                     "mana_cost": snapshot.mana_cost,
