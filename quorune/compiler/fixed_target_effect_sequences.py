@@ -714,6 +714,48 @@ def _counter_then_keyword_clause(clause, *, effects, schema):
     return grant
 
 
+def _targeted_subtype_then_counter_sequence(
+    clauses: tuple[str, ...],
+) -> FixedTargetEffectSequenceTemplate | None:
+    if len(clauses) != 2:
+        return None
+    subtype_match = re.fullmatch(
+        r"(?P<subject>target .+?) becomes an? (?P<subtype>[A-Za-z][A-Za-z'-]*) in addition to its other types\.?",
+        clauses[0].strip(),
+        re.IGNORECASE,
+    )
+    if subtype_match is None:
+        return None
+    target = direct_permanent_target_spec(subtype_match.group("subject"))
+    subtype = canonical_creature_subtype(subtype_match.group("subtype"))
+    if target is None or subtype is None:
+        return None
+    schema = target.to_target_schema()
+    if schema.get("types_any") != ["creature"] and "creature" not in schema.get("types_all", ()):
+        return None
+    counter = existing_target_counter_placement_effect_template(clauses[1])
+    if counter is None:
+        return None
+    from ..zone_object_subtype_grants import targeted_creature_subtype_effect
+
+    _tid, counter_effects, _cs, counter_mechanics = counter.compiled()
+    if len(counter_effects) != 1 or counter_effects[0].get("op") != "place_counters":
+        return None
+    return FixedTargetEffectSequenceTemplate(
+        effects=(targeted_creature_subtype_effect(subtype), counter_effects[0]),
+        target_schema=schema,
+        mechanic_ids=tuple(
+            dict.fromkeys((
+                _SEQUENCE_MECHANIC,
+                "cr-115-targets",
+                "cr-122-counters",
+                "cr-611-continuous-effects",
+                *counter_mechanics,
+            ))
+        ),
+    )
+
+
 def fixed_target_effect_sequence_template(
     text: str,
     *,
@@ -724,6 +766,9 @@ def fixed_target_effect_sequence_template(
     clauses = _sentences(text)
     if not clauses:
         return None
+    subtype_counter = _targeted_subtype_then_counter_sequence(clauses)
+    if subtype_counter is not None:
+        return subtype_counter
     effects: list[Mapping[str, Any]] = []
     mechanic_ids: list[str] = [
         _SEQUENCE_MECHANIC,

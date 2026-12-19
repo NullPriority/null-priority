@@ -1295,7 +1295,21 @@ def _activation_cost_clauses(actual_cost: str, card_name: str) -> list[str]:
     joined = re.fullmatch(r'(?P<removal>Remove .+?) and sacrifice it', actual_cost.strip(), re.I)
     if joined is not None and _source_counter_removal_cost(joined['removal'], card_name=card_name) is not None:
         return [joined['removal'], 'Sacrifice this permanent']
-    return _split_cost_clauses(actual_cost)
+    clauses: list[str] = []
+    for clause in _split_cost_clauses(actual_cost):
+        compound = re.fullmatch(
+            r"(?P<self>Sacrifice this (?:artifact|creature|enchantment|land|permanent))\s+and\s+"
+            r"(?P<rest>(?:two|three|four|five|six|seven|eight|nine|ten|thirteen|[2-9]|1[0-9]|20)\s+"
+            r"(?:Blood|Clue|Food|Treasure)\s+tokens)",
+            clause.strip(),
+            re.I,
+        )
+        if compound is not None:
+            clauses.append(compound.group("self"))
+            clauses.append(f"Sacrifice {compound.group('rest')}")
+            continue
+        clauses.append(clause)
+    return clauses
 
 
 _TICKET_CLAUSE = re.compile(r"(?:Pay )?\{TK([1-9][0-9]*)\}", re.I)
