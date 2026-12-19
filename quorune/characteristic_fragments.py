@@ -1355,7 +1355,7 @@ def characteristic_quantity_capabilities(value: Any) -> tuple[str, ...]:
         } <= set(value):
             CharacteristicQuantitySpec.from_dict(value)
             own = (*own, CONTROLLED_CREATURE_AURAS_CAPABILITY)
-        if scope in {
+        if type(scope) is str and scope in {
             CharacteristicQuantityScope.CONTROLLER_GREEN_MANA.value,
             CharacteristicQuantityScope.CONTROLLER_UNSPENT_MANA.value,
         } and {
