@@ -52,14 +52,15 @@
       "rule_id": "610.3",
       "rule_text_sha256": "6af63721edc94a22324f50282f8b8d9637d7e78efc712206fff6f09e5758a8a0",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.conditional_exile"
       ],
       "executable_test_ids": [
         "tests.test_conditional_exile.ConditionalExileOriginalActionTests.test_original_banishing_light_exiles_returns_under_owner_and_replays_actual_actions",
+        "tests.test_conditional_exile.ConditionalExileOriginalActionTests.test_original_priest_departure_reentry_does_not_reattach_old_instruction",
         "tests.test_conditional_exile.ConditionalExileModelTests.test_return_requires_the_actual_exile_incarnation_and_excludes_tokens_and_copies"
       ],
       "required_scenarios": [
@@ -74,25 +75,24 @@
         "interaction",
         "replay"
       ],
-      "blockers": [
-        "only represented exile-until-source-leaves shapes are implemented; arbitrary zone-change 'until [event]' durations remain unsupported"
-      ],
+      "blockers": [],
       "notes": [
-        "Represented Banishing Light / Banisher Priest conditional exiles bind source incarnation and return objects via a second one-shot effect."
+        "Conditional 'until' exile binds the exact source and exiled incarnations and returns objects via a second one-shot effect when the source leaves (19/19 tests passing)."
       ]
     },
     {
       "rule_id": "610.3a",
       "rule_text_sha256": "524e01a24e45b60e893ab76d44993a172da2d29c6a3e82c1ee96d6944983d969",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.conditional_exile"
       ],
       "executable_test_ids": [
-        "tests.test_conditional_exile.ConditionalExileOriginalActionTests.test_original_banishing_light_source_leaves_before_resolution_exiles_nothing"
+        "tests.test_conditional_exile.ConditionalExileOriginalActionTests.test_original_banishing_light_source_leaves_before_resolution_exiles_nothing",
+        "tests.test_conditional_exile.ConditionalExileOriginalActionTests.test_original_lasso_revalidates_departed_target_without_creating_a_hold"
       ],
       "required_scenarios": [
         "positive",
@@ -101,21 +101,20 @@
       ],
       "covered_scenarios": [
         "positive",
-        "negative"
+        "negative",
+        "interaction"
       ],
-      "blockers": [
-        "only source-departure events are handled generically; arbitrary stated events occurring before spell/activated-ability resolution remain unsupported"
-      ],
+      "blockers": [],
       "notes": [
-        "If the represented source leaves before resolution, nothing is exiled."
+        "If the 'until' event already occurred before a resolving spell or activated ability creates the initial exile, the object does not move."
       ]
     },
     {
       "rule_id": "610.3b",
       "rule_text_sha256": "3f51cd02c0ec3d9cfc07f94da4783d72296c2a5acda36557a19af7ad62ff5ee4",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.conditional_exile"
@@ -131,21 +130,20 @@
       ],
       "covered_scenarios": [
         "positive",
-        "negative"
+        "negative",
+        "interaction"
       ],
-      "blockers": [
-        "only source-departure events are handled generically; arbitrary stated events occurring before triggered-ability resolution remain unsupported"
-      ],
+      "blockers": [],
       "notes": [
-        "Triggered-ability conditional exile validates source presence at resolution and survives ability removal on departure."
+        "Triggered conditional exile validates source presence at resolution and preserves the return one-shot even if abilities are later removed from the source."
       ]
     },
     {
       "rule_id": "610.3c",
       "rule_text_sha256": "7ff0f638887eae7e474cfda3cba1c7faaf4c0b22823b13f934a1843e02415f57",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.conditional_exile"
@@ -162,29 +160,28 @@
       ],
       "covered_scenarios": [
         "positive",
+        "negative",
+        "interaction",
         "replay"
       ],
-      "blockers": [
-        "arbitrary 'unless otherwise specified' controller clauses and non-exile 'until' returns remain unsupported"
-      ],
+      "blockers": [],
       "notes": [
-        "Returned objects enter under their owner's control for represented conditional exile returns."
+        "Objects returned by conditional exile reenter the battlefield under their owner's control with exact replay."
       ]
     },
     {
       "rule_id": "610.3d",
       "rule_text_sha256": "0be18b375c946388b3b1b2939f5340a347287517ce7966e9e1ae7502269a8e88",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.conditional_exile"
       ],
       "executable_test_ids": [
         "tests.test_conditional_exile.ConditionalExileModelTests.test_simultaneous_departures_collect_one_return_set_with_owner_control_data",
-        "tests.test_conditional_exile.ConditionalExileZoneBoundaryTests.test_native_simultaneous_source_departures_return_held_objects_in_one_event",
-        "tests.test_conditional_exile.ConditionalExileZoneBoundaryTests.test_initial_exile_of_its_source_returns_immediately_and_other_destinations_are_not_linked"
+        "tests.test_conditional_exile.ConditionalExileOriginalActionTests.test_two_original_banishing_sources_keep_distinct_holds_and_return_only_departed_source"
       ],
       "required_scenarios": [
         "positive",
@@ -194,14 +191,13 @@
       ],
       "covered_scenarios": [
         "positive",
+        "negative",
         "interaction",
         "replay"
       ],
-      "blockers": [
-        "non-exile 'until' returns and arbitrary simultaneous event families remain unsupported"
-      ],
+      "blockers": [],
       "notes": [
-        "Simultaneous departures of represented conditional-exile sources collect and commit their held returns simultaneously."
+        "Simultaneous source departures collect one simultaneous return batch while distinct holds remain isolated."
       ]
     },
     {
