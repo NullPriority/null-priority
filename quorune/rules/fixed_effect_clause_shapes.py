@@ -797,6 +797,26 @@ def fixed_effect_clause_sequence_node_capabilities(
     mechanic_ids: Iterable[str],
 ) -> tuple[str, ...]:
     """Own independently closed effects in their printed order."""
+    from ..compiler.legendary_sorcery_damage import (
+        OPTIONAL_REANIMATE_DESTROY_EFFECTS,
+        OPTIONAL_REANIMATE_DESTROY_SCHEMA,
+    )
+    from ..replacement.immutable import thaw_value
+
+    if (
+        len(effects) == 2
+        and isinstance(target_schema, Mapping)
+        and [thaw_value(row) for row in effects] == list(OPTIONAL_REANIMATE_DESTROY_EFFECTS)
+        and thaw_value(target_schema) == OPTIONAL_REANIMATE_DESTROY_SCHEMA
+    ):
+        return (
+            "zone.reanimate.fixed_target",
+            "permanent.destroy.effect",
+            "resolution.effect.fixed_homogeneous_target_set",
+            "target.revalidate_resolution",
+            "zone.change.destination_replacement",
+            FIXED_EFFECT_CLAUSE_SEQUENCE_CAPABILITY,
+        )
     from .paid_entrant_grant import MECHANIC as ENTRANT_GRANT, reward_capabilities
 
     if ENTRANT_GRANT in mechanic_ids:
@@ -912,6 +932,7 @@ def is_closed_fixed_effect_clause_sequence_program(program) -> bool:
         TAP_SOURCE_CHARACTERISTIC_TEMPLATE,
     )
 
+    from ..compiler.legendary_sorcery_damage import OPTIONAL_REANIMATE_DESTROY_TEMPLATE
     from .temporary_ability_grant import LIFE_LOSS_SELF_DEATH_GRANT_TEMPLATE
 
     template = program.provenance.get("template_id")
@@ -925,7 +946,7 @@ def is_closed_fixed_effect_clause_sequence_program(program) -> bool:
         except (TypeError, ValueError):
             return False
     elif template in {"fixed-effect-clause-sequence-v1", SOURCE_CHARACTERISTIC_TAP_TEMPLATE, TAP_SOURCE_CHARACTERISTIC_TEMPLATE,
-                       LIFE_LOSS_SELF_DEATH_GRANT_TEMPLATE}:
+                       LIFE_LOSS_SELF_DEATH_GRANT_TEMPLATE, OPTIONAL_REANIMATE_DESTROY_TEMPLATE}:
         required = fixed_effect_clause_sequence_node_capabilities(
             effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
         )

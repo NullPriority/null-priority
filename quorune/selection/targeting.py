@@ -832,7 +832,7 @@ class TargetSelectionOwnerMixin:
             or len(plan.groups) != 2 or plan.shared_permanent_type_pair is not None
             or len(plan.same_player_groups) != 1
             or not all(type(group) is TargetGroup and group.min_targets == 1 and not (
-                group.distinct_controllers or group.distinct_mana_values or group.same_owner
+                group.distinct_controllers or group.distinct_mana_values or group.shared_creature_type or group.same_owner
             ) for group in plan.groups)
         ):
             return None
@@ -873,7 +873,7 @@ class TargetSelectionOwnerMixin:
             and type(candidates) is dict and not plan.same_player_groups and plan.shared_permanent_type_pair is None
             and len(plan.groups) > 1
             and all(type(group) is TargetGroup and not (
-                group.distinct_controllers or group.distinct_mana_values or group.different_from_groups or group.same_owner
+                group.distinct_controllers or group.distinct_mana_values or group.shared_creature_type or group.different_from_groups or group.same_owner
             ) for group in plan.groups)
         ):
             return tuple((group.min_targets, candidates.get(group.group_id, ())) for group in plan.groups)
@@ -952,6 +952,23 @@ class TargetSelectionOwnerMixin:
                     value = graveyard_target_mana_value(snapshot(ref))
                     if value is None or any(
                         value == graveyard_target_mana_value(snapshot(other)) for other in own
+                    ):
+                        continue
+                if group.shared_creature_type and own:
+                    from ..shared_creature_type_model import canonical_creature_types
+
+                    def _creature_types(snap):
+                        subtypes = snap.get("subtypes")
+                        if isinstance(subtypes, (list, tuple, set, frozenset)) and subtypes:
+                            return frozenset(canonical_creature_types(subtypes))
+                        type_line = str(snap.get("type_line") or "")
+                        if "—" in type_line:
+                            return frozenset(canonical_creature_types(type_line.split("—", 1)[1].split()))
+                        return frozenset()
+
+                    candidate_types = _creature_types(snapshot(ref))
+                    if not candidate_types or not all(
+                        candidate_types.intersection(_creature_types(snapshot(other))) for other in own
                     ):
                         continue
                 if plan.globally_distinct and ref in globally_used:

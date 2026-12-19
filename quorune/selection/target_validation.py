@@ -161,7 +161,7 @@ def _independent_requirement_counts(host, plan, candidates, required_refs):
             continue
         minimum = max(1, group.min_targets)
         maximum = _offered_group_maximum(group, refs)
-        if group.same_owner or group.distinct_controllers or group.distinct_mana_values:
+        if group.same_owner or group.distinct_controllers or group.distinct_mana_values or group.shared_creature_type:
             # A legal tuple that includes the required object witnesses each
             # smaller positive count by keeping that object.
             local_plan = replace(plan, groups=(group,))
@@ -281,6 +281,27 @@ def _validate_distinct_mana_values(host, group, chosen, copy_targets) -> None:
         if value is None or value in values:
             raise GameRuleError("Selected graveyard creatures must have different mana values")
         values.add(value)
+
+
+def _validate_shared_creature_type(host, group, chosen, copy_targets) -> None:
+    if not group.shared_creature_type or len(chosen) < 2:
+        return
+    from ..shared_creature_type_model import canonical_creature_types
+
+    common: set[str] | None = None
+    for ref in chosen:
+        snap = host._target_snapshot(ref)
+        subtypes = snap.get("subtypes")
+        if isinstance(subtypes, (list, tuple, set, frozenset)) and subtypes:
+            types = set(canonical_creature_types(subtypes))
+        else:
+            type_line = str(snap.get("type_line") or "")
+            types = set(canonical_creature_types(type_line.split("—", 1)[1].split())) if "—" in type_line else set()
+        if not types:
+            raise GameRuleError("Selected graveyard creatures must share a creature type")
+        common = types if common is None else (common & types)
+        if not common:
+            raise GameRuleError("Selected graveyard creatures must share a creature type")
 
 
 def target_controller_matches_snapshot(host,group,ref,snapshot):
@@ -474,6 +495,7 @@ def validate_grouped_target_assignment(
             raise GameRuleError("Selected target is not legal for this target group")
         _distinct_target_controllers(host,group,chosen,copy_targets)
         _validate_distinct_mana_values(host, group, chosen, copy_targets)
+        _validate_shared_creature_type(host, group, chosen, copy_targets)
         if group.mana_value_total_max is not None:
             values = [graveyard_target_mana_value(snapshot(ref)) for ref in chosen]
             if any(value is None for value in values) or sum(values) > group.mana_value_total_max:

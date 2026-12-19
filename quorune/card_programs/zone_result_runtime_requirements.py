@@ -40,6 +40,25 @@ def collect_additional_zone_runtime_requirements(program, required, blockers):
 
     if any(effect.get("op") == RING_TEMPTATION_OPERATION for effect in program.effects):
         required.add(RING_TEMPTATION_CAPABILITY)
+    from ..compiler.legendary_sorcery_damage import (
+        OPTIONAL_REANIMATE_DESTROY_EFFECTS,
+        OPTIONAL_REANIMATE_DESTROY_SCHEMA,
+    )
+    from ..replacement.immutable import thaw_value
+
+    if (
+        len(program.effects) == 2
+        and [thaw_value(row) for row in program.effects] == list(OPTIONAL_REANIMATE_DESTROY_EFFECTS)
+        and thaw_value(program.target_schema) == OPTIONAL_REANIMATE_DESTROY_SCHEMA
+    ):
+        required.update((
+            "zone.reanimate.fixed_target",
+            "permanent.destroy.effect",
+            "resolution.effect.fixed_homogeneous_target_set",
+            "target.revalidate_resolution",
+            "zone.change.destination_replacement",
+            "zone.exile.resolving_spell",
+        ))
 
 
 def target_death_return_runtime_dependencies(program):

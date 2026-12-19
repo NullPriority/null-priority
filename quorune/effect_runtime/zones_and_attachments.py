@@ -964,6 +964,23 @@ def _apply_reanimate(
         raise GameRuleError("Reanimation controller is malformed")
     host._require_seat(controller, in_game=True)
     card_ref = effect.get("card")
+    if card_ref is None:
+        stack_item = host.state.stack[-1] if getattr(host.state, "stack", None) else None
+        original_groups = (
+            stack_item.context.get("target_groups")
+            if stack_item is not None and isinstance(stack_item.context, Mapping)
+            else None
+        )
+        if (
+            stack_item is not None
+            and isinstance(original_groups, Mapping)
+            and original_groups.get("clause_0") == []
+        ):
+            from ..semantic_runtime.values import _empty_scalar_target_is_optional
+
+            if _empty_scalar_target_is_optional(host, stack_item, "clause_0"):
+                return None
+        raise GameRuleError("Reanimation card reference is malformed")
     if type(card_ref) is not str or not card_ref:
         raise GameRuleError("Reanimation card reference is malformed")
     tapped = effect.get("tapped", False)
