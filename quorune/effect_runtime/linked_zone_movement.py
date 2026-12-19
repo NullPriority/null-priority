@@ -173,6 +173,10 @@ def apply_move_if_in_zone(
         return move_committed_mill_subset_to_hand(host, effect, actor=actor, reason=reason)
     if DISCARD_PLAY_VERSION in effect:
         return _apply_discarded_card_play(host, effect, actor=actor, operation=operation, reason=reason)
+    from ..rules.nonland_discard_cast import NONLAND_DISCARD_MOVE_FIELD, apply_nonland_discard_exile_cast
+
+    if NONLAND_DISCARD_MOVE_FIELD in effect:
+        return apply_nonland_discard_exile_cast(host, effect, actor=actor, reason=reason)
     if uses_discarded_card_exile(effect):
         try:
             movement = discarded_card_exile_movement(effect, actor=actor)

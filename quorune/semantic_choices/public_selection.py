@@ -24,6 +24,10 @@ from .linked_loyalty_exile import (
 )
 from ..rules.linked_creature_settlement import FIELD as LINKED_CREATURE_SETTLEMENT, CHOICE_OFFERED as LINKED_CREATURE_OFFERED
 from ..rules.linked_death_upkeep import FIELD as LINKED_DEATH_UPKEEP, OFFERED as LINKED_DEATH_UPKEEP_OFFERED
+from ..rules.nonland_discard_cast import (
+    NONLAND_DISCARD_CAST_FIELD,
+    NONLAND_DISCARD_OFFERED_FIELD,
+)
 from ..rules.controlled_return import CONTROLLED_RETURN_FIELD
 from ..rules.controller_damage_redirection import (
     CHOICE_FIELD as DAMAGE_REDIRECTION_CHOICE, CHOSEN as DAMAGE_REDIRECTION_CHOSEN,
@@ -216,6 +220,7 @@ class PublicObjectChoiceHandler:
         LINKED_LOYALTY_EXILE_FIELD,
         LINKED_LOYALTY_CHOICE_OFFERED, LINKED_CREATURE_SETTLEMENT, LINKED_CREATURE_OFFERED,
         LINKED_DEATH_UPKEEP, LINKED_DEATH_UPKEEP_OFFERED, "binding_id",
+        NONLAND_DISCARD_CAST_FIELD, NONLAND_DISCARD_OFFERED_FIELD,
         "meld_pair",
         "meld_choice_candidates",
         "schema_version",
@@ -262,6 +267,7 @@ class PublicObjectChoiceHandler:
             return prepare_linked_settlement(effect,context)
         if any(field in effect for field in (
             LINKED_LOYALTY_EXILE_FIELD, LINKED_CREATURE_SETTLEMENT, LINKED_DEATH_UPKEEP,
+            NONLAND_DISCARD_CAST_FIELD,
         )):
             return prepare_linked_loyalty_exile(effect, context)
         if is_selected_conditional_exile(effect):
@@ -414,6 +420,7 @@ class PublicObjectChoiceHandler:
             return complete_linked_settlement_order(continuation,response,query)
         if any(field in effect for field in (
             LINKED_LOYALTY_EXILE_FIELD, LINKED_CREATURE_SETTLEMENT, LINKED_DEATH_UPKEEP,
+            NONLAND_DISCARD_CAST_FIELD,
         )):
             return complete_linked_loyalty_exile(continuation, response, query)
         if is_selected_conditional_exile(effect):

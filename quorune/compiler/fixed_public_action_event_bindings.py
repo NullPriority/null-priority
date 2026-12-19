@@ -439,9 +439,28 @@ def _public_discard_batch_spec(material_line):
     from ..impulse_access_model import ImpulseAccessDuration
     from ..native_rules import native
     from ..rules.discarded_card_exile import DISCARD_BATCH_DAMAGE_DEPENDENCIES, DISCARD_BATCH_TOKEN_CAPABILITY
+    from ..rules.nonland_discard_cast import (
+        NONLAND_DISCARD_BODY,
+        NONLAND_DISCARD_DEPENDENCIES,
+        nonland_discard_condition,
+    )
     from .event_counter_results import is_discard_batch_source_counter_body, is_discard_batch_source_damage_body
     from .impulse_access_templates import fixed_impulse_access_effect_template
 
+    nonland = re.fullmatch(r'Whenever you discard one or more nonland cards, (?P<body>.+)', material_line, re.I)
+    if nonland is not None:
+        body = nonland["body"]
+        if " ".join(body.casefold().split()) != NONLAND_DISCARD_BODY:
+            return None
+        return _spec(
+            DISCARD_BATCH_EVENT,
+            "controller_discards_one_or_more_nonland_cards",
+            body,
+            "nonland-discard-batch-exile-cast-v1",
+            "trigger-event-normalized-zone-change",
+            condition=nonland_discard_condition(),
+            capabilities=NONLAND_DISCARD_DEPENDENCIES,
+        )
     match = re.fullmatch(r'Whenever you discard one or more cards, (?P<body>.+)', material_line, re.I)
     if match is None:
         return None
