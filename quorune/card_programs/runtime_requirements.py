@@ -91,6 +91,9 @@ _m2_rules_end_step_total_toughness: Any = None
 _m2_rules_sacrifice_reveal_creature_demon: Any = None
 _m2_rules_opponent_upkeep_impulse_draw_replacement: Any = None
 _m2_rules_end_step_sacrifice_reveal_lesser: Any = None
+_m2_rules_industrial_advancement: Any = None
+_m2_rules_boonweaver_giant: Any = None
+_m2_rules_sycorax_commander: Any = None
 _m2_rules_noncreature_cast_collection_sacrifice: Any = None
 _m2_rules_draw_step_exile_land_or_free_cast: Any = None
 _m2_rules_linked_exile_counter_reanimate: Any = None
@@ -458,6 +461,9 @@ def _load_lazy_modules() -> None:
     global _m2_rules_sacrifice_reveal_creature_demon
     global _m2_rules_opponent_upkeep_impulse_draw_replacement
     global _m2_rules_end_step_sacrifice_reveal_lesser
+    global _m2_rules_industrial_advancement
+    global _m2_rules_boonweaver_giant
+    global _m2_rules_sycorax_commander
     global _m2_rules_noncreature_cast_collection_sacrifice
     global _m2_rules_draw_step_exile_land_or_free_cast
     global _m2_rules_linked_exile_counter_reanimate
@@ -819,6 +825,9 @@ def _load_lazy_modules() -> None:
     from ..rules import sacrifice_reveal_creature_demon as _m2_rules_sacrifice_reveal_creature_demon
     from ..rules import opponent_upkeep_impulse_draw_replacement as _m2_rules_opponent_upkeep_impulse_draw_replacement
     from ..rules import end_step_sacrifice_reveal_lesser as _m2_rules_end_step_sacrifice_reveal_lesser
+    from ..rules import industrial_advancement as _m2_rules_industrial_advancement
+    from ..rules import boonweaver_giant as _m2_rules_boonweaver_giant
+    from ..rules import sycorax_commander as _m2_rules_sycorax_commander
     from ..rules import noncreature_cast_collection_sacrifice as _m2_rules_noncreature_cast_collection_sacrifice
     from ..rules import draw_step_exile_land_or_free_cast as _m2_rules_draw_step_exile_land_or_free_cast
     from ..rules import linked_exile_counter_reanimate as _m2_rules_linked_exile_counter_reanimate
@@ -1211,6 +1220,9 @@ def _affected_player_choice_runtime_requirements(program):
         (_m2_rules_sacrifice_reveal_creature_demon.program_dependencies, "sacrifice_reveal_creature_demon"),
         (_m2_rules_opponent_upkeep_impulse_draw_replacement.program_dependencies, "opponent_upkeep_impulse_draw_replacement"),
         (_m2_rules_end_step_sacrifice_reveal_lesser.program_dependencies, "end_step_sacrifice_reveal_lesser"),
+        (_m2_rules_industrial_advancement.program_dependencies, "industrial_advancement"),
+        (_m2_rules_boonweaver_giant.program_dependencies, "boonweaver_giant"),
+        (_m2_rules_sycorax_commander.program_dependencies, "sycorax_commander"),
         (_m2_rules_noncreature_cast_collection_sacrifice.program_dependencies, "noncreature_cast_collection_sacrifice"),
         (_m2_rules_draw_step_exile_land_or_free_cast.program_dependencies, "draw_step_exile_land_or_free_cast"),
         (_m2_rules_linked_exile_counter_reanimate.program_dependencies, "linked_exile_counter_reanimate"),

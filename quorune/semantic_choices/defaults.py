@@ -24,6 +24,12 @@ from .created_token_counters import CREATED_TOKEN_ATTACHMENT_HANDLERS, CREATED_T
 from .created_entry_aura_attachment import CREATED_ENTRY_AURA_ATTACHMENT_HANDLERS
 from .equipment_unattach_protection import EquipmentUnattachProtectionHandler
 from .end_step_sacrifice_reveal_lesser import EndStepSacrificeRevealLesserHandler
+from .industrial_advancement import (
+    IndustrialAdvancementSacrificeHandler,
+    IndustrialAdvancementSelectHandler,
+)
+from .boonweaver_giant import BoonweaverGiantSearchHandler
+from .sycorax_commander import SycoraxVillainousChoiceHandler
 from .incubate import INCUBATE_HANDLERS
 from .investigate import SequentialInvestigateHandler
 from .endure import SourceEndureChoiceHandler
@@ -440,4 +446,8 @@ def _selection_and_replacement_handlers():
         HostileNegotiationsChoiceHandler(),
         MurmursFromBeyondChoiceHandler(),
         EndStepSacrificeRevealLesserHandler(),
+        IndustrialAdvancementSacrificeHandler(),
+        IndustrialAdvancementSelectHandler(),
+        BoonweaverGiantSearchHandler(),
+        SycoraxVillainousChoiceHandler(),
     )
