@@ -31,6 +31,7 @@ class CounterTarget(str, Enum):
     NONCREATURE_SPELL = "noncreature spell"
     NONARTIFACT_SPELL = "nonartifact spell"
     NON_FAERIE_SPELL = "non-faerie spell"
+    CREATURE_SPELL_POWER_OR_TOUGHNESS_LE_2 = "creature spell with power or toughness 2 or less"
     CREATURE_SPELL = "creature spell"
     CREATURE_OR_AURA_SPELL = "creature or aura spell"
     RED_INSTANT_OR_SORCERY_SPELL = "red instant or sorcery spell"

@@ -70,7 +70,8 @@ def _chosen_monocolored_mana_relevant(host, seat):
     from ...mana_provenance import mana_provenance_lots
     from ...mana_spend_rules import CHOSEN_MONOCOLORED_RESTRICTION, MULTICOLORED_RESTRICTION
 
-    tracked = (MULTICOLORED_RESTRICTION, "colorless_spell_only", "colorless_spell_or_ability", "face_down_or_turn_creature_up",
+    tracked = (MULTICOLORED_RESTRICTION, "colorless_spell_only", "colorless_spell_or_ability",
+               "colorless_eldrazi_spell_or_ability", "face_down_or_turn_creature_up",
                "kicked_spell_only", "nonowned_spell_only", "instant_sorcery_or_kicked", "instant_sorcery_or_disturb",
                "prohibit_spell_from_hand", "nonhand_spell_only", "spell_five_or_x", "creature_four_or_x")
     player = host.state.players[seat]

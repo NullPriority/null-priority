@@ -191,15 +191,38 @@ def acquired_ability_any_color_payer(context):
 def ability_mana_spend_context(
     type_line: str, *, source_zone: str | None = None, source_type_line: str | None = None,
     activation_id: str | None = None, payer: str | None = None,
+    source_colors=None,
 ) -> str:
     """Encode the ability's source and any payment permission of its current occurrence."""
     context = _typed_context("ability", type_line, source_zone=source_zone, source_type_line=source_type_line)
+    if source_colors is not None:
+        context += ";ability-colors=" + "".join(color for color in "WUBRG" if color in source_colors)
     if activation_id is not None:
         from .rules.activation.battlefield_grants import is_opponent_acquired_activation
 
         if is_opponent_acquired_activation(activation_id):
             return _bind_acquired_ability_any_color(context, payer)
     return context
+
+
+def ability_source_colors_if_relevant(host, seat, source):
+    """Return source colors only when a colorless-Eldrazi restriction is live."""
+    from .mana_provenance import mana_provenance_lots
+
+    player = host.state.players.get(seat)
+    if player is None:
+        return None
+    if any(lot.restriction == "colorless_eldrazi_spell_or_ability" for lot in mana_provenance_lots(player)):
+        return tuple(host._effective_card_data(source).get("colors") or ())
+    if any(
+        ability.mana_spend_restriction == "colorless_eldrazi_spell_or_ability"
+        for oid in player.zones["battlefield"]
+        for card in (host.state.cards[oid],)
+        if not card.phased_out and card.controller == seat
+        for ability in host._activated_abilities(card)
+    ):
+        return tuple(host._effective_card_data(source).get("colors") or ())
+    return None
 
 
 def legacy_mana_spend_restriction_for_tail(
@@ -320,6 +343,10 @@ def _context_facts(
         return 'class_level', frozenset(), frozenset(), frozenset(), False, False
     if spend_context.startswith((_CONTEXT_PREFIX + ";kind=ability;",
                                  _BATTLEFIELD_CREATURE_ABILITY_CONTEXT_PREFIX + ";kind=ability;")):
+        if ";ability-colors=" in spend_context:
+            base, _, raw_colors = spend_context.rpartition(";ability-colors=")
+            if raw_colors == "".join(color for color in "WUBRG" if color in raw_colors):
+                spend_context = base
         if spend_context.endswith(";power-up=1"):
             spend_context = spend_context.removesuffix(";power-up=1")
         else:
@@ -389,7 +416,8 @@ def mana_restriction_allows(
     kind, types, subtypes, supertypes, battlefield_creature_ability, spell_from_exile = _context_facts(spend_context)
     from .rules.class_level_restricted_mana import RESTRICTION as CLASS_LEVEL_RESTRICTION,native_sorcerer_mana_allowed
     if restriction in {"turn_face_up_only", "equipment_spell_or_equip", "power_up_only",
-                       "colorless_spell_only", "colorless_spell_or_ability", "face_down_or_turn_creature_up",
+                       "colorless_spell_only", "colorless_spell_or_ability", "colorless_eldrazi_spell_or_ability",
+                       "face_down_or_turn_creature_up",
                        "kicked_spell_only", "nonowned_spell_only", "instant_sorcery_or_kicked",
                        "instant_sorcery_or_disturb", "prohibit_spell_from_hand", "nonhand_spell_only",
                        "spell_five_or_x", "creature_four_or_x"}:

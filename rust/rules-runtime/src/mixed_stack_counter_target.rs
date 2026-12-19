@@ -125,6 +125,11 @@ const DOMAINS: &[Domain] = &[
         filter: NotFaerie,
     },
     Domain {
+        text: "creature spell with power or toughness 2 or less",
+        categories: Spell,
+        filter: Predicate("creature_spell_power_or_toughness_le_2"),
+    },
+    Domain {
         text: "creature spell",
         categories: Spell,
         filter: Types(&["creature"]),

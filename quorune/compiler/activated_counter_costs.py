@@ -22,18 +22,35 @@ def storage_activation(ability):
     from ..rules.activation_counter_cost import ANNOUNCED_NAMED_COUNTER_COST_VERSION
     from ..rules.storage_mana import PREFIX
 
-    if (len(ability.uncompiled_costs) != 1 or ability.source_counter_removal_cost is not None
-            or " ".join(ability.cost_text.split()) != "{1}, Remove X storage counters from this land"):
+    if len(ability.uncompiled_costs) != 1 or ability.source_counter_removal_cost is not None:
         return None
-    match = re.fullmatch(
-        r"Add X mana in any combination of \{([WUBRG])\} and/or \{([WUBRG])\}[.]?",
-        " ".join(ability.effect_text.split()),
-    )
-    if not match or match[1] == match[2]:
-        return None
-    return replace(ability, uncompiled_costs=(), dynamic_mana_output=PREFIX + "".join(match.groups()),
-                   source_counter_removal_cost=SourceCounterRemovalCost(
-                       "storage", 0, ANNOUNCED_NAMED_COUNTER_COST_VERSION))
+    cost_text = " ".join(ability.cost_text.split())
+    effect_text = " ".join(ability.effect_text.split())
+    if cost_text == "{1}, Remove X storage counters from this land":
+        match = re.fullmatch(
+            r"Add X mana in any combination of \{([WUBRG])\} and/or \{([WUBRG])\}[.]?",
+            effect_text,
+        )
+        if not match or match[1] == match[2]:
+            return None
+        return replace(ability, uncompiled_costs=(), dynamic_mana_output=PREFIX + "".join(match.groups()),
+                       source_counter_removal_cost=SourceCounterRemovalCost(
+                           "storage", 0, ANNOUNCED_NAMED_COUNTER_COST_VERSION))
+    if (cost_text == "{T}, Remove X storage counters from this land"
+            and ability.tap_source and not sum(ability.mana.values())):
+        match = re.fullmatch(
+            r"Add X mana in any combination of colors\.(?: (?P<tail>Spend this mana only to .+?\.?))?",
+            effect_text,
+        )
+        if not match:
+            return None
+        restriction = ability.mana_spend_restriction
+        if match["tail"] and not restriction:
+            return None
+        return replace(ability, uncompiled_costs=(), dynamic_mana_output=PREFIX + "WUBRG",
+                       source_counter_removal_cost=SourceCounterRemovalCost(
+                           "storage", 0, ANNOUNCED_NAMED_COUNTER_COST_VERSION))
+    return None
 
 
 def storage_node(ability, node_id, line, span, capability_registry, capability_profile, residuals):

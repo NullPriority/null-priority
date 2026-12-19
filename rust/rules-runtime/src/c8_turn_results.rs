@@ -1,6 +1,6 @@
 use crate::python_canonical_wire::canonical_frozen_bytes;
 use crate::python_frozen_value::freeze_rules_value;
-use crate::python_scalar_bridge::{Value, attr, get, map, string, truth};
+use crate::python_scalar_bridge::{attr, get, map, string, truth, Value};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyModule, PyTuple, PyType};
@@ -247,6 +247,9 @@ fn native_special_mana_restriction(marker: &str, tail: &str) -> Option<&'static 
         }
         "cast colorless spells" => Some("colorless_spell_only"),
         "cast a colorless spell or to activate an ability" => Some("colorless_spell_or_ability"),
+        "cast colorless eldrazi spells or activate abilities of colorless eldrazi" => {
+            Some("colorless_eldrazi_spell_or_ability")
+        }
         "cast an equipment spell or activate an equip ability" => Some("equipment_spell_or_equip"),
         _ => None,
     }
@@ -305,6 +308,16 @@ fn native_special_mana_allowed(
         "colorless_spell_or_ability" => {
             matches!(kind, "ability" | "class_level")
                 || (kind == "spell" && context.ends_with(";spell-colors="))
+        }
+        "colorless_eldrazi_spell_or_ability" => {
+            let is_eldrazi = subtypes.iter().any(|s| s == "eldrazi");
+            if kind == "spell" {
+                is_eldrazi && context.ends_with(";spell-colors=")
+            } else if kind == "ability" {
+                is_eldrazi && context.split(';').any(|f| f == "ability-colors=")
+            } else {
+                false
+            }
         }
         "equipment_spell_or_equip" => {
             (kind == "spell" && subtypes.iter().any(|s| s == "equipment"))

@@ -17,7 +17,7 @@ _LEGACY_RESTRICTIONS = frozenset(
         "kicked_spell_only", "nonowned_spell_only", "prohibit_spell_from_hand", "nonhand_spell_only",
         "instant_sorcery_or_kicked", "instant_sorcery_or_disturb",
         "face_down_or_turn_creature_up",
-        "colorless_spell_only", "colorless_spell_or_ability",
+        "colorless_spell_only", "colorless_spell_or_ability", "colorless_eldrazi_spell_or_ability",
         "equipment_spell_or_equip",
         "artifact_spell_or_ability",
         "artifact_spell_only",
