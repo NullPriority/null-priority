@@ -108,7 +108,93 @@ class GroupTemporaryDeclarationRestrictionTemplate:
         )
 
 
-def _group_declaration_template(text: str) -> GroupTemporaryDeclarationRestrictionTemplate | None:
+@dataclass(frozen=True, slots=True)
+class GroupTemporaryStatAndDeclarationTemplate:
+    """Apply a fixed P/T modifier and declaration rule to the same target group."""
+
+    power: int
+    toughness: int
+    restriction: TemporaryDeclarationRestrictionKind
+    target_spec: DirectPermanentTargetSpec
+    maximum_targets: int = 1
+    minimum_targets: int = 1
+
+    def __post_init__(self) -> None:
+        if (
+            type(self.power) is not int
+            or type(self.toughness) is not int
+            or (self.power == 0 and self.toughness == 0)
+        ):
+            raise ValueError("Temporary stat modifier requires a non-zero integer pair")
+        # Reuse GroupTemporaryDeclarationRestrictionTemplate's bounds and predicate validation.
+        GroupTemporaryDeclarationRestrictionTemplate(
+            self.restriction,
+            target_spec=self.target_spec,
+            maximum_targets=self.maximum_targets,
+            minimum_targets=self.minimum_targets,
+        )
+
+    @property
+    def target_schema(self) -> Mapping[str, Any]:
+        schema = GroupTemporaryDeclarationRestrictionTemplate(
+            self.restriction,
+            target_spec=self.target_spec,
+            maximum_targets=self.maximum_targets,
+            minimum_targets=self.minimum_targets,
+        ).target_schema
+        assert schema is not None
+        return schema
+
+    def compiled(self) -> tuple[
+        str, tuple[Mapping[str, Any], ...], Mapping[str, Any], tuple[str, ...]
+    ]:
+        restriction = temporary_declaration_restriction(self.restriction)
+        return (
+            f"temporary-group-stats-and-{self.restriction}-eot-v1",
+            (
+                {
+                    "op": "modify_stats_until_end_of_turn",
+                    "cards": "$targets",
+                    "power": self.power,
+                    "toughness": self.toughness,
+                },
+                {
+                    "op": "grant_declaration_restriction_until_end_of_turn",
+                    "cards": "$targets",
+                    "restriction": self.restriction,
+                },
+            ),
+            self.target_schema,
+            ("cr-611-continuous-effects", "cr-115-targets", *restriction.mechanics),
+        )
+
+
+def _group_declaration_template(text: str) -> GroupTemporaryDeclarationRestrictionTemplate | GroupTemporaryStatAndDeclarationTemplate | None:
+    multi_stat = re.fullmatch(
+        r"(?:(?P<range>one or two)|(?P<optional>up to )?(?P<count>one|two|three|four|five|six)) "
+        r"target (?P<subject>.+?) each get (?P<power>[+-]\d+)/(?P<toughness>[+-]\d+) until end of turn "
+        r"and can't (?P<restriction>attack or block|attack|block|be blocked) this turn\.?",
+        text, re.I,
+    )
+    if multi_stat is not None:
+        subject = re.sub(r"\bcreatures\b", "creature", multi_stat["subject"], flags=re.I)
+        spec = direct_permanent_target_spec("target " + subject)
+        if spec is None or not ("creature" in spec.to_target_schema().get("types_all", ()) or spec.to_target_schema().get("types_any") == ["creature"]):
+            return None
+        power = int(multi_stat["power"])
+        toughness = int(multi_stat["toughness"])
+        if power == 0 and toughness == 0:
+            return None
+        maximum = 2 if multi_stat["range"] else _GROUP_COUNTS[multi_stat["count"].casefold()]
+        minimum = 1 if multi_stat["range"] else 0 if multi_stat["optional"] else maximum
+        return GroupTemporaryStatAndDeclarationTemplate(
+            power=power,
+            toughness=toughness,
+            restriction=_RESTRICTION_KINDS[multi_stat["restriction"].casefold()],
+            target_spec=spec,
+            maximum_targets=maximum,
+            minimum_targets=minimum,
+        )
     multi = re.fullmatch(
         r"(?:(?P<range>one or two)|(?P<optional>up to )?(?P<count>one|two|three|four|five|six)) "
         r"target (?P<subject>.+?) can't (?P<restriction>attack or block|attack|block|be blocked) this turn\.?",
