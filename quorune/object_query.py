@@ -96,6 +96,26 @@ class ObjectQueryResult:
             ) if value is not None
         })
 
+    def project_characteristics(
+        self,
+        projection: CharacteristicProjectionSpec | Iterable[str],
+    ) -> CharacteristicProjection:
+        """CR 608.2j: expose only the requested characteristics, never related ones."""
+        spec = (
+            projection
+            if isinstance(projection, CharacteristicProjectionSpec)
+            else CharacteristicProjectionSpec.from_names(projection)
+        )
+        available = self.characteristics
+        return CharacteristicProjection(
+            spec=spec,
+            values=FrozenMap({
+                key: available[key]
+                for key in spec.characteristics
+                if key in available
+            }),
+        )
+
     @property
     def asked_controller(self) -> str:
         """CR 108.4a applies only to a request for a controller."""
@@ -861,7 +881,248 @@ def count_characteristic_matches(
     return sum(any(object_matches_query(row, spec) for spec in specs) for row in rows)
 
 
+CANONICAL_CHARACTERISTIC_NAMES: frozenset[str] = frozenset({
+    "name",
+    "mana_cost",
+    "rules_text",
+    "color_indicator",
+    "types",
+    "subtypes",
+    "supertypes",
+    "colors",
+    "keywords",
+    "power",
+    "toughness",
+    "defense",
+    "loyalty",
+    "hand_modifier",
+    "life_modifier",
+    "abilities",
+})
+
+_NON_CHARACTERISTIC_QUERY_FIELDS: tuple[tuple[str, Any], ...] = (
+    ("owner", None),
+    ("controller", None),
+    ("excluded_controllers", ()),
+    ("controlled_by_nonowner", False),
+    ("commander", None),
+    ("token", None),
+    ("tapped", None),
+    ("exclude_ref", None),
+    ("mana_value_max", None),
+    ("permanent_mana_value_max", None),
+    ("state_predicate", None),
+    ("any_of", ()),
+)
+
+
+@dataclass(frozen=True, slots=True)
+class CharacteristicProjectionSpec:
+    """CR 608.2j: typed declaration of the exact characteristics an effect checks."""
+
+    characteristics: tuple[str, ...]
+
+    def __post_init__(self) -> None:
+        raw = self.characteristics
+        if not isinstance(raw, (tuple, list)):
+            raise ObjectQueryError("Characteristic projection must specify a sequence of names")
+        normalized: set[str] = set()
+        for item in raw:
+            if type(item) is not str or item not in CANONICAL_CHARACTERISTIC_NAMES:
+                raise ObjectQueryError(
+                    f"Unsupported or non-characteristic field in projection: {item!r}"
+                )
+            normalized.add(item)
+        if not normalized:
+            raise ObjectQueryError("Characteristic projection must request at least one characteristic")
+        object.__setattr__(self, "characteristics", tuple(sorted(normalized)))
+
+    @classmethod
+    def from_names(cls, names: Iterable[str]) -> CharacteristicProjectionSpec:
+        if isinstance(names, (str, bytes)):
+            raise ObjectQueryError("Characteristic projection expects an iterable of names, not a bare string")
+        return cls(tuple(names))
+
+    @classmethod
+    def from_query_spec(cls, spec: ObjectQuerySpec) -> CharacteristicProjectionSpec:
+        if not isinstance(spec, ObjectQuerySpec):
+            raise ObjectQueryError("Expected an ObjectQuerySpec")
+        requested: list[str] = []
+        if spec.types_all or spec.types_any or spec.excluded_types:
+            requested.append("types")
+        if spec.subtypes_all or spec.subtypes_any or spec.excluded_subtypes:
+            requested.append("subtypes")
+        if spec.supertypes_all or spec.excluded_supertypes:
+            requested.append("supertypes")
+        if (
+            spec.colors_all
+            or spec.colors_any
+            or spec.colors_none
+            or spec.colorless is not None
+            or spec.minimum_color_count is not None
+        ):
+            requested.append("colors")
+        if spec.keywords_all or spec.keywords_none:
+            requested.append("keywords")
+        if spec.mana_value_max is not None or spec.permanent_mana_value_max is not None:
+            requested.append("mana_cost")
+        numeric = spec.numeric_characteristic
+        if numeric is not None:
+            if numeric.characteristic is TargetNumericCharacteristic.POWER:
+                requested.append("power")
+            elif numeric.characteristic is TargetNumericCharacteristic.TOUGHNESS:
+                requested.append("toughness")
+            else:
+                requested.extend(("power", "toughness"))
+        return cls(tuple(requested))
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "kind": "characteristic_projection_spec",
+            "schema_version": 1,
+            "characteristics": list(self.characteristics),
+        }
+
+    @classmethod
+    def from_dict(cls, value: Mapping[str, Any]) -> CharacteristicProjectionSpec:
+        if not isinstance(value, Mapping) or set(value) != {"kind", "schema_version", "characteristics"}:
+            raise ObjectQueryError("Malformed characteristic projection spec")
+        if value["kind"] != "characteristic_projection_spec" or type(value["schema_version"]) is not int or value["schema_version"] != 1:
+            raise ObjectQueryError("Unsupported characteristic projection spec version")
+        return cls(tuple(value["characteristics"]))
+
+
+@dataclass(frozen=True, slots=True)
+class CharacteristicProjection:
+    """CR 608.2j: isolated view exposing only the declared characteristics."""
+
+    spec: CharacteristicProjectionSpec
+    values: FrozenMap
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.spec, CharacteristicProjectionSpec):
+            raise ObjectQueryError("CharacteristicProjection requires a CharacteristicProjectionSpec")
+        frozen = self.values if isinstance(self.values, FrozenMap) else FrozenMap(self.values)
+        allowed = frozenset(self.spec.characteristics)
+        unexpected = set(frozen.keys()) - allowed
+        if unexpected:
+            raise ObjectQueryError(
+                f"CharacteristicProjection contains undeclared characteristics: {sorted(unexpected)!r}"
+            )
+        object.__setattr__(self, "values", frozen)
+
+    def get(self, name: str, default: Any = None) -> Any:
+        if type(name) is not str or name not in self.spec.characteristics:
+            raise ObjectQueryError(
+                f"Characteristic {name!r} is outside declared projection {self.spec.characteristics!r}"
+            )
+        return self.values.get(name, default)
+
+    def __getitem__(self, name: str) -> Any:
+        if type(name) is not str or name not in self.spec.characteristics:
+            raise ObjectQueryError(
+                f"Characteristic {name!r} is outside declared projection {self.spec.characteristics!r}"
+            )
+        return self.values[name]
+
+    def __contains__(self, name: object) -> bool:
+        return type(name) is str and name in self.values
+
+    def keys(self) -> tuple[str, ...]:
+        return tuple(key for key in self.spec.characteristics if key in self.values)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {key: self.values[key] for key in self.keys()}
+
+
+def project_object_characteristics(
+    row: ObjectQueryResult,
+    projection: CharacteristicProjectionSpec | Iterable[str],
+) -> CharacteristicProjection:
+    """CR 608.2j: project only the specified characteristics from a visible object row."""
+    if not isinstance(row, ObjectQueryResult):
+        raise ObjectQueryError("Expected an ObjectQueryResult")
+    return row.project_characteristics(projection)
+
+
+def characteristic_matches_isolated(
+    row: ObjectQueryResult,
+    spec: ObjectQuerySpec,
+) -> bool:
+    """CR 608.2j: evaluate a characteristic-only ObjectQuerySpec solely against its projection.
+
+    Related characteristics and non-characteristic metadata are excluded from the
+    projected view and cannot influence the match result.
+    """
+    if not isinstance(row, ObjectQueryResult) or not isinstance(spec, ObjectQuerySpec):
+        raise ObjectQueryError("Expected an ObjectQueryResult and ObjectQuerySpec")
+    for field_name, default_value in _NON_CHARACTERISTIC_QUERY_FIELDS:
+        if getattr(spec, field_name) != default_value:
+            raise ObjectQueryError(
+                f"Non-characteristic predicate field {field_name!r} cannot run in isolated characteristic matching"
+            )
+    proj_spec = CharacteristicProjectionSpec.from_query_spec(spec)
+    projection = row.project_characteristics(proj_spec)
+    if spec.zones and row.zone not in spec.zones:
+        return False
+    if not spec.include_phased_out and row.phased_out:
+        return False
+    if spec.known_to_actor is not None and row.known_to_actor is not spec.known_to_actor:
+        return False
+    if "types" in proj_spec.characteristics:
+        types = frozenset(projection.get("types", ()))
+        if (
+            not set(spec.types_all).issubset(types)
+            or (spec.types_any and types.isdisjoint(spec.types_any))
+            or not types.isdisjoint(spec.excluded_types)
+        ):
+            return False
+    if "subtypes" in proj_spec.characteristics:
+        subtypes = frozenset(projection.get("subtypes", ()))
+        if (
+            not set(spec.subtypes_all).issubset(subtypes)
+            or (spec.subtypes_any and subtypes.isdisjoint(spec.subtypes_any))
+            or not subtypes.isdisjoint(spec.excluded_subtypes)
+        ):
+            return False
+    if "supertypes" in proj_spec.characteristics:
+        supertypes = frozenset(projection.get("supertypes", ()))
+        if (
+            not set(spec.supertypes_all).issubset(supertypes)
+            or not supertypes.isdisjoint(spec.excluded_supertypes)
+        ):
+            return False
+    if "colors" in proj_spec.characteristics:
+        colors = frozenset(projection.get("colors", ()))
+        if (
+            not set(spec.colors_all).issubset(colors)
+            or (spec.colors_any and set(spec.colors_any).isdisjoint(colors))
+            or not colors.isdisjoint(spec.colors_none)
+            or (spec.colorless is not None and (not colors) is not spec.colorless)
+            or (spec.minimum_color_count is not None and len(colors) < spec.minimum_color_count)
+        ):
+            return False
+    if "keywords" in proj_spec.characteristics:
+        keywords = keyword_type_terms(projection.get("keywords", ()))
+        if (
+            not set(spec.keywords_all).issubset(keywords)
+            or not set(spec.keywords_none).isdisjoint(keywords)
+        ):
+            return False
+    if spec.numeric_characteristic is not None:
+        power = projection.get("power", None) if "power" in proj_spec.characteristics else None
+        toughness = projection.get("toughness", None) if "toughness" in proj_spec.characteristics else None
+        if not spec.numeric_characteristic.permits(power=power, toughness=toughness):
+            return False
+    return True
+
+
 __all__ = [
+    "CANONICAL_CHARACTERISTIC_NAMES",
+    "CharacteristicProjection",
+    "CharacteristicProjectionSpec",
+    "characteristic_matches_isolated",
+    "project_object_characteristics",
     "contextual_you",
     "variant_controller",
     "ObjectDescription",
