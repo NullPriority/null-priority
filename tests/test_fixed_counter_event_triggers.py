@@ -1647,10 +1647,22 @@ class FixedCounterEventTriggerCompilerTests(unittest.TestCase):
         self.assertFalse(supported.material_residuals)
         node = supported.faces[0].nodes[0]
         self.assertEqual("damage.dealt.self", node.event)
+        vehicle_ltb = self.compile(
+            "When this Vehicle leaves the battlefield, draw a card.",
+            type_line="Creature — Fixture",
+        )
+        self.assertEqual("exact", vehicle_ltb.status)
+        self.assertFalse(vehicle_ltb.material_residuals)
+        ltb_node = vehicle_ltb.faces[0].nodes[0]
+        self.assertEqual("draw-controller-v1", ltb_node.template_id)
+        self.assertEqual("permanent.leave.self", ltb_node.event)
+        self.assertEqual(
+            ({"op": "draw", "player": "$controller", "count": 1, "private": True},),
+            ltb_node.effects,
+        )
         cases = (
             "When this Vehicle enters, if a chosen player controls an "
             "artifact, draw a card.",
-            "When this Vehicle leaves the battlefield, draw a card.",
             "When this creature is put into a graveyard from the battlefield, "
             "draw a card.",
             "Whenever this creature deals damage to an attacking creature, draw a card.",
@@ -2669,12 +2681,31 @@ class FixedCounterEventTriggerCompilerTests(unittest.TestCase):
         self.assertEqual("step.begin", removal.faces[0].nodes[0].event)
         self.assertEqual(({'op':'remove_counters','card':'$source.zone_object','counter':'charge','amount':1,
                            'source':'$source'},),removal.faces[0].nodes[0].effects)
+        draw_third = self.compile(
+            "Whenever you draw your third card each turn, put a +1/+1 counter on this creature.",
+            type_line="Creature — Fixture",
+        )
+        self.assertEqual("exact", draw_third.status)
+        self.assertFalse(draw_third.material_residuals)
+        draw_node = draw_third.faces[0].nodes[0]
+        self.assertEqual("fixed-counter-controller-card-draw-trigger-v1", draw_node.template_id)
+        self.assertEqual("card.drawn", draw_node.event)
+        self.assertEqual(
+            {"all": [
+                {"field": "player", "op": "eq", "value": "$source.controller"},
+                {"field": "draw_ordinal", "op": "eq", "value": 3},
+            ]},
+            draw_node.event_condition,
+        )
+        self.assertEqual(
+            ({"op": "place_counters", "card": "$source.zone_object", "counter": "+1/+1", "amount": 1, "source": "$source"},),
+            draw_node.effects,
+        )
         variants = (
             "Whenever you cast or copy a noncreature spell, put a +1/+1 counter on this creature.",
             "Whenever an opponent casts or copies a noncreature spell, put a +1/+1 counter on this creature.",
             "Whenever this creature is attacking alone, put a +1/+1 counter on this creature.",
             "Whenever an opponent gains life, put a +1/+1 counter on this creature.",
-            "Whenever you draw your third card each turn, put a +1/+1 counter on this creature.",
             "At the beginning of your upkeep, if a chosen player controls a "
             "creature, put a charge counter on this artifact.",
             "At the beginning of your upkeep, put X charge counters on this artifact.",
@@ -3361,7 +3392,10 @@ class FixedCounterEventTriggerCompilerTests(unittest.TestCase):
                 self.assertNotEqual("exact", ir.status)
                 self.assertTrue(ir.material_residuals)
 
-        with patch(
+        import quorune.compiler.tap_state_event_bindings as tap_bindings
+        with patch.object(
+            tap_bindings, "_LAZY_IMPORTS_PUBLIC_TRIGGER_BINDING_SPEC", None
+        ), patch(
             "quorune.compiler.fixed_public_action_event_bindings."
             "fixed_public_action_event_binding_spec",
             return_value=None,
@@ -3563,7 +3597,10 @@ class FixedCounterEventTriggerCompilerTests(unittest.TestCase):
         )
         self.assertNotEqual("exact", ir.status)
         self.assertTrue(ir.material_residuals)
-        with patch(
+        import quorune.compiler.tap_state_event_bindings as tap_bindings
+        with patch.object(
+            tap_bindings, "_LAZY_IMPORTS_PUBLIC_TRIGGER_BINDING_SPEC", None
+        ), patch(
             "quorune.compiler.fixed_public_multi_event_bindings."
             "fixed_public_multi_event_binding_spec",
             return_value=None,
