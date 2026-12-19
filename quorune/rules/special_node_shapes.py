@@ -630,6 +630,31 @@ def _source_and_public_object_result_capabilities(*, effects, target_schema, mec
             return destroy_subtype_toughness_dependencies(effects[0], target_schema)
         except (TypeError, ValueError):
             return ()
+    from ..attachment_destruction_model import (
+        ATTACHED_DESTRUCTION_CAPABILITY, AttachedDestructionScope, AttachmentDestructionSetSpec,
+    )
+    if (len(effects) == 2 and target_schema is not None
+            and effects[0].get("op") == "damage"
+            and effects[0].get("source") == "$source"
+            and effects[0].get("target") == "$target.0"
+            and type(effects[0].get("amount")) is int and effects[0]["amount"] >= 1
+            and effects[1].get("op") == "destroy_all"
+            and effects[1].get("source") == "$source"
+            and isinstance(effects[1].get("set"), MappingABC)
+            and effects[1]["set"].get("selection_kind") == "attached_permanent_destruction"):
+        try:
+            spec = AttachmentDestructionSetSpec.from_dict(effects[1]["set"])
+        except (TypeError, ValueError):
+            return ()
+        if spec.scope is AttachedDestructionScope.EQUIPMENT_ON_CREATURE and spec.target_ref == "$target.0":
+            return (
+                "damage.amount.positive",
+                "damage.result.multitype_permanent",
+                "damage.source.stack_current_or_lki",
+                "target.revalidate_resolution",
+                ATTACHED_DESTRUCTION_CAPABILITY,
+                "permanent.destroy.fixed_set",
+            )
     from .destruction_result_model import (
         NEXT_END_STEP_DESTRUCTION_DEPENDENCIES, NEXT_END_STEP_DESTRUCTION_FIELD,
         validate_next_end_step_destruction,

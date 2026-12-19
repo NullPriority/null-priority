@@ -350,6 +350,35 @@ def _destroy_other_died_draw(text, *, compile_literal):
     )
 
 
+def _damage_target_creature_destroy_equipment(text, *, compile_literal, source_name=""):
+    match = re.fullmatch(
+        r"(?P<damage>(?P<source>.+?) deals [1-9]\d* damage to target creature(?: an opponent controls)?\.) "
+        r"Destroy all Equipment attached to that creature\.",
+        " ".join(text.split()),
+        re.IGNORECASE,
+    )
+    if match is None:
+        return None
+    from ..attachment_destruction_model import AttachedDestructionScope, AttachmentDestructionSetSpec
+    from ..rules.source_references import SourceReferenceSpec
+
+    source_text = match["source"].strip()
+    if source_name and source_text.casefold() != "it" and not SourceReferenceSpec(source_name).matches(source_text):
+        return None
+    _, damage_effects, schema, mechanics = compile_literal(match["damage"])
+    if (len(damage_effects) != 1 or damage_effects[0].get("op") != "damage"
+            or damage_effects[0].get("target") != "$target.0" or schema is None):
+        return None
+    spec = AttachmentDestructionSetSpec(AttachedDestructionScope.EQUIPMENT_ON_CREATURE, "$target.0")
+    destroy_all = {"op": "destroy_all", "source": "$source", "set": spec.to_dict()}
+    return (
+        "damage-target-creature-destroy-equipment-v1",
+        (damage_effects[0], destroy_all),
+        schema,
+        tuple(dict.fromkeys((*mechanics, "destroy", "destroy-fixed-set", "attached-destruction-set"))),
+    )
+
+
 def _destroy_subtype_toughness_life(text, *, compile_literal):
     match = re.fullmatch(
         r"destroy target creature\. if that creature was (?:a|an) (?P<subtype>[A-Za-z]+), "

@@ -26,7 +26,9 @@ from ..resolution_conditions import (
 )
 from .captured_counter_keyword_grant import (
     CAPTURED_COUNTER_FLYING_CAPABILITY, CAPTURED_COUNTER_FLYING_DEPENDENCIES, CAPTURED_COUNTER_FLYING_MECHANICS,
-    CAPTURED_COUNTER_FLYING_VERSION, CAPTURED_COUNTER_KEYWORD_OPERATION, captured_counter_keyword_instruction,
+    CAPTURED_COUNTER_FLYING_VERSION, CAPTURED_COUNTER_KEYWORD_OPERATION,
+    CAPTURED_COUNTER_TRAMPLE_DEPENDENCIES, CAPTURED_COUNTER_TRAMPLE_MECHANICS,
+    CAPTURED_COUNTER_TRAMPLE_VERSION, captured_counter_keyword_instruction,
 )
 from .conditional_artifact_results import UNTAP_MECHANICS, ordered_untap_artifact_capabilities
 from .effect_shape_walkers import nested_effects
@@ -239,6 +241,7 @@ def uses_loyalty_spell_result(effect):
             (NEXT_COST_OPERATION, NEXT_TURN_SPELL_COST_VERSION),
             ("fixed_impulse_access", TOP_FREE_INSTANT_SORCERY_VERSION),
             (CAPTURED_COUNTER_KEYWORD_OPERATION, CAPTURED_COUNTER_FLYING_VERSION),
+            (CAPTURED_COUNTER_KEYWORD_OPERATION, CAPTURED_COUNTER_TRAMPLE_VERSION),
         )
         or is_loyalty_hand_count_counters(effect)
         or is_other_blue_permanent_draw(effect)
@@ -328,6 +331,10 @@ def loyalty_spell_result_capabilities(*, effects, target_schema, active_zone, co
         exact = captured_counter_keyword_instruction(version=CAPTURED_COUNTER_FLYING_VERSION)
         if actual == (immutable_fingerprint(exact),):
             return (CAPABILITY, *CAPTURED_COUNTER_FLYING_DEPENDENCIES)
+    if delta == -8 and target_schema is None and set(CAPTURED_COUNTER_TRAMPLE_MECHANICS).issubset(mechanics):
+        exact = captured_counter_keyword_instruction(version=CAPTURED_COUNTER_TRAMPLE_VERSION)
+        if actual == (immutable_fingerprint(exact),):
+            return (CAPABILITY, *CAPTURED_COUNTER_TRAMPLE_DEPENDENCIES)
     if (
         delta == 1 and target_schema is not None and type(target_schema.get("count")) is int
         and FrozenMap(target_schema) == FrozenMap(loyalty_vampire_grant_target_schema())
