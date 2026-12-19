@@ -679,6 +679,36 @@ def _main_phase_landfall_combat_binding(match, *, card_name, compile_binding):
     )
 
 
+def _attachment_death_subtype_binding(match, *, card_name, compile_binding):
+    if match["prefix"].casefold() != "when enchanted creature dies":
+        return None
+    clause = re.fullmatch(
+        r"that creature was (?P<article>a|an) (?P<subtype>[A-Za-z][A-Za-z'-]*)",
+        match["condition"],
+        re.IGNORECASE,
+    )
+    if clause is None:
+        return None
+    from ..creature_subtypes import canonical_creature_subtype
+
+    subtype = canonical_creature_subtype(clause["subtype"])
+    if subtype is None:
+        return None
+    expected_article = "an" if subtype[0] in "aeiou" else "a"
+    if clause["article"].casefold() != expected_article:
+        return None
+    base = compile_binding(f"{match['prefix']}, {match['body']}", card_name=card_name)
+    if base is None or base.variant != "enchanted_creature_dies" or base.event_condition is None:
+        return None
+    condition = {
+        "all": [
+            base.event_condition,
+            {"field": "subtypes", "op": "contains_any", "value": [subtype]},
+        ]
+    }
+    return replace(base, public_condition=condition)
+
+
 def _self_death_return_intervening_binding(match, *, card_name):
     blocking = native.native_death_blocking_draw(match.string)
     if blocking is not None:
@@ -862,6 +892,8 @@ def bind_public_intervening_trigger(match, *, card_name, compile_binding, compil
         return entry_combat
     if land_combat := _main_phase_landfall_combat_binding(match, card_name=card_name, compile_binding=compile_binding):
         return land_combat
+    if death := _attachment_death_subtype_binding(match, card_name=card_name, compile_binding=compile_binding):
+        return death
     if death := _self_death_return_intervening_binding(match, card_name=card_name):
         return death
     if death := _creature_death_negative_counter_binding(match, card_name=card_name, compile_binding=compile_binding):

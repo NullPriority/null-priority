@@ -4638,3 +4638,175 @@ class MainPhaseTriggerRuntimeTests(unittest.TestCase):
                     self.assertEqual([], le.state.stack)
             finally:
                 local_db.close()
+
+    def test_fam_trigger_w3_endless_evil_and_starfleet_security_replay(self):
+        from quorune.card_programs.adapters import compile_best_available_card_program
+        from quorune.card_programs.binding import bind_card_program_runtime
+        from quorune.oracle_ir import register_generated_programs
+        from quorune.semantics import SemanticRegistry
+
+        endless_record = {
+            "oracle_id": "2c8d8b7b-6e8a-4e21-9b34-1f4d3f22b901",
+            "name": "Endless Evil",
+            "mana_cost": "{2}{U}",
+            "cmc": 3.0,
+            "type_line": "Enchantment \u2014 Aura",
+            "oracle_text": (
+                "Enchant creature you control\n"
+                "At the beginning of your upkeep, create a token that's a copy of enchanted creature, except the token is 1/1.\n"
+                "When enchanted creature dies, if that creature was a Horror, return this card to its owner's hand."
+            ),
+            "power": None, "toughness": None, "loyalty": None, "defense": None,
+            "colors": ["U"], "color_identity": ["U"], "keywords": ["Enchant"], "produced_mana": [],
+            "layout": "normal", "legalities": {"commander": "legal"}, "released_at": "2022-06-10",
+        }
+        starfleet_record = {
+            "oracle_id": "5f0d92a4-8c42-4b67-a1e9-8f3c6a91d202",
+            "name": "Starfleet Security",
+            "mana_cost": "{1}{R}",
+            "cmc": 2.0,
+            "type_line": "Creature \u2014 Human Officer",
+            "oracle_text": (
+                "Haste\n"
+                "When this creature dies during your turn, investigate. "
+                "(Create a Clue token. It's an artifact with \"{2}, Sacrifice this token: Draw a card.\")"
+            ),
+            "power": "2", "toughness": "2", "loyalty": None, "defense": None,
+            "colors": ["R"], "color_identity": ["R"], "keywords": ["Haste"], "produced_mana": [],
+            "layout": "normal", "legalities": {"commander": "legal"}, "released_at": "2026-08-01",
+        }
+        horror_record = {
+            "oracle_id": "9a1c3f11-44f2-4a99-8c12-112233445566",
+            "name": "Fixture Bound Horror",
+            "mana_cost": "{1}{B}",
+            "cmc": 2.0,
+            "type_line": "Creature \u2014 Horror",
+            "oracle_text": "",
+            "power": "2", "toughness": "2", "loyalty": None, "defense": None,
+            "colors": ["B"], "color_identity": ["B"], "keywords": [], "produced_mana": [],
+            "layout": "normal", "legalities": {"commander": "legal"}, "released_at": "2022-06-10",
+        }
+
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture_json = Path(tmp) / "w3-cards.json"
+            fixture_json.write_text(json.dumps({
+                "fixture_kind": "public_exact-list_card_data",
+                "schema_version": 1,
+                "cards": [endless_record, starfleet_record, horror_record],
+                "rulings": [],
+            }), encoding="utf-8")
+            db_path = Path(tmp) / "w3-cards.sqlite3"
+            build_fixture_database([
+                ROOT / "tests/fixtures/bound-effect-program-cards.json",
+                ROOT / "tests/fixtures/main-phase-trigger-cards.json",
+                fixture_json,
+            ], db_path)
+            local_db = CardDatabase(db_path)
+            try:
+                for name in ("Endless Evil", "Starfleet Security"):
+                    rec = local_db.lookup(name)
+                    ir = compile_oracle_card(rec, capability_registry=self.registry, capability_profile="commander_review")
+                    self.assertEqual("exact", ir.status, (name, ir.material_residuals))
+                    prog = compile_best_available_card_program(
+                        local_db, rec, semantic_registry=SemanticRegistry(),
+                        capability_registry=self.registry, capability_profile="commander_review",
+                    )
+                    binding = bind_card_program_runtime(prog, capability_registry=self.registry, profile="commander_review")
+                    self.assertTrue(binding["strict_capability_ready"], (name, binding))
+                    self.assertEqual("capability_closed", binding["trust_basis"], name)
+                    self.assertEqual([], binding["blockers"], name)
+
+                endless_orig = local_db.lookup("Endless Evil")
+                starfleet_orig = local_db.lookup("Starfleet Security")
+                # Fail-closed negative checks.
+                for bad in (
+                    "When enchanted creature dies, if that creature was an Horror, return this card to its owner's hand.",
+                    "When enchanted creature dies, if that creature was a Notarealsubtype, return this card to its owner's hand.",
+                ):
+                    malformed = replace(
+                        endless_orig,
+                        oracle_text=endless_orig.oracle_text.replace(
+                            "When enchanted creature dies, if that creature was a Horror, return this card to its owner's hand.",
+                            bad,
+                        ),
+                    )
+                    self.assertNotEqual("exact", compile_oracle_card(malformed, capability_registry=self.registry).status, bad)
+                malformed_sf = replace(
+                    starfleet_orig,
+                    oracle_text="Haste\nWhen this creature enters during your turn, investigate.",
+                )
+                self.assertNotEqual("exact", compile_oracle_card(malformed_sf, capability_registry=self.registry).status)
+
+                with patch.object(self, "db", local_db):
+                    from quorune.engine import TURN_STEPS
+                    main_step = TURN_STEPS.index(("precombat_main", "main"))
+
+                    def move_to_gy(session, *oids):
+                        eng = session.engine
+                        eng.permissions.invalidate_current()
+                        eng.state.pending_decision = None
+                        eng.state.priority_player = None
+                        for oid in oids:
+                            eng.move_card(oid, "graveyard", semantic_events=True)
+                        eng.pump()
+
+                    def clue_count(eng, seat="A"):
+                        return sum(
+                            1 for oid in eng.state.players[seat].zones["battlefield"]
+                            if eng.state.cards[oid].printed_name == "Clue Token"
+                        )
+
+                    # --- Endless Evil live behavioral test (non-Horror vs Horror) ---
+                    es = self.session(363001)
+                    ee = es.engine
+                    register_generated_programs(
+                        local_db, ee.semantics, (endless_orig,),
+                        trust_level="trusted", capability_registry=self.registry,
+                        capability_profile="commander_review",
+                        promote_exact_runtime_handlers=True, promote_exact_effect_programs=True,
+                    )
+                    self.boundary(es, "A", main_step)
+                    human = self.add(ee, "Generic Bound Body", seat="A", ref="human-host")
+                    aura_non = self.add(ee, "Endless Evil", seat="A", ref="endless-non")
+                    aura_non.attached_to = human.object_id
+                    human.attachments.append(aura_non.object_id)
+                    move_to_gy(es, human.object_id)
+                    self.assertEqual([], ee.state.stack)
+                    self.assertEqual("graveyard", aura_non.zone)
+
+                    horror = self.add(ee, "Fixture Bound Horror", seat="A", ref="horror-host")
+                    aura_yes = self.add(ee, "Endless Evil", seat="A", ref="endless-yes")
+                    aura_yes.attached_to = horror.object_id
+                    horror.attachments.append(aura_yes.object_id)
+                    move_to_gy(es, horror.object_id)
+                    self.assertEqual(1, len(ee.state.stack))
+                    self.checkpoint(es)
+                    self.assertIsNone(self.resolve(es))
+                    self.assertEqual("hand", aura_yes.zone)
+                    self.replay(es, load=True)
+
+                    # --- Starfleet Security live behavioral test (off-turn vs on-turn) ---
+                    ss = self.session(363002)
+                    se = ss.engine
+                    register_generated_programs(
+                        local_db, se.semantics, (starfleet_orig,),
+                        trust_level="trusted", capability_registry=self.registry,
+                        capability_profile="commander_review",
+                        promote_exact_runtime_handlers=True, promote_exact_effect_programs=True,
+                    )
+                    sf_off = self.add(se, "Starfleet Security", seat="A", ref="sf-off")
+                    sf_on = self.add(se, "Starfleet Security", seat="A", ref="sf-on")
+                    self.boundary(ss, "B", main_step)
+                    move_to_gy(ss, sf_off.object_id)
+                    self.assertEqual([], se.state.stack)
+                    self.assertEqual(0, clue_count(se))
+
+                    self.boundary(ss, "A", main_step)
+                    move_to_gy(ss, sf_on.object_id)
+                    self.assertEqual(1, len(se.state.stack))
+                    self.checkpoint(ss)
+                    self.assertIsNone(self.resolve(ss))
+                    self.assertEqual(1, clue_count(se))
+                    self.replay(ss, load=True)
+            finally:
+                local_db.close()

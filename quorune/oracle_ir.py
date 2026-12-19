@@ -739,7 +739,7 @@ def _keyword_nodes(
 
 
 _SOURCE_SELF_ZONE_TRIGGER = re.compile(
-    r"(?:when|whenever) (?s:.*?) (?:enters|dies|leaves the battlefield), .+",
+    r"(?:when|whenever) (?s:.*?) (?:enters|dies|leaves the battlefield)(?: during your turn)?, .+",
     re.IGNORECASE,
 )
 
@@ -758,7 +758,7 @@ def _source_self_zone_trigger_match(
         rf"(?:when|whenever) "
         rf"(?P<subject>this (?:artifact|aura|card|creature|"
         rf"enchantment|equipment|land|permanent|class|siege)|{source_name}) "
-        rf"(?P<event>enters|dies|leaves the battlefield), "
+        rf"(?P<event>enters|dies|leaves the battlefield)(?P<turn> during your turn)?, "
         rf"(?P<body>.+)",
         material_line,
         re.IGNORECASE,
@@ -815,7 +815,12 @@ def _trigger_node(
         template,effects,target_schema,mechanics,event_condition=compile_source_self_zone_effect(
             trigger.group('body'),card_name=card_name,event_phrase=event_phrase,effect_template=effect_template)
         event = normalized_source_self_zone_event(event_phrase, template)
-        recognized = True
+        if trigger.group("turn") is not None:
+            if event_phrase != "dies" or event_condition is not None or event != "creature.dies.self":
+                template = None
+            else:
+                event_condition = {"field": "source_controller_is_active_player", "op": "eq", "value": True}
+        recognized = template is not None
     diagnostic_binding = None
     if not recognized:
         from .compiler.fixed_counter_trigger_nodes import fixed_counter_trigger_binding

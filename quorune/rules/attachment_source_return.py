@@ -51,6 +51,26 @@ def attachment_source_return_node_capabilities(*, effects, target_schema, mechan
         return ()
 
 
+def _valid_attachment_death_condition(condition, *, compound: bool) -> bool:
+    if condition == ATTACHMENT_DEATH:
+        return True
+    if compound or not isinstance(condition, dict) or set(condition) != {"all"}:
+        return False
+    terms = condition["all"]
+    if not isinstance(terms, list) or len(terms) != 2 or terms[0] != ATTACHMENT_DEATH:
+        return False
+    sub_clause = terms[1]
+    if not isinstance(sub_clause, dict) or set(sub_clause) != {"field", "op", "value"}:
+        return False
+    values = sub_clause["value"]
+    if (sub_clause["field"] != "subtypes" or sub_clause["op"] != "contains_any"
+            or not isinstance(values, list) or len(values) != 1 or not isinstance(values[0], str)):
+        return False
+    from ..creature_subtypes import canonical_creature_subtype
+
+    return canonical_creature_subtype(values[0]) == values[0]
+
+
 def attachment_source_return_runtime_dependencies(program):
     mechanics = getattr(program, "coverage", ())
     compound = ATTACHMENT_DEATH_TRANSFORM_MECHANIC in mechanics
@@ -59,7 +79,8 @@ def attachment_source_return_runtime_dependencies(program):
     required = attachment_source_return_node_capabilities(
         effects=program.effects, target_schema=program.target_schema, mechanic_ids=mechanics)
     if (not required or program.event != 'creature.dies' or program.active_zone != 'battlefield'
-            or program.event_condition != ATTACHMENT_DEATH or program.cost_schema is not None):
+            or not _valid_attachment_death_condition(program.event_condition, compound=compound)
+            or program.cost_schema is not None):
         raise ValueError('Attachment-source return requires its original attached-creature death')
     if compound and (program.handlers or program.trigger_limit is not None):
         raise ValueError("Attachment death and transformation require their whole original trigger")
