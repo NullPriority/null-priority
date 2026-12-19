@@ -538,7 +538,7 @@
       "rule_id": "707.9g",
       "rule_text_sha256": "7e3d30b587ead13e2f8987d6034b716601aca40148f38cf7dbcd2e2ac3f2e282",
       "classification": "behavioral",
-      "status": "supported",
+      "status": "passing",
       "assertion_kind": "behavioral_witness",
       "reviewed": true,
       "implementation_components": [

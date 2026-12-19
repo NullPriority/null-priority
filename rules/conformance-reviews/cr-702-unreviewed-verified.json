@@ -8750,7 +8750,7 @@
       "rule_id": "702.16i",
       "rule_text_sha256": "bba846a814670fedb62375b53f81c0aba0e1cde082b3645a0729e10130f0f7d2",
       "classification": "behavioral",
-      "status": "verified",
+      "status": "passing",
       "assertion_kind": "inventory_only",
       "reviewed": true,
       "implementation_components": [
