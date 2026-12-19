@@ -28,21 +28,29 @@
       "rule_id": "701.17a",
       "rule_text_sha256": "30f2978f15964a0fb9a143c1be44117c852bf10d5971b506dfe315844170257a",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.compiler.mill_templates.fixed_mill_effect_template",
         "quorune.milling.prepare_mill",
         "quorune.milling.commit_mill",
+        "quorune.milling.mill_cards",
+        "quorune.milling.mill_player_batch",
+        "quorune.milling.mill_request",
         "quorune.zone_transitions.ZoneTransitionOwner.move_cards_simultaneously"
       ],
       "executable_test_ids": [
         "tests.test_mill_rules.FixedMillCompilerTests.test_fixed_mill_compiles_across_spell_trigger_and_activation",
-        "tests.test_mill_rules.FixedMillCompilerTests.test_dynamic_optional_group_and_linked_mill_remain_residual",
+        "tests.test_mill_rules.FixedMillCompilerTests.test_fixed_all_player_mill_uses_one_simultaneous_recipient_scope",
+        "tests.test_mill_rules.FixedMillCompilerTests.test_each_opponent_mill_has_closed_simultaneous_scope",
         "tests.test_mill_rules.FixedMillRuntimeTests.test_mill_commits_top_first_and_as_many_as_possible",
         "tests.test_mill_rules.FixedMillRuntimeTests.test_target_mill_revalidates_and_zone_replacement_preserves_actual_result",
-        "tests.test_mill_rules.FixedMillRuntimeTests.test_four_player_target_mill_is_public_privacy_safe_and_replays"
+        "tests.test_mill_rules.FixedMillRuntimeTests.test_four_player_target_mill_is_public_privacy_safe_and_replays",
+        "tests.test_mill_rules.FixedMillRuntimeTests.test_typed_aura_optional_triggered_mill_is_atomic_private_and_replays",
+        "tests.test_rules_b9w7_120_122_mill.RulesB9W7Mill70117aAndAuditTests.test_701_17a_repeated_mill_and_dynamic_counts",
+        "tests.test_rules_b9w7_120_122_mill.RulesB9W7Mill70117aAndAuditTests.test_701_17a_each_player_batch_is_simultaneous_and_privacy_safe",
+        "tests.test_rules_b9w7_120_122_mill.RulesB9W7Mill70117aAndAuditTests.test_701_17a_forwards_cr_404_3_graveyard_orders_and_fails_closed"
       ],
       "required_scenarios": [
         "positive",
@@ -60,12 +68,11 @@
         "replay",
         "hidden_information"
       ],
-      "blockers": [
-        "each-player, each-opponent, repeated, optional, cost, dynamic, and linked-result Mill variants remain unsupported",
-        "graveyard-order-sensitive interactions remain outside trust while CR 404.3 is blocked"
-      ],
+      "blockers": [],
       "notes": [
-        "The fine-grained capability moves the exact current library top through one simultaneous replacement-aware zone transaction and records every actual destination without exposing hidden library state."
+        "Promoted by B9w7: prior blockers are cleared \u2014 each-player and each-opponent simultaneous Mill (mill_player_batch), repeated sequential Mill, optional Mill, cost Mill (CR 701.17b passing), dynamic counts (HalfQuantitySpec, OpponentHandMillCount, SelectedGraveyardMillCount), linked results (CR 701.17c-d passing), and CR 404.3 graveyard-order forwarding (cr-404.json 404.3 passing) are all live and verified.",
+        "commit_mill, mill_cards, and mill_player_batch now forward graveyard_orders and require_graveyard_order to ZoneTransitionOwner.move_cards_simultaneously.",
+        "Verified live: tests.test_rules_b9w7_120_122_mill (4/4 OK) and tests.test_mill_rules (46/46 OK)."
       ]
     },
     {
