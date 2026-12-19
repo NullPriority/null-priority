@@ -376,7 +376,7 @@ class FixedSelfCounterKeywordRuleTests(unittest.TestCase):
         }
         for mutation in (
             {**valid, "amount": True},
-            {**valid, "amount": 0},
+            {**valid, "amount": -1},
             {**valid, "action": "evolve"},
             {**valid, "source": "B-source"},
             {**valid, "extra": 1},
