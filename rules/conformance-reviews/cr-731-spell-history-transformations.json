@@ -128,17 +128,21 @@
       "rule_id": "701.27g",
       "rule_text_sha256": "428b864fb6cd388e91d05b98a8412b5ac6f54007fa74395e3dd5c6a6db40605b",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.permanent_transform.transform_permanent",
         "quorune.trigger_discovery._semantic_trigger_context",
         "quorune.permanent_transform.commit_transform_batch",
-        "quorune.delayed_object_model"
+        "quorune.delayed_object_model",
+        "quorune.delayed_object_actions"
       ],
       "executable_test_ids": [
-        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_legacy_transform_intervening_identity_and_transform_count"
+        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_legacy_transform_intervening_identity_and_transform_count",
+        "tests.test_conversion_eligibility.ConversionEligibilityTests.test_change_before_delayed_creation_does_not_invalidate_it",
+        "tests.test_conversion_eligibility.ConversionEligibilityTests.test_delayed_face_schema_rejects_retagged_verbs_and_invalid_counts",
+        "tests.test_conversion_eligibility.ConversionEligibilityTests.test_delayed_creation_count_survives_opposite_verb_and_reload"
       ],
       "required_scenarios": [
         "positive",
@@ -152,11 +156,9 @@
         "interaction",
         "replay"
       ],
-      "blockers": [
-        "delayed self-transform instructions cannot bind a creation-time count and resolve against it"
-      ],
+      "blockers": [],
       "notes": [
-        "Ordinary self-transformation checks the stored count. The delayed model supports self-conversion only. Its conversion tests cannot establish delayed self-transformation."
+        "B12 verified live GREEN (4/4 OK): both ordinary self-transformation (stack-placement count) and delayed self-transformation/conversion (DELAYED_SOURCE_TRANSFORM_VERSION=16 and DELAYED_SOURCE_CONVERT_VERSION=10, creation-time count) check transform_count against intervening opposite-verb changes, reject invalid counts/verbs, and replay identically."
       ]
     },
     {

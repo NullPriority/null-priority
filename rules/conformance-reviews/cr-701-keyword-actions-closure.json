@@ -305,27 +305,32 @@
       "rule_id": "701.10d",
       "rule_text_sha256": "1f3f58872b8947add53b5e531276d76c9d6467733d55dd59e6f1fc976544ac2a",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.effect_contracts",
-        "quorune.counter_doubling"
+        "quorune.life_total_setting_model",
+        "quorune.effect_runtime.life_total_setting",
+        "quorune.compiler.life_total_setting_templates"
       ],
       "executable_test_ids": [
-        "tests.test_evidence268_11.SignedLayerTests.test_signed_axes_lock_at_resolution_and_later_counters_are_not_scaled"
+        "tests.test_life_total_setting.LifeTotalSettingModelTests.test_doubling_uses_the_current_signed_life_total",
+        "tests.test_life_total_setting.LifeTotalSettingNativeTests.test_actual_beacon_doubles_one_target_then_shuffles_the_physical_spell_for_its_owner",
+        "tests.test_life_total_setting.LifeTotalSettingNativeTests.test_actual_gain_prohibition_blocks_setting_upward_and_allows_setting_downward"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "general Doubling semantics across power/toughness (including negative values), life totals, counters, mana pools, and damage replacement effects are not universally implemented and verified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Bounded signed P/T and counter-doubling pieces exist; full CR 701.10a-g closure remains blocked."
+        "B12 verified live GREEN (3/3 OK): doubling a player's life total requests the signed gain/loss delta (including negative, zero, and positive totals), runs Beacon of Immortality end-to-end with shuffle and replay, and respects life-gain prohibitions."
       ]
     },
     {
@@ -369,27 +374,32 @@
       "rule_id": "701.10f",
       "rule_text_sha256": "ee5190574b7fb35d19d4c4532040ce30c25dff3d1ba84a92a4a5efbfab0d22ae",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.effect_contracts",
-        "quorune.counter_doubling"
+        "quorune.fixed_mana_abilities",
+        "quorune.fixed_mana_results"
       ],
       "executable_test_ids": [
-        "tests.test_evidence268_11.SignedLayerTests.test_signed_axes_lock_at_resolution_and_later_counters_are_not_scaled"
+        "tests.test_fixed_mana_abilities.PoolDoublingManaTests.test_actual_cube_copies_postpayment_amount_without_copying_original_restrictions",
+        "tests.test_fixed_mana_abilities.PoolDoublingManaTests.test_automatic_spell_funding_uses_only_the_new_unrestricted_copies",
+        "tests.test_fixed_mana_abilities.PoolDoublingManaTests.test_cube_can_pay_to_double_an_empty_pool_and_replays",
+        "tests.test_fixed_mana_abilities.PoolDoublingManaTests.test_doubling_marker_rejects_a_synthetic_fixed_output"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "general Doubling semantics across power/toughness (including negative values), life totals, counters, mana pools, and damage replacement effects are not universally implemented and verified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Bounded signed P/T and counter-doubling pieces exist; full CR 701.10a-g closure remains blocked."
+        "B12 verified live GREEN (4/4 OK): Doubling Cube adds an amount of each mana type equal to the post-payment pool without copying spend restrictions, handles empty pools, rejects synthetic fixed outputs, and replays cleanly."
       ]
     },
     {
@@ -1466,30 +1476,31 @@
       "rule_id": "701.27i",
       "rule_text_sha256": "0b2cdf99e2dba0b7c0a569e77630e0700e8a54b0877adb5a6f948fbd6edef808",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.permanent_transform.commit_transform_batch",
-        "quorune.spell_history_transform"
+        "quorune.compiler.transform_opponent_nodes",
+        "quorune.rules.transform_opponent_designation",
+        "quorune.permanent_transform.commit_transform_batch"
       ],
       "executable_test_ids": [
-        "tests.test_closure273_join_transform.FlipTests.test_buried_flip",
-        "tests.test_closure273_join_transform.FlipTests.test_projection_failure",
-        "tests.test_wave_b1d_case_gift_transform.WaveB1dCaseLifecycleTests.test_case_phasing_departure_copy_and_reload",
-        "tests.test_wave_b1d_case_gift_transform.WaveB1dCaseLifecycleTests.test_case_trigger_rejects_departed_controller_and_bad_identity"
+        "tests.test_transform_opponent_designation.TransformOpponentDesignationTests.test_native_moonmist_preflights_all_controllers_then_keeps_timestamp_order",
+        "tests.test_transform_opponent_designation.TransformOpponentDesignationTests.test_paid_ordinary_transform_uses_current_controller_and_keeps_the_choice_after_transfer"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "general transform-into triggers, transformed-permanent designations across meld/merge, 'as transforms' replacements, and instant/sorcery back-face graveyard redirects are not globally closed"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Bounded transform fixtures exist; full CR 701.27f/h-j closure remains blocked."
+        "B12 verified live GREEN (2/2 OK): 'As this creature transforms into ...' opponent designation is preflighted by the current controller before any face commits, rejects invalid choosers/self-choice, preserves timestamp order across simultaneous transforms, survives control transfer, and replays identically."
       ]
     },
     {
@@ -1526,29 +1537,31 @@
       "rule_id": "701.28a",
       "rule_text_sha256": "968f5a5b5b0a0edf64407f58a643065cbd79908317d46a3f7ce0846f8305368f",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.permanent_transform.commit_transform_batch"
+        "quorune.permanent_transform.commit_transform_batch",
+        "quorune.delayed_object_actions"
       ],
       "executable_test_ids": [
-        "tests.test_closure273_join_transform.FlipTests.test_buried_flip",
-        "tests.test_closure273_join_transform.FlipTests.test_projection_failure",
-        "tests.test_wave_b1d_case_gift_transform.WaveB1dCaseLifecycleTests.test_case_phasing_departure_copy_and_reload",
-        "tests.test_wave_b1d_case_gift_transform.WaveB1dCaseLifecycleTests.test_case_trigger_rejects_departed_controller_and_bad_identity"
+        "tests.test_conversion_eligibility.ConversionEligibilityTests.test_prohibitions_stack_and_expire_for_both_verbs",
+        "tests.test_conversion_eligibility.ConversionEligibilityTests.test_conversion_dispatch_fault_rolls_back_face_timestamp_and_event",
+        "tests.test_conversion_eligibility.ConversionEligibilityTests.test_delayed_creation_count_survives_opposite_verb_and_reload"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "general convert rules, 'can't transform' prohibitions blocking convert, and instant/sorcery back-face redirects are not globally closed across all cards"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Consistent with cr-701-28f.json; full CR 701.28a/g-h closure remains blocked."
+        "B12 verified live GREEN (3/3 OK): convert shares the canonical commit_transform_batch boundary with transform, honors stacked/expiring prohibitions for both verbs, rolls back atomically on dispatch fault, and shares transform_count against intervening opposite-verb changes with replay."
       ]
     },
     {

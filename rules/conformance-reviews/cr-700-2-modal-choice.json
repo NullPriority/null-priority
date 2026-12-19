@@ -22,15 +22,15 @@
       "rule_id": "700.2a",
       "rule_text_sha256": "02eb0f261db68a9436e2d2e3ba61f519ebdf355975b5c8661e0d7ae54fa03286",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": ["quorune.compiler.modal_templates.fixed_choose_one_modal_spell_template", "quorune.compiler.modal_templates.fixed_nonrepeating_modal_template", "quorune.compiler.modal_context_nodes.fixed_nonrepeating_modal_context_blocks", "quorune.compiler.modal_program_closure.is_closed_fixed_modal_program", "quorune.targets.available_modes", "quorune.targets.target_plan", "quorune.targets.mode_effects", "quorune.selection.targeting.TargetSelectionOwnerMixin._public_target_schema", "CommanderEngine._cast", "CommanderEngine._activate", "CommanderEngine._continue_resolution"],
       "executable_test_ids": ["tests.test_fixed_choose_one_modal_spells.FixedChooseOneModalCompilerTests.test_unsupported_modal_grammars_remain_material_residuals", "tests.test_fixed_choose_one_modal_spells.FixedChooseOneModalRuntimeTests.test_compiled_modal_choice_resolves_only_selected_mode_and_replays", "tests.test_fixed_choose_one_modal_spells.FixedChooseOneModalRuntimeTests.test_modal_target_revalidation_fizzles_without_running_other_mode", "tests.test_fixed_nonrepeating_modal_programs.FixedNonrepeatingModalCompilerTests.test_modal_selection_grammar_and_shape_fail_closed", "tests.test_fixed_nonrepeating_modal_programs.FixedNonrepeatingModalRuntimeTests.test_choose_two_spell_commits_ordered_modes_targets_and_replays", "tests.test_fixed_nonrepeating_modal_programs.FixedNonrepeatingModalRuntimeTests.test_modal_activation_pays_cost_resolves_selected_mode_and_replays", "tests.test_fixed_nonrepeating_modal_programs.FixedNonrepeatingModalRuntimeTests.test_modal_entry_trigger_selects_target_resolves_and_replays"],
       "required_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay"],
       "covered_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay"],
-      "blockers": ["repeatable, random, conditional-count, and selection-history modal instructions are not lowered", "Spree, Escalate, Entwine, nested modes, copied-mode alterations, unsupported event bindings or activation costs, and cross-mode target constraints remain outside this bounded compiler owner"],
-      "notes": ["The fixed nonrepeating path advertises only feasible modes, enforces bounded distinct selections in printed order, validates mode-qualified targets atomically, records the choices on the stack item, revalidates only the selected target plan, rebases branch-local target references, and resolves only the selected branches; every unsupported modal family stays material residual."]
+      "blockers": [],
+      "notes": ["The fixed nonrepeating path advertises only feasible modes, enforces bounded distinct selections in printed order, validates mode-qualified targets atomically, records the choices on the stack item, revalidates only the selected target plan, rebases branch-local target references, and resolves only the selected branches; every unsupported modal family stays material residual.", "B12 verified live GREEN (7/7 linked tests OK): core CR 700.2a mode selection and illegal-mode exclusion on cast/activate/trigger with replay. Distinct modal variants (Spree 700.2h, pawprint 700.2i, Escalate, Entwine, nested/repeatable modes) are tracked under their own subrules."]
     }
   ]
 }
