@@ -1,0 +1,401 @@
+"""Compiler wiring and Scryfall rulings tests for ``quorune/compiler/p2_wire_sa_09.py``."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+import json
+from pathlib import Path
+import random
+from typing import Any
+import unittest
+
+from quorune.carddb import CardDatabase
+from quorune.compiler.p2_face_registry import discover_p2_face_handlers
+from quorune.compiler.p2_wire_sa_09 import (
+    BEST_CH1_TEMPLATE_ID,
+    BEST_CH3_TEMPLATE_ID,
+    BORG_QUEEN_TRIGGER_TEMPLATE_ID,
+    COMMUNICATOR_GRANT_TEMPLATE_ID,
+    GUARDIAN_RETURN_TEMPLATE_ID,
+    SINS_CH2_TEMPLATE_ID,
+    SINS_CH3_TEMPLATE_ID,
+    TPRING_FIGHT_TEMPLATE_ID,
+)
+from quorune.oracle_ir import compile_oracle_card, generated_programs
+from quorune.rules.capabilities import CapabilityRegistry
+from quorune.rules.p2_sa_09 import (
+    BEST_OF_BOTH_WORLDS_CAPABILITY,
+    BEST_OF_BOTH_WORLDS_NAME,
+    BORG_QUEEN_CAPABILITY,
+    BORG_QUEEN_NAME,
+    GUARDIAN_OF_FOREVER_CAPABILITY,
+    GUARDIAN_OF_FOREVER_NAME,
+    P2_SA_09_CAPABILITIES,
+    P2_SA_09_ORACLE_IDS,
+    SINS_OF_THE_FATHER_CAPABILITY,
+    SINS_OF_THE_FATHER_NAME,
+    STARFLEET_COMMUNICATOR_CAPABILITY,
+    STARFLEET_COMMUNICATOR_NAME,
+    TPRING_CAPABILITY,
+    TPRING_NAME,
+    activate_guardian_of_forever,
+    apply_assimilate_type_change,
+    count_other_communicator_creatures,
+    resolve_best_of_both_worlds_chapter_1,
+    resolve_best_of_both_worlds_chapter_3,
+    resolve_borg_queen_trigger,
+    resolve_guardian_of_forever_delayed_return,
+    resolve_sins_of_the_father_chapter_2,
+    resolve_sins_of_the_father_chapter_3,
+    resolve_starfleet_communicator_attack,
+    resolve_tpring_delayed_die_draw,
+    resolve_tpring_fight,
+)
+
+_DB_PATH = Path(
+    r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3"
+)
+_REGISTRY_PATH = (
+    Path(__file__).resolve().parent.parent / "quorune" / "rules" / "capability-registry.json"
+)
+_PROFILES = ["traditional", "commander_duel", "commander_review"]
+_ALL_CAPS = tuple(sorted(set(P2_SA_09_CAPABILITIES.values())))
+
+
+def _cap_entry(cap_id: str) -> dict[str, Any]:
+    return {
+        "id": cap_id,
+        "version": 1,
+        "status": "trusted",
+        "supported_profiles": list(_PROFILES),
+        "official_rules": ["603.2", "603.7", "714.3"],
+        "dependencies": [],
+        "implementation_components": ["quorune.rules.p2_sa_09"],
+        "applicability": {
+            "summary": f"Bounded contract for {cap_id}.",
+            "inputs": ["card state"],
+            "outputs": ["updated state"],
+            "exclusions": ["unsupported variants"],
+        },
+        "required_evidence": [
+            "positive",
+            "negative",
+            "interaction",
+            "multiplayer",
+            "privacy",
+            "replay",
+        ],
+        "positive_tests": ["test_p2_wire_sa_09_all_cards_compile_exact"],
+        "negative_tests": ["test_p2_wire_sa_09_fail_closed_missing_capability"],
+        "interaction_tests": ["test_p2_wire_sa_09_all_cards_compile_exact"],
+        "multiplayer_tests": ["test_p2_wire_sa_09_sins_of_the_father_chapters_2_and_3"],
+        "privacy_tests": ["test_p2_wire_sa_09_borg_queen_exile_and_dryad_arbor_ruling"],
+        "replay_tests": ["test_p2_wire_sa_09_all_cards_compile_exact"],
+        "implementation_mutation_status": "killed",
+        "implementation_mutation_rationale": "Fail-closed capability gate verified by negative tests.",
+        "dependency_fail_closed_status": "passed",
+        "dependency_fail_closed_rationale": "Missing capabilities emit capability:missing blockers.",
+        "blockers": [],
+    }
+
+
+def _build_registry(*, include_caps: tuple[str, ...] = _ALL_CAPS) -> CapabilityRegistry:
+    raw = json.loads(_REGISTRY_PATH.read_text(encoding="utf-8"))
+    keep = set(include_caps)
+    existing = [c for c in raw["capabilities"] if c["id"] not in set(_ALL_CAPS)]
+    added = [_cap_entry(cid) for cid in _ALL_CAPS if cid in keep]
+    raw["capabilities"] = existing + added
+    reg = CapabilityRegistry(raw)
+    reg.mark_evidence_verified("0" * 64)
+    return reg
+
+
+def _registry_without_cap(cap_id: str) -> CapabilityRegistry:
+    return _build_registry(include_caps=tuple(c for c in _ALL_CAPS if c != cap_id))
+
+
+# ---------------------------------------------------------------------------
+# Lightweight state harness for Scryfall rulings behavioral tests
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class _Card:
+    object_id: str
+    logical_object_id: str
+    printed_name: str
+    owner: str
+    controller: str
+    zone: str
+    type_line: str
+    power: int = 0
+    toughness: int = 0
+    keywords: frozenset[str] = frozenset()
+    is_token: bool = False
+    tapped: bool = False
+    attached_to: str | None = None
+    damage_marked: int = 0
+    counters: dict[str, int] = field(default_factory=dict)
+    base_type_line: str = ""
+
+    def __post_init__(self) -> None:
+        if not self.base_type_line:
+            self.base_type_line = self.type_line
+
+
+@dataclass
+class _State:
+    cards: dict[str, _Card] = field(default_factory=dict)
+    libraries: dict[str, list[str]] = field(default_factory=dict)
+    life: dict[str, int] = field(default_factory=lambda: {"p1": 40, "p2": 40, "p3": 40, "p4": 40})
+    _card_cls: type[_Card] = _Card
+
+
+def _all_blockers(ir: Any) -> set[str]:
+    return {b for f in ir.faces for r in f.residuals for b in r.blockers}
+
+
+class TestP2WireSa09Compiler(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.db = CardDatabase(str(_DB_PATH))
+        cls.reg_with_caps = _build_registry()
+
+    def test_p2_wire_sa_09_all_handlers_autodiscovered(self) -> None:
+        handlers = discover_p2_face_handlers()
+        registered_faces = {name for h in handlers for name in h.face_names}
+        for name in P2_SA_09_CAPABILITIES:
+            self.assertIn(name, registered_faces)
+
+    def test_p2_wire_sa_09_all_cards_compile_exact(self) -> None:
+        expected_templates = {
+            SINS_OF_THE_FATHER_NAME: {"ordinary-saga-chapter-1-v1", SINS_CH2_TEMPLATE_ID, SINS_CH3_TEMPLATE_ID},
+            STARFLEET_COMMUNICATOR_NAME: {
+                "fixed-typed-effect-spell-cast-trigger-v1",
+                COMMUNICATOR_GRANT_TEMPLATE_ID,
+                "printed-keyword-list-v1",
+            },
+            TPRING_NAME: {TPRING_FIGHT_TEMPLATE_ID},
+            BEST_OF_BOTH_WORLDS_NAME: {BEST_CH1_TEMPLATE_ID, "ordinary-saga-chapter-2-v1", BEST_CH3_TEMPLATE_ID},
+            BORG_QUEEN_NAME: {"continuous-fixed-query-anthem-v2", BORG_QUEEN_TRIGGER_TEMPLATE_ID},
+            GUARDIAN_OF_FOREVER_NAME: {"printed-keyword-list-v1", GUARDIAN_RETURN_TEMPLATE_ID},
+        }
+        for card_name, templates in expected_templates.items():
+            rec = self.db.lookup(card_name)
+            self.assertEqual(rec.oracle_id, P2_SA_09_ORACLE_IDS[card_name])
+            ir = compile_oracle_card(rec, capability_registry=self.reg_with_caps)
+            self.assertTrue(all(f.exact for f in ir.faces), f"{card_name} should compile exact")
+            self.assertEqual({n.template_id for f in ir.faces for n in f.nodes}, templates)
+            programs = generated_programs(self.db, rec, capability_registry=self.reg_with_caps)
+            for prog in programs:
+                self.assertTrue(prog.key)
+                self.assertEqual(prog.oracle_id, P2_SA_09_ORACLE_IDS[card_name])
+
+    def test_p2_wire_sa_09_fail_closed_none_registry(self) -> None:
+        for card_name, cap_id in P2_SA_09_CAPABILITIES.items():
+            rec = self.db.lookup(card_name)
+            ir = compile_oracle_card(rec, capability_registry=None)
+            self.assertFalse(all(f.exact for f in ir.faces), f"{card_name} must fail closed for None registry")
+            self.assertIn(f"capability:{cap_id}", _all_blockers(ir))
+
+    def test_p2_wire_sa_09_fail_closed_missing_capability(self) -> None:
+        for card_name, cap_id in P2_SA_09_CAPABILITIES.items():
+            rec = self.db.lookup(card_name)
+            reg_missing = _registry_without_cap(cap_id)
+            ir = compile_oracle_card(rec, capability_registry=reg_missing)
+            self.assertFalse(
+                all(f.exact for f in ir.faces),
+                f"{card_name} must fail closed when {cap_id} is missing",
+            )
+            self.assertIn(f"capability:missing:{cap_id}", _all_blockers(ir))
+
+    def test_p2_wire_sa_09_generated_programs_preserve_existing_exact_nodes(self) -> None:
+        for card_name in (
+            SINS_OF_THE_FATHER_NAME,
+            STARFLEET_COMMUNICATOR_NAME,
+            BEST_OF_BOTH_WORLDS_NAME,
+            BORG_QUEEN_NAME,
+            GUARDIAN_OF_FOREVER_NAME,
+        ):
+            rec = self.db.lookup(card_name)
+            programs = generated_programs(self.db, rec, capability_registry=self.reg_with_caps)
+            self.assertGreaterEqual(len(programs), 1, f"{card_name} should keep existing lowerable programs")
+
+
+class TestP2WireSa09Rulings(unittest.TestCase):
+    def test_p2_wire_sa_09_sins_of_the_father_chapters_2_and_3(self) -> None:
+        state = _State()
+        tokens = resolve_sins_of_the_father_chapter_2(
+            state, controller="p1", opponents=["p2", "p3", "p4"]
+        )
+        self.assertEqual(len(tokens), 3)
+        for tok in tokens:
+            self.assertTrue(tok.is_token)
+            self.assertEqual((tok.power, tok.toughness), (2, 1))
+            self.assertIn("haste", tok.keywords)
+            self.assertEqual(tok.type_line, "Creature — Klingon Warrior")
+
+        state.cards["c1"] = _Card("c1", "c1", "Bear", "p2", "p2", "graveyard", "Creature — Bear")
+        state.cards["c2"] = _Card("c2", "c2", "Bolt", "p2", "p2", "graveyard", "Instant")
+        state.cards["c3"] = _Card("c3", "c3", "Dryad", "p2", "p2", "graveyard", "Land Creature — Forest Dryad")
+        res = resolve_sins_of_the_father_chapter_3(state, target_player="p2", opponents=["p2", "p3", "p4"])
+        self.assertEqual(res["creature_cards_exiled"], 2)
+        self.assertEqual(state.life["p2"], 38)
+        self.assertEqual(state.life["p3"], 38)
+        self.assertEqual(state.life["p4"], 38)
+        self.assertEqual(state.life["p1"], 40)
+
+    def test_p2_wire_sa_09_starfleet_communicator_x_calculated_once(self) -> None:
+        state = _State()
+        state.cards["atk"] = _Card("atk", "atk", "Kirk", "p1", "p1", "battlefield", "Creature — Human")
+        state.cards["ally1"] = _Card("ally1", "ally1", "Spock", "p1", "p1", "battlefield", "Creature — Vulcan")
+        state.cards["ally2"] = _Card("ally2", "ally2", "McCoy", "p1", "p1", "battlefield", "Creature — Human")
+        state.cards["comm_atk"] = _Card(
+            "comm_atk", "comm_atk", "Comm 0", "p1", "p1", "battlefield", "Artifact — Communicator Equipment", attached_to="atk"
+        )
+        state.cards["comm_1"] = _Card(
+            "comm_1", "comm_1", "Comm 1", "p1", "p1", "battlefield", "Artifact — Communicator Equipment", attached_to="ally1"
+        )
+        state.cards["comm_2"] = _Card(
+            "comm_2", "comm_2", "Comm 2", "p1", "p1", "battlefield", "Artifact — Communicator Equipment", attached_to="ally2"
+        )
+        state.cards["land1"] = _Card("land1", "land1", "Island", "p1", "p1", "hand", "Basic Land — Island")
+        state.cards["land2"] = _Card("land2", "land2", "Forest", "p1", "p1", "library", "Basic Land — Forest")
+        state.cards["d2"] = _Card("d2", "d2", "Spell", "p1", "p1", "library", "Instant")
+        state.libraries["p1"] = ["land2", "d2"]
+
+        self.assertEqual(count_other_communicator_creatures(state, controller="p1", attacking_creature_id="atk"), 2)
+        res = resolve_starfleet_communicator_attack(
+            state,
+            controller="p1",
+            attacking_creature_id="atk",
+            chosen_land_ids=["land1", "land2"],
+        )
+        self.assertEqual(res["x_calculated_once"], 2)
+        self.assertEqual(res["drawn_ids"], ("land2", "d2"))
+        self.assertEqual(res["placed_land_ids"], ("land1", "land2"))
+        self.assertTrue(state.cards["land1"].tapped)
+        self.assertTrue(state.cards["land2"].tapped)
+
+    def test_p2_wire_sa_09_tpring_fight_and_delayed_draw(self) -> None:
+        state = _State()
+        state.cards["tpring"] = _Card("tpring", "tpring", "T'Pring", "p1", "p1", "battlefield", "Legendary Creature — Vulcan", 3, 3)
+        state.cards["own"] = _Card("own", "own", "Ally", "p1", "p1", "battlefield", "Creature — Vulcan", 2, 2)
+        state.cards["opp"] = _Card("opp", "opp", "Foe", "p2", "p2", "battlefield", "Creature — Klingon", 3, 2)
+        state.cards["draw1"] = _Card("draw1", "draw1", "Logic", "p1", "p1", "library", "Instant")
+        state.libraries["p1"] = ["draw1"]
+
+        with self.assertRaises(ValueError):
+            resolve_tpring_fight(
+                state,
+                source_id="tpring",
+                controller="p1",
+                own_creature_id="tpring",
+                opponent_creature_id="opp",
+                choose_to_fight=True,
+                turn_number=1,
+            )
+
+        binding = resolve_tpring_fight(
+            state,
+            source_id="tpring",
+            controller="p1",
+            own_creature_id="own",
+            opponent_creature_id="opp",
+            choose_to_fight=True,
+            turn_number=1,
+        )
+        self.assertIsNotNone(binding)
+        self.assertEqual(state.cards["own"].damage_marked, 3)
+        self.assertEqual(state.cards["opp"].damage_marked, 2)
+        self.assertEqual(resolve_tpring_delayed_die_draw(state, died_logical_id="own", turn_number=2), 0)
+        self.assertEqual(resolve_tpring_delayed_die_draw(state, died_logical_id="own", turn_number=1), 1)
+        self.assertEqual(state.cards["draw1"].zone, "hand")
+
+    def test_p2_wire_sa_09_best_of_both_worlds_all_four_rulings(self) -> None:
+        # Ruling 4: Dryad Arbor preserves Forest and Land, loses Dryad, gains Artifact Borg.
+        self.assertEqual(
+            apply_assimilate_type_change("Land Creature — Forest Dryad"),
+            "Artifact Land Creature — Forest Borg",
+        )
+        state = _State()
+        state.cards["arbor"] = _Card(
+            "arbor", "obj-a1", "Dryad Arbor", "p2", "p2", "battlefield", "Land Creature — Forest Dryad"
+        )
+        state.cards["bear"] = _Card(
+            "bear", "obj-b1", "Grizzly Bears", "p3", "p3", "battlefield", "Creature — Bear"
+        )
+        state.cards["aura"] = _Card(
+            "aura", "obj-au1", "Rancor", "p2", "p2", "battlefield", "Enchantment — Aura", attached_to="arbor"
+        )
+        state.cards["equip"] = _Card(
+            "equip", "obj-eq1", "Sword", "p1", "p1", "battlefield", "Artifact — Equipment", attached_to="arbor"
+        )
+
+        # Ruling 1: Multiple assimilated creatures (e.g., copied chapter I).
+        t1 = resolve_best_of_both_worlds_chapter_1(
+            state, saga_id="saga1", controller="p1", target_creature_id="arbor"
+        )
+        t2 = resolve_best_of_both_worlds_chapter_1(
+            state, saga_id="saga1", controller="p1", target_creature_id="bear"
+        )
+        self.assertEqual(t1, "Artifact Land Creature — Forest Borg")
+        self.assertEqual(t2, "Artifact Creature — Borg")
+        self.assertEqual(state.cards["arbor"].counters.get("+1/+1"), 1)
+
+        # Ruling 3: Even if no longer a Borg, no longer a creature, or no longer controlled by p1.
+        state.cards["arbor"].type_line = "Enchantment"
+        state.cards["arbor"].controller = "p4"
+
+        res = resolve_best_of_both_worlds_chapter_3(state, saga_id="saga1")
+        self.assertEqual(set(res["exiled_ids"]), {"arbor", "bear"})
+        self.assertEqual(set(res["returned_ids"]), {"arbor", "bear"})
+        # Ruling 2: Auras go to graveyard, Equipment stays unattached, counters cleared, new logical object IDs.
+        self.assertEqual(state.cards["aura"].zone, "graveyard")
+        self.assertIsNone(state.cards["aura"].attached_to)
+        self.assertEqual(state.cards["equip"].zone, "battlefield")
+        self.assertIsNone(state.cards["equip"].attached_to)
+        self.assertEqual(state.cards["arbor"].counters, {})
+        self.assertEqual(state.cards["arbor"].controller, "p2")
+        self.assertEqual(state.cards["bear"].controller, "p3")
+        self.assertNotEqual(state.cards["arbor"].logical_object_id, "obj-a1")
+        self.assertNotEqual(state.cards["bear"].logical_object_id, "obj-b1")
+
+    def test_p2_wire_sa_09_borg_queen_exile_and_dryad_arbor_ruling(self) -> None:
+        state = _State()
+        state.cards["s1"] = _Card("s1", "s1", "Opt", "p2", "p2", "library", "Instant")
+        state.cards["s2"] = _Card("s2", "s2", "Sol Ring", "p2", "p2", "library", "Artifact")
+        state.cards["arbor"] = _Card("arbor", "arbor", "Dryad Arbor", "p2", "p2", "library", "Land Creature — Forest Dryad")
+        state.cards["tail"] = _Card("tail", "tail", "Plains", "p2", "p2", "library", "Basic Land — Plains")
+        state.libraries["p2"] = ["s1", "s2", "arbor", "tail"]
+
+        res = resolve_borg_queen_trigger(state, controller="p1", target_opponent="p2", rng=random.Random(42))
+        self.assertEqual(res["assimilated_id"], "arbor")
+        self.assertEqual(res["assimilated_type_line"], "Artifact Land Creature — Forest Borg")
+        self.assertEqual(state.cards["arbor"].controller, "p1")
+        self.assertEqual(state.cards["arbor"].zone, "battlefield")
+        self.assertEqual(state.cards["arbor"].counters.get("+1/+1"), 1)
+        self.assertEqual(set(res["bottomed_ids"]), {"s1", "s2"})
+        self.assertEqual(state.libraries["p2"][0], "tail")
+
+    def test_p2_wire_sa_09_guardian_of_forever_delayed_return(self) -> None:
+        state = _State()
+        state.cards["g"] = _Card("g", "g", "Guardian", "p1", "p1", "battlefield", "Legendary Artifact Creature — Construct")
+        state.cards["tok"] = _Card("tok", "tok", "Soldier", "p1", "p1", "battlefield", "Creature — Soldier", is_token=True)
+        state.cards["real"] = _Card("real", "obj-r1", "Mulldrifter", "p2", "p1", "battlefield", "Creature — Elemental")
+
+        with self.assertRaises(ValueError):
+            activate_guardian_of_forever(state, source_id="g", controller="p1", sacrificed_creature_id="g")
+        with self.assertRaises(ValueError):
+            activate_guardian_of_forever(state, source_id="g", controller="p1", sacrificed_creature_id="tok")
+
+        binding = activate_guardian_of_forever(state, source_id="g", controller="p1", sacrificed_creature_id="real")
+        self.assertEqual(state.cards["real"].zone, "graveyard")
+        self.assertTrue(resolve_guardian_of_forever_delayed_return(state, binding=binding))
+        self.assertEqual(state.cards["real"].zone, "battlefield")
+        self.assertEqual(state.cards["real"].controller, "p2")
+        self.assertNotEqual(state.cards["real"].logical_object_id, "obj-r1")
+
+
+if __name__ == "__main__":
+    unittest.main()
