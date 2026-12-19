@@ -169,7 +169,8 @@ class SecondCreatureEntryScryTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual([], self.observed(game))
 
         top = self.open_scry(game)
-        self.assertEqual(1, len(self.observed(game)))
+        # A suspended scry choice has not completed resolution yet.
+        self.assertEqual([], self.observed(game))
         game = self.replay(game, load=True)
         before = authoritative_state_hash(game.state)
         for seat, top_refs in (("B", [top.ref]), ("A", [top.ref, top.ref])):
@@ -177,6 +178,7 @@ class SecondCreatureEntryScryTests(InheritedNativeFixture, unittest.TestCase):
             self.assertFalse(rejected.ok, rejected.summary)
             self.assertEqual(before, authoritative_state_hash(game.state))
         self.choose_scry(game, top, bottom=True)
+        self.assertEqual(1, len(self.observed(game)))
         self.assertEqual(top.object_id, game.state.players["A"].zones["library"][0])
         drawn = self.top(game)
         self.assertIsNone(self.resolve(game))

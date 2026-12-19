@@ -63,7 +63,9 @@ class ZoneGeneralRuleTests(unittest.TestCase):
         for count in (2, 3):
             with self.subTest(count=count):
                 original = inventory(count, None)
-                self.assertEqual(original, inventory(count, "sideboard"))
+                with self.assertRaisesRegex(ValueError, "^Commander decks cannot use a sideboard$"):
+                    inventory(count, "sideboard")
+                self.assertEqual(original, inventory(count, "maybeboard"))
                 original["A", "Island"] += 1
                 self.assertEqual(original, inventory(count, "mainboard"))
 
@@ -195,11 +197,13 @@ class ZoneGeneralRuleTests(unittest.TestCase):
         )
 
         restored_card.known_to.append("A")
+        # CR 708.5: prior knowledge does not grant continuing authority to
+        # inspect a face-down permanent controlled by another player.
         known_owner_view = restored_projector._obj(
             restored_card, "pilot:A"
         )
-        self.assertEqual("Sol Ring", known_owner_view["n"])
-        self.assertEqual(restored_card.oracle_id[:8], known_owner_view["cid"])
+        self.assertEqual("?", known_owner_view["n"])
+        self.assertNotIn("cid", known_owner_view)
 
     def test_nonbattlefield_destination_uses_the_owners_zone(self):
         session = self.make_session(40003)
