@@ -478,22 +478,26 @@ def equipment_attachment_is_legal(host, equipment, creature, *, recipient_type="
     if recipient_type not in ("creature", "planeswalker"):
         return False
     return artifact_attachment_is_legal(host, equipment, creature, kind="equipment",
-                                        recipient_type=recipient_type)
+                                        recipient_type=recipient_type,
+                                        allow_graveyard_source=True)
 
 
 def artifact_attachment_is_legal(host, equipment, creature, *, kind: str, recipient_type: str,
-                                 retaining: bool = False) -> bool:
+                                 retaining: bool = False, allow_graveyard_source: bool = False) -> bool:
     """Validate the live relation independently of equip/fortify activation restrictions."""
     from ..attachments import artifact_recipient_types, attachment_source_allowed, current_protection_attachment
     from .reconfigure import source_has_reconfigure
     from ..protection import ProtectionVerdict
     from ..target_protection_engine_adapter import protection_verdict_for_ref
 
+    source_zones = ("battlefield", "graveyard") if allow_graveyard_source and not retaining else ("battlefield",)
     if ((kind, recipient_type) not in {("equipment", "creature"), ("equipment", "planeswalker"),
                                        ("fortification", "land")}
             or equipment.object_id == creature.object_id
-            or any(card.zone != "battlefield" or card.phased_out
-                   or host.state.cards.get(card.object_id) is not card for card in (equipment, creature))):
+            or creature.zone != "battlefield" or creature.phased_out
+            or host.state.cards.get(creature.object_id) is not creature
+            or equipment.zone not in source_zones or equipment.phased_out
+            or host.state.cards.get(equipment.object_id) is not equipment):
         return False
     types, subtypes, _ = host._type_parts(str(host._effective_card_data(equipment).get("type_line") or ""))
     recipient = host._effective_card_data(creature)

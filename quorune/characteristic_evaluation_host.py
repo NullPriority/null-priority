@@ -1349,7 +1349,12 @@ class CharacteristicEvaluationHostMixin:
             from .rules.cross_zone_characteristics import project_live_stats
 
             fields = base.fields if detached else base
-            project_live_stats(card.zone, fields)
+            has_cda_pt = (
+                (maximum_layer is None or maximum_layer >= Layer.POWER_TOUGHNESS)
+                and _carries_query_power_toughness_definition(card, fields)
+            )
+            if not has_cda_pt:
+                project_live_stats(card.zone, fields)
             if not detached:
                 LiveCharacteristics.project(card, fields)
         if detached:

@@ -1033,7 +1033,7 @@ def _ability_zones(
     # this inference. Paying life or sacrificing/exiling another object from
     # your graveyard is harmless.
     if not re.search(
-        r"\b(?:sacrifice(?! another\b)"
+        r"\b(?:sacrifice(?! another\b| (?:a|an|one|two|three|four|five|six|seven|eight|nine|ten|\d+) (?:other )?(?:basic )?lands?\b)"
         r"|exile(?! (?:another|(?:two|three|four|five|six|seven|eight|nine|ten|[2-9]|10) other) [a-z][a-z -]* cards? from your graveyard\b)"
         r"|put|return|discard|destroy)\b",
         lower_cost,
@@ -1042,7 +1042,7 @@ def _ability_zones(
             r"\s*(?:(?:you gain \d+ life|draw a card|scry \d+|you lose \d+ life|create a treasure token"
             r"|add (?:\{[wubrgc]\})+|untap target creature)(?:\. (?:then )?|, then ))*"
             r"(?:at the beginning of (?:your next upkeep|the next end step|your next end step|the next upkeep|the next combat phase), )?"
-            r"(?:you may )?(?:(?:return|put) this card from (?:your (graveyard)|(exile)) "
+            r"(?:you may )?(?:(?:return|put) this card from (?:your (graveyard|hand)|(exile)) "
             r"(?:onto the battlefield|to (?:the battlefield|your hand|its owner[\x27’]s hand)|into your hand)"
             r"|exile this card from your (graveyard)"
             r"|shuffle this card from your (graveyard) into your library"

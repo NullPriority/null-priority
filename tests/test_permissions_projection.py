@@ -98,7 +98,7 @@ class ProjectionCollectionTests(unittest.TestCase):
         from quorune.protocol import apply_json_patch
 
         card = SimpleNamespace(oracle_id="aaaaaaaa-private")
-        state = SimpleNamespace(revision=1, event_sequence=0, cards={"object": card}, players={}, stack=[], turn_history=None)
+        state = SimpleNamespace(revision=1, event_sequence=0, cards={"object": card}, players={}, stack=[], turn_history=None, pending_decision=None)
         projector = StateProjector(None, state)
         visible = {"cid": "aaaaaaaa", "labels": ["private"]}
         projector._snapshot = lambda principal: {
@@ -169,7 +169,7 @@ class ProjectionCollectionTests(unittest.TestCase):
         visible = SimpleNamespace(oracle_id="aaaaaaaa-public")
         other = SimpleNamespace(oracle_id="aaaaaaaa-other")
         state = SimpleNamespace(
-            revision=1, event_sequence=0, cards={"public": visible}, players={}, stack=[], turn_history=None,
+            revision=1, event_sequence=0, cards={"public": visible}, players={}, stack=[], turn_history=None, pending_decision=None,
         )
         projector = StateProjector(None, state)
         projector._snapshot = lambda _: {
@@ -830,7 +830,7 @@ class ProjectionCollectionTests(unittest.TestCase):
             card, item = pair
             state.stack.remove(item)
             card.zone, card.face_down = destination, False
-            card.zone_change_counter += (destination != "battlefield") if changes is None else changes
+            card.zone_change_counter += 1 if changes is None else changes
             players["A"].zones[destination].append(card.object_id)
             add_event(item, code, actor=actor, **details)
 
