@@ -363,16 +363,19 @@ def _recipient_counter_prevention_requests(host, events, effects):
 
 def commit_prevention_mill(host, events, effects):
     """CR 615.5, 615.12. Use the amount when prevention applied, even if it failed."""
-    from .milling import MillRequest, mill_cards
+    from .milling import MillRequest, mill_cards, mill_player_batch
+    from .turn_priority_model import apnap_participants
 
     players = {effect.effect_id: op.mill_player for effect in effects for op in effect.operations
                if isinstance(op, PreventAmount) and op.mill_player is not None}
-    if not players:
+    opponents_of = {effect.effect_id: op.mill_opponents_of for effect in effects for op in effect.operations
+                    if isinstance(op, PreventAmount) and op.mill_opponents_of is not None}
+    if not players and not opponents_of:
         return
     totals = {}
     for event in events:
         for effect_id in event.applied_effects:
-            if effect_id not in players:
+            if effect_id not in players and effect_id not in opponents_of:
                 continue
             prevented = event.payload.get("prevention_applied", {}).get(effect_id, 0)
             attempted = event.payload.get(UNPREVENTABLE_DAMAGE_ATTEMPTS, {}).get(effect_id, 0)
@@ -382,9 +385,24 @@ def commit_prevention_mill(host, events, effects):
             key = (effect_id, event.entry_scope)
             totals[key] = totals.get(key, 0) + prevented + attempted
     for (effect_id, scope), amount in totals.items():
-        player = players[effect_id]
-        if amount:
+        if not amount:
+            continue
+        if effect_id in players:
+            player = players[effect_id]
             mill_cards(host, MillRequest(player, player, 2 * amount, "Damage prevention", entry_scope=scope))
+            continue
+        controller = opponents_of[effect_id]
+        teams = getattr(host.state, "teams", None)
+        ordered = apnap_participants(host.state.turn_order, host.active_seats, host.state.active_player)
+        opponents = tuple(
+            seat for seat in ordered
+            if (teams.are_opponents(controller, seat) if teams is not None else seat != controller)
+        )
+        if opponents:
+            mill_player_batch(
+                host,
+                [MillRequest(controller, seat, amount, "Damage prevention", entry_scope=scope) for seat in opponents],
+            )
 
 
 def _static_source_counter_requests(host, events, effects):

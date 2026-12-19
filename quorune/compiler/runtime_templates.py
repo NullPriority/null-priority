@@ -975,6 +975,18 @@ def _static_damage_runtime_template(
     )
 
     if source_permanent and not source_is_class and " ".join(text.split()).casefold() == (
+        "if a source you control would deal damage to an opponent, prevent that damage and each opponent mills that many cards."
+    ):
+        from ..semantic_runtime.damage_replacements import MILL_PREVENTION_DEPENDENCIES, opponents_mill_prevention_descriptor
+
+        return StaticRuntimeTemplate(
+            compiled=("source-controller-opponents-prevention-mill-v1", opponents_mill_prevention_descriptor(),
+                      MILL_PREVENTION_DEPENDENCIES),
+            kind="prevention_effect", event="damage",
+            runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+            dependency_reason="Controlled-source opponent prevention mills each opponent by the incoming amount, even for unpreventable damage",
+        )
+    if source_permanent and not source_is_class and " ".join(text.split()).casefold() == (
         "if damage would be dealt to you, prevent that damage and mill twice that many cards."
     ):
         from ..semantic_runtime.damage_replacements import MILL_PREVENTION_DEPENDENCIES, mill_prevention_descriptor
