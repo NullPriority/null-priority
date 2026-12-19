@@ -545,7 +545,9 @@ def declared_spell_effect_compiler(record: Any, *, is_spell: bool, oracle_text: 
 
         selected = _announced_x_spell_compiler(selected)
         from .bounded_hand_cast_templates import announced_x_damage_hand_cast_spell_compiler
+        from .hand_entry_templates import cast_x_draw_then_hand_entry_spell_compiler
         selected = announced_x_damage_hand_cast_spell_compiler(selected)
+        selected = cast_x_draw_then_hand_entry_spell_compiler(selected)
         selected = paired_token_spell_compiler(selected)
         from .created_token_counters import announced_x_token_wipe_spell_compiler
         selected = announced_x_token_wipe_spell_compiler(selected)

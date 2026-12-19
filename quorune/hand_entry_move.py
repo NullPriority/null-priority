@@ -6,7 +6,12 @@ from dataclasses import replace
 
 from .characteristic_query_boundary_model import private_hand_entry_front_faces_enabled
 from .errors import GameRuleError
-from .hand_entry_queries import LAND_COUNT_PERMANENT_HAND_KIND, decode_hand_entry_queries, hand_entry_matches
+from .hand_entry_queries import (
+    CAST_X_PERMANENT_HAND_KIND,
+    LAND_COUNT_PERMANENT_HAND_KIND,
+    decode_hand_entry_queries,
+    hand_entry_matches,
+)
 from .object_query import object_query_result
 from .rules.hand_entry_followup import HAND_ENTRY_FOLLOWUP_FIELDS, decode_hand_entry_followup
 from typing import Any, Mapping
@@ -40,7 +45,10 @@ def resolve_selected_hand_entry_card(host, effect: Mapping[str, Any], *, actor: 
     try:
         decode_hand_entry_followup(effect)
         descriptor = effect['hand_entry_query']
-        bounded = isinstance(descriptor, Mapping) and descriptor.get("kind") == LAND_COUNT_PERMANENT_HAND_KIND
+        bounded = isinstance(descriptor, Mapping) and descriptor.get("kind") in {
+            LAND_COUNT_PERMANENT_HAND_KIND,
+            CAST_X_PERMANENT_HAND_KIND,
+        }
         queries = decode_hand_entry_queries(descriptor, resolved=bounded)
     except (TypeError, ValueError) as exc:
         raise GameRuleError(str(exc)) from exc

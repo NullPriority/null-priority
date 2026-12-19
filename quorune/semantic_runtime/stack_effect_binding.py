@@ -475,6 +475,9 @@ def _bind_referenced_resolution_results(host, bind_combat_damaged_player_metric,
         raw_effect = bind_paid_exile_power_damage(host.state, scoped_item, raw_effect)
         if raw_effect is None:
             return scoped_item, None
+        from ..hand_entry_queries import bind_cast_x_permanent_hand_query
+
+        raw_effect = bind_cast_x_permanent_hand_query(scoped_item, raw_effect)
         raw_effect = bind_event_player_count_effect(host.state, scoped_item, raw_effect)
         raw_effect = bind_damaged_player_artifact_treasures(host, scoped_item, raw_effect)
         raw_effect = bind_upkeep_source_counter_draw(host, scoped_item, raw_effect)
