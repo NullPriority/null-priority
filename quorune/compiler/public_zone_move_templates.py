@@ -441,6 +441,26 @@ def _battlefield_return_template(text: str) -> PublicZoneMoveSetTemplate | Islan
             origin=PublicZoneOrigin.BATTLEFIELD,
             destination=PublicZoneDestination.OWNER_HAND,
         ))
+    non_subtype = re.fullmatch(
+        r"return all non-(?P<subtype>[a-z][a-z' -]*) creatures to their owners['’] hands\.?",
+        " ".join(text.strip().split()),
+        re.IGNORECASE,
+    )
+    if non_subtype is not None:
+        canonical = canonical_creature_subtype(non_subtype.group("subtype"))
+        if canonical is None:
+            return None
+        return PublicZoneMoveSetTemplate(
+            spec=PublicZoneMoveSetSpec(
+                query=ObjectQuerySpec(
+                    zones=("battlefield",),
+                    types_all=("creature",),
+                    excluded_subtypes=(canonical,),
+                ),
+                origin=PublicZoneOrigin.BATTLEFIELD,
+                destination=PublicZoneDestination.OWNER_HAND,
+            )
+        )
     exception = re.fullmatch(
         r"return all creatures to their owners['’] hands except for "
         r"(?P<subtypes>.+)",

@@ -78,6 +78,23 @@ def public_characteristic_aggregate(value:str):
         aggregate = PublicCharacteristicAggregateSpec(field.replace(' ', '_'), 'distinct_count',
                                                      'source_controller', query, schema_version=2)
         return ScalarEffectAmountSpec(ScalarAmountOrigin.PUBLIC_AGGREGATE, schema_version=3, aggregate=aggregate)
+    subtype_mv = re.fullmatch(
+        r"(?:the )?(?:greatest|highest) mana value among (?P<objects>.+)",
+        normalized, re.I,
+    )
+    if subtype_mv is not None:
+        from .public_state_queries import fixed_characteristic_battlefield_query_subject
+
+        parsed = fixed_characteristic_battlefield_query_subject(subtype_mv["objects"])
+        if parsed is None or parsed[0] != "source_controller" or parsed[2]:
+            return None
+        try:
+            aggregate = PublicCharacteristicAggregateSpec(
+                "mana_value", "maximum", parsed[0], parsed[1], schema_version=6,
+            )
+            return ScalarEffectAmountSpec(ScalarAmountOrigin.PUBLIC_AGGREGATE, schema_version=3, aggregate=aggregate)
+        except (ValueError, TypeError):
+            return None
     match=re.fullmatch(r'(?:the )?(?P<reduction>total|greatest|highest) (?P<field>power|toughness) (?:among|of) (?P<objects>.+)',value.strip().rstrip('.'),re.I)
     if match is None:return None
     from .public_state_queries import fixed_characteristic_battlefield_query_subject
