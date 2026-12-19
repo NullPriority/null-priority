@@ -29,8 +29,8 @@ def activation_mana_option_runtime_dependencies(program: Any) -> tuple[str, ...]
             if not isinstance(ability, Mapping):
                 raise ValueError("Cycling requires a typed activation descriptor")
             spec = OrdinaryCyclingAbilitySpec.from_dict(ability)
-            if ("/" in spec.cost_text or spec.cost_text == "Pay 2 life"
-                    or (isinstance(schema, Mapping) and ("mana_cost_options" in schema or schema.get("life_payment")))):
+            if ("/" in spec.cost_text or spec.cost_text in {"Pay 2 life", "Sacrifice a land"}
+                    or (isinstance(schema, Mapping) and ("mana_cost_options" in schema or schema.get("life_payment") or schema.get("choices")))):
                 from .compiler.activated_costs import activated_ability_cost
 
                 expected = activated_ability_cost(spec.to_activated_ability())
