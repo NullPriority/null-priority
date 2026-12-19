@@ -1293,6 +1293,17 @@ def direct_permanent_target_spec(
     else:
         return None
 
+    relation = "any"
+    for suffix, candidate in (
+        (" an opponent controls", "opponent"),
+        (" you don't control", "opponent"),
+        (" you control", "you"),
+    ):
+        if phrase.endswith(suffix):
+            phrase = phrase[: -len(suffix)]
+            relation = candidate
+            break
+
     phrase, numeric_characteristic = _strip_numeric_characteristic_predicate(
         phrase
     )
@@ -1316,16 +1327,16 @@ def direct_permanent_target_spec(
     phrase, state_predicate = public_state
 
     phrase=_normalize_controlled_keyword_subject(phrase)
-    relation = "any"
-    for suffix, candidate in (
-        (" an opponent controls", "opponent"),
-        (" you don't control", "opponent"),
-        (" you control", "you"),
-    ):
-        if phrase.endswith(suffix):
-            phrase = phrase[: -len(suffix)]
-            relation = candidate
-            break
+    if relation == "any":
+        for suffix, candidate in (
+            (" an opponent controls", "opponent"),
+            (" you don't control", "opponent"),
+            (" you control", "you"),
+        ):
+            if phrase.endswith(suffix):
+                phrase = phrase[: -len(suffix)]
+                relation = candidate
+                break
 
     kwargs: dict[str, Any] = {
         "controller_relation": relation,
