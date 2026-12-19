@@ -281,6 +281,66 @@ def collect_memory_vampire_combat_triggers(
     ]
 
 
+def memory_vampire_combat_trigger_items(
+    host: Any,
+    events: Iterable[Any],
+) -> list[Any]:
+    """Emit triggered-ability StackItems for committed combat damage to players."""
+    from types import SimpleNamespace
+
+    from ..model import StackItem
+
+    seats = list(getattr(host, "seats", ()))
+    items: list[StackItem] = []
+    for ev in events:
+        if (
+            getattr(ev, "combat", False) is not True
+            or type(getattr(ev, "dealt_amount", None)) is not int
+            or ev.dealt_amount <= 0
+            or getattr(ev, "target_kind", None) != "player"
+        ):
+            continue
+        source_id = getattr(ev, "source_object_id", None)
+        ev_logical = getattr(ev, "source_logical_object_id", None)
+        if ev_logical and source_id:
+            source_card = host.state.cards.get(source_id)
+            if source_card is None or source_card.logical_object_id != ev_logical:
+                continue
+        adapted = SimpleNamespace(
+            is_combat_damage=True,
+            amount=ev.dealt_amount,
+            target_player=getattr(ev, "target", None),
+            source_object_id=source_id,
+        )
+        for desc in collect_memory_vampire_combat_triggers(host, adapted):
+            binding = desc["binding"]
+            ref = host._next_ref("S")
+            items.append(
+                StackItem(
+                    stack_id=host._stable_runtime_id("stack", ref),
+                    ref=ref,
+                    kind="triggered_ability",
+                    controller=desc["controller"],
+                    label=(
+                        f"{MEMORY_VAMPIRE_NAME} — mill {binding['damage_amount']} "
+                        f"and collect evidence {MEMORY_VAMPIRE_EVIDENCE_AMOUNT}"
+                    ),
+                    source_object_id=binding["source_object_id"],
+                    semantic_key=f"{MEMORY_VAMPIRE_OPERATION}:combat_damage",
+                    visibility=list(seats),
+                    context={
+                        "op": MEMORY_VAMPIRE_OPERATION,
+                        "source_ref": binding["source_ref"],
+                        "source_logical_object_id": binding["source_logical_object_id"],
+                        "defending_player": binding["defending_player"],
+                        "damage_amount": binding["damage_amount"],
+                        "memory_vampire_binding": dict(binding),
+                    },
+                )
+            )
+    return items
+
+
 def resolve_memory_vampire_mill(
     host: Any,
     binding: MemoryVampireTriggerBinding,

@@ -38,6 +38,7 @@ END_STEP_PAYMENT_COST_TEXT = "{W}{U}{B}{R}{G}"
 END_STEP_PAYMENT_REQUIREMENTS: dict[str, int] = {"W": 1, "U": 1, "B": 1, "R": 1, "G": 1}
 END_STEP_PAYMENT_OPERATION = "ashling_end_step_sacrifice_or_pay"
 END_STEP_PAYMENT_HANDLER_ID = "semantic_choice.ashling_end_step_sacrifice_or_pay"
+TOKEN_COPY_OPERATION = "create_token_copy_with_haste_and_delayed_sac_unless_pay"
 COPY_TRIGGER_MARKER_FIELD = "ashling_the_limitless_copy_version"
 
 PERMANENT_TYPES = frozenset({"artifact", "battle", "creature", "enchantment", "land", "planeswalker"})
@@ -305,3 +306,109 @@ def apply_ashling_end_step_sacrifice_or_pay(
     if callable(sacrifice_fn) and token_card is not None:
         sacrifice_fn(token_card)
     return "sacrificed"
+
+
+def apply_ashling_token_copy_effect(
+    host: Any,
+    effect: Mapping[str, Any],
+    *,
+    actor: str,
+    operation: str = TOKEN_COPY_OPERATION,
+    reason: str = "Ashling, the Limitless token copy",
+) -> dict[str, Any]:
+    """Execute ``create_token_copy_with_haste_and_delayed_sac_unless_pay``.
+
+    Intended 3-line hook in ``quorune/effect_runtime/objects_stack_and_tokens.py``
+    inside ``HANDLERS`` (which ``execute_intent_plan`` routes ``objects-stack-and-tokens.v1``
+    ``DomainEffectIntent``s to without touching ``quorune/engine.py``):
+        from ..rules.ashling_the_limitless import ASHLING_EFFECT_HANDLERS
+        HANDLERS.update(ASHLING_EFFECT_HANDLERS)
+    """
+    from ..token_creation import create_tokens
+    from ..token_creation_identity import token_copy_snapshot
+
+    if operation != TOKEN_COPY_OPERATION:
+        raise GameRuleError(f"Unsupported Ashling operation {operation!r}")
+    declared_controller = effect.get("controller")
+    if declared_controller is not None and declared_controller != actor:
+        raise GameRuleError("Ashling token copy controller does not match actor")
+
+    copied_object_id = effect.get("copied_object_id")
+    copied_ref = effect.get("copied_ref")
+    sacrificed_card = None
+    if isinstance(copied_object_id, str) and copied_object_id:
+        sacrificed_card = host.state.cards.get(copied_object_id)
+    elif isinstance(copied_ref, str) and copied_ref:
+        sacrificed_card = next(
+            (card for card in host.state.cards.values() if card.ref == copied_ref),
+            None,
+        )
+    if sacrificed_card is None:
+        raise GameRuleError("Ashling token copy requires a valid sacrificed Elemental object")
+    if getattr(sacrificed_card, "is_token", False):
+        raise GameRuleError("Ashling, the Limitless only copies nontoken Elementals")
+
+    copy_source_zone = (
+        sacrificed_card.zone
+        if sacrificed_card.zone in {"battlefield", "exile", "graveyard", "stack"}
+        else "graveyard"
+    )
+    snapshot = token_copy_snapshot(host, sacrificed_card)
+    snapshot.setdefault("annotations", {})[COPY_TRIGGER_MARKER_FIELD] = 1
+    created_refs = create_tokens(
+        host,
+        actor,
+        name="",
+        quantity=1,
+        copy_of=sacrificed_card.ref,
+        copy_source_zone=copy_source_zone,
+        copy_snapshot=snapshot,
+        temporary_keywords=("Haste",),
+        reason=reason,
+    )
+    delayed_trigger_ids: list[str] = []
+    if created_refs:
+        from ..trigger_processing import schedule_delayed_trigger
+
+        for token_ref in created_refs:
+            token_card = next(
+                (card for card in host.state.cards.values() if card.ref == token_ref),
+                None,
+            )
+            token_oid = getattr(token_card, "object_id", None)
+            token_name = str(
+                (getattr(token_card, "printed_name", None) if token_card is not None else "")
+                or snapshot.get("printed_name")
+                or ""
+            )
+            delayed = schedule_delayed_trigger(
+                host,
+                controller=actor,
+                label=f"{ASHLING_NAME} — sacrifice {token_name or 'token'} unless you pay {END_STEP_PAYMENT_COST_TEXT}",
+                event_kind="step.begin",
+                condition={"step": "end", "active_player": actor},
+                stack_template={
+                    "op": END_STEP_PAYMENT_OPERATION,
+                    "controller": actor,
+                    "token_ref": token_ref,
+                    "token_name": token_name,
+                    "pay_cost": END_STEP_PAYMENT_COST_TEXT,
+                    COPY_TRIGGER_MARKER_FIELD: 1,
+                },
+                source_object_id=token_oid,
+                source_logical_object_id=getattr(token_card, "logical_object_id", None),
+                once=True,
+                referred_object_ids=[token_oid] if token_oid else [],
+            )
+            delayed_trigger_ids.append(delayed.trigger_id)
+    return {
+        "created_refs": list(created_refs),
+        "delayed_trigger_ids": delayed_trigger_ids,
+        "haste_until_end_of_turn": True,
+        "pay_cost": END_STEP_PAYMENT_COST_TEXT,
+    }
+
+
+ASHLING_EFFECT_HANDLERS: dict[str, Any] = {
+    TOKEN_COPY_OPERATION: apply_ashling_token_copy_effect,
+}
