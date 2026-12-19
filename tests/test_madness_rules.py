@@ -519,9 +519,18 @@ class MadnessRuntimeTests(unittest.TestCase):
         cleanup.state.players["A"].max_hand_size = (
             len(cleanup.state.players["A"].zones["hand"]) - 1
         )
+        cleanup.state.active_player = "A"
+        cleanup.state.phase = "ending"
+        cleanup.state.step = "cleanup"
+        cleanup.state.priority_player = None
+        offered_hand = [
+            {"id": cleanup.state.cards[oid].ref}
+            for oid in cleanup.state.players["A"].zones["hand"]
+        ]
         cleanup.engine._complete_cleanup_discard(
             SimpleNamespace(
                 actors=("A",),
+                payload_by_actor={"A": {"count": 1, "hand": offered_hand}},
                 responses={"A": {"cards": [cleanup_card.ref]}},
             )
         )

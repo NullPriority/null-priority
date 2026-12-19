@@ -852,10 +852,13 @@ class SharedOwnerParityTests(unittest.TestCase):
         ):
             with self.subTest(cards=cards, candidate=candidate), self.assertRaises(GameRuleError):
                 CascadeWindow("A", "trigger", cards, candidate)
-        # A second physical visit with a new incarnation remains distinct.
+        # Physical object/ref aliasing is rejected even with a new logical incarnation
+        # (matching test_repair274_resolution.ResolutionTests.test_exile_alias).
         fresh = replace(first, logical_object_id="first@3")
-        window = CascadeWindow("A", "trigger", (first, fresh), fresh)
-        self.assertEqual(fresh, window.candidate)
+        with self.assertRaises(GameRuleError):
+            CascadeWindow("A", "trigger", (first, fresh), fresh)
+        window = CascadeWindow("A", "trigger", (first, last), last)
+        self.assertEqual(last, window.candidate)
 
     def test_conspire_trigger_creation_and_resolution_require_identical_payment(self):
         import quorune.conspire as copy
