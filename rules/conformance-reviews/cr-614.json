@@ -527,14 +527,18 @@
       "rule_id": "614.10b",
       "rule_text_sha256": "c40c227c0b8944162aa7758527b181d3b052ce9febbe08485055bcded3be2906",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "replacement_effects.apply_replacement"
+        "quorune.turn_skip_model.SkipThenLoseLifeSpec",
+        "quorune.turn_skip_replacements.schedule_skip_then_lose_life",
+        "quorune.turn_skip_replacements.drain_skip_followups"
       ],
       "executable_test_ids": [
-        "tests.test_rules_primitives.ReplacementOrderingTests.test_uncompiled_replacement_families_fail_closed"
+        "tests.test_rules_b1_cr614.B1Cr614Tests.test_b1_skip_followup_executes_only_at_due_turn_and_rejects_wrong_turn",
+        "tests.test_repair287_draw.SkipTests.test_spell_mixed_skip_orders_replay",
+        "tests.test_repair283_turn.Turn.test_rider"
       ],
       "required_scenarios": [
         "positive",
@@ -542,28 +546,33 @@
         "interaction"
       ],
       "covered_scenarios": [
-        "negative"
+        "positive",
+        "negative",
+        "interaction"
       ],
-      "blockers": [
-        "post-skip actions cannot be scheduled as the first event of the next actual occurrence"
-      ],
+      "blockers": [],
       "notes": [
-        "Compound skip-then-act grammar is unsupported."
+        "Verified live in B1 Wave 1: scheduled skip-then-action follow-ups execute before turn-based actions/triggers of the next actual step/turn, support CR 616 ordering when mixed with plain skips, replay exactly, and reject wrong-turn or tampered annotations fail-closed."
       ]
     },
     {
       "rule_id": "614.11",
       "rule_text_sha256": "1dde906cb33a41a94c6726ee0dea21c7b96b7c1cf62b07f3c6e03e7783e139c3",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "CommanderEngine._begin_draw_sequence",
-        "CommanderEngine._complete_draw_replacement"
+        "quorune.drawing.prepare_draw_event",
+        "quorune.replacement.operations.PreventDraw",
+        "quorune.replacement.operations.WinInsteadOfEmptyDraw",
+        "quorune.semantic_runtime.scheduled_next_draw.ScheduledNextDrawResultHandler"
       ],
       "executable_test_ids": [
-        "tests.test_exact_zimone_closure.ExactZimoneClosureTests.test_life_from_the_loam_returns_lands_and_dredge_replaces_draw"
+        "tests.test_cr614_draw_boundaries.DrawBoundaryTests.test_empty_draw_still_replaces_but_prohibition_stops_ordering_and_payment",
+        "tests.test_rules_b1_cr614.B1Cr614Tests.test_b1_win_instead_of_empty_draw_positive_and_nonempty_negative",
+        "tests.test_scheduled_draw_outcome_native.ScheduledDrawOutcomeNativeTests.test_private_apnap_and_nested_zone_choices_resume_before_remaining_draw",
+        "tests.test_redirected_draws.RedirectedDrawsTests.test_actual_redirect_applies_the_receiving_players_draw_restriction"
       ],
       "required_scenarios": [
         "positive",
@@ -573,29 +582,33 @@
       ],
       "covered_scenarios": [
         "positive",
+        "negative",
+        "interaction",
         "hidden_information"
       ],
-      "blockers": [
-        "empty-library replacement applicability is not covered by the dedicated Dredge path",
-        "arbitrary draw replacements are not compiled into the generic registry"
-      ],
+      "blockers": [],
       "notes": [
-        "Dredge produces a private replacement choice, but this does not establish the full draw-replacement family."
+        "Verified live in B1 Wave 1: draw replacements (PreventDraw, WinInsteadOfEmptyDraw) apply on empty-library draws while non-empty draws reject empty-only replacements, draw prohibitions prevent replacement entry, and private APNAP/seat-scoped draw replacement choices preserve hidden information."
       ]
     },
     {
       "rule_id": "614.11a",
       "rule_text_sha256": "dcbcaf9d7a4b5be4f9c1930d037b7cf2866b977da18ceb34d81fc7803aa9add6",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "CommanderEngine._begin_draw_sequence",
-        "CommanderEngine._complete_draw_replacement"
+        "quorune.engine.CommanderEngine._begin_draw_sequence",
+        "quorune.engine.CommanderEngine._complete_draw_replacement",
+        "quorune.drawing.scheduled_draw_results"
       ],
       "executable_test_ids": [
-        "tests.test_exact_zimone_closure.ExactZimoneClosureTests.test_life_from_the_loam_returns_lands_and_dredge_replaces_draw"
+        "tests.test_cr614_draw_boundaries.DrawBoundaryTests.test_doubler_applies_only_while_present_and_finishes_each_draw_first",
+        "tests.test_scheduled_draw_outcome_native.ScheduledDrawOutcomeNativeTests.test_two_distinct_fixed_results_finish_before_original_draw_tail",
+        "tests.test_scheduled_draw_outcome_native.ScheduledDrawOutcomeNativeTests.test_private_apnap_and_nested_zone_choices_resume_before_remaining_draw",
+        "tests.test_scheduled_draw_outcome_native.ScheduledDrawOutcomeNativeTests.test_scheduled_draw_replaces_the_turn_based_draw_without_an_enclosing_spell",
+        "tests.test_scheduled_draw_outcome_native.ScheduledDrawOutcomeNativeTests.test_scheduled_draw_catches_a_retained_selected_grant_mutant"
       ],
       "required_scenarios": [
         "positive",
@@ -603,39 +616,42 @@
         "replay"
       ],
       "covered_scenarios": [
-        "positive"
+        "positive",
+        "interaction",
+        "replay"
       ],
-      "blockers": [
-        "a multi-draw sequence resuming after every possible replacement action is not semantically covered"
-      ],
+      "blockers": [],
       "notes": [
-        "The exact Dredge action completes before its one-draw sequence ends."
+        "Verified live in B1 Wave 1: when a draw inside a multi-draw sequence is replaced, all actions and private APNAP/nested zone choices required by the replacement complete before the remaining draws resume."
       ]
     },
     {
       "rule_id": "614.11b",
       "rule_text_sha256": "5f4ab8c599b1881f6015921d5b7a0d15ed78f1916e638e16b4e180d2641ae158",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "CommanderEngine._begin_draw_sequence"
+        "quorune.engine.CommanderEngine._begin_draw_sequence",
+        "quorune.drawing.model.DrawEventRequest"
       ],
       "executable_test_ids": [
-        "tests.test_rules_primitives.ReplacementOrderingTests.test_contract_traces_every_cr_614_rule"
+        "tests.test_cr614_draw_boundaries.DrawBoundaryTests.test_only_the_original_nonland_draw_inherits_reveal_and_discard"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "draw-plus-additional-action grammar does not bind the additional action to the original draw result"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "No generic test can yet prove suppression of the additional action after a replaced draw."
+        "Verified live in B1 Wave 1: unreplaced draws execute attached post-draw reveal/discard actions (positive control), while replacing the draw suppresses those additional actions on cards drawn as a result of the replacement (negative/interaction) without leaking hidden hand contents."
       ]
     },
     {
@@ -746,14 +762,24 @@
       "rule_id": "614.12c",
       "rule_text_sha256": "594780c5594d07e7b58bec45d876657daa2fb00259e243cb16695ea7bc7fa649",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "CommanderEngine.move_card"
+        "quorune.entry_designations.EntryDesignationKind",
+        "quorune.compiler.entry_designation_templates.entry_designation_handler",
+        "quorune.compiler.faction_trigger_templates.faction_face_ability_compiler",
+        "quorune.rules.khans_dragons_faction"
       ],
       "executable_test_ids": [
-        "tests.test_rules_primitives.ReplacementOrderingTests.test_contract_traces_every_cr_614_rule"
+        "tests.test_faction_entry_trigger.FactionEntryTriggerTests.test_outpost_siege_entry_choice_gates_upkeep_play_or_own_departure_damage",
+        "tests.test_faction_entry_trigger.FactionEntryTriggerTests.test_brotherhood_counts_actual_draws_across_replacement_and_resume",
+        "tests.test_faction_entry_trigger.FactionEntryTriggerTests.test_enclave_uses_sealed_direct_attack_and_survives_source_departure",
+        "tests.test_faction_entry_trigger.FactionEntryTriggerTests.test_jeskai_coalesces_by_damaged_player_and_keeps_separate_private_draws",
+        "tests.test_faction_entry_trigger.FactionEntryTriggerTests.test_temur_grants_live_characteristics_and_reentry_requires_a_fresh_choice",
+        "tests.test_believe_doubt_choice.PairedChoiceTests.test_entry_is_pair_scoped",
+        "tests.test_believe_doubt_choice.PairedChoiceTests.test_exact_pair_only_and_no_premature_lowering",
+        "tests.test_repair276_entry.EntryTests.test_declined_donor"
       ],
       "required_scenarios": [
         "positive",
@@ -761,12 +787,15 @@
         "interaction",
         "replay"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "anchor-word entry choices and linked granted abilities are not compiled generically"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
       ],
+      "blockers": [],
       "notes": [
-        "Anchor-word choice identity is not represented."
+        "Verified live in B1 Wave 1: represented anchor-word entry choices (Khans/Dragons, Brotherhood/Enclave, Jeskai/Temur, Believe/Doubt) collect a seat-scoped choice before battlefield entry, link only the matching bullet ability, reject foreign/stale/wrong-pair values, require a fresh choice on reentry, and replay exactly."
       ]
     },
     {
@@ -808,15 +837,21 @@
       "rule_id": "614.13b",
       "rule_text_sha256": "c4f485c8bf412a0b6bebf2a235f41b68d570c6d9d841b4b7e661848d8791188a",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "replacement_effects.EntryReplacementScope.library_order_for_replacement"
+        "quorune.replacement.model.EntryReplacementScope.library_order_for_replacement",
+        "quorune.milling._mandatory_top",
+        "quorune.milling.prepare_mill",
+        "quorune.replacement.application._nested_event_from_mapping"
       ],
       "executable_test_ids": [
+        "tests.test_cr614_simultaneous_entry.EntryBoundaryTests.test_library_order_filters_only_entrants_before_counting_the_top",
+        "tests.test_repair276_entry.EntryTests.test_library_scope",
         "tests.test_replacement_event_tree.ReplacementEntryScopeTests.test_library_top_ignores_cards_entering_from_library",
-        "tests.test_replacement_event_tree.ReplacementBatchTests.test_choice_payload_does_not_expose_authoritative_event_payload"
+        "tests.test_replacement_event_tree.ReplacementBatchTests.test_choice_payload_does_not_expose_authoritative_event_payload",
+        "tests.test_rules_b1_cr614.B1Cr614Tests.test_b1_prepare_mill_excludes_entering_library_cards_only"
       ],
       "required_scenarios": [
         "positive",
@@ -827,13 +862,12 @@
       "covered_scenarios": [
         "positive",
         "negative",
-        "interaction"
+        "interaction",
+        "hidden_information"
       ],
-      "blockers": [
-        "private mill and top-library exile choices do not yet consume the filtered scope through a seat-projected transaction"
-      ],
+      "blockers": [],
       "notes": [
-        "The filtered library view omits every card simultaneously entering from that library without revealing the underlying order. Hidden-information integration remains blocked."
+        "Verified live in B1 Wave 1: EntryReplacementScope.library_order_for_replacement, quorune.milling.prepare_mill, and nested zone-change validation exclude cards simultaneously entering from that library before counting top cards, leave non-entrants eligible, and avoid exposing hidden library order in choice payloads."
       ]
     },
     {
