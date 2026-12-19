@@ -917,6 +917,20 @@ def typed_resolution_effect_template(
     if result is not None:
         return ("simultaneous-result-v1", ({"op": "simultaneous_result", "result": result},),
                 None, ("cr-104-ending-the-game",))
+    if source_is_permanent is False and text.casefold() in {
+        "draw a card for each spell you've cast this turn from anywhere other than your hand.",
+        "draw a card for each spell you’ve cast this turn from anywhere other than your hand.",
+    }:
+        from ..rules.nonhand_cast_draw import (
+            NONHAND_CAST_DRAW_MECHANIC, NONHAND_CAST_DRAW_TEMPLATE, nonhand_cast_draw_effect,
+        )
+
+        return (
+            NONHAND_CAST_DRAW_TEMPLATE,
+            (nonhand_cast_draw_effect(),),
+            None,
+            (NONHAND_CAST_DRAW_MECHANIC, "cr-121-drawing-a-card"),
+        )
     if source_is_permanent is False and text.casefold().endswith("untap them."):
         from .fixed_public_characteristic_sets import controller_subtype_stat_untap_template
 

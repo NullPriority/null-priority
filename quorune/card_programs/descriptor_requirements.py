@@ -491,8 +491,13 @@ def _affected_quantity_payload_dependencies(
         return fixed_hand_top_apnap_payload_dependencies(value)
     if value.get("op") == "draw" and isinstance(value.get("count"), Mapping):
         from ..rules.fractional_player_result_shapes import half_library_draw_payload_dependencies
+        from ..rules.nonhand_cast_draw import nonhand_cast_draw_payload_dependencies
 
-        return half_library_draw_payload_dependencies(value) or None
+        return (
+            half_library_draw_payload_dependencies(value)
+            or nonhand_cast_draw_payload_dependencies(value)
+            or None
+        )
     if value.get("op") == "mill" and isinstance(value.get("count"), Mapping):
         from ..rules.mill_capability_shapes import half_mill_payload_dependencies, opponent_hand_mill_payload_dependencies
         return opponent_hand_mill_payload_dependencies(value) or half_mill_payload_dependencies(value) or None

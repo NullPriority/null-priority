@@ -1005,8 +1005,12 @@ def _zone_and_keyword_shape_capabilities(*, effects, target_schema, mechanics, c
         from .resolution_condition_shapes import resolution_condition_node_capabilities
         return resolution_condition_node_capabilities(effects=effects,target_schema=target_schema,mechanic_ids=mechanics,cost_schema=cost_schema)
     from .fractional_player_result_shapes import standalone_fractional_result_capabilities
+    from .nonhand_cast_draw import nonhand_cast_draw_capabilities
 
-    return standalone_fractional_result_capabilities(effects=effects, target_schema=target_schema, mechanics=mechanics)
+    return (
+        nonhand_cast_draw_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics)
+        or standalone_fractional_result_capabilities(effects=effects, target_schema=target_schema, mechanics=mechanics)
+    )
 
 
 def _rolled_result_mechanics():
@@ -1188,6 +1192,10 @@ def _special_case_covered_mechanics(PAID_SACRIFICE_COPY_CAPABILITY, TEMPORARY_LA
 
     if {"quantity_expression.controller_experience", "counter.producer.fixed_event_trigger"} <= set(supplied):
         covered.add("controller-combat-experience-target-counters")
+    if {"zone.draw.library_to_hand", "condition.history.spell_origin"} <= set(supplied):
+        from .nonhand_cast_draw import NONHAND_CAST_DRAW_MECHANIC
+
+        covered.add(NONHAND_CAST_DRAW_MECHANIC)
     if set(ROLLED_COUNTER_DEPENDENCIES).issubset(supplied):
         covered.add(ROLLED_COUNTER_MECHANIC)
     if PAID_SACRIFICE_COPY_CAPABILITY in supplied:
