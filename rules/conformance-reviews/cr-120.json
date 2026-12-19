@@ -825,7 +825,7 @@
       "implementation_components": [
         "quorune.damage_prevention_creation.DamageSourceReferences",
         "quorune.damage_prevention_creation.pin_chosen_damage_source",
-        "quorune.semantic_choices.engine_coordination.EngineSemanticChoiceCoordination._semantic_choice_damage_source_candidates",
+        "quorune.semantic_choices.engine_coordination.SemanticChoiceCoordinationMixin._semantic_choice_damage_source_candidates",
         "quorune.semantic_choices.damage_prevention.ChooseDamageSourceHandler"
       ],
       "executable_test_ids": [

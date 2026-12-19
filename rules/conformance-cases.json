@@ -12531,7 +12531,7 @@
         "tests.test_fixed_damage_roles.FixedDamageRoleNativeTests.test_actual_partial_role_loss_keeps_the_surviving_share_and_paid_cast"
       ],
       "implementation_components": [
-        "quorune.targeting",
+        "quorune.selection.targeting",
         "quorune.damage"
       ],
       "notes": [
@@ -12579,7 +12579,7 @@
         "tests.test_fixed_damage_roles.FixedDamageRoleNativeTests.test_actual_partial_role_loss_keeps_the_surviving_share_and_paid_cast"
       ],
       "implementation_components": [
-        "quorune.targeting",
+        "quorune.selection.targeting",
         "quorune.damage"
       ],
       "notes": [
@@ -12661,7 +12661,7 @@
         "tests.test_fixed_damage_roles.FixedDamageRoleNativeTests.test_actual_optional_roles_allow_zero_and_combine_only_unqualified_reuse"
       ],
       "implementation_components": [
-        "quorune.targeting",
+        "quorune.selection.targeting",
         "quorune.damage"
       ],
       "notes": [
@@ -12703,7 +12703,7 @@
         "tests.test_rules_b9w2_113_115.B9w2RulesTests.test_b9w2_115_7_stack_target_change_specs_and_policy_markers_fail_closed"
       ],
       "implementation_components": [
-        "quorune.targeting",
+        "quorune.selection.targeting",
         "quorune.compiler.direct_target",
         "quorune.stack_target_change_model.SingleStackTargetChangeSpec",
         "quorune.stack_target_change_model.OptionalStackTargetChangeSpec",
@@ -12748,7 +12748,7 @@
         "tests.test_rules_b9w2_113_115.B9w2RulesTests.test_b9w2_115_7a_single_and_announced_stack_target_matchers"
       ],
       "implementation_components": [
-        "quorune.targeting",
+        "quorune.selection.targeting",
         "quorune.compiler.direct_target",
         "quorune.stack_target_change_model.matches_single_announced_stack_target",
         "quorune.stack_target_change_model.matches_announced_stack_target"
@@ -12999,7 +12999,7 @@
         "tests.test_rules_b9w2_113_115.B9w2RulesTests.test_b9w2_115_8_modal_stack_item_preserves_modes_on_target_reselection_model"
       ],
       "implementation_components": [
-        "quorune.targeting",
+        "quorune.selection.targeting",
         "quorune.compiler.direct_target",
         "quorune.model.StackItem",
         "quorune.stack_target_change_model.SingleStackTargetChangeSpec",
@@ -13211,7 +13211,7 @@
         "tests.test_bound_effect_programs.BoundTargetControllerRuntimeTests.test_destructive_revelry_distinguishes_indestructible_from_illegal_target"
       ],
       "implementation_components": [
-        "quorune.targeting",
+        "quorune.selection.targeting",
         "quorune.semantic_runtime"
       ],
       "notes": [
@@ -13293,7 +13293,7 @@
         "tests.test_bound_effect_programs.BoundEffectProgramRuntimeTests.test_trusted_player_subject_draw_loss_and_discard"
       ],
       "implementation_components": [
-        "quorune.targeting",
+        "quorune.selection.targeting",
         "quorune.semantic_runtime"
       ],
       "notes": [
@@ -18271,7 +18271,7 @@
       "implementation_components": [
         "quorune.damage_prevention_creation.DamageSourceReferences",
         "quorune.damage_prevention_creation.pin_chosen_damage_source",
-        "quorune.semantic_choices.engine_coordination.EngineSemanticChoiceCoordination._semantic_choice_damage_source_candidates",
+        "quorune.semantic_choices.engine_coordination.SemanticChoiceCoordinationMixin._semantic_choice_damage_source_candidates",
         "quorune.semantic_choices.damage_prevention.ChooseDamageSourceHandler"
       ],
       "notes": [
@@ -43551,7 +43551,7 @@
       "implementation_components": [
         "quorune.engine.CommanderEngine._apply_combat_assignments",
         "quorune.damage.resolve_damage_batch",
-        "quorune.combat_damage_engine_adapter.combat_damage_proposals"
+        "quorune.damage.combat_damage_proposals"
       ],
       "notes": [
         "Verified live in B3 Wave 3: CommanderEngine._apply_combat_assignments resolves the entire combat damage batch simultaneously through resolve_damage_batch (collecting replacement/prevention ordering via ReplacementChoiceRequired before dealing) with zero priority between assignment and dealing, and resulting death triggers share one order batch."
@@ -50785,7 +50785,7 @@
       "implementation_components": [
         "quorune.entry_designations.EntryDesignationKind",
         "quorune.chosen_color_mana_runtime.chosen_color_mana_modes",
-        "quorune.rules.chosen_color_mana_abilities",
+        "quorune.chosen_color_mana_abilities",
         "quorune.compiler.chosen_color_event_bindings.chosen_color_event_binding_spec",
         "quorune.rules.chosen_color_events"
       ],
@@ -54239,7 +54239,7 @@
         "tests.test_splice.SpliceRuntimeTests.test_actual_modal_cast_keeps_declared_modes_and_added_targets"
       ],
       "implementation_components": [
-        "quorune.splice"
+        "quorune.rules.splice"
       ],
       "notes": [
         "Splice appends spliced card rules text in declared order while keeping host identity/color/targets and preserving spliced text on copies (18/18 tests passing)."
@@ -56528,7 +56528,7 @@
         "replacement_effects.replacement_choice",
         "quorune.turn_skip_replacements.resume_turn_boundary_skip",
         "quorune.damage.prepare_damage_batch",
-        "quorune.regeneration.destroy_permanent_refs"
+        "quorune.destruction.destroy_permanent_refs"
       ],
       "notes": [
         "Verified live in B1-w2 (matching CR 615.4 passing bar): represented replacement/prevention/skip effects must exist before the event boundary; effects created after prepare or during an already-begun step cannot retroactively alter that event (skip waits for the next occurrence, stale plans fail before mutation), while responses resolving before the event apply normally."
@@ -73822,8 +73822,8 @@
         "tests.test_combat_keyword_rules.CombatKeywordRuleTests.test_double_strike_does_not_hit_player_after_its_blocker_dies"
       ],
       "implementation_components": [
-        "quorune.combat_damage_steps.ordinary_second_step_combatants",
-        "quorune.combat_damage_steps.assigns_in_damage_step"
+        "quorune.combat.ordinary_second_step_combatants",
+        "quorune.combat.assigns_in_damage_step"
       ],
       "notes": [
         "Directly verified: first-strike/double-strike snapshot at step 1 creates a second combat damage step and gates assignments accurately."
@@ -73863,7 +73863,7 @@
         "tests.test_combat_keyword_rules.CombatDamageStepUnitTests.test_second_step_uses_the_first_step_snapshot_and_current_double_strike"
       ],
       "implementation_components": [
-        "quorune.combat_damage_steps.assigns_in_damage_step"
+        "quorune.combat.assigns_in_damage_step"
       ],
       "notes": [
         "Directly verified: removing double strike before the second combat damage step prevents assigning damage in step 2."
@@ -73901,7 +73901,7 @@
         "tests.test_combat_keyword_rules.CombatDamageStepUnitTests.test_second_step_uses_the_first_step_snapshot_and_current_double_strike"
       ],
       "implementation_components": [
-        "quorune.combat_damage_steps.assigns_in_damage_step"
+        "quorune.combat.assigns_in_damage_step"
       ],
       "notes": [
         "Directly verified: granting double strike to a creature that acted in step 1 enables it to assign damage in step 2."
@@ -73939,7 +73939,7 @@
         "tests.test_combat_keyword_rules.CombatKeywordRuleTests.test_double_strike_creates_two_real_damage_steps_and_replays"
       ],
       "implementation_components": [
-        "quorune.combat_damage_steps.assigns_in_damage_step"
+        "quorune.combat.assigns_in_damage_step"
       ],
       "notes": [
         "Directly verified: double strike membership is evaluated as a set predicate, so duplicate instances produce no extra combat damage step."
@@ -74497,8 +74497,8 @@
         "tests.test_combat_keyword_rules.CombatKeywordRuleTests.test_first_strike_destroys_blocker_before_ordinary_damage"
       ],
       "implementation_components": [
-        "quorune.combat_damage_steps.ordinary_second_step_combatants",
-        "quorune.combat_damage_steps.assigns_in_damage_step"
+        "quorune.combat.ordinary_second_step_combatants",
+        "quorune.combat.assigns_in_damage_step"
       ],
       "notes": [
         "Directly verified: first strike creates the first combat damage step and destroys the blocker before ordinary combat damage."
@@ -74538,7 +74538,7 @@
         "tests.test_combat_keyword_rules.CombatDamageStepUnitTests.test_second_step_uses_the_first_step_snapshot_and_current_double_strike"
       ],
       "implementation_components": [
-        "quorune.combat_damage_steps.assigns_in_damage_step"
+        "quorune.combat.assigns_in_damage_step"
       ],
       "notes": [
         "Directly verified: gaining or losing first strike after step 1 does not alter ordinary vs. first-strike step-2 eligibility."
@@ -74577,7 +74577,7 @@
         "tests.test_combat_keyword_rules.CombatKeywordRuleTests.test_first_strike_destroys_blocker_before_ordinary_damage"
       ],
       "implementation_components": [
-        "quorune.combat_damage_steps.assigns_in_damage_step"
+        "quorune.combat.assigns_in_damage_step"
       ],
       "notes": [
         "Directly verified: first strike membership is evaluated as a set predicate, so duplicate instances are redundant."
@@ -79827,8 +79827,8 @@
         "tests.test_rules_rw702_kc.Rw702KickerAndCyclingTests.test_rw702_kc_702_29b_cycling_exists_in_all_zones_activates_only_in_hand"
       ],
       "implementation_components": [
-        "quorune.rules.cycling.activated_abilities",
-        "quorune.rules.cycling.activation_actor_allowed"
+        "quorune.rules.activation.query.activated_abilities",
+        "quorune.rules.activation.query.activation_actor_allowed"
       ],
       "notes": [
         "The source-pinned descriptor remains discoverable as an object characteristic after zone changes, while its activation zone remains exactly hand.",
@@ -80719,10 +80719,10 @@
         "tests.test_rules_rw702_kc.Rw702KickerAndCyclingTests.test_rw702_kc_702_33f_paired_kicker_links_distinct_and_equal_prices"
       ],
       "implementation_components": [
-        "quorune.rules.kicker.PairedManaKickerSpec",
-        "quorune.rules.kicker.KickerReceipt",
-        "quorune.rules.kicker.recheck_source_paired_kicker",
-        "quorune.rules.kicker._matches_printed_kicker"
+        "quorune.paired_kicker.PairedManaKickerSpec",
+        "quorune.compiled_kicker.KickerReceipt",
+        "quorune.rules.paired_kicker_triggers.recheck_source_paired_kicker",
+        "quorune.compiled_kicker._matches_printed_kicker"
       ],
       "notes": [
         "The paid fact selects only the closed counter-plus-keyword self-replacement; no runtime prose decides a result.",
@@ -105689,7 +105689,7 @@
       "implementation_components": [
         "quorune.engine.CommanderEngine._apply_combat_assignments",
         "quorune.damage.resolve_damage_batch",
-        "quorune.combat_damage_engine_adapter.combat_damage_proposals"
+        "quorune.damage.combat_damage_proposals"
       ],
       "notes": [
         "Turn-based action mirrors verified passing CR 510.2 (cr-510.json). All 5 CR 510.2 tests (task-44, 5/5 OK) and 2 dedicated CR 703.4m stackless/simultaneous TBA tests (task-82, 4/4 OK in test_rules_b4w2_morph_sba) passed live."

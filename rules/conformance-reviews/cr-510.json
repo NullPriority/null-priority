@@ -217,7 +217,7 @@
       "implementation_components": [
         "quorune.engine.CommanderEngine._apply_combat_assignments",
         "quorune.damage.resolve_damage_batch",
-        "quorune.combat_damage_engine_adapter.combat_damage_proposals"
+        "quorune.damage.combat_damage_proposals"
       ],
       "executable_test_ids": [
         "tests.test_combat_damage_rules.CombatDamageRuleTests.test_multiblocker_assignment_deals_all_damage_simultaneously",

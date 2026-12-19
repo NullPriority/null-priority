@@ -5744,7 +5744,7 @@
       "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.targeting",
+        "quorune.selection.targeting",
         "quorune.semantic_runtime"
       ],
       "executable_test_ids": [
@@ -5804,7 +5804,7 @@
       "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.targeting",
+        "quorune.selection.targeting",
         "quorune.semantic_runtime"
       ],
       "executable_test_ids": [
@@ -6012,7 +6012,7 @@
       "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.targeting",
+        "quorune.selection.targeting",
         "quorune.damage"
       ],
       "executable_test_ids": [
@@ -6049,7 +6049,7 @@
       "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.targeting",
+        "quorune.selection.targeting",
         "quorune.damage"
       ],
       "executable_test_ids": [
@@ -6112,7 +6112,7 @@
       "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.targeting",
+        "quorune.selection.targeting",
         "quorune.damage"
       ],
       "executable_test_ids": [
@@ -6142,7 +6142,7 @@
       "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.targeting",
+        "quorune.selection.targeting",
         "quorune.compiler.direct_target",
         "quorune.stack_target_change_model.SingleStackTargetChangeSpec",
         "quorune.stack_target_change_model.OptionalStackTargetChangeSpec",
@@ -6175,7 +6175,7 @@
       "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.targeting",
+        "quorune.selection.targeting",
         "quorune.compiler.direct_target",
         "quorune.stack_target_change_model.matches_single_announced_stack_target",
         "quorune.stack_target_change_model.matches_announced_stack_target"
@@ -6354,7 +6354,7 @@
       "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.targeting",
+        "quorune.selection.targeting",
         "quorune.compiler.direct_target",
         "quorune.model.StackItem",
         "quorune.stack_target_change_model.SingleStackTargetChangeSpec",
