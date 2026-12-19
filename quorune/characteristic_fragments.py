@@ -46,6 +46,7 @@ class CharacteristicQuantityScope(str, Enum):
     CONTROLLER_OPPONENT_COUNT = "controller_opponent_count"
     CONTROLLER_LIFE_TOTAL = "controller_life_total"
     CONTROLLER_GREEN_MANA = "controller_green_mana"
+    CONTROLLER_UNSPENT_MANA = "controller_unspent_mana"
     CONTROLLER_TURN_LIFE_LOSS = "controller_turn_life_loss"
     DEFINING_LIFE_TOTAL = "defining_life_total"
     DEFINING_HALF_MAXIMUM_OPPONENT_LIFE = "defining_half_maximum_opponent_life"
@@ -212,6 +213,7 @@ class CharacteristicQuantitySpec:
         if self.scope in {CharacteristicQuantityScope.CONTROLLER_LIFE_TOTAL,
                 CharacteristicQuantityScope.CONTROLLER_TURN_LIFE_LOSS,
                 CharacteristicQuantityScope.CONTROLLER_GREEN_MANA,
+                CharacteristicQuantityScope.CONTROLLER_UNSPENT_MANA,
                 CharacteristicQuantityScope.OPPONENT_POISON_COUNTERS, CharacteristicQuantityScope.ATTACHED_OBJECT,
                 CharacteristicQuantityScope.OPPONENTS_BELOW_HALF_STARTING_LIFE,
                 CharacteristicQuantityScope.PLAYERS_AT_OR_BELOW_HALF_STARTING_LIFE}:
@@ -360,6 +362,7 @@ class CharacteristicQuantitySpec:
         if self.scope in {CharacteristicQuantityScope.CONTROLLER_LIFE_TOTAL,
                 CharacteristicQuantityScope.CONTROLLER_TURN_LIFE_LOSS,
                 CharacteristicQuantityScope.CONTROLLER_GREEN_MANA,
+                CharacteristicQuantityScope.CONTROLLER_UNSPENT_MANA,
                 CharacteristicQuantityScope.OPPONENT_POISON_COUNTERS,
                 CharacteristicQuantityScope.OPPONENTS_BELOW_HALF_STARTING_LIFE,
                 CharacteristicQuantityScope.PLAYERS_AT_OR_BELOW_HALF_STARTING_LIFE}:
@@ -755,6 +758,21 @@ class QueryCharacteristicModifierSpec:
             or self.minimum_count or abilities or self.controller_turn_only
         ):
             raise CharacteristicFragmentError("Unspent green mana supplies exactly one additive power and toughness")
+        if self.quantity.scope is CharacteristicQuantityScope.CONTROLLER_UNSPENT_MANA and not (
+            (
+                self.calculation is PowerToughnessCalculation.PER_MATCHING_OBJECT
+                and (self.power, self.toughness) == (1, 1)
+                and not self.minimum_count and not abilities and not self.controller_turn_only
+            )
+            or (
+                self.calculation is PowerToughnessCalculation.FIXED_IF_THRESHOLD
+                and (self.power, self.toughness) == (0, 0)
+                and self.minimum_count > 0 and bool(abilities) and not self.controller_turn_only
+            )
+        ):
+            raise CharacteristicFragmentError(
+                "Unspent mana supplies +1/+1 per mana or a threshold-gated fixed keyword grant"
+            )
         if self.quantity.scope is CharacteristicQuantityScope.CONTROLLER_TURN_LIFE_LOSS and (
             self.calculation is not PowerToughnessCalculation.PER_MATCHING_OBJECT
             or (self.power, self.toughness) != (1, 0)
@@ -1337,7 +1355,10 @@ def characteristic_quantity_capabilities(value: Any) -> tuple[str, ...]:
         } <= set(value):
             CharacteristicQuantitySpec.from_dict(value)
             own = (*own, CONTROLLED_CREATURE_AURAS_CAPABILITY)
-        if scope == CharacteristicQuantityScope.CONTROLLER_GREEN_MANA.value and {
+        if scope in {
+            CharacteristicQuantityScope.CONTROLLER_GREEN_MANA.value,
+            CharacteristicQuantityScope.CONTROLLER_UNSPENT_MANA.value,
+        } and {
             "query", "counter_name", "exclude_source",
         } <= set(value):
             CharacteristicQuantitySpec.from_dict(value)
