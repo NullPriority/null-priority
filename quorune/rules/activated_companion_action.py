@@ -21,9 +21,18 @@ def _role(host,seat):
 def paid_companion_entry(host, card, destination):
     """The action marks exactly this outside incarnation used after successful payment."""
     role = _role(host, card.owner)
-    return bool(role and role["used"] and destination == "hand" and card.owner == card.controller
-                and role["object_id"] == card.object_id and role["outside_identity"] == card.logical_object_id
-                and role["ref"] == card.ref)
+    if not (role and role["used"] and destination == "hand" and card.owner == card.controller
+            and role["object_id"] == card.object_id and role["outside_identity"] == card.logical_object_id
+            and role["ref"] == card.ref):
+        return False
+    # CR 309.2d: only venturing into the dungeon can bring a dungeon card into the game.
+    card_db = getattr(host, "card_db", None)
+    if card_db is not None:
+        from ..carddb import dungeon_card
+        record = card_db.by_oracle_id(card.oracle_id)
+        if isinstance(getattr(record, "type_line", None), str) and dungeon_card(record):
+            return False
+    return True
 
 
 def _current_card_and_program(host,seat):
@@ -41,6 +50,12 @@ def _current_card_and_program(host,seat):
     from .commander_companion_roles import companion_available_by_name
     if not companion_available_by_name(host, seat, card):
         return None
+    card_db = getattr(host, "card_db", None)
+    if card_db is not None:
+        from ..carddb import dungeon_card
+        record = card_db.by_oracle_id(card.oracle_id)
+        if isinstance(getattr(record, "type_line", None), str) and dungeon_card(record):
+            return None
 
     return card,program
 

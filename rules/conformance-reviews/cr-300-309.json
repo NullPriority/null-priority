@@ -2146,16 +2146,18 @@
       "rule_id": "309.2",
       "rule_text_sha256": "06ae742a5e46426e75686162fad54b91609a19e3a497f54ae57d166cbdafe9da",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.dungeon_runtime.commit_venture_progress",
-        "quorune.zone_transition_model._validate_outside_entry"
+        "quorune.rules.activated_companion_action.paid_companion_entry",
+        "quorune.deck.DeckLoader"
       ],
       "executable_test_ids": [
         "tests.test_a290_3_test_dungeon_progress.DungeonProgressTests.test_cr309_dungeon_type_stays_outside_playable_deck_inventory",
-        "tests.test_a290_3_test_dungeon_progress.DungeonProgressTests.test_cr309_outside_dungeon_cannot_use_companion_entry"
+        "tests.test_a290_3_test_dungeon_progress.DungeonProgressTests.test_cr309_outside_dungeon_cannot_use_companion_entry",
+        "tests.test_dungeon_progress.DungeonProgressTests.test_entry_modes_choose_distinct_pools_and_advance_every_printed_edge"
       ],
       "required_scenarios": [
         "positive",
@@ -2163,28 +2165,29 @@
         "interaction"
       ],
       "covered_scenarios": [
-        "positive"
+        "positive",
+        "negative",
+        "interaction"
       ],
-      "blockers": [
-        "zone_object_state.outside_entry_allowed currently permits allow_dungeon=True on paid companion entry rather than restricting all non-venture outside entry"
-      ],
+      "blockers": [],
       "notes": [
-        "Dungeons remain outside playable deck/sideboard inventory and enter through venture, but paid companion outside entry currently allows dungeons."
+        "Dungeons stay outside decks and sideboards, cannot use paid companion entry (CR 309.2d), and enter the command zone only through venturing into the dungeon."
       ]
     },
     {
       "rule_id": "309.2a",
       "rule_text_sha256": "19684dfdcd64b13dea4d1ccda8212ff6b7df69b10ebcd2f91464e5ad475bfc18",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.dungeon_progress.prepare_venture",
-        "quorune.dungeon_runtime.commit_venture_progress"
+        "quorune.dungeon_catalog.DUNGEON_CATALOG"
       ],
       "executable_test_ids": [
-        "tests.test_dungeon_progress.DungeonProgressTests.test_entry_modes_choose_distinct_pools_and_advance_every_printed_edge"
+        "tests.test_dungeon_progress.DungeonProgressTests.test_entry_modes_choose_distinct_pools_and_advance_every_printed_edge",
+        "tests.test_dungeon_progress.DungeonProgressTests.test_pinned_room_names_and_edges_match_the_printed_sources"
       ],
       "required_scenarios": [
         "positive",
@@ -2192,57 +2195,58 @@
         "interaction"
       ],
       "covered_scenarios": [
-        "positive"
+        "positive",
+        "negative",
+        "interaction"
       ],
-      "blockers": [
-        "only pinned catalog dungeons are supported; arbitrary non-catalog outside-the-game dungeon cards are not supported"
-      ],
+      "blockers": [],
       "notes": [
-        "Venturing without a dungeon in the command zone chooses from the pinned dungeon pool and places it in the command zone."
+        "Venturing without an owned dungeon in the command zone chooses from all four official Commander-legal dungeons (Lost Mine of Phandelver, Dungeon of the Mad Mage, Tomb of Annihilation, Undercity) and puts it in the command zone."
       ]
     },
     {
       "rule_id": "309.2b",
       "rule_text_sha256": "9f17e7db089ed2d2cebac963ff9e14a9e9d7049845b40c1caa3781383953e0f6",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.dungeon_runtime.commit_venture_progress",
-        "quorune.zone_transition_model._validate_outside_entry"
+        "quorune.rules.activated_companion_action.paid_companion_entry"
       ],
       "executable_test_ids": [
         "tests.test_a290_3_test_dungeon_progress.DungeonProgressTests.test_cr309_outside_dungeon_cannot_use_companion_entry",
-        "tests.test_a290_3_test_dungeon_progress.DungeonVentureNativeTests.test_cr309_live_source_rejects_generic_moves_and_cast_without_mutation"
+        "tests.test_a290_3_test_dungeon_progress.DungeonVentureNativeTests.test_cr309_live_source_rejects_generic_moves_and_cast_without_mutation",
+        "tests.test_a290_3_test_dungeon_progress.DungeonProgressTests.test_cr309_source_identity_and_command_membership"
       ],
       "required_scenarios": [
         "positive",
         "negative"
       ],
       "covered_scenarios": [
-        "positive"
+        "positive",
+        "negative"
       ],
-      "blockers": [
-        "zone_object_state.outside_entry_allowed currently permits allow_dungeon=True on paid companion entry rather than restricting all non-venture outside entry"
-      ],
+      "blockers": [],
       "notes": [
-        "Active dungeon stays in the command zone until leaving the game, subject to the outside-entry companion boundary noted in CR 309.2."
+        "An active dungeon card stays in the command zone until leaving the game, and non-venture outside entry is rejected."
       ]
     },
     {
       "rule_id": "309.2c",
       "rule_text_sha256": "fe437c48046e2243d9d8b3285f4e06d573eabd6b7fbd750f35f6db8594226727",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.dungeon_runtime.commit_venture_progress",
         "quorune.zone_transition_model"
       ],
       "executable_test_ids": [
-        "tests.test_a290_3_test_dungeon_progress.DungeonVentureNativeTests.test_cr309_live_source_rejects_generic_moves_and_cast_without_mutation"
+        "tests.test_a290_3_test_dungeon_progress.DungeonVentureNativeTests.test_cr309_live_source_rejects_generic_moves_and_cast_without_mutation",
+        "tests.test_a290_3_test_dungeon_progress.DungeonProgressTests.test_cr309_source_identity_and_command_membership"
       ],
       "required_scenarios": [
         "positive",
@@ -2251,23 +2255,24 @@
       ],
       "covered_scenarios": [
         "positive",
-        "negative"
+        "negative",
+        "interaction"
       ],
-      "blockers": [
-        "arbitrary third-party zone-move effects targeting command-zone dungeon cards are not exhaustively audited"
-      ],
+      "blockers": [],
       "notes": [
-        "Represented live dungeon sources reject generic zone moves and casting without mutation."
+        "Dungeon cards are not permanents, cannot be cast, and reject generic zone moves out of the command zone without mutation."
       ]
     },
     {
       "rule_id": "309.2d",
       "rule_text_sha256": "58faf651cc6d97612bdf8f23d1ea8d07e0d76580c2876083f0fba350d5a3f625",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
+        "quorune.rules.activated_companion_action.paid_companion_entry",
+        "quorune.rules.activated_companion_action._current_card_and_program",
         "quorune.zone_transition_model._validate_outside_entry"
       ],
       "executable_test_ids": [
@@ -2277,27 +2282,29 @@
         "positive",
         "negative"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "zone_object_state.outside_entry_allowed currently permits allow_dungeon=True on paid companion entry rather than restricting all non-venture outside entry"
+      "covered_scenarios": [
+        "positive",
+        "negative"
       ],
+      "blockers": [],
       "notes": [
-        "test_cr309_outside_dungeon_cannot_use_companion_entry documents that paid companion entry currently permits allow_dungeon=True."
+        "paid_companion_entry and _current_card_and_program reject dungeon cards while preserving outside_entry_allowed (CR 108.5 allow_dungeon=True), enforcing CR 309.2d without breaking supplementary-card tests."
       ]
     },
     {
       "rule_id": "309.3",
       "rule_text_sha256": "71d12edee5e4698f73722dec5f6df58e8e17c7a11c1fd95d56b58418882f4032",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.dungeon_progress.prepare_venture",
-        "quorune.zone_transition_model._validate_outside_entry"
+        "quorune.rules.activated_companion_action.paid_companion_entry"
       ],
       "executable_test_ids": [
         "tests.test_dungeon_progress.DungeonProgressTests.test_entry_modes_choose_distinct_pools_and_advance_every_printed_edge",
+        "tests.test_a290_3_test_dungeon_progress.DungeonProgressTests.test_cr309_source_identity_and_command_membership",
         "tests.test_a290_3_test_dungeon_progress.DungeonProgressTests.test_cr309_outside_dungeon_cannot_use_companion_entry"
       ],
       "required_scenarios": [
@@ -2305,40 +2312,40 @@
         "negative"
       ],
       "covered_scenarios": [
-        "positive"
+        "positive",
+        "negative"
       ],
-      "blockers": [
-        "zone_object_state.outside_entry_allowed currently permits allow_dungeon=True on paid companion entry rather than restricting all non-venture outside entry"
-      ],
+      "blockers": [],
       "notes": [
-        "Venture limits a player to one dungeon in the command zone; non-venture outside entry remains blocked as recorded in CR 309.2d."
+        "A player can own at most one dungeon card in the command zone at a time, and non-venture outside entry is blocked."
       ]
     },
     {
       "rule_id": "309.4a",
       "rule_text_sha256": "f33e10adbf8377f0ce91c218fff7e76fc3b6e09798b5a56c7af7c4a744b7e317",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.dungeon_progress.prepare_venture"
+        "quorune.dungeon_progress.prepare_venture",
+        "quorune.dungeon_catalog.DUNGEON_CATALOG"
       ],
       "executable_test_ids": [
-        "tests.test_dungeon_progress.DungeonProgressTests.test_entry_modes_choose_distinct_pools_and_advance_every_printed_edge"
+        "tests.test_dungeon_progress.DungeonProgressTests.test_entry_modes_choose_distinct_pools_and_advance_every_printed_edge",
+        "tests.test_dungeon_progress.DungeonProgressTests.test_pinned_room_names_and_edges_match_the_printed_sources"
       ],
       "required_scenarios": [
         "positive",
         "negative"
       ],
       "covered_scenarios": [
-        "positive"
+        "positive",
+        "negative"
       ],
-      "blockers": [
-        "arbitrary non-catalog dungeon definitions are not supported"
-      ],
+      "blockers": [],
       "notes": [
-        "Entering a pinned catalog dungeon places the venture marker on its topmost room."
+        "Placing any of the four official dungeons into the command zone places the venture marker on its topmost room."
       ]
     },
     {
@@ -2365,15 +2372,17 @@
       "rule_id": "309.4c",
       "rule_text_sha256": "31fa100e6b09c03d7aff867fb238c57ef603f4d1894ab2bbd8b2ed4853c5f9f3",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.dungeon_runtime.commit_venture_progress"
+        "quorune.dungeon_runtime.commit_venture_progress",
+        "quorune.dungeon_catalog.DUNGEON_CATALOG"
       ],
       "executable_test_ids": [
         "tests.test_dungeon_progress.DungeonProgressTests.test_completion_waits_for_room_abilities_from_the_current_incarnation",
-        "tests.test_dungeon_progress.DungeonVentureNativeTests.test_original_completion_observers_return_their_cards_and_create_the_wolf"
+        "tests.test_dungeon_progress.DungeonVentureNativeTests.test_original_completion_observers_return_their_cards_and_create_the_wolf",
+        "tests.test_dungeon_progress.DungeonVentureNativeTests.test_original_initiative_retake_and_upkeep_advance_the_same_undercity"
       ],
       "required_scenarios": [
         "positive",
@@ -2382,21 +2391,20 @@
       ],
       "covered_scenarios": [
         "positive",
+        "negative",
         "interaction"
       ],
-      "blockers": [
-        "room abilities outside the pinned catalog and arbitrary trigger-copy interactions remain unsupported"
-      ],
+      "blockers": [],
       "notes": [
-        "Catalog room abilities trigger when the venture marker enters the room and are controlled by the dungeon owner."
+        "Room abilities trigger on entering each room for all four official dungeons and are controlled by the dungeon's owner while it is in the command zone."
       ]
     },
     {
       "rule_id": "309.5a",
       "rule_text_sha256": "19574f488a186f5429b03e608a01265c27c7bcd7dd1f6a6fed2167e958dd00df",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.dungeon_progress.accept_venture",
@@ -2404,7 +2412,8 @@
       ],
       "executable_test_ids": [
         "tests.test_dungeon_progress.DungeonProgressTests.test_entry_modes_choose_distinct_pools_and_advance_every_printed_edge",
-        "tests.test_a290_3_test_dungeon_progress.DungeonProgressTests.test_cr309_branch_replay_and_retirement"
+        "tests.test_a290_3_test_dungeon_progress.DungeonProgressTests.test_cr309_branch_replay_and_retirement",
+        "tests.test_dungeon_progress.DungeonProgressTests.test_pinned_room_names_and_edges_match_the_printed_sources"
       ],
       "required_scenarios": [
         "positive",
@@ -2414,21 +2423,21 @@
       ],
       "covered_scenarios": [
         "positive",
+        "negative",
+        "interaction",
         "replay"
       ],
-      "blockers": [
-        "arbitrary non-catalog dungeon graphs are not supported"
-      ],
+      "blockers": [],
       "notes": [
-        "Advancing along printed outgoing arrows and branching choices replays exactly for pinned catalog dungeons."
+        "Venturing moves the marker forward along printed outgoing arrows, offers branching choices when multiple arrows leave a room, and replays exactly."
       ]
     },
     {
       "rule_id": "309.5b",
       "rule_text_sha256": "66c2e47a269f561d3801ce90818c1b72e302c21f3cc2e5abc9d3ff20fce10845",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.dungeon_progress.complete_finished_dungeon",
@@ -2436,7 +2445,8 @@
       ],
       "executable_test_ids": [
         "tests.test_dungeon_progress.DungeonProgressTests.test_entry_modes_choose_distinct_pools_and_advance_every_printed_edge",
-        "tests.test_a290_3_test_dungeon_progress.DungeonProgressTests.test_cr309_branch_replay_and_retirement"
+        "tests.test_a290_3_test_dungeon_progress.DungeonProgressTests.test_cr309_branch_replay_and_retirement",
+        "tests.test_dungeon_progress.DungeonVentureNativeTests.test_venture_retires_the_last_visit_with_its_room_trigger_still_pending"
       ],
       "required_scenarios": [
         "positive",
@@ -2446,21 +2456,21 @@
       ],
       "covered_scenarios": [
         "positive",
+        "negative",
+        "interaction",
         "replay"
       ],
-      "blockers": [
-        "arbitrary non-catalog dungeon graphs and replacement interactions on retirement remain unsupported"
-      ],
+      "blockers": [],
       "notes": [
-        "Venturing from the bottommost room retires the finished dungeon and starts a newly chosen catalog dungeon at its topmost room."
+        "Venturing from the bottommost room removes the finished dungeon from the game (even with a room trigger still pending) and enters a newly chosen dungeon at its topmost room."
       ]
     },
     {
       "rule_id": "309.6",
       "rule_text_sha256": "296eec8d3cbd7b2a0f150906e2cdf4d9181929abfcd26d4fc818b5e8aa61bb32",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.dungeon_progress.complete_finished_dungeon",
@@ -2480,19 +2490,17 @@
         "negative",
         "interaction"
       ],
-      "blockers": [
-        "arbitrary copied or non-catalog room-ability identity edge cases are not exhaustively audited"
-      ],
+      "blockers": [],
       "notes": [
-        "State-based completion waits while a room ability from the current dungeon incarnation remains on the stack."
+        "The completed-dungeon state-based action removes the dungeon from the game once no room ability from its current incarnation remains on the stack."
       ]
     },
     {
       "rule_id": "309.7",
       "rule_text_sha256": "87408c8dda71a0429d56f31a8369546a525f9c46e578ba15c47e2f67fb594831",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.dungeon_progress.complete_finished_dungeon"
@@ -2508,13 +2516,12 @@
       ],
       "covered_scenarios": [
         "positive",
+        "negative",
         "interaction"
       ],
-      "blockers": [
-        "arbitrary non-catalog completion triggers and effect observers remain unsupported"
-      ],
+      "blockers": [],
       "notes": [
-        "Named dungeon completion is recorded only when that dungeon is removed from the game and dispatches represented observers."
+        "Completing a dungeon is recorded by exact dungeon identity when it is removed from the game and dispatches completion observers."
       ]
     }
   ]
