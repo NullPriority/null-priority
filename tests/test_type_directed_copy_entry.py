@@ -119,6 +119,7 @@ class TypeDirectedCopyEntryTests(InheritedNativeFixture, unittest.TestCase):
         game = self.session(707_824)
         source = self.add(game.engine, self.copier, zone="hand")
         walker = self.add(game.engine, self.walker)
+        walker.counters["loyalty"] = self.initial_loyalty
         doubler = self.add(game.engine, self.doubler)
         self.assert_closed(game, doubler)
         self.assert_closed(game, walker)
