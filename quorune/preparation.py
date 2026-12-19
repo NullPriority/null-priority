@@ -2,6 +2,7 @@ from __future__ import annotations
 
 """Prepared designations and linked copies through the canonical object owners."""
 
+from collections.abc import Mapping
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
@@ -97,6 +98,26 @@ def compiled_prepare_spell(host, card: CardInstance, *, record=None) -> PrepareS
 def has_prepare_spell(host, card: CardInstance) -> bool:
     """CR 723.2a concerns copiable values, independent of the prepared designation."""
     return compiled_prepare_spell(host, card) is not None
+
+
+def is_prepare_spell(host, subject) -> bool:
+    """CR 723.3d. Recognize a prepare spell and any copy of it for downstream queries."""
+    from .model import CardInstance, StackItem
+
+    if isinstance(subject, StackItem):
+        if subject.kind not in {"spell", "spell_copy"} or subject.card_object_id is None:
+            return False
+        card = host.state.cards.get(subject.card_object_id)
+        if card is None:
+            return False
+    elif isinstance(subject, CardInstance):
+        card = subject
+    else:
+        raise TypeError("is_prepare_spell expects a StackItem or CardInstance")
+    if card.face_down:
+        return False
+    values = host._copyable_characteristics(card)
+    return isinstance(values, Mapping) and values.get("is_prepare_spell") is True
 
 
 def prepared_designation(card):
