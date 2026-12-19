@@ -10,6 +10,10 @@ from ..life_state import LifeChange
 
 def apply_fractional_life_loss(host, effect, *, actor, operation, reason):
     from .life_effects import _commit, _result
+    from ..rules.half_life_kicked_gain import FIELD as KICKED_HALF_FIELD, apply_half_life_kicked_gain
+
+    if KICKED_HALF_FIELD in effect:
+        return apply_half_life_kicked_gain(host, effect, actor=actor, reason=reason)
 
     try:
         amount=effect['amount']

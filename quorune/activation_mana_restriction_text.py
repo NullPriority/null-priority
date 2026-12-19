@@ -49,7 +49,6 @@ def _mana_spend_restriction(effect_text: str) -> str | None:
         for unsupported in (
             " from ",
             " you don't own",
-            " with devoid",
             " with flashback",
             " with mana value",
             "face-down",

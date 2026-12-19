@@ -563,6 +563,21 @@ def _reviewed_effect_template_composition(
         )
         if committed_followup is not None:
             return committed_followup
+    if "toughness" in folded and "exile target creature" in folded:
+        from ..rules.exile_unless_subtype_life import exile_unless_subtype_life_template
+
+        if exile_life := exile_unless_subtype_life_template(text):
+            return exile_life
+    if "draw a card" in folded and "from your graveyard to your hand" in folded:
+        from ..rules.graveyard_return_subtype_draw import graveyard_return_subtype_draw_template
+
+        if gy_draw := graveyard_return_subtype_draw_template(text):
+            return gy_draw
+    if "creates a junk token" in folded and "destroy up to one target legendary permanent" in folded:
+        from .destruction_followup_templates import _optional_legendary_junk_token
+
+        if junk := _optional_legendary_junk_token(text):
+            return junk
     from .source_counter_quantity_sequences import source_counter_quantity_sequence
     source_quantity=source_counter_quantity_sequence(text,card_name=source_name,compile_fixed=compile_fixed)
     if source_quantity is not None:return source_quantity

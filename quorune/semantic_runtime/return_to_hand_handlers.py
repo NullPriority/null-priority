@@ -102,6 +102,38 @@ class ReturnGraveyardCardToOwnerHandHandler:
             except (ValueError, TypeError, KeyError) as exc:
                 raise SemanticNodeError(str(exc)) from exc
             return IntentPlan(operation=self.operation, handler_id=self.handler_id, intents=(intent,))
+        from ..rules.graveyard_return_subtype_draw import (
+            FIELD as SUBTYPE_DRAW_FIELD,
+            ReturnGraveyardCardSubtypeDrawIntent,
+            validate_graveyard_return_subtype_draw,
+        )
+        if SUBTYPE_DRAW_FIELD in effect:
+            try:
+                subtype = validate_graveyard_return_subtype_draw(effect, materialized=True)
+            except (ValueError, TypeError, KeyError) as exc:
+                raise SemanticNodeError(str(exc)) from exc
+            fields = validate_direct_target_effect(
+                effect,
+                context,
+                operation=self.operation,
+                reference_field="card",
+                family_label="Graveyard-card return",
+                allow_replacement_selections=True,
+                additional_allowed_fields=(SUBTYPE_DRAW_FIELD,),
+            )
+            return IntentPlan(
+                operation=self.operation,
+                handler_id=self.handler_id,
+                intents=(
+                    ReturnGraveyardCardSubtypeDrawIntent(
+                        actor=context.actor,
+                        object_ref=fields.object_ref,
+                        reason=fields.reason,
+                        replacement_selections=fields.replacement_selections,
+                        draw_if_subtype=subtype,
+                    ),
+                ),
+            )
         scope = GraveyardReturnScope.OWN
         if effect.get("schema_version") == PUBLIC_GRAVEYARD_RETURN_VERSION:
             if type(effect["schema_version"]) is not int:

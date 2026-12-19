@@ -36,6 +36,10 @@ _LEGACY_RESTRICTION_TAILS = {
     ): "creature_spell_only",
     (
         "spend this mana only to",
+        "cast a spell with devoid",
+    ): "devoid_spell_only",
+    (
+        "spend this mana only to",
         "cast a legendary spell, and that spell can't be countered",
     ): "legendary_spell_uncounterable",
     (
@@ -83,6 +87,26 @@ def spell_mana_spend_context(type_line: str) -> str:
     """Encode public spell characteristics consumed by restriction predicates."""
 
     return _typed_context("spell", type_line)
+
+
+def with_devoid_spell_fact(spend_context: str) -> str:
+    if not isinstance(spend_context, str) or not spend_context.startswith(_SPELL_CONTEXT):
+        raise ValueError("Devoid mana spending requires an ordinary spell context")
+    return spend_context if ";devoid=1" in spend_context.split(";") else spend_context + ";devoid=1"
+
+
+def _has_devoid_spell_fact(spend_context: str | None) -> bool:
+    if not isinstance(spend_context, str):
+        return False
+    _payer, spend_context = _read_acquired_ability_any_color(spend_context)
+    if spend_context and spend_context.startswith(_EXILED_SPELL_ANY_TYPE_PREFIX):
+        parts = _read_exiled_spell_spending(spend_context)
+        spend_context = parts[1] if parts else None
+    if not spend_context:
+        return False
+    spend_context, _caster, _mode = _split_exile_play_caster(spend_context)
+    spend_context, _colors = split_spell_colors(spend_context)
+    return spend_context.startswith(_SPELL_CONTEXT) and "devoid=1" in spend_context.split(";")
 
 
 def with_exile_cast_origin(spend_context: str) -> str:
@@ -311,6 +335,10 @@ def _context_facts(
             spend_context = base
     if spend_context.startswith(_SPELL_CONTEXT):
         spend_context = spend_context.removesuffix(";nonhand=1")
+        if ";devoid=1" in spend_context:
+            parts = spend_context.split(";")
+            if parts.count("devoid=1") == 1:
+                spend_context = ";".join(part for part in parts if part != "devoid=1")
         base, separator, value = spend_context.rpartition(";spell-cost=")
         if separator and value in {"4", "5+", "X"}:
             spend_context = base
@@ -427,6 +455,8 @@ def mana_restriction_allows(
         return is_spell and is_artifact
     if restriction == "creature_spell_only":
         return is_spell and is_creature
+    if restriction == "devoid_spell_only":
+        return is_spell and _has_devoid_spell_fact(spend_context)
     if restriction == "nonartifact_spell_prohibited":
         return not (is_spell and not is_artifact)
     if restriction == "legendary_spell_uncounterable":

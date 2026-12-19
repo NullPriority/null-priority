@@ -89,10 +89,14 @@ def _hand_entry_query(subject: str) -> ObjectQuerySpec | None:
                 subtypes_all=("minotaur",),
             )
         else:
-            subtype = canonical_creature_subtype(normalized.removesuffix(" creature")) if normalized.endswith(" creature") else None
-            if subtype is None:
-                return None
-            fields.update(types_all=("creature",), subtypes_all=(subtype,))
+            mv = re.fullmatch(r"creature with mana value (?P<max>[0-9]+) or less", normalized)
+            if mv is not None and 0 <= int(mv["max"]) <= 20:
+                fields.update(types_all=("creature",), mana_value_max=int(mv["max"]), token=False)
+            else:
+                subtype = canonical_creature_subtype(normalized.removesuffix(" creature")) if normalized.endswith(" creature") else None
+                if subtype is None:
+                    return None
+                fields.update(types_all=("creature",), subtypes_all=(subtype,))
     return ObjectQuerySpec(**fields)
 
 
@@ -146,21 +150,22 @@ def fixed_private_hand_entry_effect_template(
     text: str,
 ) -> FixedPrivateHandEntryTemplate | None:
     match = re.fullmatch(
-        r"You may put (?:a|an) (?P<subject>.+?) card from your hand onto "
+        r"You may put (?:a|an) (?P<subject>.+?) card(?P<mv> with mana value [0-9]+ or less)? from your hand onto "
         r"the battlefield(?P<tapped> tapped)?\.?",
         " ".join(text.strip().split()),
         re.IGNORECASE,
     )
     if match is None:
         return None
+    subject_text = match.group("subject") + (match.group("mv") or "")
     query = (
         historic_hand_entry_query_descriptor()
-        if match.group('subject').casefold() == 'historic permanent'
-        else _hand_entry_query(match.group("subject"))
+        if subject_text.casefold() == 'historic permanent'
+        else _hand_entry_query(subject_text)
     )
     if query is None:
         from ..rules.permanent_subtype_hand_queries import permanent_subtype_hand_descriptor
-        query=permanent_subtype_hand_descriptor(match.group('subject'))
+        query=permanent_subtype_hand_descriptor(subject_text)
     return (
         FixedPrivateHandEntryTemplate(
             query=query,

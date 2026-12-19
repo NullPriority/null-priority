@@ -581,6 +581,8 @@ def _destroy_target_set_with_followup(sink, intent):
         record_graveyard_outcomes=intent.followup.requires_graveyard,
     )
     committed = result.died_object_ids if intent.followup.requires_graveyard else result.destroyed_object_ids
+    if intent.followup.uses_targeted_controllers:
+        return intent.followup.from_committed_controllers(card.controller for card in originals)
     return intent.followup.from_committed_controllers(
         controllers[object_id] for object_id in committed if object_id in controllers
     )
@@ -667,6 +669,9 @@ def _execute_permanent_object_intent(
     from ..rules.exile_distributed_copy import ExileDistributedCopyIntent, commit_exile_distributed_copy
     if isinstance(intent, ExileDistributedCopyIntent):
         return intent.object_ref, commit_exile_distributed_copy(sink, intent)
+    from ..rules.exile_unless_subtype_life import ExileUnlessSubtypeLifeIntent, commit_exile_unless_subtype_life
+    if isinstance(intent, ExileUnlessSubtypeLifeIntent):
+        return intent.object_ref, commit_exile_unless_subtype_life(sink, intent)
     if isinstance(intent, ExilePermanentIntent):
         from .linked_exile_activations import SelfLinkedPermanentExileIntent
 
@@ -736,6 +741,12 @@ def _execute_public_zone_intent(sink: SemanticIntentSink, intent) -> tuple[str, 
 
             return intent.object_ref, committed_return_draw(result, actor=intent.actor)
         return intent.object_ref, result
+    from ..rules.graveyard_return_subtype_draw import (
+        ReturnGraveyardCardSubtypeDrawIntent,
+        commit_graveyard_return_subtype_draw,
+    )
+    if isinstance(intent, ReturnGraveyardCardSubtypeDrawIntent):
+        return intent.object_ref, commit_graveyard_return_subtype_draw(sink, intent)
     return (
         intent.object_ref,
         return_to_hand.return_graveyard_card_to_owner_hand(

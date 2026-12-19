@@ -347,7 +347,8 @@ class DestroyPermanentTargetsIntent:
         if self.followup is not None and (
             not isinstance(self.followup, (AnnouncedDestructionControllerTokens, ControlledDestructionSourceCounters))
             or self.regeneration_prohibited or isinstance(self.followup, AnnouncedDestructionControllerTokens)
-            and self.followup.requires_graveyard and len(self.object_refs) > 3
+            and ((self.followup.requires_graveyard and len(self.object_refs) > 3)
+                 or (self.followup.uses_targeted_controllers and len(self.object_refs) > 1))
         ):
             raise ValueError("Destruction rewards require a typed ordinary target-set result")
         object.__setattr__(self, "object_refs", tuple(self.object_refs))

@@ -1063,6 +1063,16 @@ def _public_zone_spec(
             "source-graveyard-land-entry-loss-v1", "trigger-event-normalized-zone-change",
             condition={"field": "from", "op": "eq", "value": "graveyard"},
         )
+    graveyard_entry = re.fullmatch(
+        r"When(?:ever)? this (?:artifact|creature|enchantment|land|permanent) enters from a graveyard, (?P<body>.+)",
+        material_line, re.I,
+    )
+    if graveyard_entry is not None:
+        return _spec(
+            "permanent.enter.self", "source_enters_from_graveyard", graveyard_entry["body"],
+            "fixed-typed-effect-source-graveyard-entry-v1", "trigger-event-normalized-zone-change",
+            condition={"field": "from", "op": "eq", "value": "graveyard"},
+        )
     from .owned_subtype_turn_death import owned_subtype_turn_death_binding
     if owned_death := owned_subtype_turn_death_binding(material_line):
         return owned_death

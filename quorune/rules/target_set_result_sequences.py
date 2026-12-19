@@ -40,6 +40,14 @@ _OPTIONAL_CREATURE_FIRST_STRIKE_RESULT = {
     "op": CHARACTERISTICS, "schema_version": 6, "cards": "$targets", "maximum_targets": 1,
     "power": 0, "toughness": 0, "keywords": ["First Strike"],
 }
+_OPTIONAL_TWO_OWN_CREATURES_TARGET = {
+    "zones": ["battlefield"], "categories": ["permanent"], "types_any": ["creature"],
+    "controller_relation": "you", "up_to": 2,
+}
+_OPTIONAL_TWO_OWN_CREATURES_KEYWORDS_RESULT = {
+    "op": CHARACTERISTICS, "schema_version": 6, "cards": "$targets", "maximum_targets": 2,
+    "power": 0, "toughness": 0, "keywords": ["Vigilance", "Lifelink"],
+}
 
 
 def _optional_counter_keyword_sequence_capabilities(effects, target_schema, mechanics):
@@ -56,6 +64,9 @@ def _optional_counter_keyword_sequence_capabilities(effects, target_schema, mech
     elif (thaw_value(FrozenMap(target_schema)) == _OPTIONAL_CREATURE_FIRST_STRIKE_TARGET
             and thaw_value(FrozenMap(keywords)) == _OPTIONAL_CREATURE_FIRST_STRIKE_RESULT):
         expected_counter = {**_OPTIONAL_CREATURE_VEHICLE_COUNTERS, "amount": 1}
+    elif (thaw_value(FrozenMap(target_schema)) == _OPTIONAL_TWO_OWN_CREATURES_TARGET
+            and thaw_value(FrozenMap(keywords)) == _OPTIONAL_TWO_OWN_CREATURES_KEYWORDS_RESULT):
+        expected_counter = {**_OPTIONAL_CREATURE_VEHICLE_COUNTERS, "amount": 1, "maximum_targets": 2}
     else:
         return ()
     if dict(counter) != expected_counter:

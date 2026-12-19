@@ -152,6 +152,11 @@ def _apply_bounce_or_destroy_or_discard_or_exile_or_move_or_sacrifice(
     else:
         card = host._resolve_object(actor,str(effect["card"]),zones=implicit_zones.get(op))
     if op == "destroy":
+        if "target_condition" in effect:
+            from .temporary_target_interactions import temporary_target_condition_matches
+
+            if not temporary_target_condition_matches(host, effect, card):
+                return None
         result = destroy_permanent_refs(
             host,
             (card.ref,),
@@ -895,7 +900,12 @@ def _apply_reanimate(
 ) -> Any:
     from ..event_card_return import current_death_source_return_effect
     from ..rules.reanimation_followup import reanimation_entry_handler
+    from ..rules.reanimation_subtype_counters import (
+        apply_reanimation_subtype_counters, uses_reanimation_subtype_counters,
+    )
 
+    if uses_reanimation_subtype_counters(effect):
+        return apply_reanimation_subtype_counters(host, effect, actor=actor, reason=reason)
     if (entry_handler := reanimation_entry_handler(effect)) is not None:
         return entry_handler(host, effect, actor=actor, reason=reason)
     if 'attachment_return' in effect or effect.get('schema_version') == 7:

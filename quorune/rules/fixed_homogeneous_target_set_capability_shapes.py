@@ -161,12 +161,18 @@ def fixed_homogeneous_target_set_node_capabilities(
         target_schema = {key: value for key, value in target_schema.items() if key != 'owner_seat'}
         event_owner = (DAMAGED_PLAYER_GRAVEYARD_EXILE_CAPABILITY,)
     from .announced_destruction_controller_tokens import (
-        optional_graveyard_controller_token_dependencies, uses_optional_graveyard_controller_tokens,
+        optional_graveyard_controller_token_dependencies, optional_legendary_junk_token_dependencies,
+        uses_optional_graveyard_controller_tokens, uses_optional_legendary_junk_tokens,
     )
 
     if uses_optional_graveyard_controller_tokens(effect):
         try:
             return optional_graveyard_controller_token_dependencies(effect, target_schema)
+        except (KeyError, TypeError, ValueError):
+            return ()
+    if uses_optional_legendary_junk_tokens(effect):
+        try:
+            return optional_legendary_junk_token_dependencies(effect, target_schema)
         except (KeyError, TypeError, ValueError):
             return ()
     operation = effect.get("op")

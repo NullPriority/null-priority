@@ -89,6 +89,14 @@ def creature_or_land_hand_entry_query_descriptor() -> dict[str, Any]:
 
 
 def _single_hand_query_is_closed(query: ObjectQuerySpec) -> bool:
+    if query.mana_value_max is not None:
+        return (
+            query == ObjectQuerySpec(
+                zones=('hand',), types_all=('creature',),
+                mana_value_max=query.mana_value_max, token=False,
+            )
+            and 0 <= query.mana_value_max <= 20
+        )
     standard = ObjectQuerySpec(
         zones=('hand',), types_all=query.types_all, types_any=query.types_any,
         subtypes_all=query.subtypes_all, supertypes_all=query.supertypes_all,

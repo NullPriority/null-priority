@@ -1011,6 +1011,12 @@ def _apply_grant_keyword_until_end_of_turn(
 
     if tyvar_elf_emblem.FIELD in effect:
         return tyvar_elf_emblem.apply(host, effect, actor=actor, operation=operation, reason=reason)
+    from ..rules import query_temporary_keywords
+
+    if query_temporary_keywords.QUERY_TEMP_KEYWORD_FIELD in effect:
+        return query_temporary_keywords.apply_query_temporary_keyword(
+            host, effect, actor=actor, operation=operation, reason=reason,
+        )
     op = operation
     card = host._resolve_object(
         actor,
@@ -1342,6 +1348,12 @@ def _apply_counter_all_subtype(
     reason: str,
 ) -> Any:
     op = operation
+    from ..rules import query_counter_placement
+
+    if query_counter_placement.QUERY_COUNTER_FIELD in effect:
+        return query_counter_placement.apply_query_counter_placement(
+            host, effect, actor=actor, operation=operation, reason=reason,
+        )
     seat = str(effect.get("player") or actor)
     subtype = str(effect.get("subtype") or "").casefold()
     counter_name = str(effect.get("counter") or "+1/+1")

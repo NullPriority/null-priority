@@ -963,12 +963,18 @@ def _shape_based_activation_gate(effects, active_zone, capability_profile, capab
         )
 
     capability_shaped_effect = (
-        len(effects) == 1
-        and (
-            str(effects[0].get("op") or "") in _CAPABILITY_SHAPED_EFFECT_OPERATIONS
-            or is_forced_block_status_effect(effects[0])
-            or effects[0] == delayed_source_owner_hand_effect()
-            or effects[0] == {"op": "manifest_card", "player": "$controller", "mode": "top"}
+        (
+            len(effects) == 1
+            and (
+                str(effects[0].get("op") or "") in _CAPABILITY_SHAPED_EFFECT_OPERATIONS
+                or is_forced_block_status_effect(effects[0])
+                or effects[0] == delayed_source_owner_hand_effect()
+                or effects[0] == {"op": "manifest_card", "player": "$controller", "mode": "top"}
+            )
+        )
+        or (
+            len(effects) == 2
+            and effects[0] == effects[1] == {"op": "copy_stack_item", "stack": "$target.0"}
         )
     )
     closed_prevention_effect = (
@@ -1373,6 +1379,10 @@ def _compiled_activation_payload(ability, *, card_name, type_line, effect_templa
             return ability, template, effects, targets, mechanics, ()
 
     material = _activated_effect_material(ability, source_name=card_name)
+    if (ability.source_counter_removal_cost is not None
+            and "from this creature" in ability.cost_text.casefold()
+            and material.casefold() == "regenerate it."):
+        material = "Regenerate this creature."
     from .event_optional_draw_results import activated_table_draw_life_template
     from .scheduled_turn_skip_templates import self_destroy_then_turn_skip_template
     from .token_creation_reflexive_templates import guarded_loyalty_token_damage

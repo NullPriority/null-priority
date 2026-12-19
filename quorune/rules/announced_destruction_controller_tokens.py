@@ -19,6 +19,9 @@ OPTIONAL_GRAVEYARD_CONTROLLER_TOKEN_CAPABILITY = "permanent.destroy.optional_tar
 _OPTIONAL_GRAVEYARD_TARGET = FrozenMap({
     "zones": ["battlefield"], "categories": ["permanent"], "types_none": ["creature"], "up_to": 3,
 })
+_OPTIONAL_LEGENDARY_TARGET = FrozenMap({
+    "zones": ["battlefield"], "categories": ["permanent"], "supertypes_any": ["legendary"], "up_to": 1,
+})
 ANNOUNCED_DESTRUCTION_CONTROLLER_TOKEN_TARGET = FrozenMap({
     "zones": ["battlefield"], "categories": ["permanent"], "types_any": ["creature"],
     "count_parameter": AnnouncedTargetCardinality(
@@ -33,12 +36,16 @@ class AnnouncedDestructionControllerTokens:
     schema_version: int = 1
 
     def __post_init__(self):
-        token = fixed_quantity_effect(self.token)
+        token = fixed_quantity_effect(self.token, allow_typed_token_ability=(self.schema_version == 3))
         definition = token.get("characteristics", {})
-        if (type(self.schema_version) is not int or self.schema_version not in {1, 2}
-                or token.get("op") != "create_token" or "tapped" in token
-                or not definition.get("type_line", "").startswith("Token Creature — ")):
-            raise ValueError("Selected destruction requires one ordinary fixed creature token")
+        if (type(self.schema_version) is not int or self.schema_version not in {1, 2, 3}
+                or token.get("op") != "create_token" or "tapped" in token):
+            raise ValueError("Selected destruction requires one ordinary fixed token")
+        if self.schema_version in {1, 2}:
+            if not definition.get("type_line", "").startswith("Token Creature — "):
+                raise ValueError("Selected destruction requires one ordinary fixed creature token")
+        elif definition.get("type_line") != "Token Artifact — Junk":
+            raise ValueError("Targeted legendary destruction requires a fixed Junk token")
         object.__setattr__(self, "token", token)
 
     def to_dict(self):
@@ -54,16 +61,27 @@ class AnnouncedDestructionControllerTokens:
     def requires_graveyard(self):
         return self.schema_version == 2
 
+    @property
+    def uses_targeted_controllers(self):
+        return self.schema_version == 3
+
     def effect(self):
-        count = (
-            {"maximum_targets": 3}
-            if self.requires_graveyard else
-            {"announced_target_count": True, "maximum_targets": selected_target_count_descriptor()}
-        )
+        if self.schema_version == 3:
+            count = {"maximum_targets": 1}
+        elif self.requires_graveyard:
+            count = {"maximum_targets": 3}
+        else:
+            count = {"announced_target_count": True, "maximum_targets": selected_target_count_descriptor()}
         return {"op": "destroy_targets", "cards": "$targets", **count, "followup": self.to_dict()}
 
     @property
     def dependencies(self):
+        if self.schema_version == 3:
+            from .destruction_result_model import DESTRUCTION_CONTROLLER_TOKEN_CAPABILITY
+            return (DESTRUCTION_CONTROLLER_TOKEN_CAPABILITY, "permanent.destroy.effect",
+                    "resolution.effect.fixed_homogeneous_target_set", "target.revalidate_resolution",
+                    "token.creation.fixed_distributed",
+                    *fixed_followup_capabilities(self.token, allow_typed_token_ability=True))
         scope = ((OPTIONAL_GRAVEYARD_CONTROLLER_TOKEN_CAPABILITY,)
                  if self.requires_graveyard else
                  (ANNOUNCED_DESTRUCTION_CONTROLLER_TOKEN_CAPABILITY, ANY_NUMBER_TARGET_CAPABILITY))
@@ -89,6 +107,23 @@ def uses_optional_graveyard_controller_tokens(effect):
     return isinstance(followup, Mapping) and followup.get("schema_version") == 2
 
 
+def uses_optional_legendary_junk_tokens(effect):
+    if not uses_announced_destruction_controller_tokens(effect):
+        return False
+    followup = effect["followup"]
+    return isinstance(followup, Mapping) and followup.get("schema_version") == 3
+
+
+def optional_legendary_junk_token_dependencies(effect, target_schema):
+    if (not uses_optional_legendary_junk_tokens(effect)
+            or not isinstance(target_schema, Mapping) or FrozenMap(target_schema) != _OPTIONAL_LEGENDARY_TARGET
+            or set(effect) != {"op", "cards", "maximum_targets", "followup"}
+            or effect["cards"] != "$targets" or type(effect["maximum_targets"]) is not int
+            or effect["maximum_targets"] != 1):
+        raise ValueError("Legendary Junk tokens require the declared up-to-one legendary target set")
+    return AnnouncedDestructionControllerTokens.from_dict(effect["followup"]).dependencies
+
+
 def optional_graveyard_controller_token_dependencies(effect, target_schema):
     if (not uses_optional_graveyard_controller_tokens(effect)
             or not isinstance(target_schema, Mapping) or FrozenMap(target_schema) != _OPTIONAL_GRAVEYARD_TARGET
@@ -100,6 +135,8 @@ def optional_graveyard_controller_token_dependencies(effect, target_schema):
 
 
 def announced_destruction_controller_token_dependencies(effect, target_schema):
+    if uses_optional_legendary_junk_tokens(effect):
+        return optional_legendary_junk_token_dependencies(effect, target_schema)
     if (not uses_announced_destruction_controller_tokens(effect)
             or uses_optional_graveyard_controller_tokens(effect)
             or set(effect) != {"op", "cards", "announced_target_count", "maximum_targets", "followup"}
@@ -118,6 +155,12 @@ def announced_destruction_controller_token_program_dependencies(program):
     owners = {ANNOUNCED_DESTRUCTION_CONTROLLER_TOKEN_CAPABILITY, OPTIONAL_GRAVEYARD_CONTROLLER_TOKEN_CAPABILITY}
     if not marked and not owners.intersection(program.capability_dependencies):
         return ()
+    if len(marked) == 1 and uses_optional_legendary_junk_tokens(marked[0]):
+        if (marked != tuple(program.effects) or program.handlers
+                or program.event_condition is not None or program.cost_schema is not None
+                or (program.event, program.active_zone) != ("permanent.enter.self", "battlefield")):
+            raise ValueError("Legendary Junk tokens require the complete self-entry trigger")
+        return optional_legendary_junk_token_dependencies(marked[0], program.target_schema)
     if len(marked) == 1 and uses_optional_graveyard_controller_tokens(marked[0]):
         wrapper = {"op": "offer_optional_effect", "player": "$controller", "effects": [marked[0]]}
         if (tuple(FrozenMap(effect) for effect in program.effects) != (FrozenMap(wrapper),)

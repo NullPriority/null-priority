@@ -433,9 +433,9 @@ def _normalized_terms(
 
 def _validate_card_mana_value_query(query: Any) -> None:
     if (type(query.mana_value_max) is not int or not 0 <= query.mana_value_max <= 20
-            or query.zones != ("graveyard",) or query.token is not False
+            or query.zones not in (("graveyard",), ("hand",)) or query.token is not False
             or query.any_of or query.state_predicate is not None or query.numeric_characteristic is not None):
-        raise ObjectQueryError("Fixed card mana-value queries require physical graveyard cards and a bound from zero through twenty")
+        raise ObjectQueryError("Fixed card mana-value queries require physical graveyard or hand cards and a bound from zero through twenty")
 
 
 def _normalized_excluded_controllers(values: Any) -> tuple[str, ...]:

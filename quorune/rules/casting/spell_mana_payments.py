@@ -41,9 +41,21 @@ def _exile_cast_mana_relevant(host):
                for program in host.semantics.programs_for_event("activate"))
 
 
+def _card_has_devoid(host, card) -> bool:
+    keywords = getattr(card, "keywords", ()) or ()
+    effective_fn = getattr(host, "_effective_card_data", None)
+    if callable(effective_fn):
+        keywords = effective_fn(card).get("keywords") or keywords
+    return any(str(k).casefold() == "devoid" for k in keywords)
+
+
 def cast_mana_spend_context(host, seat, card, type_line):
     """Bind spend permission while the offered or announced cast is still in its origin zone."""
     context = host._spell_mana_spend_context(type_line)
+    if _card_has_devoid(host, card):
+        from ...mana_restrictions import with_devoid_spell_fact
+
+        context = with_devoid_spell_fact(context)
     if card.zone == "graveyard":
         from .source_placement import _CastAffordabilityHost
 
