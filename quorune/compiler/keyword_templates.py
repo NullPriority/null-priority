@@ -211,6 +211,10 @@ def keyword_mechanics(
         return ("escape",)
     if 'buyback' in known and re.match(r'Buyback[—–-]', material, re.I):
         return ('buyback',)
+    if "suspend" in known and re.match(r"Suspend\s+X[\-\u2013\u2014\ufffd]", material, re.I):
+        from ..rules.variable_suspend import compile_variable_suspend
+        if compile_variable_suspend(material_line=text.strip(), oracle_line=text.strip(), line_index=0) is not None:
+            return ("suspend",)
     if (
         "partner with" in known
         and partner_with_spec_for_material_line(material) is not None
