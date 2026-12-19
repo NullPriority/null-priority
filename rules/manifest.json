@@ -19,7 +19,7 @@
     }
   },
   "derived_hashes": {
-    "conformance-cases.json": "06b749a6a09aa11493f26413d490f48255bd333d445c7c26b26048e5f7888f6a",
+    "conformance-cases.json": "9e048d74537328a8b62261ce9dbced2f8facd3b3fe2421f9f0742c866e990b2e",
     "dependency-graph.json": "ba8ac8015ba02e8602c9d8e3a03e17a287c961906beabc3a8443e226779193e1",
     "glossary-index.json": "ba079777c4a118a20665a467a8000975b99c09e2f26aa84f5ee001599169fdd4",
     "mechanic-index.json": "436479d2b1ba8477b3f4a50c1ca4e4a723233a40029d56231dbc2cb7a6ed0f4c",

@@ -23,8 +23,9 @@ EXCLUDED_SECTIONS = {
     "810": "Two-Headed Giant Variant",
     "811": "Alternating Teams Variant",
 }
-RETAINED_SECTIONS = ("800", "802", "806")
-RETAINED_903_EXCLUDED_SUBTREES = ("903.12", "903.13")  # Commander Draft & Brawl (pre-existing)
+RETAINED_SECTIONS = ("802", "806")
+RETAINED_800_EXCLUDED_SUBRULES = frozenset({"800.3", "800.4n", "800.4p"})  # tournament, ante, Planechase
+RETAINED_903_EXCLUDED_SUBTREES = ("903.12", "903.13")  # Brawl & Commander Draft (pre-existing)
 
 
 class RulesCompendiumWave1Tests(unittest.TestCase):
@@ -58,6 +59,9 @@ class RulesCompendiumWave1Tests(unittest.TestCase):
             for key, row in rules.items():
                 if row["section"]["id"] == sid:
                     self.assertNotEqual("outside", entries.get(key, {}).get("scope"), key)
+        for key, row in rules.items():
+            if row["section"]["id"] == "800" and key not in RETAINED_800_EXCLUDED_SUBRULES:
+                self.assertNotEqual("outside", entries.get(key, {}).get("scope"), key)
         for key, row in rules.items():
             if row["section"]["id"] == "903" and not any(
                 key == prefix or key.startswith(prefix) and key[len(prefix):len(prefix) + 1].isalpha()

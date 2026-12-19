@@ -48,6 +48,33 @@
       "review": "87b9af3f4759f31fc2963a0ffa0d680ae9a40790ba2cbbb1830ce8769e986c5f"
     },
     {
+      "rule_id": "100.6a",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Tournament match structure (best-of-3 / multiplayer match); external to the standalone Commander single-game engine.",
+      "review": "d850d03175375a5cff863f7a3ac7b687dbed982388a83231e875250df89559bf"
+    },
+    {
+      "rule_id": "100.6b",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "External Magic Store & Event Locator URL for finding tournaments; no engine rules semantics.",
+      "review": "10f568d8f4fd62e0732e1bb534f4882d7e9bd69c2f0049a806923d2eaba27de1"
+    },
+    {
+      "rule_id": "100.7",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Casual Mystery Booster playtest, silver-bordered, and acorn cards not covered by the Comprehensive Rules; excluded from standalone Commander.",
+      "review": "c1aced595c8c7c846472ec424d2d449b990a813c1cd9a169991605560fd78e0c"
+    },
+    {
       "rule_id": "102.3",
       "scope": "outside",
       "predicate": "never",
@@ -300,6 +327,15 @@
       "review": "1b9511ad5e4789acc087457e10e08a9a79e2cbe6464207ceebc76a2a5213852d"
     },
     {
+      "rule_id": "109.2d",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Self-reference wording 'this scheme' for Archenemy scheme cards (CR 314/904); excluded from standalone Commander.",
+      "review": "88164c5b078ebca0caaaa1a957f7af2da5cfcbef0dc92a0cbc96301732eb5fee"
+    },
+    {
       "rule_id": "109.4d",
       "scope": "outside",
       "predicate": "never",
@@ -415,6 +451,24 @@
       "capabilities": [],
       "rationale": "Limited-play sticker sheet selection; standalone Commander uses constructed sticker rules (CR 123.2a/103.2d).",
       "review": "afee9d74de43aa28f2fb8580c7f123b7e007e3629e2860ca51579b3cc7f78486"
+    },
+    {
+      "rule_id": "205.3n",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Planar subtype enumeration for Planechase plane cards (CR 311/901); excluded from standalone Commander.",
+      "review": "04a237bf16d5bbf5d709b414db6e0146289f67387c5b0c9402bed72ecc282bdf"
+    },
+    {
+      "rule_id": "205.4h",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Ongoing supertype exemption for Archenemy scheme cards (CR 314/704.6e/904); excluded from standalone Commander.",
+      "review": "dcd5c3cde2f63cb71ed3d2d95c8cdc703f84dcd36e7a03a6b779fc17b0fa96c5"
     },
     {
       "rule_id": "207.4",
@@ -1157,6 +1211,33 @@
       "capabilities": [],
       "rationale": "Tournament shortcut rules override (CR 100.6); external to standalone Commander.",
       "review": "03b83fd3e384f369388714d8524b8dee46e5b897dd9dc760a1c6962ec772cfc7"
+    },
+    {
+      "rule_id": "800.3",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "External Magic Tournament Rules for multiplayer tournaments (CR 100.6); excluded from standalone Commander.",
+      "review": "4a8ee937fbfe6a2ca924325b5504dbf38e4f9e93e8df93ac8acdd34065a79eae"
+    },
+    {
+      "rule_id": "800.4n",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Ante-zone player-exit exception (CR 407); standalone Commander never instantiates an ante zone.",
+      "review": "c0f045c6eda9f454b9a497c1e8bcddd8544549c9c9f8dddecc0e58ea1f1ae65c"
+    },
+    {
+      "rule_id": "800.4p",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Planechase planar-controller exit replacement (CR 311.5/901); excluded from standalone Commander.",
+      "review": "f71412ef2c8c88b6f4ae7364cb899eb355c3f6d9311baba6886277c9a9e9b156"
     },
     {
       "rule_id": "801",
