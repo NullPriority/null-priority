@@ -28,8 +28,16 @@ def max_speed_nodes(*,record,face_id,node_id,line,material_line,span,source_name
         inner=static_runtime_node(node_id=node_id+':max-speed-child',line=body,material_line=material_line_for(body),span=span,source_name=source_name,
             card_types=set(printed_card_types),permanent_card_types={'artifact','battle','creature','enchantment','land','planeswalker'},source_is_class=False,
             capability_registry=capability_registry,capability_profile=capability_profile,residuals=inner_residuals)
-    if inner is None or not inner.exact or inner_residuals:return None
+    if inner is None:return None
     if inner.kind not in {'activated_ability','mana_ability','triggered_ability','replacement_effect','static_ability'}:return None
+    if not inner.exact or inner_residuals:
+        if inner_residuals and any(r.kind=='dependency_contract' for r in inner_residuals):
+            id_map={}
+            for residual in inner_residuals:
+                id_map[residual.residual_id]=append_residual(residuals,kind=residual.kind,text=line,span=span,reason=residual.reason,blockers=residual.blockers)
+            return (replace(inner,node_id=node_id+':max-speed-child',text=line,exact=False,
+                residual_ids=tuple(id_map.get(rid,rid) for rid in inner.residual_ids) or tuple(id_map.values())),)
+        return None
     caps=set(inner.capability_dependencies)|{SPEED_CAPABILITY}
     if inner.kind=='activated_ability' and not any(h.get('handler_id')==ACTIVATED_ABILITY_CATALOG_HANDLER_ID for h in inner.handlers):
         abilities=parse_activated_abilities(card_name=source_name,oracle_text=body,keywords=keywords)

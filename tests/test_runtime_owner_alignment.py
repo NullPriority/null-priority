@@ -473,6 +473,8 @@ class RuntimeOwnerAlignmentTests(InheritedNativeFixture, unittest.TestCase):
                     self.assert_closed(s, source)
                     self.prepare(s)
                     s.state.config.semantic_policy = 'trusted_only'
+                    s.engine.permissions.invalidate_current()
+                    s.state.pending_decision = None
                     s.engine._begin_turn(TurnEntry(turn_id='bat-upkeep-' + str(s.state.turn_sequence + 1),
                         player='A', created_sequence=s.state.turn_sequence))
                     s.engine.pump()

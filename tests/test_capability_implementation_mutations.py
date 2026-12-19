@@ -2550,6 +2550,8 @@ class CapabilityImplementationMutationTests(unittest.TestCase):
             )
             keep_all(session)
             engine = session.engine
+            engine.permissions.invalidate_current()
+            engine.state.pending_decision = None
             engine.state.active_player = "A"
             engine.state.phase = "precombat_main"
             engine.state.step = "main"

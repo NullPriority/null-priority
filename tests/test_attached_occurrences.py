@@ -275,7 +275,7 @@ class AttachedOccurrenceTests(unittest.TestCase):
         batches=session.state.pending_trigger_batches;self.assertEqual(1,len(batches));self.assertEqual(1,len(batches[0].items))
         item=batches[0].items[0].to_dict();self.assertEqual('A',item['controller']);self.assertEqual(artifact.ref,item['context']['card'])
         self.assertIn(source.ref,item['context']['attachments']);self.checkpoint(session)
-        session=self.replay(session,load=True);session.engine.permissions.invalidate_current();session.state.pending_decision=None;session.engine.pump()
+        session=self.replay(session,load=True);session.engine.permissions.invalidate_current();session.state.pending_decision=None;session.state.priority_player=None;session.state.priority_passes=[];session.engine.pump()
         for _ in range(12):
             if not session.state.pending_trigger_batches:break
             decision=session.state.pending_decision;self.assertIsNotNone(decision)
