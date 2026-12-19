@@ -41,6 +41,11 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
 from ..errors import GameRuleError
+from .p2_common import (
+    has_subtype,
+    normalize_tokens as _normalize_tokens,
+    split_type_line as _split_type_line,
+)
 
 FAMILY_ID = "p2-sa-54"
 SCHEMA_VERSION = 1
@@ -91,29 +96,8 @@ HAPPILY_CARD_TYPES: frozenset[str] = frozenset(
 )
 
 
-def _normalize_tokens(raw: Iterable[str]) -> frozenset[str]:
-    return frozenset(
-        item.strip().casefold()
-        for item in raw
-        if isinstance(item, str) and item.strip()
-    )
-
-
-def _split_type_line(type_line: str) -> tuple[frozenset[str], frozenset[str]]:
-    """Split a Magic type line into ``(primary_types, subtypes)`` lowercased sets."""
-    text = str(type_line or "")
-    if "—" in text:
-        left, right = text.split("—", 1)
-    elif " - " in text:
-        left, right = text.split(" - ", 1)
-    else:
-        left, right = text, ""
-    return _normalize_tokens(left.split()), _normalize_tokens(right.split())
-
-
 def _is_gate_type_line(type_line: str) -> bool:
-    _, subtypes = _split_type_line(type_line)
-    return "gate" in subtypes
+    return has_subtype(type_line, "gate")
 
 
 # ---------------------------------------------------------------------------

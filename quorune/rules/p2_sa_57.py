@@ -15,6 +15,8 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from .p2_common import split_type_line as _split_type_line
+
 # Canonical card / face names
 KIANNE_NAME = "Kianne, Corrupted Memory"
 POLLUTED_CISTERN_FULL_NAME = "Polluted Cistern // Dim Oubliette"
@@ -120,16 +122,6 @@ class P2SA57Error(ValueError):
     """Raised when a Stage A ``sa-57`` rule invariant is violated."""
 
 
-def _split_type_line(type_line: str) -> tuple[frozenset[str], frozenset[str]]:
-    if "—" in type_line:
-        left, right = type_line.split("—", 1)
-    elif "-" in type_line:
-        left, right = type_line.split("-", 1)
-    else:
-        left, right = type_line, ""
-    left_tokens = frozenset(tok.strip().casefold() for tok in left.split() if tok.strip())
-    right_tokens = frozenset(tok.strip().casefold() for tok in right.split() if tok.strip())
-    return left_tokens, right_tokens
 
 
 def extract_card_types(type_line: str) -> frozenset[str]:

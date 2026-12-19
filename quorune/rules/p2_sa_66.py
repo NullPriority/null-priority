@@ -45,6 +45,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
 from ..errors import GameRuleError
+from .p2_common import normalize_tokens as _norm_set
 
 FAMILY_ID = "p2-sa-66"
 SCHEMA_VERSION = 1
@@ -83,12 +84,6 @@ KOZILEKS_RETURN_DAMAGE = 5
 LOCALIZED_DESTRUCTION_ENERGY_GAIN = 1
 
 
-def _norm_set(values: Iterable[str]) -> frozenset[str]:
-    return frozenset(
-        item.strip().casefold()
-        for item in values
-        if isinstance(item, str) and item.strip()
-    )
 
 
 # ---------------------------------------------------------------------------

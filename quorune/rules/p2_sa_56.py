@@ -40,6 +40,11 @@ from dataclasses import dataclass
 from typing import Any
 
 from ..errors import GameRuleError
+from .p2_common import (
+    is_land as _is_land,
+    normalize_tokens as _normalize_tokens,
+    primary_types as _primary_types,
+)
 
 FAMILY_ID = "p2-sa-56"
 SCHEMA_VERSION = 1
@@ -94,21 +99,6 @@ CARD_TYPES: frozenset[str] = frozenset(
 )
 
 
-def _normalize_tokens(raw: Iterable[str]) -> frozenset[str]:
-    return frozenset(
-        item.strip().casefold()
-        for item in raw
-        if isinstance(item, str) and item.strip()
-    )
-
-
-def _primary_types(type_line: str) -> frozenset[str]:
-    left = str(type_line or "").split("—", 1)[0].split(" - ", 1)[0]
-    return _normalize_tokens(left.split())
-
-
-def _is_land(type_line: str) -> bool:
-    return "land" in _primary_types(type_line)
 
 
 def _is_artifact_or_enchantment(type_line: str) -> bool:

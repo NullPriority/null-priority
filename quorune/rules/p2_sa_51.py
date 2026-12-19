@@ -36,6 +36,12 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from .p2_common import (
+    card_types as _card_types,
+    normalize_tokens as _normalize_types,
+    split_type_line as _split_type_line,
+)
+
 FAMILY_CARDS: tuple[str, ...] = (
     "Transforming Flourish",
     "Velomachus Lorehold",
@@ -64,30 +70,6 @@ AETHERFLUX_ACTIVATE_CAPABILITY = (
 )
 
 
-def _normalize_types(raw: Iterable[str]) -> frozenset[str]:
-    return frozenset(
-        token.strip().casefold()
-        for token in raw
-        if isinstance(token, str) and token.strip()
-    )
-
-
-def _split_type_line(type_line: str) -> tuple[frozenset[str], frozenset[str]]:
-    if "—" in type_line:
-        left, right = type_line.split("—", 1)
-    elif "-" in type_line:
-        left, right = type_line.split("-", 1)
-    else:
-        left, right = type_line, ""
-    return _normalize_types(left.split()), _normalize_types(right.split())
-
-
-def _card_types(card: Mapping[str, Any]) -> frozenset[str]:
-    raw_types = card.get("card_types")
-    if isinstance(raw_types, (list, tuple, set, frozenset)):
-        return _normalize_types(raw_types)
-    parsed_types, _ = _split_type_line(str(card.get("type_line") or ""))
-    return parsed_types
 
 
 # ---------------------------------------------------------------------------

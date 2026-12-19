@@ -24,6 +24,8 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from .p2_common import normalize_tokens as _normalize_tokens
+
 FAMILY_ID = "sa-43"
 
 FAMILY_CARDS: tuple[dict[str, str], ...] = (
@@ -84,12 +86,6 @@ EUMIDIAN_HATCHERY_TOKEN_SPEC: Mapping[str, Any] = {
 _NON_PERMANENT_TYPES = frozenset({"instant", "sorcery", "land", "conspiracy", "phenomenon", "plane", "scheme", "vanguard"})
 
 
-def _normalize_tokens(items: Iterable[str]) -> frozenset[str]:
-    return frozenset(
-        item.strip().casefold()
-        for item in items
-        if isinstance(item, str) and item.strip()
-    )
 
 
 # ---------------------------------------------------------------------------

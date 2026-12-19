@@ -15,11 +15,14 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-import hashlib
 import re
 from typing import Any
 
-from ..util import stable_json_bytes
+from .p2_common import (
+    non_empty_str as _non_empty_str,
+    require_nonneg_int as _non_negative_int,
+    state_replay_hash,
+)
 
 FAMILY_ID = "sa-80"
 
@@ -40,21 +43,6 @@ _MANA_SYMBOL_RE = re.compile(r"\{([^}]+)\}")
 _VALID_COLORS: frozenset[str] = frozenset({"W", "U", "B", "R", "G"})
 
 
-def state_replay_hash(payload: Any) -> str:
-    """Return a deterministic SHA-256 hex digest for replay verification."""
-    return hashlib.sha256(stable_json_bytes(payload)).hexdigest()
-
-
-def _non_empty_str(value: Any, field: str) -> str:
-    if type(value) is not str or not value.strip():
-        raise ValueError(f"{field} must be a non-empty string")
-    return value
-
-
-def _non_negative_int(value: Any, field: str) -> int:
-    if type(value) is not int or value < 0:
-        raise ValueError(f"{field} must be a non-negative int")
-    return value
 
 
 def _int_value(value: Any, field: str) -> int:

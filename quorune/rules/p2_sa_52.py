@@ -15,6 +15,12 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from .p2_common import (
+    PERMANENT_TYPES,
+    normalize_tokens as _norm_tokens,
+    primary_types,
+)
+
 GATE_TO_THE_AFTERLIFE_NAME = "Gate to the Afterlife"
 GOD_PHARAOHS_GIFT_NAME = "God-Pharaoh's Gift"
 LOST_MONARCH_OF_IFNIR_NAME = "Lost Monarch of Ifnir"
@@ -22,7 +28,6 @@ NISSA_WORLDSOUL_SPEAKER_NAME = "Nissa, Worldsoul Speaker"
 ON_WINGS_OF_GOLD_NAME = "On Wings of Gold"
 PEEMA_AETHER_SEER_NAME = "Peema Aether-Seer"
 
-PERMANENT_TYPES = frozenset({"artifact", "battle", "creature", "enchantment", "land", "planeswalker"})
 GATE_MIN_CREATURE_CARDS = 6
 NISSA_ENERGY_ALT_COST = 8
 LOST_MONARCH_AFFLICT = 3
@@ -30,19 +35,12 @@ LOST_MONARCH_MILL_COUNT = 3
 PEEMA_BLOCK_ENERGY_COST = 3
 
 
-def _norm_tokens(values: Iterable[str]) -> frozenset[str]:
-    return frozenset(v.strip().casefold() for v in values if isinstance(v, str) and v.strip())
-
-
 def _is_creature_card(card: Mapping[str, Any]) -> bool:
-    type_line = str(card.get("type_line") or "")
-    left = type_line.split("—", 1)[0].split("-", 1)[0]
-    return "creature" in _norm_tokens(left.split())
+    return "creature" in primary_types(card.get("type_line"))
 
 
 def _is_permanent_type_line(type_line: str) -> bool:
-    left = type_line.split("—", 1)[0].split("-", 1)[0]
-    return bool(_norm_tokens(left.split()) & PERMANENT_TYPES)
+    return bool(primary_types(type_line) & PERMANENT_TYPES)
 
 
 # ---------------------------------------------------------------------------

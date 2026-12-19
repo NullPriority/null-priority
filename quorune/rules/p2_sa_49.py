@@ -40,6 +40,11 @@ from dataclasses import dataclass
 from typing import Any
 
 from ..errors import GameRuleError
+from .p2_common import (
+    PERMANENT_TYPES,
+    normalize_tokens as _normalize_tokens,
+    split_type_line as _split_type_line,
+)
 
 FAMILY_ID = "p2-sa-49"
 SCHEMA_VERSION = 1
@@ -64,29 +69,6 @@ CAPABILITY_SELVALAS_STAMPEDE = "spell.councils_dilemma_wild_reveal_creatures_fre
 CAPABILITY_SHIKO_NARSET_FLURRY = "trigger.flurry_copy_targeting_spell_or_draw_card"
 
 REUNION_MAX_TOTAL_POWER = 10
-PERMANENT_TYPES: frozenset[str] = frozenset(
-    {"artifact", "battle", "creature", "enchantment", "land", "planeswalker"}
-)
-
-
-def _normalize_tokens(raw: Iterable[str]) -> frozenset[str]:
-    return frozenset(
-        item.strip().casefold()
-        for item in raw
-        if isinstance(item, str) and item.strip()
-    )
-
-
-def _split_type_line(type_line: str) -> tuple[frozenset[str], frozenset[str]]:
-    """Split a Magic type line into ``(primary_types, subtypes)`` lowercased sets."""
-    text = str(type_line or "")
-    if "—" in text:
-        left, right = text.split("—", 1)
-    elif " - " in text:
-        left, right = text.split(" - ", 1)
-    else:
-        left, right = text, ""
-    return _normalize_tokens(left.split()), _normalize_tokens(right.split())
 
 
 def _is_permanent_type_line(type_line: str) -> bool:
