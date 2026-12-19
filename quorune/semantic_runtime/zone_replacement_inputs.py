@@ -427,6 +427,33 @@ def source_zone_replacement_context(host, source, descriptor):
     return None
 
 
+def _destination_allows_source_local_inspection(host, card, subject) -> bool:
+    """CR 400.6: inspect a moving object's own replacements only when viewable in its destination."""
+    from ..zone_object_state import face_down_exile_viewers
+    from ..zone_transition_model import PUBLIC_ZONES
+
+    destination = subject.destination
+    if destination not in PUBLIC_ZONES:
+        return False
+    if not getattr(card, "face_down", False):
+        return True
+    owner = subject.owner
+    if destination == "battlefield":
+        # CR 400.6 / CR 708.5: on the battlefield a face-down permanent is
+        # viewable by its destination controller, not by a non-controlling owner.
+        return subject.destination_controller == owner
+    if destination == "exile":
+        # CR 400.6 / CR 406.3: face-down exile requires an explicit live owner look grant.
+        if host is None or getattr(host, "state", None) is None:
+            return False
+        return owner in face_down_exile_viewers(host.state, card)
+    # Ordinary moves from the battlefield to another public non-exile zone turn
+    # the card face-up in that destination zone so its owner can look at it.
+    if subject.origin == "battlefield" and destination != subject.origin:
+        return True
+    return False
+
+
 def source_local_zone_replacement_effects(host, registry, record, card, subject, programs):
     """Collect only the current affected card's independently owned replacements."""
     from ..card_program_faces import program_matches_face
@@ -435,6 +462,8 @@ def source_local_zone_replacement_effects(host, registry, record, card, subject,
     from .self_entry_counters import program_static_component_is_applicable
     from .self_graveyard_exile import SELF_GRAVEYARD_REPLACEMENT_HANDLERS
 
+    if not _destination_allows_source_local_inspection(host, card, subject):
+        return ()
     accepted = {*SELF_GRAVEYARD_REPLACEMENT_HANDLERS, MADNESS_REPLACEMENT_HANDLER_ID, OPPONENT_DISCARD_ENTRY_HANDLER}
     effects = []
     for program in programs:
