@@ -394,6 +394,8 @@ def public_mana_restriction_label(value: str | None) -> str | None:
             else:
                 parts.append(f"{joined} {kind}")
         return (" or ".join(parts) + " only").capitalize()
-    if value.startswith("mana-") or any(ch in value for ch in "|[]{}'\""):
-        return "Restricted mana"
-    return value.replace("_", " ").capitalize()
+    from .mana_restriction_model import _LEGACY_RESTRICTIONS
+
+    if value in _LEGACY_RESTRICTIONS:
+        return value.replace("_", " ").capitalize()
+    return "Restricted mana"

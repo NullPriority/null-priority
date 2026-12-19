@@ -370,6 +370,18 @@ class ManaSystemUnifiedTests(unittest.TestCase):
             ):
                 self.assertNotIn(forbidden, label)
 
+    def test_b1_malformed_legacy_restriction_falls_back_to_generic_label(self):
+        from quorune.mana_spend_rules import public_mana_restriction_label
+
+        self.assertEqual(public_mana_restriction_label("artifact_spell_only"), "Artifact spell only")
+        for malformed in (
+            "opaque_internal_token",
+            "secret_source_42",
+            "unrecognizedLegacyRestriction",
+            "debug_note",
+        ):
+            self.assertEqual(public_mana_restriction_label(malformed), "Restricted mana")
+
     def test_b2_interleaved_chain_undo_unwinds_all_three(self):
         session = make_rules_fixture_session(self.db, self.mishra, self.zimone, seed=123, players=2)
         sol = add_fixture_permanent(session.engine, self.db, seat="A", name="Sol Ring", ref="sr-1")
