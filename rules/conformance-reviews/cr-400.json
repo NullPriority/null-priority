@@ -362,14 +362,29 @@
       "rule_id": "400.7b",
       "rule_text_sha256": "1791c7cb60387c7a3dd34ecdc554cba7923330a80563aeea28d16925c85acc86",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "continuous_effects",
-        "CommanderEngine._reset_zone_change"
+        "quorune.characteristic_evaluation_host.CharacteristicEvaluationHostMixin._carried_static_ability_effects",
+        "quorune.characteristic_evaluation_host.CharacteristicEvaluationHostMixin._read_effective_card_data",
+        "quorune.zone_transitions.ZoneTransitionOwner._advance_resolving_permanent",
+        "quorune.zone_transitions.ZoneTransitionOwner._expire_static_ability_continuations",
+        "quorune.zone_object_state.reset_card_after_zone_change",
+        "quorune.rules.object_continuation.StaticAbilityContinuation",
+        "quorune.rules.object_continuation.carry_static_granted_abilities"
       ],
       "executable_test_ids": [
+        "tests.test_rules_b2w5_400_7b.RulesB2W5Cr4007bLiveTests.test_carried_static_abilities_are_live_in_effective_card_data_without_duplicates",
+        "tests.test_rules_b2w5_400_7b.RulesB2W5Cr4007bLiveTests.test_source_phase_out_and_departure_after_resolution_stop_carried_abilities",
+        "tests.test_rules_b2w5_400_7b.RulesB2W5Cr4007bLiveTests.test_source_present_false_is_not_resynthesized_from_continuation_annotation",
+        "tests.test_rules_b2w5_400_7b.RulesB2W5Cr4007bLiveTests.test_permanent_departure_and_reentry_expire_carried_abilities",
+        "tests.test_rules_b2w5_400_7b.RulesB2W5Cr4007bLiveTests.test_layer_6_timestamp_interaction_with_remove_all_abilities",
+        "tests.test_rules_b2w5_400_7b.RulesB2W5Cr4007bLiveTests.test_stale_binding_fails_closed_and_malformed_annotation_raises",
+        "tests.test_rules_b2w5_400_7b.RulesB2W5Cr4007bLiveTests.test_json_state_roundtrip_preserves_carried_static_abilities_identically",
+        "tests.test_rules_b5w8_400_7_wire.RulesB5W8Cr4007WiringTests.test_400_7b_static_granted_ability_carries_across_resolution_and_expires",
+        "tests.test_rules_b5w8_400_7_wire.RulesB5W8Cr4007WiringTests.test_400_7b_rejects_departed_source_countered_spell_and_nonpermanent",
+        "tests.test_rules_b5w7_400_7.ObjectContinuationCr4007Tests.test_400_7b_static_granted_abilities_positive_negative_and_reset",
         "tests.test_static_abilities.StaticAbilityRuleTests.test_battlefield_static_effect_stops_when_source_leaves"
       ],
       "required_scenarios": [
@@ -378,13 +393,13 @@
         "interaction"
       ],
       "covered_scenarios": [
-        "negative"
+        "positive",
+        "negative",
+        "interaction"
       ],
-      "blockers": [
-        "static_granted_ability_spell_to_permanent_continuation_not_implemented"
-      ],
+      "blockers": [],
       "notes": [
-        "Battlefield static effects are represented, but a static ability granting a battlefield-functioning ability to a permanent spell is not retained through resolution generically."
+        "Promoted B2-w5: carried CR 400.7b static-ability continuations (both live STATIC_ABILITY ContinuousEffects matched by related_object and annotation-only STATIC_ABILITY_CONTINUATION_FIELD entries) are wired into live battlefield CharacteristicEvaluationHostMixin._read_effective_card_data via _carried_static_ability_effects, deduplicated by effect_id with the journal authoritative, gated on live non-phased-out source presence and effect.source_present, skipped below Layer.ABILITY, ordered through Layer 6 (remove_all_abilities overrides earlier carried grants), failed closed on stale/malformed bindings, expired on permanent departure/re-entry, and preserved across JSON GameState roundtrips."
       ]
     },
     {
