@@ -88,8 +88,20 @@ def count_extra_planar_die_replacements(state, seat: str) -> int:
     )
 
 
-def allows_eldrazi_temple_mana(spend_context) -> bool:
-    """Delegate Eldrazi Temple spend restriction checks to the canonical owner."""
+def allows_eldrazi_temple_mana(spend_context, *, source_zone: str | None = None) -> bool:
+    """Delegate Eldrazi Temple spend restriction checks to the canonical owner.
+
+    Per the 2016-04-08 Scryfall ruling, Eldrazi Temple's restricted mana cannot
+    be spent to activate abilities of Eldrazi sources that aren't on the
+    battlefield.
+    """
+    if (
+        source_zone is not None
+        and source_zone != "battlefield"
+        and isinstance(spend_context, str)
+        and "kind=ability" in spend_context
+    ):
+        return False
     return mana_restriction_allows(ELDRAZI_TEMPLE_RESTRICTION, spend_context)
 
 
@@ -261,6 +273,10 @@ def resolve_planar_die_ability(
     """
     if not can_activate_planar_die_ability(host.state, seat):
         raise ValueError("Planar die ability may only be activated as a sorcery")
+    if table is None:
+        # 2012-06-01 Scryfall ruling: in non-Planechase games, Fractured
+        # Powerstone's second ability has no effect.
+        return None, host, None
     extra = count_extra_planar_die_replacements(host.state, seat)
     effective_chooser = seat if chooser is None else chooser
     return table.forced_with_batch(
