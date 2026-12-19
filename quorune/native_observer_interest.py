@@ -15,6 +15,7 @@ from .characteristic_fragments import (
 from .characteristic_read_frames import (
     memoized_characteristic_read, read_compiled_characteristics, read_pinned_state_interest,
 )
+from .activation_usage import _ACTIVATED_FIELD
 from .copiable_program_source import COPIABLE_ORACLE_FIELD
 from .continuous_effect_model import ContinuousEffect, ContinuousOperation
 from .continuous_effect_state import active_resolution_effects
@@ -236,6 +237,21 @@ def _plain_tap_printed_programs(registry, source, event):
     return True
 
 
+def _plain_tap_annotations(annotations):
+    if type(annotations) is not dict:
+        return False
+    if not annotations:
+        return True
+    if len(annotations) != 1 or _ACTIVATED_FIELD not in annotations:
+        return False
+    marker = annotations[_ACTIVATED_FIELD]
+    return (
+        type(marker) is list and len(marker) == 2
+        and type(marker[0]) is str and bool(marker[0])
+        and type(marker[1]) is int and marker[1] >= 0
+    )
+
+
 def _plain_tap_battlefield_source(source):
     return (
         type(source.zone) is str and source.zone == "battlefield"
@@ -244,7 +260,7 @@ def _plain_tap_battlefield_source(source):
         and source.face_down is False and source.phased_out is False
         and source.active_face is None and source.shared_type_doors is None
         and source.permanent_composition is None and source.attached_to is None
-        and source.suspected_at is None and type(source.annotations) is dict and not source.annotations
+        and source.suspected_at is None and _plain_tap_annotations(source.annotations)
         and type(source.counters) is dict and not source.counters
         and type(source.attachments) is list and not source.attachments
         and type(source.temporary_keywords) is list and not source.temporary_keywords

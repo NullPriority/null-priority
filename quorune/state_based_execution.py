@@ -184,11 +184,6 @@ def prepare_state_based_pass(host) -> tuple[StateBasedActionBatch, StateBasedExe
         # Freeze principal and permanent inputs in one read frame. Choices
         # suspend the entire pass and force a new joint read on resumption.
         principal = prepare_principal_pass(host)
-        if inputs.batch.changed or inputs.legend_groups:
-            prepared = prepare_state_based_execution_or_choice(host, inputs)
-        else:
-            prepared = None
-    if prepared is None:
         prepared = prepare_state_based_execution_or_choice(host, inputs)
     batch, execution = prepared
     if execution is None or principal.outcome is None:
