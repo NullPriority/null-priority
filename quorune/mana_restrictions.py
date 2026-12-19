@@ -280,7 +280,7 @@ def ability_source_colors_if_relevant(host, seat, source):
 
     tracked = ("colorless_eldrazi_spell_or_ability", "colorless_or_c_cost_only")
     player = host.state.players.get(seat)
-    if player is None:
+    if player is None or not hasattr(player, "stats"):
         return None
     if any(lot.restriction in tracked for lot in mana_provenance_lots(player)):
         return tuple(host._effective_card_data(source).get("colors") or ())
