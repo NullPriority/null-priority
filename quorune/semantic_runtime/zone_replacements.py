@@ -86,8 +86,8 @@ from .madness import MadnessDiscardReplacementHandler
 from .opponent_discard_entry import OpponentDiscardEntryHandler
 from ..discard_effect_origin import DiscardEffectOrigin
 from .self_graveyard_exile import (
-    SELF_GRAVEYARD_REPLACEMENT_HANDLERS, SelfGraveyardExileHandler, SelfGraveyardShuffleHandler,
-    prepare_commander_zone_replacements,
+    SELF_GRAVEYARD_REPLACEMENT_HANDLERS, SelfDeathLibraryHandler, SelfGraveyardExileHandler,
+    SelfGraveyardShuffleHandler, prepare_commander_zone_replacements,
 )
 from ..read_ahead import read_ahead_entry_handler_descriptor
 from .entry_state import (
@@ -519,6 +519,7 @@ def default_zone_change_replacement_registry(
             OpponentDiscardEntryHandler(),
             SelfGraveyardExileHandler(),
             SelfGraveyardShuffleHandler(),
+            SelfDeathLibraryHandler(),
             *intrinsic_entry_counter_handlers(),
             SunburstEntryCounterHandler(),
             ZoneDestinationReplacementHandler(),

@@ -829,13 +829,20 @@ class ZoneTransitionOwner:
             return card
         prepared_life_payment = prepare_move_entry_life_payment(self.host, replacement)
         from .face_down_characteristics_model import reveals_face_down_departure
+        from .self_graveyard_exile_model import SELF_DEATH_LIBRARY_POSITION_FIELD
+        resolved_library_position = replacement_library_position(replacement, library_position)
+        if replacement.destination == "library" and SELF_DEATH_LIBRARY_POSITION_FIELD in replacement.event.payload:
+            edge = replacement.event.payload[SELF_DEATH_LIBRARY_POSITION_FIELD]
+            if edge not in {"top", "bottom"}:
+                raise GameRuleError("Self death library position must be 'top' or 'bottom'")
+            resolved_library_position = edge
         return ZoneMovePlan(
             card=card,
             requested_destination=requested_destination,
             destination=aura_move.destination,
             origin=origin,
             origin_identity_public=origin_identity_public,
-            library_position=replacement_library_position(replacement, library_position),
+            library_position=resolved_library_position,
             destination_type_line=destination_type_line,
             enter_face=enter_face,
             prepared_replacement=replacement,

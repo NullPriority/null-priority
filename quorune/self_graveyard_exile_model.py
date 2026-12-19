@@ -20,6 +20,10 @@ SELF_GRAVEYARD_SHUFFLE_DEPENDENCIES = (
 SELF_GRAVEYARD_SHUFFLE_OPERATION = "reveal_for_owner_library_shuffle"
 SELF_GRAVEYARD_SHUFFLE_RESULT = "self_graveyard_owner_shuffle"
 
+SELF_DEATH_LIBRARY_HANDLER = "replacement.zone.self-death-owner-library.v1"
+SELF_DEATH_LIBRARY_POSITION_FIELD = "self_death_library_position"
+SELF_DEATH_LIBRARY_DEPENDENCIES = ("zone.change.destination_replacement",)
+
 
 @dataclass(frozen=True, slots=True)
 class RevealForOwnerLibraryShuffle:
@@ -63,3 +67,15 @@ def self_graveyard_shuffle_descriptor():
 def self_graveyard_exile_descriptor():
     return {'handler_id': SELF_GRAVEYARD_EXILE_HANDLER, 'schema_version': 1,
         'event': 'zone.change', REQUIRES_COMPLETE_CARD_PROGRAM_FIELD: True}
+
+
+def self_death_library_descriptor(position: str):
+    if position not in {"top", "bottom"}:
+        raise ValueError("Self death library position must be 'top' or 'bottom'")
+    return {
+        "handler_id": SELF_DEATH_LIBRARY_HANDLER,
+        "schema_version": 1,
+        "event": "zone.change",
+        "position": position,
+        REQUIRES_COMPLETE_CARD_PROGRAM_FIELD: True,
+    }
