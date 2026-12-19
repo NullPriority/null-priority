@@ -404,6 +404,7 @@ def early_typed_event_node(*, node_id, line, material_line, span, card_name,
         (controlled_commander_proliferate_node, True),
         (_modified_aura_cast_node, False),
         (_exact_one_damage_followup_node, True),
+        (_most_life_attack_unblockable_node, False),
     )
     source = dict(node_id=node_id, line=line, material_line=material_line, span=span,
                   capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals)
@@ -512,6 +513,68 @@ def _exact_one_damage_followup_node(*, node_id, line, material_line, span, card_
         event="damage.dealt", event_condition=condition, lowerable=True, exact=not blocked,
         template_id="controlled-other-exact-one-damage-followup-v1", effects=(effect,),
         mechanics=("cr-603-handling-triggered-abilities", "cr-120-damage"),
+        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+        residual_ids=blocked, capability_dependencies=gate.capabilities,
+        capability_closure=closure.reachable if closure else (),
+        capability_profile=closure.profile if closure else None,
+        capability_fingerprint=closure.fingerprint if closure else None,
+    )
+
+
+_MOST_LIFE_ATTACK_UNBLOCKABLE = re.compile(
+    r"Whenever this creature attacks the player with the most life or tied for most life, "
+    r"it can['’]t be blocked this turn\.?",
+    re.IGNORECASE,
+)
+
+
+def _most_life_attack_unblockable_node(*, node_id, line, material_line, span,
+                                      capability_registry, capability_profile, residuals):
+    if _MOST_LIFE_ATTACK_UNBLOCKABLE.fullmatch(" ".join(material_line.split())) is None:
+        return None
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from ..rules.attacked_player_life import ATTACKED_PLAYER_LIFE_CAPABILITY, MOST_LIFE_ATTACK_FIELD
+    from ..rules.node_capability_shapes import temporary_declaration_restriction_node_capabilities
+    from ..rules.temporary_declaration_restrictions import temporary_declaration_restriction
+    from .dependency_gate import explicit_capabilities_gate
+    from .ir_model import OracleNode, append_residual
+
+    restriction = temporary_declaration_restriction("unblockable")
+    effect = {
+        "op": "grant_declaration_restriction_until_end_of_turn",
+        "card": "$source.zone_object",
+        "restriction": "unblockable",
+    }
+    restriction_caps = temporary_declaration_restriction_node_capabilities(
+        effects=(effect,), target_schema=None, mechanic_ids=("cr-611-continuous-effects", *restriction.mechanics),
+    )
+    needs = (
+        "trigger.event.normalized_public_action",
+        "trigger.effect.fixed_event",
+        "trigger.placement.apnap",
+        ATTACKED_PLAYER_LIFE_CAPABILITY,
+        *restriction_caps,
+    )
+    gate = explicit_capabilities_gate(
+        needs, capability_registry=capability_registry, capability_profile=capability_profile,
+    )
+    blocked = (append_residual(
+        residuals, kind="dependency_contract", text=line, span=span,
+        reason="Most-life attack unblockable requires attack-life comparison and temporary declaration restrictions",
+        blockers=gate.blockers,
+    ),) if gate.blockers else ()
+    closure = gate.closure
+    condition = {
+        "all": [
+            {"field": "card", "op": "eq", "value": "$source.ref"},
+            {"field": MOST_LIFE_ATTACK_FIELD, "op": "truthy", "value": True},
+        ]
+    }
+    return OracleNode(
+        node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
+        event="creature.attacks", event_condition=condition, lowerable=True, exact=not blocked,
+        template_id="most-life-attack-source-unblockable-eot-v1", effects=(effect,),
+        mechanics=("cr-603-handling-triggered-abilities", "cr-611-continuous-effects", *restriction.mechanics),
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
         residual_ids=blocked, capability_dependencies=gate.capabilities,
         capability_closure=closure.reachable if closure else (),
