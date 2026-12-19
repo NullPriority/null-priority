@@ -28,6 +28,21 @@ def creature_entry_pump_condition():
     ]}
 
 
+def creature_entry_pump_self_or_other_condition():
+    return {"any": [
+        {"field": "card", "op": "eq", "value": "$source.ref"},
+        {"all": [
+            {"field": "types", "op": "contains_any", "value": ["creature"]},
+            {"field": "controller", "op": "eq", "value": "$source.controller"},
+            {"field": "card", "op": "ne", "value": "$source.ref"},
+        ]},
+    ]}
+
+
+def creature_entry_pump_controlled_condition():
+    return {"field": "controller", "op": "eq", "value": "$source.controller"}
+
+
 def nonhand_entry_pump_condition():
     return {"all": [
         {"any": [
@@ -41,12 +56,13 @@ def nonhand_entry_pump_condition():
     ]}
 
 
-def creature_entry_pump_effect(power):
-    if type(power) is not int or power < 1:
-        raise ValueError("An entered creature needs a fixed positive power bonus")
+def creature_entry_pump_effect(power, *, toughness: int = 0, haste: bool = True):
+    if (type(power) is not int or type(toughness) is not int or type(haste) is not bool
+            or power < 0 or toughness < 0 or (power == 0 and toughness == 0)):
+        raise ValueError("An entered creature needs a fixed nonnegative stat bonus")
     return {"op": "apply_source_characteristics_until_end_of_turn",
-            "card": "$event.entry_object", "power": power, "toughness": 0,
-            "keywords": ["Haste"], "set_card_types": None, "set_subtypes": None,
+            "card": "$event.entry_object", "power": power, "toughness": toughness,
+            "keywords": ["Haste"] if haste else [], "set_card_types": None, "set_subtypes": None,
             "set_colors": None, "base_power": None, "base_toughness": None}
 
 
@@ -71,21 +87,30 @@ def creature_entry_pump_node_capabilities(*, effects, target_schema, mechanic_id
     if target_schema is not None or len(effects) != 1 or CREATURE_ENTRY_PUMP_MECHANIC not in mechanic_ids:
         return ()
     effect, = effects
+    keywords = effect.get("keywords")
+    if keywords in (["Haste"], ("Haste",)):
+        haste = True
+    elif keywords in ([], ()):
+        haste = False
+    else:
+        return ()
     try:
-        expected = creature_entry_pump_effect(effect.get("power"))
+        expected = creature_entry_pump_effect(effect.get("power"), toughness=effect.get("toughness"), haste=haste)
     except ValueError:
         return ()
-    if type(effect.get("toughness")) is not int or FrozenMap(effect) != FrozenMap(expected):
+    if FrozenMap(effect) != FrozenMap(expected):
         return ()
-    return (CREATURE_ENTRY_PUMP_CAPABILITY, "resolution.event_object.fixed_result",
-            "continuous.resolution.fixed_characteristics_until_end_of_turn",
-            "combat.attack.haste", "activation.tap_untap_cost.haste",
-            "trigger.event.normalized_zone_change", "trigger.placement.apnap")
+    base = (
+        CREATURE_ENTRY_PUMP_CAPABILITY, "resolution.event_object.fixed_result",
+        "continuous.resolution.fixed_characteristics_until_end_of_turn",
+        "trigger.event.normalized_zone_change", "trigger.placement.apnap",
+    )
+    return (*base, "combat.attack.haste", "activation.tap_untap_cost.haste") if haste else base
 
 
 def creature_entry_pump_runtime_dependencies(program):
     if CREATURE_ENTRY_PUMP_CAPABILITY not in program.capability_dependencies and (
-        program.event != "creature.enter" or not any(
+        program.event not in {"creature.enter", "permanent.enter"} or not any(
             effect.get("op") == "apply_source_characteristics_until_end_of_turn"
             and effect.get("card") == "$event.entry_object" for effect in program.effects
         )
@@ -96,10 +121,16 @@ def creature_entry_pump_runtime_dependencies(program):
     )
     nonhand = (NONHAND_ENTRY_PUMP_CAPABILITY in program.capability_dependencies
                or NONHAND_ENTRY_PUMP_COVERAGE in program.coverage)
-    expected_event = "permanent.enter" if nonhand else "creature.enter"
-    expected_condition = nonhand_entry_pump_condition() if nonhand else creature_entry_pump_condition()
-    if (not dependencies or (program.event, program.active_zone) != (expected_event, "battlefield")
-            or FrozenMap(program.event_condition or {}) != FrozenMap(expected_condition)
+    if nonhand:
+        allowed_pairs = {("permanent.enter", FrozenMap(nonhand_entry_pump_condition()))}
+    else:
+        allowed_pairs = {
+            ("creature.enter", FrozenMap(creature_entry_pump_condition())),
+            ("creature.enter", FrozenMap(creature_entry_pump_controlled_condition())),
+            ("permanent.enter", FrozenMap(creature_entry_pump_self_or_other_condition())),
+        }
+    if (not dependencies or program.active_zone != "battlefield"
+            or (program.event, FrozenMap(program.event_condition or {})) not in allowed_pairs
             or program.handlers or program.cost_schema is not None):
         raise ValueError("The entering-creature pump requires its exact occurrence and condition")
     if nonhand:

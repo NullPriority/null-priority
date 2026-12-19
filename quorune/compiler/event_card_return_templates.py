@@ -347,12 +347,30 @@ def entry_creature_pump_binding(material_line, *, card_name=None):
                          ENTRANT_COMPARE_SOURCE_COUNTER_TEMPLATE, "trigger-event-normalized-zone-change",
                          condition=entrant_source_power_counter_condition())
 
-    pump = re.fullmatch(r"Whenever another creature you control enters, (?P<body>(?:it|that creature) gets \+[1-9][0-9]*/\+0 "
-                        r"and gains haste until end of turn\.)", material_line, re.I)
+    pump = re.fullmatch(
+        r"Whenever another creature you control enters, (?P<body>(?:it|that creature) gets "
+        r"(?:\+[1-9][0-9]*/\+0 and gains haste|\+[0-9]+/\+[0-9]+) until end of turn\.)",
+        material_line, re.I,
+    )
     if pump is not None:
         return _spec("creature.enter", CREATURE_ENTRY_PUMP_VARIANT, pump["body"],
                      "fixed-other-controlled-entry-creature-pump-v1", "trigger-event-normalized-zone-change",
                      condition=creature_entry_pump_condition())
+    from ..rules.entry_and_death_characteristics import (
+        creature_entry_pump_self_or_other_condition,
+    )
+    self_or_other = re.fullmatch(
+        r"Whenever (?P<source>.+?) or another creature you control enters, "
+        r"(?P<body>that creature gets \+[0-9]+/\+[0-9]+ until end of turn\.)",
+        material_line, re.I,
+    )
+    if self_or_other is not None and (
+        self_or_other["source"].casefold() == "this creature"
+        or (card_name and SourceReferenceSpec(card_name).matches(self_or_other["source"]))
+    ):
+        return _spec("permanent.enter", CREATURE_ENTRY_PUMP_VARIANT, self_or_other["body"],
+                     "fixed-other-controlled-entry-creature-pump-v1", "trigger-event-normalized-zone-change",
+                     condition=creature_entry_pump_self_or_other_condition())
     from ..rules.entry_and_death_characteristics import (
         NONHAND_ENTRY_PUMP_CAPABILITY, NONHAND_ENTRY_PUMP_VARIANT, nonhand_entry_pump_condition,
     )
@@ -422,8 +440,11 @@ def event_card_return_template(binding, body: str, *, card_name: str, effect_tem
         return (binding.template_id, (entrant_source_power_counter_effect(),), None,
                 ("fixed-resolution-public-condition", "cr-122-counters"))
     if binding.variant in {CREATURE_ENTRY_PUMP_VARIANT, NONHAND_ENTRY_PUMP_VARIANT} and body == binding.body:
-        power = int(re.search(r"\+([1-9][0-9]*)/\+0", body)[1])
-        return (binding.template_id, (creature_entry_pump_effect(power),), None, (CREATURE_ENTRY_PUMP_MECHANIC,))
+        match = re.search(r"\+([0-9]+)/\+([0-9]+)", body)
+        power, toughness = int(match[1]), int(match[2])
+        haste = "gains haste" in body.casefold()
+        return (binding.template_id, (creature_entry_pump_effect(power, toughness=toughness, haste=haste),),
+                None, (CREATURE_ENTRY_PUMP_MECHANIC,))
     from ..rules.death_battlefield_return import (
         COUNTERLESS_DEATH_RETURN_MECHANIC, COUNTERLESS_DEATH_RETURN_VARIANT, counterless_death_return_effect,
     )
