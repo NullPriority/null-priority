@@ -436,6 +436,14 @@ def event_card_return_template(binding, body: str, *, card_name: str, effect_tem
                 (DEATH_ENCHANTMENT_RETURN_MECHANIC,))
     if discarded := discarded_card_exile_template(binding, body):
         return discarded
+    if (binding.event.value == "card.discarded" and binding.active_zone == "battlefield"
+            and binding.variant == "controller_discards_madness_card" and body == binding.body):
+        untap = re.fullmatch(r"untap (?P<subject>.+)\.", body, re.IGNORECASE)
+        if untap is not None:
+            subject = untap.group("subject").strip()
+            if subject.casefold() == "this creature" or SourceReferenceSpec(card_name).matches(subject):
+                return ("fixed-discard-madness-untap-source-v1",
+                        ({"op": "untap", "card": "$source.zone_object"},), None, ("tap-and-untap",))
     if (binding.event.value == "card.enter_graveyard" and binding.active_zone == "battlefield"
             and binding.variant == "public_anywhere_graveyard_card" and body == binding.body
             and re.fullmatch(r"exile that card\.", body, re.IGNORECASE) is not None):
