@@ -213,14 +213,69 @@ def legal_aura_target_refs(
     return candidates
 
 
+def compiled_enchant_specs(
+    host: AuraRuntimeHost,
+    aura: CardInstance,
+    *,
+    face_name: str | None = None,
+) -> tuple[EnchantSpec, ...]:
+    """CR 702.5c: return all independent Enchant specs on an Aura."""
+    multi = getattr(host, "_compiled_enchant_specs", None)
+    if callable(multi):
+        specs = tuple(
+            spec
+            for spec in multi(aura, face_name=face_name)
+            if spec is not None
+        )
+        return specs
+    spec = host._compiled_enchant_spec(aura, face_name=face_name)
+    return (spec,) if spec is not None else ()
+
+
+@characteristic_read_method
+def legal_aura_target_refs_for_specs(
+    host: AuraRuntimeHost,
+    aura: CardInstance,
+    specs: Iterable[EnchantSpec],
+    *,
+    controller: str,
+    as_target: bool,
+    prospective_type_line: str | None = None,
+    prospective_characteristics: Mapping[str, Any] | None = None,
+) -> tuple[str, ...]:
+    """CR 702.5c: legal refs must satisfy every Enchant ability on the Aura."""
+    spec_tuple = tuple(specs)
+    if not spec_tuple:
+        return ()
+    common: tuple[str, ...] | None = None
+    for spec in spec_tuple:
+        refs = legal_aura_target_refs(
+            host,
+            aura,
+            spec,
+            controller=controller,
+            as_target=as_target,
+            prospective_type_line=prospective_type_line,
+            prospective_characteristics=prospective_characteristics,
+        )
+        if common is None:
+            common = refs
+        else:
+            allowed = set(refs)
+            common = tuple(ref for ref in common if ref in allowed)
+        if not common:
+            return ()
+    return common or ()
+
+
 def simple_aura_attachment_is_legal(
     host: AuraRuntimeHost,
     aura: CardInstance,
 ) -> bool | None:
     if aura.attached_to is None:
         return False
-    spec = host._compiled_enchant_spec(aura)
-    if spec is None:
+    specs = compiled_enchant_specs(host, aura)
+    if not specs:
         return None
     target_ref = attachment_target_ref(
         host.state.cards,
@@ -229,10 +284,10 @@ def simple_aura_attachment_is_legal(
     )
     if target_ref is None:
         return False
-    return target_ref in legal_aura_target_refs(
+    return target_ref in legal_aura_target_refs_for_specs(
         host,
         aura,
-        spec,
+        specs,
         controller=aura.controller,
         as_target=False,
     )
@@ -659,8 +714,10 @@ __all__ = [
     "AuraRuntimeHost",
     "commit_aura_entry_attachment",
     "commit_aura_zone_move",
+    "compiled_enchant_specs",
     "aura_resolution_move_kwargs",
     "legal_aura_target_refs",
+    "legal_aura_target_refs_for_specs",
     "prepare_aura_entry",
     "preflight_aura_zone_move",
     "simple_aura_attachment_is_legal",

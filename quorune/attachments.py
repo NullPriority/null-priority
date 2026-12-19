@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Mapping, MutableMapping
+from typing import Iterable, Mapping, MutableMapping
 
 from .continuous_effect_model import ContinuousObjectIdentity
 from .model import CardInstance, PlayerState
@@ -27,6 +27,107 @@ class AttachmentTransition:
 class PendingAttachment:
     target_ref: str
     target_zone: str
+
+
+@dataclass(frozen=True, slots=True)
+class FortifyAbility:
+    """One independent CR 702.67 Fortify activated ability instance."""
+
+    ability_id: str
+    cost_text: str
+    oracle_line: str
+    semantic_key: str
+    sorcery_only: bool = True
+    target_schema: Mapping[str, object] | None = None
+
+
+def fortify_abilities_from_lines(lines: Iterable[str]) -> tuple[FortifyAbility, ...]:
+    """CR 702.67a, 702.67c: each Fortify line is a separate activated ability."""
+    from .rules.attachment_actions import FORTIFY_SEMANTIC_KEY, fixed_fortify_ability_spec
+
+    abilities: list[FortifyAbility] = []
+    for index, raw_line in enumerate(lines):
+        if not isinstance(raw_line, str):
+            continue
+        spec = fixed_fortify_ability_spec(raw_line)
+        if spec is None:
+            continue
+        abilities.append(
+            FortifyAbility(
+                ability_id=f"fortify_{index + 1}",
+                cost_text=spec.cost_text,
+                oracle_line=raw_line.strip(),
+                semantic_key=FORTIFY_SEMANTIC_KEY,
+                sorcery_only=True,
+                target_schema=spec.target_schema,
+            )
+        )
+    return tuple(abilities)
+
+
+def fortify_attachment_allowed(
+    source_types: set[str],
+    source_subtypes: set[str],
+    target_types: set[str],
+    *,
+    source_controller: str,
+    target_controller: str,
+    source_zone: str = "battlefield",
+    target_zone: str = "battlefield",
+    source_phased_out: bool = False,
+    target_phased_out: bool = False,
+) -> bool:
+    """CR 301.6 and 702.67a legality for Fortify attachment."""
+    if source_zone != "battlefield" or target_zone != "battlefield":
+        return False
+    if source_phased_out or target_phased_out:
+        return False
+    if source_controller != target_controller:
+        return False
+    if "artifact" not in source_types or "fortification" not in source_subtypes:
+        return False
+    if not attachment_source_allowed(source_types, source_subtypes):
+        return False
+    required = artifact_recipient_types(source_subtypes)
+    return bool(required) and required.issubset(target_types)
+
+
+def commit_fortify_attachment(
+    cards: MutableMapping[str, CardInstance],
+    source: CardInstance,
+    target: CardInstance,
+    *,
+    source_types: set[str],
+    source_subtypes: set[str],
+    target_types: set[str],
+    actor: str,
+    source_timestamp: int,
+    players: Mapping[str, PlayerState] | None = None,
+) -> AttachmentTransition:
+    """Commit one CR 702.67a Fortify attachment atomically or fail closed."""
+    if source.controller != actor:
+        raise AttachmentRelationError("Only the Fortification's controller may fortify")
+    if not fortify_attachment_allowed(
+        source_types,
+        source_subtypes,
+        target_types,
+        source_controller=actor,
+        target_controller=target.controller,
+        source_zone=source.zone,
+        target_zone=target.zone,
+        source_phased_out=source.phased_out,
+        target_phased_out=target.phased_out,
+    ):
+        raise AttachmentRelationError(
+            "Fortify requires a noncreature Fortification and a controlled land"
+        )
+    return attach_objects(
+        cards,
+        source,
+        target,
+        source_timestamp=source_timestamp,
+        players=players,
+    )
 
 
 def attachment_source_allowed(types: set[str], subtypes: set[str], *, enchanting: bool = False) -> bool:
@@ -427,12 +528,16 @@ def clear_object_attachment_relations(
 __all__ = [
     "AttachmentRelationError",
     "AttachmentTransition",
+    "FortifyAbility",
     "PendingAttachment",
     "attach_to_player",
     "attach_objects",
     "attached_player_seat",
     "attached_object_identity",
     "attachment_target_ref",
+    "commit_fortify_attachment",
+    "fortify_abilities_from_lines",
+    "fortify_attachment_allowed",
     "validate_departure_attachments",
     "clear_object_attachment_relations",
     "detach_object",
