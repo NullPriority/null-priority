@@ -1178,7 +1178,7 @@ def source_event_intervening_recheck(host, program, *, context, controller, sour
     try:
         from .treasure_paid_cast import CAPABILITY as TREASURE_PAID_CAST_CAPABILITY, recheck_treasure_paid_cast
 
-        if TREASURE_PAID_CAST_CAPABILITY in program.capability_dependencies:
+        if TREASURE_PAID_CAST_CAPABILITY in program.capability_dependencies and program.event == "spell.cast":
             return recheck_treasure_paid_cast(program, context, controller)
         if COUNTER_END_STEP_BLINK_CAPABILITY in program.capability_dependencies:
             return recheck_counter_end_step_blink(host.state.cards, context,
@@ -1372,6 +1372,7 @@ def _recheck_attack_or_entry_occurrence(host, program, *, context, controller, s
             return source_entry_cast_value(host, context, controller=controller,
                 source=ContinuousObjectIdentity(source_object_id, context.get('source_logical_object_id')),
                 spent_color=program.event_condition.get("spent_color"),
+                paid_treasure=program.event_condition.get("paid_treasure") is True,
                 minimum_other_creatures=program.event_condition.get("minimum_other_creatures"),
                 origin=program.event_condition.get('origin'), any_caster=program.event_condition.get('caster')=='any')
         except (ValueError, TypeError) as exc:
