@@ -5176,28 +5176,36 @@
       "rule_id": "113.6i",
       "rule_text_sha256": "71269314c9363ff712efb98e1a5bd9c81a523ccdfd20810905850a9cd7928f52",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.ability_fragments",
-        "quorune.compiler"
+        "quorune.semantic_runtime.counter_permissions.entry_counter_permissions",
+        "quorune.semantic_runtime.counter_permissions.copied_entry_counter_permissions",
+        "quorune.semantic_runtime.zone_replacements.capture_zone_change_replacement_snapshot",
+        "quorune.replacement.application.apply_replacement_effect",
+        "quorune.counter_permission_events.refresh_entry_counter_permissions"
       ],
       "executable_test_ids": [
-        "tests.test_granted_keyword_activations.FixedKeywordActivationCompilerTests.test_equip_catalog_omission_mutant_cannot_satisfy_the_keyword_identity_contract"
+        "tests.test_rules_b9w5_113_6i_400s.B9w5RulesTests.test_b9w5_cr113_6i_entering_object_self_prohibition_positive_negative_and_replay",
+        "tests.test_rules_b9w5_113_6i_400s.B9w5RulesTests.test_b9w5_cr113_6i_copied_entry_replaces_only_self_rule_preserving_global_rules",
+        "tests.test_rules_b9w5_113_6i_400s.B9w5RulesTests.test_b9w5_cr113_6i_zone_change_refreshes_entry_counter_permissions_and_preserves_replay"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_113_6i_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 113.6i (ability category, zone-function, and gain/loss rules) remains unverified; representative section witness linked."
-      ]
+        "Verified live entering-object self-only counter prohibition for Melira's Keepers and Tatterkite (positive: blocks EffectEntryCounter during prepare_zone_change_replacement with amount=0, prohibited=True, no applied replacement effects, and persists on battlefield with exact private_replay; negative: non-battlefield destinations and ordinary creatures without self-prohibition are unaffected; interaction: copied_entry_counter_permissions replaces only the entering object's self rule while preserving global rules like Solemnity, and zone.change refreshes entry counter permissions)."
+      ],
+      "review_file": "rules/conformance-reviews/cr-wave5-100-123.json"
     },
     {
       "rule_id": "113.6j",
