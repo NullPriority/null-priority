@@ -44,8 +44,15 @@ def _temporary_play_permission_payload_dependencies(value: Mapping[str, Any]) ->
     from ..rules.land_play_permissions import (
         TURN_LAND_PLAY_ALLOWANCE_CAPABILITY, TURN_LAND_PLAY_ALLOWANCE_FIELD, turn_land_plays_effect_amount,
     )
+    from ..rules.library_top_turn_life_play import (
+        LIBRARY_TOP_LIFE_PLAY_TURN_CAPABILITIES, LIBRARY_TOP_LIFE_PLAY_TURN_FIELD,
+        validate_library_top_life_play_turn_effect,
+    )
     from ..rules.temporary_cast_timing import TEMPORARY_CAST_TIMING_FIELD, temporary_cast_timing_payload_dependencies
 
+    if LIBRARY_TOP_LIFE_PLAY_TURN_FIELD in value:
+        validate_library_top_life_play_turn_effect(value)
+        return LIBRARY_TOP_LIFE_PLAY_TURN_CAPABILITIES
     if TURN_LAND_PLAY_ALLOWANCE_FIELD in value:
         turn_land_plays_effect_amount(value)
         return (TURN_LAND_PLAY_ALLOWANCE_CAPABILITY,)

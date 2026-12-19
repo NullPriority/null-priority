@@ -104,6 +104,28 @@ _TURN_LAND_PLAY_ALLOWANCE = re.compile(
     r"You may play (?:(?P<one>an) additional land|(?:up to )?(?P<many>two|three) additional lands) this turn\.?$",
     re.IGNORECASE,
 )
+_TURN_LIBRARY_TOP_LIFE_PLAY = re.compile(
+    r"Until end of turn, you may look at the top card of your library any time and you may play "
+    r"cards from the top of your library\. If you cast a spell this way, pay life equal to its mana "
+    r"value rather than pay its mana cost\.?",
+    re.IGNORECASE,
+)
+
+
+def _temporary_library_top_life_play_template(text):
+    from ..rules.library_top_turn_life_play import (
+        LIBRARY_TOP_LIFE_PLAY_TURN_MECHANIC, LIBRARY_TOP_LIFE_PLAY_TURN_TEMPLATE,
+        library_top_life_play_turn_effect,
+    )
+
+    if _TURN_LIBRARY_TOP_LIFE_PLAY.fullmatch(" ".join(text.split())) is None:
+        return None
+    return (
+        LIBRARY_TOP_LIFE_PLAY_TURN_TEMPLATE,
+        (library_top_life_play_turn_effect(),),
+        None,
+        (LIBRARY_TOP_LIFE_PLAY_TURN_MECHANIC,),
+    )
 
 
 def _temporary_land_play_allowance_template(text):
@@ -259,7 +281,8 @@ def temporary_player_rule_template(text):
                  or _temporary_cascade_template(text)
                  or _next_cast_protection_template(text)
                  or delayed_spell_cast_template(text) or _temporary_cast_timing_template(text)
-                 or _temporary_land_play_allowance_template(text)):
+                 or _temporary_land_play_allowance_template(text)
+                 or _temporary_library_top_life_play_template(text)):
         return grant
     match = re.fullmatch(r"The next spell you cast this turn has (?P<kind>convoke|improvise)\.?", text.strip(), re.I)
     if match is not None:

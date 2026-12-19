@@ -151,6 +151,7 @@ def temporary_player_rule_node_capabilities(**shape):
     from .event_spell_copy import next_cast_copy_node_capabilities, same_turn_cast_keyword_node_capabilities
     from .temporary_cast_timing import temporary_cast_timing_node_capabilities
     from .land_play_permissions import turn_land_plays_node_capabilities
+    from .library_top_turn_life_play import library_top_life_play_turn_node_capabilities
     from .all_player_turn_rules import all_player_turn_rule_node_capabilities
     from .turn_creature_target_prohibition import turn_creature_target_prohibition_node_capabilities
 
@@ -160,6 +161,7 @@ def temporary_player_rule_node_capabilities(**shape):
             or next_cast_copy_node_capabilities(**shape) or same_turn_cast_keyword_node_capabilities(**shape)
             or temporary_cast_timing_node_capabilities(**shape)
             or turn_land_plays_node_capabilities(**shape) or turn_color_spell_protection_node_capabilities(**shape)
+            or library_top_life_play_turn_node_capabilities(**shape)
             or turn_spell_source_color_protection_node_capabilities(**shape)
             or turn_creature_target_prohibition_node_capabilities(**shape)
             or all_player_turn_rule_node_capabilities(**shape))
@@ -180,6 +182,9 @@ def temporary_player_rule_covered_mechanics(supplied):
     )
     from .temporary_cast_timing import TEMPORARY_CAST_TIMING_CAPABILITY, TEMPORARY_CAST_TIMING_MECHANIC
     from .land_play_permissions import TURN_LAND_PLAY_ALLOWANCE_CAPABILITY, TURN_LAND_PLAY_ALLOWANCE_MECHANIC
+    from .library_top_turn_life_play import (
+        LIBRARY_TOP_LIFE_PLAY_TURN_CAPABILITIES, LIBRARY_TOP_LIFE_PLAY_TURN_MECHANIC,
+    )
 
     return {mechanic for capability, mechanic in ((NEXT_SPELL_PAYMENT_CAPABILITY, NEXT_SPELL_PAYMENT_MECHANIC),
         *((capability, ALL_PLAYER_TURN_RULE_MECHANIC) for capability in ALL_PLAYER_TURN_RULE_CAPABILITIES.values()),
@@ -195,7 +200,8 @@ def temporary_player_rule_covered_mechanics(supplied):
         (TURN_LAND_PLAY_ALLOWANCE_CAPABILITY, TURN_LAND_PLAY_ALLOWANCE_MECHANIC),
         (TURN_COLOR_SPELL_PROTECTION_CAPABILITY, TURN_COLOR_SPELL_PROTECTION_MECHANIC),
         (TURN_SPELL_SOURCE_COLOR_PROTECTION_CAPABILITY, TURN_SPELL_SOURCE_COLOR_PROTECTION_MECHANIC),
-        (TURN_CREATURE_TARGET_PROHIBITION_CAPABILITY, TURN_CREATURE_TARGET_PROHIBITION_MECHANIC)) if capability in supplied}
+        (TURN_CREATURE_TARGET_PROHIBITION_CAPABILITY, TURN_CREATURE_TARGET_PROHIBITION_MECHANIC)) if capability in supplied} | (
+        {LIBRARY_TOP_LIFE_PLAY_TURN_MECHANIC} if set(LIBRARY_TOP_LIFE_PLAY_TURN_CAPABILITIES) <= set(supplied) else set())
 
 
 def expire_temporary_cast_ability_grants(stats):
@@ -204,6 +210,8 @@ def expire_temporary_cast_ability_grants(stats):
     from .temporary_cast_timing import expire_temporary_cast_timing
 
     from .land_play_permissions import expire_turn_land_play_allowance
+    from .library_top_turn_life_play import LIBRARY_TOP_LIFE_PLAY_TURN_STAT
+    stats.pop(LIBRARY_TOP_LIFE_PLAY_TURN_STAT, None)
     from ..temporary_graveyard_escape import TEMPORARY_ESCAPE_STATS_FIELD
     from .target_graveyard_flashback import GRAVEYARD_FLASHBACK_STATS_FIELD
 

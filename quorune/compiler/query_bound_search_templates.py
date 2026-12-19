@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from . import regex_working_set as re
 from .live_battlefield_quantities import resolution_quantity
-from ..query_effect_amount_model import PublicQueryAmountSpec, controlled_creature_power_search_amount
+from ..query_effect_amount_model import (
+    PublicQueryAmountSpec, controlled_creature_power_search_amount, controller_speed_search_amount,
+)
 from ..library_search_model import QueryBoundLibrarySearchSpec
 
 
@@ -34,6 +36,8 @@ def query_bound_library_search_template(text):
     else:return None
     if match['quantity'].casefold() == 'the greatest power among creatures you control':
         amount = controlled_creature_power_search_amount()
+    elif match['quantity'].casefold() == 'your speed':
+        amount = controller_speed_search_amount()
     else:
         quantity = resolution_quantity(match['quantity'], source_name='Source', complete_value=True)
         if quantity is None:
