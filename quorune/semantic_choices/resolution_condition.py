@@ -223,7 +223,7 @@ class PublicResolutionConditionHandler:
             version = effect.get("schema_version")
             if version in {6, 7}:
                 matched = effect["cast_fact"] >= condition.minimum
-            elif version in {2, 4, 5, PAID_SACRIFICE_CONDITION_VERSION, *CAST_REPLACEMENT_VERSIONS}:
+            elif version in {2, 4, 5, 73, PAID_SACRIFICE_CONDITION_VERSION, *CAST_REPLACEMENT_VERSIONS}:
                 matched = effect["cast_fact"]
             else:
                 matched = context.query.resolution_condition_matches(condition.to_dict())

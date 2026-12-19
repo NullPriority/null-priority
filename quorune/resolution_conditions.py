@@ -542,9 +542,12 @@ def validate_resolution_condition_instruction(
         return validate_preparation_instruction(effect)
     if effect.get("schema_version") == PAID_SACRIFICE_CONDITION_VERSION:
         return validate_paid_sacrifice_instruction(effect)
-    if effect.get('schema_version') == 12:
+    if effect.get("schema_version") == 12:
         from .declared_cost_conditions import validate_declared_cost_instruction
         return validate_declared_cost_instruction(effect)
+    if effect.get("schema_version") == 73:
+        from .rules.foretold_spell_conditions import validate_foretold_instruction
+        return validate_foretold_instruction(effect)
     if effect.get('schema_version')==11:
         from .kicked_target_replacement_model import validate_kicked_target_replacement_instruction
         return validate_kicked_target_replacement_instruction(effect)
