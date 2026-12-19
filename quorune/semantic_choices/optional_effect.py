@@ -252,6 +252,9 @@ def _represented_effect(
 
 def _validate_search_or_replacement_option(effect, actor, operation, query):
     from ..rules.other_attacker_power import FIELD as BONUS_FIELD, validate_child
+    from ..rules.self_death_exile_reflexive import (
+        FIELD as SELF_DEATH_EXILE_FIELD, validate_child as validate_self_death_exile,
+    )
 
     if BONUS_FIELD in effect:
         try:
@@ -267,6 +270,12 @@ def _validate_search_or_replacement_option(effect, actor, operation, query):
         from ..replacement.immutable import FrozenMap
         if FrozenMap(effect) != FrozenMap(target_announcement_airbend_effect()):
             raise SemanticChoiceError("Optional target-announcement Airbend is malformed")
+        return
+    if SELF_DEATH_EXILE_FIELD in effect:
+        try:
+            validate_self_death_exile(effect)
+        except ValueError as exc:
+            raise SemanticChoiceError(str(exc)) from exc
         return
     if operation == "search" and is_counted_library_search(effect):
         try:
