@@ -2,21 +2,26 @@
   "case_count": 3331,
   "cases": [
     {
-      "assertion_kind": "inventory_only",
-      "blockers": [
-        "semantic_review_not_completed"
-      ],
+      "assertion_kind": "static_traceability",
+      "blockers": [],
       "case_id": "cr-100",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "definition_only",
       "covered_scenarios": [],
       "dependency_rule_ids": [],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave2.RulesCompendiumWave2Tests.test_wave2_headings_and_definitions_are_pinned_and_traceable"
+      ],
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "notes": [
+        "Section heading only; descendant rules carry their own scope and evidence requirements."
+      ],
       "required_scenarios": [],
-      "reviewed": false,
+      "reviewed": true,
       "rule_id": "100",
       "rule_text_sha256": "c910d474dcd724bff83ddedeb06bf1eceaf9fb3af7c76bb282be057f36e6dffa",
       "schema_version": 1,
@@ -25,26 +30,31 @@
         "end_line": 186,
         "start_line": 185
       },
-      "status": "unreviewed"
+      "status": "definition_only"
     },
     {
-      "assertion_kind": "inventory_only",
-      "blockers": [
-        "semantic_review_not_completed"
-      ],
+      "assertion_kind": "static_traceability",
+      "blockers": [],
       "case_id": "cr-100.1",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "definition_only",
       "covered_scenarios": [],
       "dependency_rule_ids": [
         "100"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave2.RulesCompendiumWave2Tests.test_wave2_headings_and_definitions_are_pinned_and_traceable"
+      ],
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "notes": [
+        "Scope statement defining that the Comprehensive Rules apply to two-player and multiplayer Magic games."
+      ],
       "required_scenarios": [],
-      "reviewed": false,
+      "reviewed": true,
       "rule_id": "100.1",
       "rule_text_sha256": "aa85956f28062125dc12e95fca7b220ca6c74cc4363d043b145627434c740208",
       "schema_version": 1,
@@ -53,26 +63,31 @@
         "end_line": 188,
         "start_line": 187
       },
-      "status": "unreviewed"
+      "status": "definition_only"
     },
     {
-      "assertion_kind": "inventory_only",
-      "blockers": [
-        "semantic_review_not_completed"
-      ],
+      "assertion_kind": "static_traceability",
+      "blockers": [],
       "case_id": "cr-100.1a",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "definition_only",
       "covered_scenarios": [],
       "dependency_rule_ids": [
         "100.1"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave2.RulesCompendiumWave2Tests.test_wave2_headings_and_definitions_are_pinned_and_traceable"
+      ],
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "notes": [
+        "Definition of a two-player game as beginning with only two players."
+      ],
       "required_scenarios": [],
-      "reviewed": false,
+      "reviewed": true,
       "rule_id": "100.1a",
       "rule_text_sha256": "46dfb61b78f1f8f0009a747f2970a1b22cd67e992df477bb2d64c3da88ed64eb",
       "schema_version": 1,
@@ -81,26 +96,31 @@
         "end_line": 190,
         "start_line": 189
       },
-      "status": "unreviewed"
+      "status": "definition_only"
     },
     {
-      "assertion_kind": "inventory_only",
-      "blockers": [
-        "semantic_review_not_completed"
-      ],
+      "assertion_kind": "static_traceability",
+      "blockers": [],
       "case_id": "cr-100.1b",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "definition_only",
       "covered_scenarios": [],
       "dependency_rule_ids": [
         "100.1"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave2.RulesCompendiumWave2Tests.test_wave2_headings_and_definitions_are_pinned_and_traceable"
+      ],
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "notes": [
+        "Definition of a multiplayer game with cross-reference to Section 8."
+      ],
       "required_scenarios": [],
-      "reviewed": false,
+      "reviewed": true,
       "rule_id": "100.1b",
       "rule_text_sha256": "07350967129c2110217c7f9a5d4aa97ebf3895f8bfb3ffa984e8a99b09e006f7",
       "schema_version": 1,
@@ -109,26 +129,31 @@
         "end_line": 192,
         "start_line": 191
       },
-      "status": "unreviewed"
+      "status": "definition_only"
     },
     {
-      "assertion_kind": "inventory_only",
-      "blockers": [
-        "semantic_review_not_completed"
-      ],
+      "assertion_kind": "static_traceability",
+      "blockers": [],
       "case_id": "cr-100.2",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "definition_only",
       "covered_scenarios": [],
       "dependency_rule_ids": [
         "100"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave2.RulesCompendiumWave2Tests.test_wave2_headings_and_definitions_are_pinned_and_traceable"
+      ],
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "notes": [
+        "Physical play-item description (deck, tokens/counters markers, life tracking); no independent engine transition."
+      ],
       "required_scenarios": [],
-      "reviewed": false,
+      "reviewed": true,
       "rule_id": "100.2",
       "rule_text_sha256": "347c4c88d49170d18465ad5bdb726f621cd22a04e936911f161a73ea89c78c0e",
       "schema_version": 1,
@@ -137,7 +162,7 @@
         "end_line": 194,
         "start_line": 193
       },
-      "status": "unreviewed"
+      "status": "definition_only"
     },
     {
       "assertion_kind": "inventory_only",
@@ -196,23 +221,28 @@
       "status": "unreviewed"
     },
     {
-      "assertion_kind": "inventory_only",
-      "blockers": [
-        "semantic_review_not_completed"
-      ],
+      "assertion_kind": "static_traceability",
+      "blockers": [],
       "case_id": "cr-100.2c",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "definition_only",
       "covered_scenarios": [],
       "dependency_rule_ids": [
         "100.2"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave2.RulesCompendiumWave2Tests.test_wave2_headings_and_definitions_are_pinned_and_traceable"
+      ],
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "notes": [
+        "Cross-reference pointing Commander deckbuilding restrictions to CR 903."
+      ],
       "required_scenarios": [],
-      "reviewed": false,
+      "reviewed": true,
       "rule_id": "100.2c",
       "rule_text_sha256": "c82761effb08158620730464f0e54c4e6b5ca9515d0c5f8b35b88a0b6f075fff",
       "schema_version": 1,
@@ -221,7 +251,7 @@
         "end_line": 200,
         "start_line": 199
       },
-      "status": "unreviewed"
+      "status": "definition_only"
     },
     {
       "assertion_kind": "inventory_only",
@@ -252,23 +282,28 @@
       "status": "unreviewed"
     },
     {
-      "assertion_kind": "inventory_only",
-      "blockers": [
-        "semantic_review_not_completed"
-      ],
+      "assertion_kind": "static_traceability",
+      "blockers": [],
       "case_id": "cr-100.3",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "definition_only",
       "covered_scenarios": [],
       "dependency_rule_ids": [
         "100"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave2.RulesCompendiumWave2Tests.test_wave2_headings_and_definitions_are_pinned_and_traceable"
+      ],
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "notes": [
+        "Informational description of physical accessories (coins, dice, variant implements); no independent engine transition."
+      ],
       "required_scenarios": [],
-      "reviewed": false,
+      "reviewed": true,
       "rule_id": "100.3",
       "rule_text_sha256": "3fe2d6ca69a57768910c0858ff6a96f1c9f0c5303fed9e48fa929e51e68655c8",
       "schema_version": 1,
@@ -277,7 +312,7 @@
         "end_line": 204,
         "start_line": 203
       },
-      "status": "unreviewed"
+      "status": "definition_only"
     },
     {
       "assertion_kind": "inventory_only",
@@ -420,23 +455,28 @@
       "status": "unreviewed"
     },
     {
-      "assertion_kind": "inventory_only",
-      "blockers": [
-        "semantic_review_not_completed"
-      ],
+      "assertion_kind": "static_traceability",
+      "blockers": [],
       "case_id": "cr-100.5",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "definition_only",
       "covered_scenarios": [],
       "dependency_rule_ids": [
         "100"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave2.RulesCompendiumWave2Tests.test_wave2_headings_and_definitions_are_pinned_and_traceable"
+      ],
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "notes": [
+        "Terminology definition for minimum deck size; non-Commander decks have no maximum size."
+      ],
       "required_scenarios": [],
-      "reviewed": false,
+      "reviewed": true,
       "rule_id": "100.5",
       "rule_text_sha256": "681a618e561ff29f96232650c30a30e5a5a7b24a8564d9f63939bae21c767571",
       "schema_version": 1,
@@ -445,7 +485,7 @@
         "end_line": 216,
         "start_line": 215
       },
-      "status": "unreviewed"
+      "status": "definition_only"
     },
     {
       "assertion_kind": "inventory_only",
@@ -976,23 +1016,28 @@
       "status": "passing"
     },
     {
-      "assertion_kind": "inventory_only",
-      "blockers": [
-        "semantic_review_not_completed"
-      ],
+      "assertion_kind": "static_traceability",
+      "blockers": [],
       "case_id": "cr-102.2",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "definition_only",
       "covered_scenarios": [],
       "dependency_rule_ids": [
         "102"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave2.RulesCompendiumWave2Tests.test_wave2_headings_and_definitions_are_pinned_and_traceable"
+      ],
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "notes": [
+        "Definition of opponent in a two-player game."
+      ],
       "required_scenarios": [],
-      "reviewed": false,
+      "reviewed": true,
       "rule_id": "102.2",
       "rule_text_sha256": "92f0dd1affa7a2b286af680612a48ced1bc56191804c8c237d0d3520a12d3a78",
       "schema_version": 1,
@@ -1001,7 +1046,7 @@
         "end_line": 254,
         "start_line": 253
       },
-      "status": "unreviewed"
+      "status": "definition_only"
     },
     {
       "assertion_kind": "inventory_only",
@@ -3122,23 +3167,28 @@
       "status": "definition_only"
     },
     {
-      "assertion_kind": "inventory_only",
-      "blockers": [
-        "semantic_review_not_completed"
-      ],
+      "assertion_kind": "static_traceability",
+      "blockers": [],
       "case_id": "cr-105.1",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "definition_only",
       "covered_scenarios": [],
       "dependency_rule_ids": [
         "105"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave2.RulesCompendiumWave2Tests.test_wave2_headings_and_definitions_are_pinned_and_traceable"
+      ],
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "notes": [
+        "Enumeration of the five Magic colors: white, blue, black, red, and green."
+      ],
       "required_scenarios": [],
-      "reviewed": false,
+      "reviewed": true,
       "rule_id": "105.1",
       "rule_text_sha256": "d9ce3cf4097dd71eb1d1e7e3f971b0339f2e897ec744ccf46109c409ac2f4161",
       "schema_version": 1,
@@ -3147,7 +3197,7 @@
         "end_line": 390,
         "start_line": 389
       },
-      "status": "unreviewed"
+      "status": "definition_only"
     },
     {
       "assertion_kind": "inventory_only",
@@ -3178,23 +3228,28 @@
       "status": "unreviewed"
     },
     {
-      "assertion_kind": "inventory_only",
-      "blockers": [
-        "semantic_review_not_completed"
-      ],
+      "assertion_kind": "static_traceability",
+      "blockers": [],
       "case_id": "cr-105.2a",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "definition_only",
       "covered_scenarios": [],
       "dependency_rule_ids": [
         "105.2"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave2.RulesCompendiumWave2Tests.test_wave2_headings_and_definitions_are_pinned_and_traceable"
+      ],
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "notes": [
+        "Terminology definition of monocolored as exactly one of the five colors."
+      ],
       "required_scenarios": [],
-      "reviewed": false,
+      "reviewed": true,
       "rule_id": "105.2a",
       "rule_text_sha256": "5ba2767ad215895cfe9585aa25d2b30200ab51d96d76a24365789b1be0afd009",
       "schema_version": 1,
@@ -3203,26 +3258,31 @@
         "end_line": 394,
         "start_line": 393
       },
-      "status": "unreviewed"
+      "status": "definition_only"
     },
     {
-      "assertion_kind": "inventory_only",
-      "blockers": [
-        "semantic_review_not_completed"
-      ],
+      "assertion_kind": "static_traceability",
+      "blockers": [],
       "case_id": "cr-105.2b",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "definition_only",
       "covered_scenarios": [],
       "dependency_rule_ids": [
         "105.2"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave2.RulesCompendiumWave2Tests.test_wave2_headings_and_definitions_are_pinned_and_traceable"
+      ],
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "notes": [
+        "Terminology definition of multicolored as two or more of the five colors."
+      ],
       "required_scenarios": [],
-      "reviewed": false,
+      "reviewed": true,
       "rule_id": "105.2b",
       "rule_text_sha256": "703da612fca12288b7e6ad5a748426106e02c5fb34a2a29948ea7c68188629ab",
       "schema_version": 1,
@@ -3231,26 +3291,31 @@
         "end_line": 396,
         "start_line": 395
       },
-      "status": "unreviewed"
+      "status": "definition_only"
     },
     {
-      "assertion_kind": "inventory_only",
-      "blockers": [
-        "semantic_review_not_completed"
-      ],
+      "assertion_kind": "static_traceability",
+      "blockers": [],
       "case_id": "cr-105.2c",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "definition_only",
       "covered_scenarios": [],
       "dependency_rule_ids": [
         "105.2"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave2.RulesCompendiumWave2Tests.test_wave2_headings_and_definitions_are_pinned_and_traceable"
+      ],
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "notes": [
+        "Terminology definition of colorless as having no color."
+      ],
       "required_scenarios": [],
-      "reviewed": false,
+      "reviewed": true,
       "rule_id": "105.2c",
       "rule_text_sha256": "af07dd25f224ba522ceeb588b3603376ecce463280927fa1f7e59c241c8ec74c",
       "schema_version": 1,
@@ -3259,7 +3324,7 @@
         "end_line": 398,
         "start_line": 397
       },
-      "status": "unreviewed"
+      "status": "definition_only"
     },
     {
       "assertion_kind": "inventory_only",
@@ -3318,23 +3383,28 @@
       "status": "unreviewed"
     },
     {
-      "assertion_kind": "inventory_only",
-      "blockers": [
-        "semantic_review_not_completed"
-      ],
+      "assertion_kind": "static_traceability",
+      "blockers": [],
       "case_id": "cr-105.5",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "definition_only",
       "covered_scenarios": [],
       "dependency_rule_ids": [
         "105"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave2.RulesCompendiumWave2Tests.test_wave2_headings_and_definitions_are_pinned_and_traceable"
+      ],
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "notes": [
+        "Terminology definition of the ten two-color pairs."
+      ],
       "required_scenarios": [],
-      "reviewed": false,
+      "reviewed": true,
       "rule_id": "105.5",
       "rule_text_sha256": "d218788f234c7e46695e9b1bf67acd962f48fba6af6a2faae203bb52645c5d78",
       "schema_version": 1,
@@ -3343,24 +3413,29 @@
         "end_line": 404,
         "start_line": 403
       },
-      "status": "unreviewed"
+      "status": "definition_only"
     },
     {
-      "assertion_kind": "inventory_only",
-      "blockers": [
-        "semantic_review_not_completed"
-      ],
+      "assertion_kind": "static_traceability",
+      "blockers": [],
       "case_id": "cr-106",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "definition_only",
       "covered_scenarios": [],
       "dependency_rule_ids": [],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave2.RulesCompendiumWave2Tests.test_wave2_headings_and_definitions_are_pinned_and_traceable"
+      ],
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "notes": [
+        "Section heading only; descendant mana rules carry their own evidence requirements."
+      ],
       "required_scenarios": [],
-      "reviewed": false,
+      "reviewed": true,
       "rule_id": "106",
       "rule_text_sha256": "066ffe4ac557b987814e380132b3030adc2cbeeff5a4a5c667959c9422a6e730",
       "schema_version": 1,
@@ -3369,7 +3444,7 @@
         "end_line": 406,
         "start_line": 405
       },
-      "status": "unreviewed"
+      "status": "definition_only"
     },
     {
       "assertion_kind": "inventory_only",
@@ -5396,23 +5471,28 @@
       "status": "definition_only"
     },
     {
-      "assertion_kind": "inventory_only",
-      "blockers": [
-        "semantic_review_not_completed"
-      ],
+      "assertion_kind": "static_traceability",
+      "blockers": [],
       "case_id": "cr-108.1",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "definition_only",
       "covered_scenarios": [],
       "dependency_rule_ids": [
         "108"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave2.RulesCompendiumWave2Tests.test_wave2_headings_and_definitions_are_pinned_and_traceable"
+      ],
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "notes": [
+        "Reference rule directing canonical card wording to the Oracle card reference."
+      ],
       "required_scenarios": [],
-      "reviewed": false,
+      "reviewed": true,
       "rule_id": "108.1",
       "rule_text_sha256": "7b6d327c9401715e26b82ea35396e0a205ae6466acf855b9664634315d7cef2f",
       "schema_version": 1,
@@ -5421,7 +5501,7 @@
         "end_line": 558,
         "start_line": 557
       },
-      "status": "unreviewed"
+      "status": "definition_only"
     },
     {
       "assertion_kind": "executable_engine",
@@ -5698,23 +5778,28 @@
       "status": "unreviewed"
     },
     {
-      "assertion_kind": "inventory_only",
-      "blockers": [
-        "semantic_review_not_completed"
-      ],
+      "assertion_kind": "static_traceability",
+      "blockers": [],
       "case_id": "cr-108.6",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "definition_only",
       "covered_scenarios": [],
       "dependency_rule_ids": [
         "108"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave2.RulesCompendiumWave2Tests.test_wave2_headings_and_definitions_are_pinned_and_traceable"
+      ],
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "notes": [
+        "Cross-reference pointing card-part details to Section 2."
+      ],
       "required_scenarios": [],
-      "reviewed": false,
+      "reviewed": true,
       "rule_id": "108.6",
       "rule_text_sha256": "70d1e25ff54af4751d26369b14fd268bf9791cf61c79863949f9665e3a2dd83c",
       "schema_version": 1,
@@ -5723,24 +5808,29 @@
         "end_line": 578,
         "start_line": 577
       },
-      "status": "unreviewed"
+      "status": "definition_only"
     },
     {
-      "assertion_kind": "inventory_only",
-      "blockers": [
-        "semantic_review_not_completed"
-      ],
+      "assertion_kind": "static_traceability",
+      "blockers": [],
       "case_id": "cr-109",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "definition_only",
       "covered_scenarios": [],
       "dependency_rule_ids": [],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave2.RulesCompendiumWave2Tests.test_wave2_headings_and_definitions_are_pinned_and_traceable"
+      ],
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "notes": [
+        "Section heading only; descendant object rules carry their own evidence requirements."
+      ],
       "required_scenarios": [],
-      "reviewed": false,
+      "reviewed": true,
       "rule_id": "109",
       "rule_text_sha256": "de5236ee1561d9d4123d1a8dad5442710ac2acdc26111be2076d9b8ddf453650",
       "schema_version": 1,
@@ -5749,7 +5839,7 @@
         "end_line": 580,
         "start_line": 579
       },
-      "status": "unreviewed"
+      "status": "definition_only"
     },
     {
       "assertion_kind": "inventory_only",
@@ -7857,21 +7947,26 @@
       "status": "unreviewed"
     },
     {
-      "assertion_kind": "inventory_only",
-      "blockers": [
-        "semantic_review_not_completed"
-      ],
+      "assertion_kind": "static_traceability",
+      "blockers": [],
       "case_id": "cr-112",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "definition_only",
       "covered_scenarios": [],
       "dependency_rule_ids": [],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave2.RulesCompendiumWave2Tests.test_wave2_headings_and_definitions_are_pinned_and_traceable"
+      ],
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "notes": [
+        "Section heading only; descendant spell rules carry their own evidence requirements."
+      ],
       "required_scenarios": [],
-      "reviewed": false,
+      "reviewed": true,
       "rule_id": "112",
       "rule_text_sha256": "6a0a0288ac6b0b743b5b1e8aea8ef6929f655f3abccb4d473ab297bbcddaf2b0",
       "schema_version": 1,
@@ -7880,7 +7975,7 @@
         "end_line": 723,
         "start_line": 722
       },
-      "status": "unreviewed"
+      "status": "definition_only"
     },
     {
       "assertion_kind": "inventory_only",
@@ -8079,21 +8174,26 @@
       "status": "unreviewed"
     },
     {
-      "assertion_kind": "inventory_only",
-      "blockers": [
-        "semantic_review_not_completed"
-      ],
+      "assertion_kind": "static_traceability",
+      "blockers": [],
       "case_id": "cr-113",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "definition_only",
       "covered_scenarios": [],
       "dependency_rule_ids": [],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave2.RulesCompendiumWave2Tests.test_wave2_headings_and_definitions_are_pinned_and_traceable"
+      ],
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "notes": [
+        "Section heading only; descendant ability rules carry their own evidence requirements."
+      ],
       "required_scenarios": [],
-      "reviewed": false,
+      "reviewed": true,
       "rule_id": "113",
       "rule_text_sha256": "81932b99d9d932d998aaa17ae2359f7c6e868af4479be078e0115927c4edd738",
       "schema_version": 1,
@@ -8102,7 +8202,7 @@
         "end_line": 740,
         "start_line": 739
       },
-      "status": "unreviewed"
+      "status": "definition_only"
     },
     {
       "assertion_kind": "inventory_only",
@@ -9253,21 +9353,26 @@
       "status": "unreviewed"
     },
     {
-      "assertion_kind": "inventory_only",
-      "blockers": [
-        "semantic_review_not_completed"
-      ],
+      "assertion_kind": "static_traceability",
+      "blockers": [],
       "case_id": "cr-114",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "definition_only",
       "covered_scenarios": [],
       "dependency_rule_ids": [],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave2.RulesCompendiumWave2Tests.test_wave2_headings_and_definitions_are_pinned_and_traceable"
+      ],
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "notes": [
+        "Section heading only; descendant emblem rules carry their own evidence requirements."
+      ],
       "required_scenarios": [],
-      "reviewed": false,
+      "reviewed": true,
       "rule_id": "114",
       "rule_text_sha256": "18b895704a209297582ed724a3e28580424e50e23b4897b38f446e41b160a064",
       "schema_version": 1,
@@ -9276,7 +9381,7 @@
         "end_line": 828,
         "start_line": 827
       },
-      "status": "unreviewed"
+      "status": "definition_only"
     },
     {
       "assertion_kind": "inventory_only",
@@ -9419,21 +9524,26 @@
       "status": "unreviewed"
     },
     {
-      "assertion_kind": "inventory_only",
-      "blockers": [
-        "semantic_review_not_completed"
-      ],
+      "assertion_kind": "static_traceability",
+      "blockers": [],
       "case_id": "cr-115",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "definition_only",
       "covered_scenarios": [],
       "dependency_rule_ids": [],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave2.RulesCompendiumWave2Tests.test_wave2_headings_and_definitions_are_pinned_and_traceable"
+      ],
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "notes": [
+        "Section heading only; descendant targeting rules carry their own evidence requirements."
+      ],
       "required_scenarios": [],
-      "reviewed": false,
+      "reviewed": true,
       "rule_id": "115",
       "rule_text_sha256": "27445f6ab61d9a5cea1584df4a98277b77e1d091fb67c143d4d40116468dcdec",
       "schema_version": 1,
@@ -9442,7 +9552,7 @@
         "end_line": 840,
         "start_line": 839
       },
-      "status": "unreviewed"
+      "status": "definition_only"
     },
     {
       "assertion_kind": "inventory_only",
@@ -10173,21 +10283,26 @@
       "status": "unreviewed"
     },
     {
-      "assertion_kind": "inventory_only",
-      "blockers": [
-        "semantic_review_not_completed"
-      ],
+      "assertion_kind": "static_traceability",
+      "blockers": [],
       "case_id": "cr-116",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "definition_only",
       "covered_scenarios": [],
       "dependency_rule_ids": [],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave2.RulesCompendiumWave2Tests.test_wave2_headings_and_definitions_are_pinned_and_traceable"
+      ],
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "notes": [
+        "Section heading only; descendant special action rules carry their own evidence requirements."
+      ],
       "required_scenarios": [],
-      "reviewed": false,
+      "reviewed": true,
       "rule_id": "116",
       "rule_text_sha256": "d2f10409af02a511b43f88d1d852cfeaae3a35bc5b73d13fa804c3ca337a4840",
       "schema_version": 1,
@@ -10196,7 +10311,7 @@
         "end_line": 896,
         "start_line": 895
       },
-      "status": "unreviewed"
+      "status": "definition_only"
     },
     {
       "assertion_kind": "inventory_only",
@@ -12557,21 +12672,26 @@
       "status": "unreviewed"
     },
     {
-      "assertion_kind": "inventory_only",
-      "blockers": [
-        "semantic_review_not_completed"
-      ],
+      "assertion_kind": "static_traceability",
+      "blockers": [],
       "case_id": "cr-119",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "definition_only",
       "covered_scenarios": [],
       "dependency_rule_ids": [],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave2.RulesCompendiumWave2Tests.test_wave2_headings_and_definitions_are_pinned_and_traceable"
+      ],
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "notes": [
+        "Section heading only; descendant life rules carry their own evidence requirements."
+      ],
       "required_scenarios": [],
-      "reviewed": false,
+      "reviewed": true,
       "rule_id": "119",
       "rule_text_sha256": "52d46ffedcf86c4d0859f4b77883cbe66ed1dd3e7162a72a355dc7a318ce01f4",
       "schema_version": 1,
@@ -12580,7 +12700,7 @@
         "end_line": 1053,
         "start_line": 1052
       },
-      "status": "unreviewed"
+      "status": "definition_only"
     },
     {
       "assertion_kind": "inventory_only",
@@ -15943,21 +16063,26 @@
       "status": "unreviewed"
     },
     {
-      "assertion_kind": "inventory_only",
-      "blockers": [
-        "semantic_review_not_completed"
-      ],
+      "assertion_kind": "static_traceability",
+      "blockers": [],
       "case_id": "cr-123",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "definition_only",
       "covered_scenarios": [],
       "dependency_rule_ids": [],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave2.RulesCompendiumWave2Tests.test_wave2_headings_and_definitions_are_pinned_and_traceable"
+      ],
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "notes": [
+        "Section heading only; descendant sticker rules carry their own evidence requirements."
+      ],
       "required_scenarios": [],
-      "reviewed": false,
+      "reviewed": true,
       "rule_id": "123",
       "rule_text_sha256": "dbf9cbbe0d379b63413340aa4637e03670be1b5af170d61dbfc9ebff23561804",
       "schema_version": 1,
@@ -15966,7 +16091,7 @@
         "end_line": 1222,
         "start_line": 1221
       },
-      "status": "unreviewed"
+      "status": "definition_only"
     },
     {
       "assertion_kind": "inventory_only",
@@ -16697,21 +16822,26 @@
       "status": "unreviewed"
     },
     {
-      "assertion_kind": "inventory_only",
-      "blockers": [
-        "semantic_review_not_completed"
-      ],
+      "assertion_kind": "static_traceability",
+      "blockers": [],
       "case_id": "cr-200",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "definition_only",
       "covered_scenarios": [],
       "dependency_rule_ids": [],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave2.RulesCompendiumWave2Tests.test_wave2_headings_and_definitions_are_pinned_and_traceable"
+      ],
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "notes": [
+        "Section heading only; descendant card-part rules carry their own evidence requirements."
+      ],
       "required_scenarios": [],
-      "reviewed": false,
+      "reviewed": true,
       "rule_id": "200",
       "rule_text_sha256": "c910d474dcd724bff83ddedeb06bf1eceaf9fb3af7c76bb282be057f36e6dffa",
       "schema_version": 1,
@@ -16720,26 +16850,31 @@
         "end_line": 1282,
         "start_line": 1281
       },
-      "status": "unreviewed"
+      "status": "definition_only"
     },
     {
-      "assertion_kind": "inventory_only",
-      "blockers": [
-        "semantic_review_not_completed"
-      ],
+      "assertion_kind": "static_traceability",
+      "blockers": [],
       "case_id": "cr-200.1",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "definition_only",
       "covered_scenarios": [],
       "dependency_rule_ids": [
         "200"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave2.RulesCompendiumWave2Tests.test_wave2_headings_and_definitions_are_pinned_and_traceable"
+      ],
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "notes": [
+        "Enumeration of the printed parts of a Magic card."
+      ],
       "required_scenarios": [],
-      "reviewed": false,
+      "reviewed": true,
       "rule_id": "200.1",
       "rule_text_sha256": "c29f6c08ac2dc025ee9c67720a6cae4715b8178c87324d52ce1f982f25f75fb9",
       "schema_version": 1,
@@ -16748,26 +16883,31 @@
         "end_line": 1284,
         "start_line": 1283
       },
-      "status": "unreviewed"
+      "status": "definition_only"
     },
     {
-      "assertion_kind": "inventory_only",
-      "blockers": [
-        "semantic_review_not_completed"
-      ],
+      "assertion_kind": "static_traceability",
+      "blockers": [],
       "case_id": "cr-200.2",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "definition_only",
       "covered_scenarios": [],
       "dependency_rule_ids": [
         "200"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave2.RulesCompendiumWave2Tests.test_wave2_headings_and_definitions_are_pinned_and_traceable"
+      ],
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "notes": [
+        "Cross-reference stating that some card parts are characteristics (CR 109.3)."
+      ],
       "required_scenarios": [],
-      "reviewed": false,
+      "reviewed": true,
       "rule_id": "200.2",
       "rule_text_sha256": "4e5f93afc8936181df8190e7f2418f630b8c3f7853cfd7bb545dc895fa98ff96",
       "schema_version": 1,
@@ -16776,26 +16916,31 @@
         "end_line": 1286,
         "start_line": 1285
       },
-      "status": "unreviewed"
+      "status": "definition_only"
     },
     {
-      "assertion_kind": "inventory_only",
-      "blockers": [
-        "semantic_review_not_completed"
-      ],
+      "assertion_kind": "static_traceability",
+      "blockers": [],
       "case_id": "cr-200.3",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "definition_only",
       "covered_scenarios": [],
       "dependency_rule_ids": [
         "200"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave2.RulesCompendiumWave2Tests.test_wave2_headings_and_definitions_are_pinned_and_traceable"
+      ],
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "notes": [
+        "Cross-reference stating noncard objects have only card parts that are characteristics (CR 111/707)."
+      ],
       "required_scenarios": [],
-      "reviewed": false,
+      "reviewed": true,
       "rule_id": "200.3",
       "rule_text_sha256": "8420979729e880f081bdbd9a17a9e1ba586f77e2390b96500c7fd4e005bd135a",
       "schema_version": 1,
@@ -16804,7 +16949,7 @@
         "end_line": 1288,
         "start_line": 1287
       },
-      "status": "unreviewed"
+      "status": "definition_only"
     },
     {
       "assertion_kind": "static_traceability",
@@ -16838,23 +16983,28 @@
       "status": "definition_only"
     },
     {
-      "assertion_kind": "inventory_only",
-      "blockers": [
-        "semantic_review_not_completed"
-      ],
+      "assertion_kind": "static_traceability",
+      "blockers": [],
       "case_id": "cr-201.1",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "definition_only",
       "covered_scenarios": [],
       "dependency_rule_ids": [
         "201"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave2.RulesCompendiumWave2Tests.test_wave2_headings_and_definitions_are_pinned_and_traceable"
+      ],
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "notes": [
+        "Layout description stating a card's name is printed in its upper left corner."
+      ],
       "required_scenarios": [],
-      "reviewed": false,
+      "reviewed": true,
       "rule_id": "201.1",
       "rule_text_sha256": "22678d6e5c443ecadffc0b9f8055e175cc1293325783c009e3bf57f21fd19b36",
       "schema_version": 1,
@@ -16863,26 +17013,31 @@
         "end_line": 1292,
         "start_line": 1291
       },
-      "status": "unreviewed"
+      "status": "definition_only"
     },
     {
-      "assertion_kind": "inventory_only",
-      "blockers": [
-        "semantic_review_not_completed"
-      ],
+      "assertion_kind": "static_traceability",
+      "blockers": [],
       "case_id": "cr-201.2",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "definition_only",
       "covered_scenarios": [],
       "dependency_rule_ids": [
         "201"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave2.RulesCompendiumWave2Tests.test_wave2_headings_and_definitions_are_pinned_and_traceable"
+      ],
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "notes": [
+        "Canonical naming rule defining a card's name as its English Oracle name regardless of printed language."
+      ],
       "required_scenarios": [],
-      "reviewed": false,
+      "reviewed": true,
       "rule_id": "201.2",
       "rule_text_sha256": "994c9576593251fb30fcd88f8fb84eb26a55538aa9f7dee561dfbc3872c5f4ff",
       "schema_version": 1,
@@ -16891,7 +17046,7 @@
         "end_line": 1294,
         "start_line": 1293
       },
-      "status": "unreviewed"
+      "status": "definition_only"
     },
     {
       "assertion_kind": "inventory_only",
@@ -17573,21 +17728,26 @@
       "status": "unreviewed"
     },
     {
-      "assertion_kind": "inventory_only",
-      "blockers": [
-        "semantic_review_not_completed"
-      ],
+      "assertion_kind": "static_traceability",
+      "blockers": [],
       "case_id": "cr-202",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "definition_only",
       "covered_scenarios": [],
       "dependency_rule_ids": [],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave2.RulesCompendiumWave2Tests.test_wave2_headings_and_definitions_are_pinned_and_traceable"
+      ],
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "notes": [
+        "Section heading only; descendant mana cost and color rules carry their own evidence requirements."
+      ],
       "required_scenarios": [],
-      "reviewed": false,
+      "reviewed": true,
       "rule_id": "202",
       "rule_text_sha256": "7444bda4ba1a4700030bb3de7a7cc0ace2aa86dc57ebc8afdf239382671acedf",
       "schema_version": 1,
@@ -17596,7 +17756,7 @@
         "end_line": 1342,
         "start_line": 1341
       },
-      "status": "unreviewed"
+      "status": "definition_only"
     },
     {
       "assertion_kind": "inventory_only",
@@ -18131,21 +18291,26 @@
       "status": "unreviewed"
     },
     {
-      "assertion_kind": "inventory_only",
-      "blockers": [
-        "semantic_review_not_completed"
-      ],
+      "assertion_kind": "static_traceability",
+      "blockers": [],
       "case_id": "cr-203",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "definition_only",
       "covered_scenarios": [],
       "dependency_rule_ids": [],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave2.RulesCompendiumWave2Tests.test_wave2_headings_and_definitions_are_pinned_and_traceable"
+      ],
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "notes": [
+        "Section heading only; CR 203.1 defines illustration as having no gameplay effect."
+      ],
       "required_scenarios": [],
-      "reviewed": false,
+      "reviewed": true,
       "rule_id": "203",
       "rule_text_sha256": "c659a0d0edc26cd3f94c4cd097b65ffd1bd0fbcaa291fbb09604749dc2c5122c",
       "schema_version": 1,
@@ -18154,26 +18319,31 @@
         "end_line": 1390,
         "start_line": 1389
       },
-      "status": "unreviewed"
+      "status": "definition_only"
     },
     {
-      "assertion_kind": "inventory_only",
-      "blockers": [
-        "semantic_review_not_completed"
-      ],
+      "assertion_kind": "static_traceability",
+      "blockers": [],
       "case_id": "cr-203.1",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "definition_only",
       "covered_scenarios": [],
       "dependency_rule_ids": [
         "203"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave2.RulesCompendiumWave2Tests.test_wave2_headings_and_definitions_are_pinned_and_traceable"
+      ],
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "notes": [
+        "Explicit non-gameplay rule: card illustration has no effect on gameplay."
+      ],
       "required_scenarios": [],
-      "reviewed": false,
+      "reviewed": true,
       "rule_id": "203.1",
       "rule_text_sha256": "e14615a0bfc18a027b4d950828cad86190131c0730f587a2e62fd97cfabefc7b",
       "schema_version": 1,
@@ -18182,24 +18352,29 @@
         "end_line": 1392,
         "start_line": 1391
       },
-      "status": "unreviewed"
+      "status": "definition_only"
     },
     {
-      "assertion_kind": "inventory_only",
-      "blockers": [
-        "semantic_review_not_completed"
-      ],
+      "assertion_kind": "static_traceability",
+      "blockers": [],
       "case_id": "cr-204",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "definition_only",
       "covered_scenarios": [],
       "dependency_rule_ids": [],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave2.RulesCompendiumWave2Tests.test_wave2_headings_and_definitions_are_pinned_and_traceable"
+      ],
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "notes": [
+        "Section heading only; descendant color indicator rules carry their own evidence requirements."
+      ],
       "required_scenarios": [],
-      "reviewed": false,
+      "reviewed": true,
       "rule_id": "204",
       "rule_text_sha256": "3e30dfa9788841e7acf12001eb31fc8aa1141cd29938242059938119933a5f74",
       "schema_version": 1,
@@ -18208,26 +18383,31 @@
         "end_line": 1394,
         "start_line": 1393
       },
-      "status": "unreviewed"
+      "status": "definition_only"
     },
     {
-      "assertion_kind": "inventory_only",
-      "blockers": [
-        "semantic_review_not_completed"
-      ],
+      "assertion_kind": "static_traceability",
+      "blockers": [],
       "case_id": "cr-204.1",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "definition_only",
       "covered_scenarios": [],
       "dependency_rule_ids": [
         "204"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave2.RulesCompendiumWave2Tests.test_wave2_headings_and_definitions_are_pinned_and_traceable"
+      ],
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "notes": [
+        "Layout definition describing the printed color indicator symbol (CR 204.2 remains unreviewed behavioral)."
+      ],
       "required_scenarios": [],
-      "reviewed": false,
+      "reviewed": true,
       "rule_id": "204.1",
       "rule_text_sha256": "3a502fa38d895f9af136c9b03075d4e8d9aedc59a8ec7b1eddacebaec677b4cf",
       "schema_version": 1,
@@ -18236,7 +18416,7 @@
         "end_line": 1396,
         "start_line": 1395
       },
-      "status": "unreviewed"
+      "status": "definition_only"
     },
     {
       "assertion_kind": "inventory_only",
@@ -108554,21 +108734,26 @@
       "status": "unreviewed"
     },
     {
-      "assertion_kind": "inventory_only",
-      "blockers": [
-        "semantic_review_not_completed"
-      ],
+      "assertion_kind": "static_traceability",
+      "blockers": [],
       "case_id": "cr-900",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "definition_only",
       "covered_scenarios": [],
       "dependency_rule_ids": [],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave2.RulesCompendiumWave2Tests.test_wave2_headings_and_definitions_are_pinned_and_traceable"
+      ],
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "notes": [
+        "Section heading only; introduces optional casual variants in Section 9."
+      ],
       "required_scenarios": [],
-      "reviewed": false,
+      "reviewed": true,
       "rule_id": "900",
       "rule_text_sha256": "c910d474dcd724bff83ddedeb06bf1eceaf9fb3af7c76bb282be057f36e6dffa",
       "schema_version": 1,
@@ -108577,26 +108762,31 @@
         "end_line": 6863,
         "start_line": 6862
       },
-      "status": "unreviewed"
+      "status": "definition_only"
     },
     {
-      "assertion_kind": "inventory_only",
-      "blockers": [
-        "semantic_review_not_completed"
-      ],
+      "assertion_kind": "static_traceability",
+      "blockers": [],
       "case_id": "cr-900.1",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "definition_only",
       "covered_scenarios": [],
       "dependency_rule_ids": [
         "900"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave2.RulesCompendiumWave2Tests.test_wave2_headings_and_definitions_are_pinned_and_traceable"
+      ],
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "notes": [
+        "Introductory scope statement for Section 9 optional casual game variants."
+      ],
       "required_scenarios": [],
-      "reviewed": false,
+      "reviewed": true,
       "rule_id": "900.1",
       "rule_text_sha256": "4d9fb66d0dd5f21352a945cf2daf3710cd262657dd920c915ccce30cc8ede01c",
       "schema_version": 1,
@@ -108605,26 +108795,31 @@
         "end_line": 6865,
         "start_line": 6864
       },
-      "status": "unreviewed"
+      "status": "definition_only"
     },
     {
-      "assertion_kind": "inventory_only",
-      "blockers": [
-        "semantic_review_not_completed"
-      ],
+      "assertion_kind": "static_traceability",
+      "blockers": [],
       "case_id": "cr-900.2",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "definition_only",
       "covered_scenarios": [],
       "dependency_rule_ids": [
         "900"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave2.RulesCompendiumWave2Tests.test_wave2_headings_and_definitions_are_pinned_and_traceable"
+      ],
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "notes": [
+        "Introductory description stating casual variants use supplemental zones, rules, cards, and implements."
+      ],
       "required_scenarios": [],
-      "reviewed": false,
+      "reviewed": true,
       "rule_id": "900.2",
       "rule_text_sha256": "ecf5dcc0ee9996c6b644ca6e4b6f2c4d48df39b2f7c3f07c82000d0c94f9c050",
       "schema_version": 1,
@@ -108633,7 +108828,7 @@
         "end_line": 6867,
         "start_line": 6866
       },
-      "status": "unreviewed"
+      "status": "definition_only"
     },
     {
       "assertion_kind": "inventory_only",

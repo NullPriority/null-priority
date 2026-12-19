@@ -16,16 +16,16 @@ maintenance: "generated"
 - Executable semantic failures: 0
 - Blocked: 506
 - Skipped: 0
-- Unreviewed: 1984
-- Definition-only: 369
-- Inventory-only: 1984
+- Unreviewed: 1945
+- Definition-only: 408
+- Inventory-only: 1945
 - Current snapshot complete: false
 
 Status detail:
 
 - `blocked`: 506
-- `definition_only`: 369
+- `definition_only`: 408
 - `passing`: 472
-- `unreviewed`: 1984
+- `unreviewed`: 1945
 
 Inventory-only records prove source linkage and case existence; they do not prove that the engine implements the rule.
