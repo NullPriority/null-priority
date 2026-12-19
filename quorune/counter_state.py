@@ -253,6 +253,8 @@ class _CounterAdapter:
                     yield player.counter_timestamps
 
     def _stamp_final(self, host, transition):
+        if not self.version:
+            return
         key = self.key(transition)
         if transition.after and key not in self.placements:
             return

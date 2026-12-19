@@ -36,6 +36,7 @@ class EntryDinosaurDamageResultTests(InheritedNativeFixture, unittest.TestCase):
                 dinosaur = self.add(game.engine, "Colossal Dreadmaw", zone="hand")
                 if prevented:
                     wanderer = self.add(game.engine, "The Wanderer")
+                    wanderer.counters["loyalty"] = 5
                     self.assert_closed(game, wanderer)
                 self.assert_closed(game, source)
                 self.prepare(game, mana={"C": 4, "G": 2})

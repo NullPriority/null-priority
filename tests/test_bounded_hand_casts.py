@@ -385,6 +385,7 @@ class AnnouncedXHandCastNativeTests(InheritedNativeFixture, unittest.TestCase):
         source = self.add(game.engine, "Electrodominance", zone="hand")
         child = self.add(game.engine, "Wind Drake", zone="hand")
         wanderer = self.add(game.engine, "The Wanderer", seat="B")
+        wanderer.counters["loyalty"] = 5
         self.assert_closed(game, wanderer)
         self.prepare_spell(game, 3)
         life = game.state.players["B"].life

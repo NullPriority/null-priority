@@ -114,6 +114,7 @@ class CollectiveOptionalSourceDamageTests(InheritedNativeFixture, unittest.TestC
     def test_vexing_devil_sacrifices_after_a_fully_prevented_accepted_choice(self):
         game, source, hidden = self.scene(2072983, "Vexing Devil")
         prevention = self.add(game.engine, "The Wanderer", seat="B", ref="OPTIONAL-DAMAGE-PREVENTION")
+        prevention.counters["loyalty"] = 5
         self.assert_closed(game, prevention)
         self.prepare(game, mana={"R": 1})
         self.checkpoint(game)
@@ -206,6 +207,7 @@ class CollectiveOptionalSourceDamageTests(InheritedNativeFixture, unittest.TestC
     def test_prevented_accepted_damage_skips_the_destruction(self):
         game, spell, hidden = self.scene(608020532, "Generic Decline Destruction")
         prevention = self.add(game.engine, "The Wanderer", seat="B", ref="PREVENT-DAMAGE")
+        prevention.counters["loyalty"] = 5
         creature = self.add(game.engine, "Drudge Skeletons", seat="C", ref="UNDAMAGED-CREATURE")
         self.assert_closed(game, prevention)
         self.assert_closed(game, creature)
