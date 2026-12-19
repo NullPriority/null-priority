@@ -859,6 +859,9 @@ def public_state_intervening_actual(
         from .attached_greatest_power_condition import (
             AttachedGreatestPowerCondition, current_attached_greatest_power_holds, is_attached_greatest_power,
         )
+        from .attached_attack_power_unblockable import (
+            current_attached_power_at_most_holds, is_attached_power_at_most,
+        )
         from .named_creature_entry_condition import (
             NamedCreatureEntryCondition, is_named_creature_entry_condition, named_creature_entry_holds,
         )
@@ -871,6 +874,8 @@ def public_state_intervening_actual(
         if is_attached_greatest_power(raw_condition):
             AttachedGreatestPowerCondition.from_dict(raw_condition)
             return current_attached_greatest_power_holds(host, source)
+        if is_attached_power_at_most(raw_condition):
+            return current_attached_power_at_most_holds(host, source, raw_condition, context)
         if is_upkeep_hand_condition(raw_condition):
             hand_condition = UpkeepParticipantHandCondition.from_dict(raw_condition)
             return upkeep_hand_condition_holds(host.state, context, hand_condition)

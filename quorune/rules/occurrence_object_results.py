@@ -570,6 +570,9 @@ def _attack_and_tap_occurrence_dependencies(program):
         return restraint
     if program.event in {'creature.attacks', 'creature.becomes_blocked'}:
         if program.event == 'creature.attacks':
+            from .attached_attack_power_unblockable import attached_attack_power_runtime_dependencies
+            if attached := attached_attack_power_runtime_dependencies(program):
+                return attached
             from .referenced_damage_shapes import referenced_damage_node_capabilities,referenced_damage_runtime_dependencies
             if referenced_damage_node_capabilities(effects=program.effects,target_schema=program.target_schema,mechanic_ids=('cr-120-damage',)):
                 return referenced_damage_runtime_dependencies(program)
