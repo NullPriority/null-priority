@@ -9,20 +9,23 @@ import sqlite3
 import unittest
 
 from quorune.carddb import CardDatabase
-from quorune.compiler.p2_wire_sa_52 import (
-    CAP_GATE_TO_THE_AFTERLIFE,
-    CAP_GOD_PHARAOHS_GIFT,
-    CAP_LOST_MONARCH_OF_IFNIR,
-    CAP_NISSA_WORLDSOUL_SPEAKER,
-    CAP_ON_WINGS_OF_GOLD,
-    CAP_PEEMA_AETHER_SEER,
-    GATE_TO_THE_AFTERLIFE_DEPS,
-    GOD_PHARAOHS_GIFT_DEPS,
-    LOST_MONARCH_OF_IFNIR_DEPS,
-    NISSA_WORLDSOUL_SPEAKER_DEPS,
-    ON_WINGS_OF_GOLD_DEPS,
-    PEEMA_AETHER_SEER_DEPS,
-)
+# Constants migrated from retired quorune.compiler.p2_wire_sa_52 to p2_wire_specs/sa_43_56.json.
+import json as _sa_json
+from pathlib import Path as _sa_Path
+
+_SA_SPEC_HANDLERS = {h["handler_id"]: h for h in _sa_json.loads((_sa_Path(__file__).resolve().parent.parent / "quorune" / "compiler" / "p2_wire_specs" / "sa_43_56.json").read_text(encoding="utf-8"))["handlers"]}
+CAP_GATE_TO_THE_AFTERLIFE = 'activation.search_multi_zone.named_god_pharaohs_gift_six_creatures'
+CAP_GOD_PHARAOHS_GIFT = 'trigger.begin_combat.exile_gy_creature_token_copy_4_4_black_zombie_haste'
+CAP_LOST_MONARCH_OF_IFNIR = 'trigger.second_main.zombie_combat_damage_mill_three_return_creature'
+CAP_NISSA_WORLDSOUL_SPEAKER = 'casting.alternative_cost.eight_energy_for_permanent_spells'
+CAP_ON_WINGS_OF_GOLD = 'continuous.power_toughness_flying.controlled_zombie_or_token_anthem'
+CAP_PEEMA_AETHER_SEER = 'trigger.etb.energy_equal_greatest_power_controlled'
+GATE_TO_THE_AFTERLIFE_DEPS: tuple[str, ...] = tuple(_SA_SPEC_HANDLERS["sa-52-gate-to-the-afterlife"]["nodes"][0]["capability_deps"])
+GOD_PHARAOHS_GIFT_DEPS: tuple[str, ...] = tuple(_SA_SPEC_HANDLERS["sa-52-god-pharaoh-s-gift"]["nodes"][0]["capability_deps"])
+LOST_MONARCH_OF_IFNIR_DEPS: tuple[str, ...] = tuple(_SA_SPEC_HANDLERS["sa-52-lost-monarch-of-ifnir"]["nodes"][0]["capability_deps"])
+NISSA_WORLDSOUL_SPEAKER_DEPS: tuple[str, ...] = tuple(_SA_SPEC_HANDLERS["sa-52-nissa-worldsoul-speaker"]["nodes"][0]["capability_deps"])
+ON_WINGS_OF_GOLD_DEPS: tuple[str, ...] = tuple(_SA_SPEC_HANDLERS["sa-52-on-wings-of-gold"]["nodes"][0]["capability_deps"])
+PEEMA_AETHER_SEER_DEPS: tuple[str, ...] = tuple(_SA_SPEC_HANDLERS["sa-52-peema-aether-seer"]["nodes"][0]["capability_deps"])
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.p2_sa_52 import (

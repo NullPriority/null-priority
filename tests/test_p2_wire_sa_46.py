@@ -6,21 +6,24 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_sa_46 import (
-    ADAPTIVE_TRAINING_POST_CAPS,
-    ADAPTIVE_TRAINING_POST_DEPS,
-    AFTERLIFE_FROM_THE_LOAM_CAPS,
-    AFTERLIFE_FROM_THE_LOAM_DEPS,
-    BALDIN_ATTACK_CAPS,
-    BALDIN_ATTACK_DEPS,
-    BARAL_AND_KARI_ZEV_CAPS,
-    BARAL_AND_KARI_ZEV_DEPS,
-    BEARS_ALL_CAPS,
-    BEARS_CH2_CAPS,
-    BEARS_CH2_DEPS,
-    BEARS_CH3_CAPS,
-    BEARS_CH3_DEPS,
-)
+# Constants migrated from retired quorune.compiler.p2_wire_sa_46 to p2_wire_specs/sa_43_56.json.
+import json as _sa_json
+from pathlib import Path as _sa_Path
+
+_SA_SPEC_HANDLERS = {h["handler_id"]: h for h in _sa_json.loads((_sa_Path(__file__).resolve().parent.parent / "quorune" / "compiler" / "p2_wire_specs" / "sa_43_56.json").read_text(encoding="utf-8"))["handlers"]}
+ADAPTIVE_TRAINING_POST_CAPS: tuple[str, ...] = tuple(_SA_SPEC_HANDLERS["sa-46-adaptive-training-post"]["nodes"][0]["capability_deps"])
+ADAPTIVE_TRAINING_POST_DEPS = ('counter.producer.fixed_effect', 'trigger.event.normalized_spell_cast', 'trigger.placement.apnap')
+AFTERLIFE_FROM_THE_LOAM_CAPS: tuple[str, ...] = tuple(_SA_SPEC_HANDLERS["sa-46-afterlife-from-the-loam"]["nodes"][0]["capability_deps"])
+AFTERLIFE_FROM_THE_LOAM_DEPS = ('zone.reanimate.each_graveyard_choice', 'zone.reanimate.fixed_entry_subtype', 'zone.reanimate.fixed_target_set')
+BALDIN_ATTACK_CAPS: tuple[str, ...] = tuple(_SA_SPEC_HANDLERS["sa-46-baldin-century-herdmaster"]["nodes"][0]["capability_deps"])
+BALDIN_ATTACK_DEPS = ('continuous.power_toughness.live_quantity', 'trigger.event.normalized_self_attack', 'trigger.placement.apnap')
+BARAL_AND_KARI_ZEV_CAPS: tuple[str, ...] = tuple(_SA_SPEC_HANDLERS["sa-46-baral-and-kari-zev"]["nodes"][0]["capability_deps"])
+BARAL_AND_KARI_ZEV_DEPS = ('token.creation.fixed_definition', 'trigger.event.qualified_spell_ordinal', 'trigger.placement.apnap')
+BEARS_ALL_CAPS = ('continuous.characteristics.changeling', 'continuous.resolution.derived_base_power_toughness', 'counter.producer.saga_lore', 'damage.creature_power.fixed_multiple', 'damage.result.creature_mark', 'damage.result.planeswalker_loyalty', 'saga.bears_of_littjara.chapter_three_power_four_bite', 'saga.bears_of_littjara.chapter_two_base_pt_4_4', 'state_based.saga_final_chapter', 'trigger.placement.apnap')
+BEARS_CH2_CAPS: tuple[str, ...] = tuple(_SA_SPEC_HANDLERS["sa-46-the-bears-of-littjara"]["nodes"][0]["capability_deps"])
+BEARS_CH2_DEPS = ('continuous.characteristics.changeling', 'continuous.resolution.derived_base_power_toughness', 'counter.producer.saga_lore', 'trigger.placement.apnap')
+BEARS_CH3_CAPS: tuple[str, ...] = tuple(_SA_SPEC_HANDLERS["sa-46-the-bears-of-littjara"]["nodes"][1]["capability_deps"])
+BEARS_CH3_DEPS = ('counter.producer.saga_lore', 'damage.creature_power.fixed_multiple', 'damage.result.creature_mark', 'damage.result.planeswalker_loyalty', 'state_based.saga_final_chapter', 'trigger.placement.apnap')
 from quorune.errors import GameRuleError
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
@@ -179,7 +182,7 @@ class P2WireSA46Tests(unittest.TestCase):
 
     def test_p2_wire_sa_46_handlers_discovered(self) -> None:
         handlers = discover_p2_face_handlers(refresh=True)
-        claimed = {name for h in handlers if h.source == "p2_wire_sa_46" for name in h.face_names}
+        claimed = {name for h in handlers if h.source.startswith("p2_wire_specs.sa_43_56:sa-46-") for name in h.face_names}
         self.assertEqual(claimed, set(FAMILY_CARDS))
         for exact_name in ALREADY_EXACT_CARDS:
             self.assertNotIn(exact_name, claimed)
