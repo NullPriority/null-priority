@@ -10,27 +10,44 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_b24_spell_util import (
-    AETHERSPOUTS_CAPABILITY,
-    AETHERSPOUTS_NAME,
-    ANIMISTS_AWAKENING_CAPABILITY,
-    ANIMISTS_AWAKENING_NAME,
-    APEX_OF_POWER_CAPABILITY,
-    APEX_OF_POWER_NAME,
-    AVACYNS_JUDGMENT_CAPABILITY,
-    AVACYNS_JUDGMENT_NAME,
-    BATHE_IN_LIGHT_CAPABILITY,
-    BATHE_IN_LIGHT_NAME,
-    BENEVOLENT_OFFERING_CAPABILITY,
-    BENEVOLENT_OFFERING_NAME,
-    CARD_SPECS_BY_NAME,
-    FRESH_MEAT_CAPABILITY,
-    FRESH_MEAT_NAME,
-    ILLUSIONISTS_GAMBIT_CAPABILITY,
-    ILLUSIONISTS_GAMBIT_NAME,
-    UNEXPECTEDLY_ABSENT_CAPABILITY,
-    UNEXPECTEDLY_ABSENT_NAME,
-)
+# Constants migrated from retired quorune.compiler.p2_wire_b24_spell_util to p2_wire_specs/sb_1.json.
+from types import SimpleNamespace as _SimpleNamespace
+
+FRESH_MEAT_NAME = "Fresh Meat"
+ILLUSIONISTS_GAMBIT_NAME = "Illusionist's Gambit"
+UNEXPECTEDLY_ABSENT_NAME = "Unexpectedly Absent"
+AETHERSPOUTS_NAME = "Aetherspouts"
+ANIMISTS_AWAKENING_NAME = "Animist's Awakening"
+APEX_OF_POWER_NAME = "Apex of Power"
+AVACYNS_JUDGMENT_NAME = "Avacyn's Judgment"
+BATHE_IN_LIGHT_NAME = "Bathe in Light"
+BENEVOLENT_OFFERING_NAME = "Benevolent Offering"
+FRESH_MEAT_CAPABILITY = "spell.token.graveyard_creatures_died_this_turn"
+ILLUSIONISTS_GAMBIT_CAPABILITY = "spell.combat.gambit_extra_combat_forced_redirect"
+UNEXPECTEDLY_ABSENT_CAPABILITY = "spell.library.tuck_nonland_beneath_top_x"
+AETHERSPOUTS_CAPABILITY = "spell.library.attackers_owner_top_or_bottom"
+ANIMISTS_AWAKENING_CAPABILITY = "spell.library.reveal_x_lands_spell_mastery_untap"
+APEX_OF_POWER_CAPABILITY = "spell.exile.impulse_seven_hand_ten_mana"
+AVACYNS_JUDGMENT_CAPABILITY = "spell.damage.madness_x_divided_damage"
+BATHE_IN_LIGHT_CAPABILITY = "spell.protection.radiance_shared_color_eot"
+BENEVOLENT_OFFERING_CAPABILITY = "spell.token_life.offering_dual_opponent_choice"
+_SB1_B24_HANDLERS = {
+    h["face_name"]: h
+    for h in json.loads(
+        (Path(__file__).resolve().parent.parent / "quorune" / "compiler" / "p2_wire_specs" / "sb_1.json").read_text(encoding="utf-8")
+    )["handlers"]
+    if h.get("source") == "p2_wire_b24_spell_util"
+}
+CARD_SPECS_BY_NAME = {
+    name: _SimpleNamespace(
+        face_name=name,
+        nodes=tuple(
+            _SimpleNamespace(template_id=n["template_id"])
+            for n in h["nodes"]
+        ),
+    )
+    for name, h in _SB1_B24_HANDLERS.items()
+}
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import (
     CapabilityRegistry,

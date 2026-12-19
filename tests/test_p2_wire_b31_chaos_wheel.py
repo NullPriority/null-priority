@@ -9,28 +9,41 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_b31_chaos_wheel import (
-    BOOMPILE_CAPABILITY,
-    BOOMPILE_NAME,
-    BOOMPILE_TEMPLATE_ID,
-    DANCE_WITH_CALAMITY_CAPABILITY,
-    DANCE_WITH_CALAMITY_NAME,
-    DANCE_WITH_CALAMITY_TEMPLATE_ID,
-    EXTRACT_BRAIN_CAPABILITY,
-    EXTRACT_BRAIN_NAME,
-    EXTRACT_BRAIN_TEMPLATE_ID,
-    FIGHT_RIGGING_CAPABILITY,
-    FIGHT_RIGGING_COMBAT_TEMPLATE_ID,
-    FIGHT_RIGGING_NAME,
-    FURIOUS_RISE_CAPABILITY,
-    FURIOUS_RISE_NAME,
-    FURIOUS_RISE_TEMPLATE_ID,
-    GOGO_MYSTERIOUS_MIME_CAPABILITY,
-    GOGO_MYSTERIOUS_MIME_NAME,
-    GOGO_MYSTERIOUS_MIME_TEMPLATE_ID,
-    P2_WIRE_B31_CHAOS_WHEEL_CAPABILITIES,
-    P2_WIRE_B31_CHAOS_WHEEL_ORACLE_IDS,
-)
+# Constants migrated from retired quorune.compiler.p2_wire_b31_chaos_wheel to p2_wire_specs/sb_1.json.
+BOOMPILE_NAME = "Boompile"
+DANCE_WITH_CALAMITY_NAME = "Dance with Calamity"
+EXTRACT_BRAIN_NAME = "Extract Brain"
+FIGHT_RIGGING_NAME = "Fight Rigging"
+FURIOUS_RISE_NAME = "Furious Rise"
+GOGO_MYSTERIOUS_MIME_NAME = "Gogo, Mysterious Mime"
+P2_WIRE_B31_CHAOS_WHEEL_ORACLE_IDS: dict[str, str] = {
+    BOOMPILE_NAME: "85b8902f-2515-4ded-b28a-a83334f089f1",
+    DANCE_WITH_CALAMITY_NAME: "615b4189-e800-408b-99e0-71ae7089b937",
+    EXTRACT_BRAIN_NAME: "bb0eb9c2-c26d-452d-9e02-fc0bec2655c4",
+    FIGHT_RIGGING_NAME: "117d89b2-b4c0-4421-a631-37810c0e0969",
+    FURIOUS_RISE_NAME: "52b3a979-3b93-4441-9237-0c8a754e5523",
+    GOGO_MYSTERIOUS_MIME_NAME: "6fdcb563-9279-4365-8a78-26e75fbfd917",
+}
+BOOMPILE_CAPABILITY = "activation.coin_flip.destroy_all_nonland_permanents"
+DANCE_WITH_CALAMITY_CAPABILITY = "spell.library.shuffle_exile_push_luck_free_cast_batch"
+EXTRACT_BRAIN_CAPABILITY = "spell.hand.opponent_choose_x_look_free_cast_one"
+FIGHT_RIGGING_CAPABILITY = "trigger.combat.counter_power_threshold_linked_hideaway_play"
+FURIOUS_RISE_CAPABILITY = "trigger.end_step.intervening_if_power_exile_until_next"
+GOGO_MYSTERIOUS_MIME_CAPABILITY = "trigger.combat.temporary_self_copy_name_exception_pump_haste_attack"
+P2_WIRE_B31_CHAOS_WHEEL_CAPABILITIES: dict[str, str] = {
+    BOOMPILE_NAME: BOOMPILE_CAPABILITY,
+    DANCE_WITH_CALAMITY_NAME: DANCE_WITH_CALAMITY_CAPABILITY,
+    EXTRACT_BRAIN_NAME: EXTRACT_BRAIN_CAPABILITY,
+    FIGHT_RIGGING_NAME: FIGHT_RIGGING_CAPABILITY,
+    FURIOUS_RISE_NAME: FURIOUS_RISE_CAPABILITY,
+    GOGO_MYSTERIOUS_MIME_NAME: GOGO_MYSTERIOUS_MIME_CAPABILITY,
+}
+BOOMPILE_TEMPLATE_ID = "boompile-coin-flip-destroy-nonland-v1"
+DANCE_WITH_CALAMITY_TEMPLATE_ID = "dance-with-calamity-push-luck-free-cast-v1"
+EXTRACT_BRAIN_TEMPLATE_ID = "extract-brain-opponent-choose-x-cast-v1"
+FIGHT_RIGGING_COMBAT_TEMPLATE_ID = "fight-rigging-combat-counter-hideaway-play-v1"
+FURIOUS_RISE_TEMPLATE_ID = "furious-rise-end-step-power4-impulse-v1"
+GOGO_MYSTERIOUS_MIME_TEMPLATE_ID = "gogo-mysterious-mime-combat-copy-pump-haste-v1"
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.p2_b31_chaos_wheel import (

@@ -9,16 +9,16 @@ import sqlite3
 import unittest
 
 from quorune.carddb import CardDatabase
-from quorune.compiler.p2_wire_b23_combat_util import (
-    CAPABILITY_SHADRIX_SILVERQUILL,
-    CAPABILITY_STALKING_LEONIN,
-    CAPABILITY_TARDIS,
-    CAPABILITY_WREXIAL,
-    SHADRIX_SILVERQUILL_DEPS,
-    STALKING_LEONIN_DEPS,
-    TARDIS_DEPS,
-    WREXIAL_DEPS,
-)
+# Constants migrated from retired quorune.compiler.p2_wire_b23_combat_util to p2_wire_specs/sb_1.json.
+_SB1_HANDLERS = {h["handler_id"]: h for h in json.loads((Path(__file__).resolve().parent.parent / "quorune" / "compiler" / "p2_wire_specs" / "sb_1.json").read_text(encoding="utf-8"))["handlers"]}
+CAPABILITY_STALKING_LEONIN = "trigger.etb.secret_opponent_reveal_exile_attacker"
+CAPABILITY_SHADRIX_SILVERQUILL = "trigger.begin_combat.modal_two_distinct_players"
+CAPABILITY_TARDIS = "trigger.attack.time_lord_cascade_grant_planeswalk"
+CAPABILITY_WREXIAL = "trigger.combat_damage.player_free_graveyard_cast_exile"
+STALKING_LEONIN_DEPS = tuple(_SB1_HANDLERS["b23-stalking-leonin"]["nodes"][0]["capability_deps"])
+SHADRIX_SILVERQUILL_DEPS = tuple(_SB1_HANDLERS["b23-shadrix-silverquill"]["nodes"][0]["capability_deps"])
+TARDIS_DEPS = tuple(_SB1_HANDLERS["b23-tardis"]["nodes"][0]["capability_deps"])
+WREXIAL_DEPS = tuple(_SB1_HANDLERS["b23-wrexial-the-risen-deep"]["nodes"][0]["capability_deps"])
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.p2_b23_combat_util import (
