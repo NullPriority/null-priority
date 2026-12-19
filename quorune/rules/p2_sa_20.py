@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from typing import Any
-from .p2_common import has_subtype as _has_subtype
+from .p2_common import has_subtype as _has_subtype, is_land as _is_land_type_line
 
 CAPABILITY_DOCTOR_DOOM = (
     "trigger.discard_land.opponent_life_loss_and_begin_combat_villain_menace_connive"
@@ -58,12 +58,6 @@ EXTRACT_POWER_DEPS = (
     CAPABILITY_EXTRACT_POWER,
     "zone.exile.linked_library_face_down",
 )
-
-
-def _is_land_type_line(type_line: str) -> bool:
-    left = type_line.split("—", 1)[0].split("-", 1)[0]
-    tokens = {tok.strip().casefold() for tok in left.split() if tok.strip()}
-    return "land" in tokens
 
 
 # ---------------------------------------------------------------------------

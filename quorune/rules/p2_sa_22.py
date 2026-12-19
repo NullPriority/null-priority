@@ -20,6 +20,7 @@ from typing import Any
 from .p2_common import (
     non_empty_str as _non_empty_str,
     normalize_tokens as _normalize_types,
+    require_nonneg_int as _non_negative_int,
     state_replay_hash,
 )
 
@@ -37,12 +38,6 @@ RESIDUAL_CARDS: tuple[str, ...] = (
 ALREADY_EXACT_CARDS: tuple[str, ...] = ()
 
 FAMILY_CARDS: tuple[str, ...] = tuple(sorted((*RESIDUAL_CARDS, *ALREADY_EXACT_CARDS)))
-
-
-def _non_negative_int(value: Any, field: str) -> int:
-    if not isinstance(value, int) or isinstance(value, bool) or value < 0:
-        raise ValueError(f"{field} must be a non-negative integer")
-    return value
 
 
 # ---------------------------------------------------------------------------

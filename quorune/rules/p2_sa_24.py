@@ -19,7 +19,11 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
-from .p2_common import non_empty_str as _non_empty_str, state_replay_hash
+from .p2_common import (
+    non_empty_str as _non_empty_str,
+    require_nonneg_int as _non_negative_int,
+    state_replay_hash,
+)
 
 FAMILY_ID = "sa-24"
 
@@ -38,12 +42,6 @@ FAMILY_CARDS: tuple[str, ...] = tuple(sorted(RESIDUAL_CARDS))
 
 KIMOYO_MODES: tuple[str, ...] = ("av_bead", "communication_bead", "prime_bead")
 LADY_LOKI_SPELL_TYPES: frozenset[str] = frozenset({"instant", "sorcery", "villain"})
-
-
-def _non_negative_int(value: Any, field: str) -> int:
-    if type(value) is not int or value < 0:
-        raise ValueError(f"{field} must be a non-negative integer")
-    return value
 
 
 def _normalize_tokens(raw: Iterable[str]) -> tuple[str, ...]:

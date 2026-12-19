@@ -25,7 +25,14 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from .p2_common import PERMANENT_TYPES, non_empty_str as _non_empty_str, state_replay_hash
+from .p2_common import (
+    PERMANENT_TYPES,
+    card_subtypes as _extract_subtypes,
+    non_empty_str as _non_empty_str,
+    primary_types as _extract_primary_types,
+    require_nonneg_int as _non_negative_int,
+    state_replay_hash,
+)
 
 FAMILY_ID = "sa-21"
 
@@ -59,31 +66,6 @@ _COLOR_ALIASES: dict[str, str] = {
 }
 
 SILVER_SURFER_HERALD_NAME = "Silver Surfer, Galactus's Herald"
-
-
-def _non_negative_int(value: Any, field: str) -> int:
-    if not isinstance(value, int) or isinstance(value, bool) or value < 0:
-        raise ValueError(f"{field} must be a non-negative integer")
-    return value
-
-
-def _extract_primary_types(type_line: str) -> frozenset[str]:
-    if not isinstance(type_line, str):
-        return frozenset()
-    left = type_line.split("—", 1)[0].split("-", 1)[0]
-    return frozenset(tok.strip().casefold() for tok in left.split() if tok.strip())
-
-
-def _extract_subtypes(type_line: str) -> frozenset[str]:
-    if not isinstance(type_line, str):
-        return frozenset()
-    if "—" in type_line:
-        right = type_line.split("—", 1)[1]
-    elif " - " in type_line:
-        right = type_line.split(" - ", 1)[1]
-    else:
-        return frozenset()
-    return frozenset(tok.strip().casefold() for tok in right.split() if tok.strip())
 
 
 def _card_types_from_mapping(card: Mapping[str, Any]) -> frozenset[str]:

@@ -19,7 +19,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 import random
 from typing import Any
-from .p2_common import has_subtype as _has_subtype
+from .p2_common import has_subtype as _has_subtype, primary_types as _extract_primary_types
 
 # ---------------------------------------------------------------------------
 # Card names, oracle IDs, and capability IDs
@@ -128,11 +128,6 @@ def _next_object_id(state: Any, prefix: str) -> str:
     counter = int(getattr(state, "_sa09_seq", 0)) + 1
     state._sa09_seq = counter
     return f"{prefix}-{counter}"
-
-
-def _extract_primary_types(type_line: str) -> set[str]:
-    left = type_line.split("—", 1)[0].split("-", 1)[0]
-    return {tok.strip().casefold() for tok in left.split() if tok.strip()}
 
 
 def _is_creature_card(card: Any) -> bool:
