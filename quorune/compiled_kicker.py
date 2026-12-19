@@ -54,6 +54,30 @@ def compiled_kicker_spec(
     return spec
 
 
+_PAIRED_KICKER_PRICE = r"(?:\{(?:[1-9][0-9]*|[WUBRGC])\})+"
+_PAIRED_KICKER_LINE = re.compile(
+    rf"Kicker (?P<first>{_PAIRED_KICKER_PRICE}) and/or (?P<second>{_PAIRED_KICKER_PRICE})\.?$",
+    re.I,
+)
+
+
+def _matches_paired_kicker_line(line: str, spec: PairedManaKickerSpec) -> bool:
+    """Match a printed paired-kicker line strictly against the spec's version and order."""
+    if spec.schema_version == 1:
+        return paired_kicker_spec(line) == spec
+    match = _PAIRED_KICKER_LINE.fullmatch(" ".join(line.split()))
+    if match is None:
+        return False
+    try:
+        parsed = PairedManaKickerSpec(
+            (match["first"].upper(), match["second"].upper()),
+            schema_version=spec.schema_version,
+        )
+    except ValueError:
+        return False
+    return parsed == spec
+
+
 def _matches_printed_kicker(record, spec) -> bool:
     """Bind a cost to the printed line, including the order of paired prices."""
     # A sticker kicker also imposes a conditional cost. An ordinary payment
@@ -75,7 +99,7 @@ def _matches_printed_kicker(record, spec) -> bool:
            for line in lines) != 1:
         return False
     if isinstance(spec, PairedManaKickerSpec):
-        return sum(paired_kicker_spec(without_parenthetical_reminder(line)) == spec
+        return sum(_matches_paired_kicker_line(without_parenthetical_reminder(line), spec)
                    for line in lines) == 1
     return (spec.line_index < len(lines)
             and lines[spec.line_index] == spec.oracle_line.strip()
