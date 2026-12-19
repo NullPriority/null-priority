@@ -540,7 +540,7 @@ class DevourRuntimeTests(unittest.TestCase):
                 self.add(session.engine,'Gorger Wurm',seat='B',ref='equal-power-hobbit-blocker')
                 self.cast_to_devour(session,source);self.choose_devour(session,[food.ref]);self.assertIsNone(self.resolve(session))
                 current=session.state.cards[source.object_id];self.assertEqual(5,session.engine._numeric_stat(current.object_id,'power'))
-                if not with_counters:current.counters.clear()
+                if not with_counters:current.counters.clear();current.keyword_counter_timestamps.clear()
                 current.acquired_control_turn_count=-1
                 engine=session.engine;engine.permissions.invalidate_current();engine.state.pending_decision=None
                 engine.state.started=True;engine.state.active_player='A';engine.state.phase='combat';engine.state.step='declare_attackers'

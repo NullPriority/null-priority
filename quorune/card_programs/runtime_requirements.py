@@ -107,6 +107,8 @@ def _affected_player_choice_runtime_requirements(program):
     from ..rules.magecraft_rummage_ordinal import magecraft_ordinal_program_dependencies
     from ..rules.token_entry_resolution_ordinal import program_dependencies as token_entry_ordinal_dependencies
     from ..rules.landfall_resolution_ordinal import program_dependencies as landfall_ordinal_dependencies
+    from ..rules.tap_enchanted_unattach_equipment import program_dependencies as tap_enchanted_unattach_dependencies
+    from ..rules.self_death_exile_reflexive import program_dependencies as self_death_exile_reflexive_dependencies
     from ..rules.keep_three_sacrifice import keep_three_sacrifice_runtime_dependencies
     from ..rules.counter_marked_keep import keep_counter_runtime_dependencies
     from ..rules.colored_permanent_sacrifice import all_colored_sacrifice_program_dependencies
@@ -171,6 +173,8 @@ def _affected_player_choice_runtime_requirements(program):
         (magecraft_ordinal_program_dependencies, "magecraft_rummage_ordinal"),
         (token_entry_ordinal_dependencies, "token_entry_resolution_ordinal"),
         (landfall_ordinal_dependencies, "landfall_resolution_ordinal"),
+        (tap_enchanted_unattach_dependencies, "tap_enchanted_unattach_equipment"),
+        (self_death_exile_reflexive_dependencies, "self_death_exile_reflexive"),
         (keep_three_sacrifice_runtime_dependencies, "keep_three_sacrifice"),
         (keep_counter_runtime_dependencies, "counter_marked_keep"),
         (ordered_type_sacrifice_program_dependencies, "ordered_type_sacrifice"),
@@ -1286,6 +1290,9 @@ def _battlefield_runtime_requirements(program, required, blockers):
     from ..rules.grantor_damage_redirection import grantor_redirect_activation_dependencies
     from ..rules.chosen_damage_redirection import chosen_damage_redirection_runtime_dependencies
     from ..semantic_runtime.random_hand_look import random_hand_look_runtime_dependencies
+    from ..semantic_runtime.announced_unblockable_power import announced_unblockable_power2_runtime_dependencies
+    from ..semantic_runtime.damage_and_controller_draw_x import damage_and_draw_x_runtime_dependencies
+    from ..semantic_runtime.turn_graveyard_loss import turn_graveyard_loss_runtime_dependencies
     from ..rules.qualified_destruction import combat_damaged_controller_destruction_runtime_dependencies
     from ..rules.live_modifier_quantities import controller_turn_life_loss_modifier_runtime_dependencies
     from ..rules.temporary_ability_grant import (
@@ -1343,6 +1350,9 @@ def _battlefield_runtime_requirements(program, required, blockers):
         (grantor_redirect_activation_dependencies, "grantor_redirection"),
         (chosen_damage_redirection_runtime_dependencies, "chosen_damage_redirection"),
         (random_hand_look_runtime_dependencies, "random_hand_look"),
+        (announced_unblockable_power2_runtime_dependencies, "announced_unblockable_power2"),
+        (damage_and_draw_x_runtime_dependencies, "damage_and_draw_x"),
+        (turn_graveyard_loss_runtime_dependencies, "turn_graveyard_loss"),
         (combat_damaged_controller_destruction_runtime_dependencies, "combat_damaged_controller_destruction"),
         (die_draw_hand_size_runtime_dependencies, "single_d20_draw_hand_size"),
         (die_token_count_runtime_dependencies, "die_token_count"),

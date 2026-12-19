@@ -12,7 +12,7 @@ from quorune.rules.activation.availability import activation_availability
 class ActivationTests(TestCase):
     def test_repair280_activations_ActivationTests_catalog(self):
         origin = dict(oracle_line="", cost_text="", discard_source=False, exile_source=False,
-                      tap_source=False, untap_source=False, sacrifice_source=False)
+                      tap_source=False, untap_source=False, sacrifice_source=False, forecast=False)
         first = NS(ability_id="grant", zones=("battlefield",), **origin)
         other = NS(ability_id="grant", zones=("graveyard",), **origin)
         source = NS(zone="battlefield", controller="A")
@@ -47,7 +47,7 @@ class ActivationTests(TestCase):
         host = NS(state=NS(players={"A": player}, turn_sequence=1))
         ability = NS(ability_id="exhaust", activation_limit=ActivationLimit.EXHAUST_ONCE, zones=("battlefield",),
                      compiled_cost=False, oracle_line="", cost_text="", discard_source=False,
-                     exile_source=False, tap_source=False, untap_source=False, sacrifice_source=False)
+                     exile_source=False, tap_source=False, untap_source=False, sacrifice_source=False, forecast=False)
         def preview():
             return activation_availability(host, "A", NS(zone="battlefield"), ability)
 

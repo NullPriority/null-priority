@@ -671,6 +671,10 @@ def public_zone_move_set_runtime_dependencies(value: Mapping[str, Any]) -> tuple
 
     if ISLAND_TOUGHNESS in value:
         return island_dependencies(value)
+    from .hand_size_power_exile import FIELD as HAND_SIZE_POWER_EXILE, payload_dependencies as hand_size_power_dependencies
+
+    if HAND_SIZE_POWER_EXILE in value:
+        return hand_size_power_dependencies(value)
     raw = value["set"]
     from ..public_zone_moves import is_mixed_zone_exile_spec
 
@@ -698,10 +702,11 @@ def public_zone_move_set_runtime_dependencies(value: Mapping[str, Any]) -> tuple
     spec = PublicZoneMoveSetSpec.from_dict(raw)
     if spec.schema_version in PUBLIC_CHOSEN_GRAVEYARD_RETURN_VERSIONS:
         raise ValueError("Chosen graveyard return is generated only by its original public choice")
-    from ..public_zone_moves import PUBLIC_NONHISTORIC_NONLAND_RETURN_VERSION
+    from ..public_zone_moves import PUBLIC_NONHISTORIC_NONLAND_RETURN_VERSION, PUBLIC_NEGATIVE_POWER_EXILE_VERSION
 
     return public_zone_move_set_payload_dependencies(value) if spec.schema_version in {
-        *PUBLIC_AURA_ENTRY_VERSIONS, PUBLIC_GRAVEYARD_POWER_RETURN_VERSION, PUBLIC_NONHISTORIC_NONLAND_RETURN_VERSION,
+        *PUBLIC_AURA_ENTRY_VERSIONS, PUBLIC_GRAVEYARD_POWER_RETURN_VERSION,
+        PUBLIC_NONHISTORIC_NONLAND_RETURN_VERSION, PUBLIC_NEGATIVE_POWER_EXILE_VERSION,
     } else ()
 
 
@@ -922,6 +927,13 @@ def fixed_public_zone_move_set_node_capabilities(
     if ISLAND_TOUGHNESS in effect:
         try:
             return island_dependencies(effect) if target_schema is None else ()
+        except (TypeError, ValueError):
+            return ()
+    from .hand_size_power_exile import FIELD as HAND_SIZE_POWER_EXILE, payload_dependencies as hand_size_power_dependencies
+
+    if HAND_SIZE_POWER_EXILE in effect:
+        try:
+            return hand_size_power_dependencies(effect) if target_schema is None else ()
         except (TypeError, ValueError):
             return ()
     if effect.get("op") == "choose_option":

@@ -412,6 +412,9 @@ from .zone_replacements import (
 def default_semantic_handler_registry() -> SemanticHandlerRegistry:
     from .graveyard_recycling import GraveyardRecyclingHandler
     from .random_hand_look import LookRandomHandCardHandler
+    from .announced_unblockable_power import AnnouncedUnblockablePower2Handler
+    from .damage_and_controller_draw_x import DamageTargetAndControllerDrawXHandler
+    from .turn_graveyard_loss import ScheduleTurnGraveyardLossHandler
     from .private_hand_collections import SelectedHandEntryHandler
     from .distributed_token_creation import DistributedTokenCreationHandler
     from .exile_distributed_copy import DistributedExileCopiesHandler
@@ -431,6 +434,9 @@ def default_semantic_handler_registry() -> SemanticHandlerRegistry:
         (
             GraveyardRecyclingHandler(),
             LookRandomHandCardHandler(),
+            AnnouncedUnblockablePower2Handler(),
+            DamageTargetAndControllerDrawXHandler(),
+            ScheduleTurnGraveyardLossHandler(),
             SelectedHandEntryHandler(),
             CreateCompiledEmblemHandler(),
             DistributedTokenCreationHandler(),

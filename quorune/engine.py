@@ -1277,6 +1277,7 @@ class CommanderEngine(
         discard_batch_member: bool = False,
         origin_copy_snapshot: Mapping[str, Any] | None = None,
         discard_was_revealed: bool = False,
+        committed_reveals: Sequence[Any] = (),
     ) -> None:
         """Game Record v3 compatibility facade for normalized zone events."""
 
@@ -1305,6 +1306,7 @@ class CommanderEngine(
                 discard_effect_origin=discard_effect_origin,
                 discard_batch_member=discard_batch_member,
                 discard_was_revealed=discard_was_revealed,
+                committed_reveals=committed_reveals,
             )
         )
         origin_types, _, _ = self._type_parts(

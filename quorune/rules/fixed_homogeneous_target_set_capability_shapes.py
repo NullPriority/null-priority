@@ -470,6 +470,10 @@ def announced_target_runtime_dependencies(program: Any) -> tuple[str, ...]:
         return owned
     parameterized = isinstance(schema, Mapping) and "count_parameter" in schema
     if parameterized:
+        from .announced_x_decayed_counters import announced_x_decayed_dependencies
+
+        if decayed := announced_x_decayed_dependencies(program.effects, schema, set(program.coverage)):
+            return decayed
         from .combat_departure import COHORT, FIELD, dependencies as departure_dependencies
 
         if any(effect.get(FIELD) == COHORT for effect in program.effects):
@@ -491,6 +495,13 @@ def announced_target_runtime_dependencies(program: Any) -> tuple[str, ...]:
                     or program.event_condition is not None or program.handlers):
                 raise ValueError("Announced linked exile requires its exact ordinary spell and paired return")
             return owned
+        from ..semantic_runtime.announced_unblockable_power import (
+            ANNOUNCED_UNBLOCKABLE_POWER2_OPERATION,
+            announced_unblockable_power2_runtime_dependencies,
+        )
+
+        if any(effect.get("op") == ANNOUNCED_UNBLOCKABLE_POWER2_OPERATION for effect in program.effects):
+            return announced_unblockable_power2_runtime_dependencies(program)
     from ..phasing_model import PHASE_OUT_OPERATION
     from .target_characteristic_sets import OPERATION
     effects = tuple(effect for effect in program.effects if effect.get("op") in {*_OPERATION_CAPABILITIES, "reanimate_targets", OPERATION, PHASE_OUT_OPERATION}
@@ -532,11 +543,13 @@ def is_closed_announced_target_set_program(program: Any) -> bool:
                     or not set(activation_x_capabilities(symbols=cost.get('announced_x_symbols'),
                         sacrifice_source=cost.get('sacrifice_source',False),
                         discard_cards=bool(cost.get('choices')),
-                        discard_source=cost.get('discard_source', False))).issubset(program.capability_dependencies)
+                        discard_source=cost.get('discard_source', False),
+                        exile_source=cost.get('exile_source', False))).issubset(program.capability_dependencies)
                     or activation_x_symbols(str(cost.get("text") or ""),
                         allow_source_sacrifice=cost.get('sacrifice_source') is True,
                         allow_fixed_discard=bool(cost.get('choices')),
-                        allow_source_discard=cost.get('discard_source') is True) != cost["announced_x_symbols"]):
+                        allow_source_discard=cost.get('discard_source') is True,
+                        allow_source_exile=cost.get('exile_source') is True) != cost["announced_x_symbols"]):
                 return False
     required = announced_target_set_node_capabilities(effects=program.effects,
         target_schema=program.target_schema, mechanic_ids=program.coverage)

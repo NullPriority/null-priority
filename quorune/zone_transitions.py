@@ -123,6 +123,7 @@ class ZoneTransitionOwner:
         self.host = host
         self._staged_library_ids = frozenset()
         self._entry_sticker_stamps = {}
+        self._revealed_library_reordered: set[str] = set()
 
     @property
     def state(self) -> GameState:
@@ -406,7 +407,7 @@ class ZoneTransitionOwner:
                 arrival if target == origin else target for target in effect.locked_objects
             ))
             for effect in effects
-            if "battlefield" in effect.applies.zones
+            if not effect.applies.zones or "battlefield" in effect.applies.zones
         }
         if transfers:
             journal = self.state.continuous_effects
@@ -427,6 +428,8 @@ class ZoneTransitionOwner:
         origin = card.zone
         if revealed_library_reorder and (origin != LIBRARY_ZONE or destination != LIBRARY_ZONE):
             raise GameRuleError("A revealed library reorder requires a current library object")
+        if revealed_library_reorder:
+            self._revealed_library_reordered.add(card.object_id)
         creates_new_object = (
             origin != destination or origin in {EXILE_ZONE, "command"} or revealed_library_reorder
         )
@@ -656,7 +659,8 @@ class ZoneTransitionOwner:
             semantic_events=semantic_events,
             transition_kind=transition_kind,
             defer_control_sync=defer_control_sync, discard_effect_origin=discard_effect_origin,
-            counter_results=_counter_results, zone_life_records=zone_life_records, committed_reveals=reveals,
+            counter_results=_counter_results, zone_life_records=zone_life_records,
+            committed_reveals=tuple(row for row in reveals if row.object_id in self._revealed_library_reordered),
             replacement_journal_viewer=(
                 private_library_exile_viewer if private_replacement_journal else hidden_search_result_viewer
             ),
@@ -1264,6 +1268,7 @@ class ZoneTransitionOwner:
                 **death_copy_dispatch_facts(self.host, departure, plan.destination),
                 **{key: value for key, value in _entry_facts(departure, card.zone).items()
                    if key != "putting_player" or value is not None},
+                committed_reveals=committed_reveals,
                 trigger_batch=trigger_batch,
             )
         if not defer_control_sync:
@@ -1391,6 +1396,8 @@ class ZoneTransitionOwner:
         discard_effect_origin: DiscardEffectOrigin | None = None,
         discard_batch_member: bool = False,
         discard_was_revealed: bool = False,
+        committed_reveals: Sequence[Any] = (),
+        superseded_arrival_of: CardInstance | None = None,
     ) -> tuple[ZoneChangeOccurrence, list[StackItem], bool]:
         from .rules.city_blessing import synchronize_citys_blessing
         synchronize_citys_blessing(self.host,reason='zone transition before trigger facts')
@@ -1416,6 +1423,8 @@ class ZoneTransitionOwner:
             departure_source_characteristics=sources.source_characteristics,
             trigger_batch=event_triggers,
             history_pre_recorded=history_pre_recorded,
+            committed_reveals=committed_reveals,
+            superseded_arrival_of=superseded_arrival_of,
         )
         if occurrence.transition_kind is ZoneTransitionKind.DISCARD and not discard_batch_member:
             dispatch_committed_discard_groups(self.host, (occurrence,), trigger_batch=event_triggers)

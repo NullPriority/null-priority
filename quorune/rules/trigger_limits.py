@@ -222,9 +222,14 @@ def event_source_incarnation_context(source: Any, program: Any) -> dict[str, str
     from .combat_enchantment_copy import CAPABILITY as COMBAT_ENCHANTMENT_COPY_CAPABILITY
     from .token_entry_resolution_ordinal import TEMPLATE as TOKEN_ENTRY_ORDINAL_TEMPLATE
     from .landfall_resolution_ordinal import TEMPLATE as LANDFALL_ORDINAL_TEMPLATE
+    from .tap_enchanted_unattach_equipment import TEMPLATE as TAP_ENCHANTED_UNATTACH_TEMPLATE
+    from .self_death_exile_reflexive import TEMPLATE as SELF_DEATH_EXILE_REFLEXIVE_TEMPLATE
 
     if (COMBAT_ENCHANTMENT_COPY_CAPABILITY in program.capability_dependencies
-            or program.provenance.get("template_id") in {TOKEN_ENTRY_ORDINAL_TEMPLATE, LANDFALL_ORDINAL_TEMPLATE}):
+            or program.provenance.get("template_id") in {
+                TOKEN_ENTRY_ORDINAL_TEMPLATE, LANDFALL_ORDINAL_TEMPLATE,
+                TAP_ENCHANTED_UNATTACH_TEMPLATE, SELF_DEATH_EXILE_REFLEXIVE_TEMPLATE,
+            }):
         return {'source_logical_object_id':source.logical_object_id}
 
     if (has_distinct_turn_trigger_modes(program.target_schema)

@@ -333,9 +333,12 @@ def early_typed_event_node(*, node_id, line, material_line, span, card_name,
         from .source_blocked_combat import blocked_extra_combat_node
         from .source_sacrifice_reflexive_search import source_sacrifice_reflexive_search_node
         from .target_announcement_bindings import target_announcing_player_damage_node
+        from .spreading_plague import spreading_plague_node
+        from .great_unclean_one import great_unclean_one_node
+        from .indulgent_tormentor import indulgent_tormentor_node
         from .token_copy_templates import source_death_copy_node
-        _LAZY_IMPORTS_EARLY_TYPED_EVENT_NODE = (linked_damage_node, active_turn_second_action_node, casting_player_discard_node, _cast_power_discover, cast_spell_color_counter_node, _class_context_nodes, _conditional_search_templates, _combat_return_search, _departure_land_search, _counter_threshold_reset, off_turn_cast_damage_node, off_turn_cast_draw_node, death_toughness_return_node, entry_death_shrink_node, _fixed_public_multi_event_bindings, first_multicolored_cast_draw_node, other_subtype_entry_counter_node, _hand_entry_templates, landfall_quest_counter_node, grouped_tap_node, night_shift_token_node, noncombat_damage_impulse_node, combat_hit_node, off_turn_opponent_token_node, one_or_more_combat_proliferate_node, opponent_land_prefix_node, opposing_hand_creature_exile_node, ordered_upkeep_power_node, paired_kicker_trigger_node, entry_nonbasic_damage_node, creature_mill_token_node, enlist_scry_node, _qualified_attack_batches, _retained_die_roll, sacrifice_lesser_return_node, sacrifice_source_power_node, source_death_counter_shuffle_node, blocked_extra_combat_node, source_sacrifice_reflexive_search_node, target_announcing_player_damage_node, source_death_copy_node)
-    (linked_damage_node, active_turn_second_action_node, casting_player_discard_node, _cast_power_discover, cast_spell_color_counter_node, _class_context_nodes, _conditional_search_templates, _combat_return_search, _departure_land_search, _counter_threshold_reset, off_turn_cast_damage_node, off_turn_cast_draw_node, death_toughness_return_node, entry_death_shrink_node, _fixed_public_multi_event_bindings, first_multicolored_cast_draw_node, other_subtype_entry_counter_node, _hand_entry_templates, landfall_quest_counter_node, grouped_tap_node, night_shift_token_node, noncombat_damage_impulse_node, combat_hit_node, off_turn_opponent_token_node, one_or_more_combat_proliferate_node, opponent_land_prefix_node, opposing_hand_creature_exile_node, ordered_upkeep_power_node, paired_kicker_trigger_node, entry_nonbasic_damage_node, creature_mill_token_node, enlist_scry_node, _qualified_attack_batches, _retained_die_roll, sacrifice_lesser_return_node, sacrifice_source_power_node, source_death_counter_shuffle_node, blocked_extra_combat_node, source_sacrifice_reflexive_search_node, target_announcing_player_damage_node, source_death_copy_node) = _LAZY_IMPORTS_EARLY_TYPED_EVENT_NODE
+        _LAZY_IMPORTS_EARLY_TYPED_EVENT_NODE = (linked_damage_node, active_turn_second_action_node, casting_player_discard_node, _cast_power_discover, cast_spell_color_counter_node, _class_context_nodes, _conditional_search_templates, _combat_return_search, _departure_land_search, _counter_threshold_reset, off_turn_cast_damage_node, off_turn_cast_draw_node, death_toughness_return_node, entry_death_shrink_node, _fixed_public_multi_event_bindings, first_multicolored_cast_draw_node, other_subtype_entry_counter_node, _hand_entry_templates, landfall_quest_counter_node, grouped_tap_node, night_shift_token_node, noncombat_damage_impulse_node, combat_hit_node, off_turn_opponent_token_node, one_or_more_combat_proliferate_node, opponent_land_prefix_node, opposing_hand_creature_exile_node, ordered_upkeep_power_node, paired_kicker_trigger_node, entry_nonbasic_damage_node, creature_mill_token_node, enlist_scry_node, _qualified_attack_batches, _retained_die_roll, sacrifice_lesser_return_node, sacrifice_source_power_node, source_death_counter_shuffle_node, blocked_extra_combat_node, source_sacrifice_reflexive_search_node, target_announcing_player_damage_node, spreading_plague_node, great_unclean_one_node, indulgent_tormentor_node, source_death_copy_node)
+    (linked_damage_node, active_turn_second_action_node, casting_player_discard_node, _cast_power_discover, cast_spell_color_counter_node, _class_context_nodes, _conditional_search_templates, _combat_return_search, _departure_land_search, _counter_threshold_reset, off_turn_cast_damage_node, off_turn_cast_draw_node, death_toughness_return_node, entry_death_shrink_node, _fixed_public_multi_event_bindings, first_multicolored_cast_draw_node, other_subtype_entry_counter_node, _hand_entry_templates, landfall_quest_counter_node, grouped_tap_node, night_shift_token_node, noncombat_damage_impulse_node, combat_hit_node, off_turn_opponent_token_node, one_or_more_combat_proliferate_node, opponent_land_prefix_node, opposing_hand_creature_exile_node, ordered_upkeep_power_node, paired_kicker_trigger_node, entry_nonbasic_damage_node, creature_mill_token_node, enlist_scry_node, _qualified_attack_batches, _retained_die_roll, sacrifice_lesser_return_node, sacrifice_source_power_node, source_death_counter_shuffle_node, blocked_extra_combat_node, source_sacrifice_reflexive_search_node, target_announcing_player_damage_node, spreading_plague_node, great_unclean_one_node, indulgent_tormentor_node, source_death_copy_node) = _LAZY_IMPORTS_EARLY_TYPED_EVENT_NODE
     cast_creature_discover_node = _cast_power_discover.cast_creature_discover_node
     treasure_paid_cast_node = _class_context_nodes.treasure_paid_cast_node
     repeat_plains_search_entry_node = _conditional_search_templates.repeat_plains_search_entry_node
@@ -402,10 +405,15 @@ def early_typed_event_node(*, node_id, line, material_line, span, card_name,
         (owned_commander_page_node, True),
         (owned_commander_monarch_node, True),
         (controlled_commander_proliferate_node, True),
+        (spreading_plague_node, False),
+        (great_unclean_one_node, False),
+        (indulgent_tormentor_node, False),
         (_modified_aura_cast_node, False),
         (_exact_one_damage_followup_node, True),
         (_most_life_attack_unblockable_node, False),
         (_first_time_target_node, False),
+        (_curse_of_shaken_faith_node, False),
+        (_mindblade_render_node, False),
     )
     source = dict(node_id=node_id, line=line, material_line=material_line, span=span,
                   capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals)
@@ -639,6 +647,137 @@ def _first_time_target_node(*, node_id, line, material_line, span,
         lowerable=True, exact=not blocked, template_id=template_id, effects=(effect,),
         trigger_limit=TriggerLimitSpec().to_dict(),
         mechanics=("cr-603-handling-triggered-abilities", *result_mechanics),
+        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+        residual_ids=blocked, capability_dependencies=gate.capabilities,
+        capability_closure=closure.reachable if closure else (),
+        capability_profile=closure.profile if closure else None,
+        capability_fingerprint=closure.fingerprint if closure else None,
+    )
+
+
+_CURSE_OF_SHAKEN_FAITH = re.compile(
+    r"Whenever enchanted player casts a spell other than the first spell they cast each turn "
+    r"or copies a spell, this Aura deals 2 damage to them\.?",
+    re.IGNORECASE,
+)
+
+
+def _curse_of_shaken_faith_node(*, node_id, line, material_line, span,
+                                capability_registry, capability_profile, residuals):
+    if _CURSE_OF_SHAKEN_FAITH.fullmatch(" ".join(material_line.split())) is None:
+        return None
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from .dependency_gate import explicit_capabilities_gate
+    from .ir_model import OracleNode, append_residual
+
+    needs = (
+        "trigger.event.normalized_spell_cast",
+        "trigger.event.normalized_public_action",
+        "trigger.effect.fixed_event",
+        "trigger.placement.apnap",
+        "attachment.reference.current_or_lki",
+        "damage.source.stack_current_or_lki",
+        "damage.amount.positive",
+        "damage.result.player_life",
+    )
+    gate = explicit_capabilities_gate(
+        needs, capability_registry=capability_registry, capability_profile=capability_profile,
+    )
+    blocked = (append_residual(
+        residuals, kind="dependency_contract", text=line, span=span,
+        reason="Enchanted-player repeated cast/copy damage requires spell action and attachment facts",
+        blockers=gate.blockers,
+    ),) if gate.blockers else ()
+    closure = gate.closure
+    condition = {
+        "all": [
+            {"field": "source_attached_player", "op": "eq", "value": "$context.controller"},
+            {
+                "any": [
+                    {"field": "caster_spell_number", "op": "gte", "value": 2},
+                    {"field": "copied_from_stack", "op": "truthy", "value": True},
+                ]
+            },
+        ]
+    }
+    effect = {
+        "op": "damage",
+        "source": "$source",
+        "target": "$context.controller",
+        "target_kind": "player",
+        "exact_damage_recipient_v1": 1,
+        "amount": 2,
+    }
+    return OracleNode(
+        node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
+        event="spell.cast_or_copy", event_condition=condition, lowerable=True, exact=not blocked,
+        template_id="enchanted-player-repeat-cast-or-copy-damage-v1", effects=(effect,),
+        mechanics=("cr-603-handling-triggered-abilities", "cr-120-damage"),
+        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+        residual_ids=blocked, capability_dependencies=gate.capabilities,
+        capability_closure=closure.reachable if closure else (),
+        capability_profile=closure.profile if closure else None,
+        capability_fingerprint=closure.fingerprint if closure else None,
+    )
+
+
+_OPPONENT_COMBAT_SUBTYPE_DRAW_LOSS = re.compile(
+    r"Whenever your opponents are dealt combat damage, if any of that damage was dealt by "
+    r"(?P<article>a|an) (?P<subtype>[A-Za-z][A-Za-z'-]*), you draw a card and you lose 1 life\.?",
+    re.IGNORECASE,
+)
+
+
+def _mindblade_render_node(*, node_id, line, material_line, span,
+                           capability_registry, capability_profile, residuals):
+    match = _OPPONENT_COMBAT_SUBTYPE_DRAW_LOSS.fullmatch(" ".join(material_line.split()))
+    if match is None:
+        return None
+    from ..creature_subtypes import canonical_creature_subtype
+
+    subtype = canonical_creature_subtype(match.group("subtype"))
+    if subtype is None:
+        return None
+    expected_article = "an" if subtype[0] in "aeiou" else "a"
+    if match.group("article").casefold() != expected_article:
+        return None
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from ..rules.controlled_subtype_damage_batch import OPPONENT_COMBAT_SUBTYPE_EVENT
+    from .dependency_gate import explicit_capabilities_gate
+    from .ir_model import OracleNode, append_residual
+
+    needs = (
+        "trigger.event.normalized_damage",
+        "trigger.effect.fixed_event",
+        "trigger.placement.apnap",
+        "zone.draw.library_to_hand",
+        "life.change.effect",
+    )
+    gate = explicit_capabilities_gate(
+        needs, capability_registry=capability_registry, capability_profile=capability_profile,
+    )
+    blocked = (append_residual(
+        residuals, kind="dependency_contract", text=line, span=span,
+        reason="Opponent combat subtype batch trigger requires damage, draw, and life-loss capabilities",
+        blockers=gate.blockers,
+    ),) if gate.blockers else ()
+    closure = gate.closure
+    condition = {
+        "all": [
+            {"field": "source_controller", "op": "eq", "value": "$source.controller"},
+            {"field": "source_subtypes", "op": "contains_any", "value": [subtype]},
+            {"field": "combat", "op": "truthy", "value": True},
+        ]
+    }
+    effects = (
+        {"op": "draw", "player": "$controller", "count": 1, "private": True},
+        {"op": "lose_life", "player": "$controller", "amount": 1},
+    )
+    return OracleNode(
+        node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
+        event=OPPONENT_COMBAT_SUBTYPE_EVENT, event_condition=condition, lowerable=True, exact=not blocked,
+        template_id="opponent-combat-damage-subtype-draw-loss-v1", effects=effects,
+        mechanics=("cr-603-handling-triggered-abilities", "cr-121-drawing-a-card", "cr-119-life"),
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
         residual_ids=blocked, capability_dependencies=gate.capabilities,
         capability_closure=closure.reachable if closure else (),

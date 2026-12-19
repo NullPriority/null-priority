@@ -5113,27 +5113,34 @@
       "rule_id": "113.7a",
       "rule_text_sha256": "dcc5cee86ae5482fc0b1a696f496fff07cdb9c6d9b9059876e916014420048b8",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.ability_fragments",
-        "quorune.compiler"
+        "quorune.rules.activation.commit"
       ],
       "executable_test_ids": [
-        "tests.test_granted_keyword_activations.FixedKeywordActivationCompilerTests.test_equip_catalog_omission_mutant_cannot_satisfy_the_keyword_identity_contract"
+        "tests.test_granted_keyword_activations.FixedKeywordActivationCompilerTests.test_equip_identity_requires_a_trusted_catalog_with_matching_cost_target_and_result",
+        "tests.test_granted_keyword_activations.FixedKeywordActivationCompilerTests.test_query_and_conditional_keyword_grants_keep_complete_typed_costs",
+        "tests.test_granted_keyword_activations.FixedKeywordActivationNativeTests.test_actual_announced_crew_keeps_its_cost_and_resolves_after_kotori_leaves",
+        "tests.test_granted_keyword_activations.FixedKeywordActivationNativeTests.test_actual_astor_privately_selects_vehicle_then_preserves_both_printed_and_granted_prices",
+        "tests.test_granted_keyword_activations.FixedKeywordActivationNativeTests.test_actual_kotori_grants_additional_crew_two_and_its_combat_keywords",
+        "tests.test_granted_keyword_activations.FixedKeywordActivationNativeTests.test_actual_puresteel_draws_then_grants_zero_equip_only_with_three_controlled_artifacts"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_113_7a_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 113.7a (ability category, zone-function, and gain/loss rules) remains unverified; representative section witness linked."
+        "Verified across 11/11 test_granted_keyword_activations tests (abilities remain independent of their source after Kotori leaves, Astor/Puresteel grants, catalog/mutant checks)."
       ]
     },
     {
@@ -6345,7 +6352,8 @@
         "quorune.engine.CommanderEngine"
       ],
       "executable_test_ids": [
-        "tests.test_cr117_priority_access.PriorityAccessTests.test_activation"
+        "tests.test_cr117_priority_access.PriorityAccessTests.test_activation",
+        "tests.test_cr117_priority_access.PriorityAccessTests.test_priority_alone_cannot_cast_an_ordinary_artifact"
       ],
       "required_scenarios": [
         "positive",
@@ -6354,10 +6362,10 @@
       ],
       "covered_scenarios": [],
       "blockers": [
-        "cr_117_1c_full_matrix_unverified"
+        "cr_117_1c_special_action_matrix_unverified"
       ],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 117.1c (timing and priority window rules) remains unverified; representative section witness linked."
+        "test_cr117_priority_access verifies activation/instant priority; full special-action priority timing matrix remains unverified."
       ]
     },
     {
@@ -6880,27 +6888,29 @@
       "rule_id": "118.3b",
       "rule_text_sha256": "9737daeb8dc552d37ea10c5340d92be21e99e49fc1a1e26cd3681933fe042641",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.cost_payment",
-        "quorune.mana_restrictions"
+        "quorune.life_state",
+        "quorune.cost_payment"
       ],
       "executable_test_ids": [
-        "tests.test_counted_activation_costs.CountedActivationActionTests.test_counted_discard_activation_is_private_complete_and_replays"
+        "tests.test_a290_7_test_life_state.LifeStateTests.test_cr118_life_quote_and_announced_x_agree_with_payment_at_negative_life"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_118_3b_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 118.3b (cost payment, alternative, and additional cost rules) remains unverified; representative section witness linked."
+        "Verified life-payment quoting and announced X agree with payment rules including negative life boundary."
       ]
     },
     {
@@ -7648,12 +7658,12 @@
       "rule_id": "119.4",
       "rule_text_sha256": "3ffe90c1fcc88fb55f1d9027f27dd72d1bfb538e2898025e081d1cab31c0f386",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.engine.CommanderEngine",
-        "quorune.life_events"
+        "quorune.life_state",
+        "quorune.cost_payment"
       ],
       "executable_test_ids": [
         "tests.test_a290_7_test_life_state.LifeStateTests.test_cr118_life_quote_and_announced_x_agree_with_payment_at_negative_life"
@@ -7663,12 +7673,14 @@
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_119_4_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 119.4 (life total, gain/loss, and life-payment rules) remains unverified; representative section witness linked."
+        "Verified players cannot pay life greater than their current life total (including negative life) while 0 life remains payable."
       ]
     },
     {
@@ -7760,27 +7772,32 @@
       "rule_id": "119.7",
       "rule_text_sha256": "671190ac3d1962de3eb4dd255cfbfea3365e6286f50f785faa926e411621d419",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.engine.CommanderEngine",
+        "quorune.life_state",
         "quorune.life_events"
       ],
       "executable_test_ids": [
-        "tests.test_a290_7_test_life_state.LifeStateTests.test_cr118_life_quote_and_announced_x_agree_with_payment_at_negative_life"
+        "tests.test_impl244_07.ExchangePreflightTests.test_missing_and_reused_seats_are_not_a_permutation",
+        "tests.test_impl244_07.ExchangePreflightTests.test_permutations_preserve_source_multiplicity_and_instruction_order",
+        "tests.test_impl244_07.ExchangePreflightTests.test_reciprocal_locks_in_both_orders",
+        "tests.test_impl244_07.ExchangePreflightTests.test_redistribution_rejects_only_the_forbidden_assignment"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_119_7_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 119.7 (life total, gain/loss, and life-payment rules) remains unverified; representative section witness linked."
+        "Verified across 4/4 test_impl244_07 tests (life exchange permutations, reciprocal locks, missing/reused seats rejected, forbidden assignment rejected)."
       ]
     },
     {

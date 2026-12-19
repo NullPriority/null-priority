@@ -666,6 +666,14 @@ def _resolve_effect_mapping(host, value, item):
                                          resolve_source=lambda operand: resolve_semantic_value(host, operand, item))
         except (TypeError, ValueError) as exc:
             raise SemanticNodeError(str(exc)) from exc
+    from ..rules.hand_size_power_exile import FIELD as HAND_SIZE_POWER_EXILE, bind as bind_hand_size_power_exile
+
+    if HAND_SIZE_POWER_EXILE in value:
+        try:
+            return bind_hand_size_power_exile(host, value, item,
+                                              resolve_source=lambda operand: resolve_semantic_value(host, operand, item))
+        except (TypeError, ValueError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
     result_operations = (GRAVEYARD_EXILE_TOKEN_OPERATION, GRAVEYARD_EXILE_TYPE_OUTCOME_OPERATION)
     deferred_field = 'result' if value.get('op') in result_operations else 'followup'
     if deferred_field in value and value.get('op') in (
@@ -684,7 +692,10 @@ def _resolve_effect_mapping(host, value, item):
         except (TypeError,ValueError,KeyError) as exc:raise SemanticNodeError(str(exc)) from exc
         return {**value,'controller':resolve_semantic_value(host,value['controller'],item),
             'source':resolve_semantic_value(host,value['source'],item),
-            'token':resolve_semantic_value(host,value['token'],item)}
+            'token':resolve_semantic_value(host,value['token'],item),
+            'amount':(resolve_semantic_value(host,value['amount'],item)
+                      if isinstance(value['amount'],Mapping) and value['amount'].get('kind')==SCALAR_AMOUNT_KIND
+                      else value['amount'])}
     if value.get("op") == "apply_if_public_condition" and value.get("schema_version") in {10, 11, 73, *CAST_REPLACEMENT_VERSIONS}:
         value = _bind_condition_cast_fact(host, value, item)
         if value["schema_version"] in {10, 11}:

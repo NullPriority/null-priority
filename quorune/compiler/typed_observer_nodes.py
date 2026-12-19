@@ -15,6 +15,8 @@ from .hybrid_combat_payment import hybrid_combat_node
 from .token_entry_resolution_ordinal import token_entry_ordinal_node
 from .landfall_resolution_ordinal import landfall_ordinal_node
 from .attached_attack_power_unblockable import attached_attack_power_unblockable_node
+from .tap_enchanted_unattach_equipment import tap_enchanted_unattach_equipment_node
+from .self_death_exile_reflexive import self_death_exile_reflexive_node
 
 
 def _optional_equipment_set_node(*, node_id, line, material_line, span, capability_registry,
@@ -198,6 +200,8 @@ def typed_observer_node(*, card_name, **source):
             or token_entry_ordinal_node(**source)
             or landfall_ordinal_node(card_name=card_name, **source)
             or attached_attack_power_unblockable_node(**source)
+            or tap_enchanted_unattach_equipment_node(**source)
+            or self_death_exile_reflexive_node(card_name=card_name, **source)
             or _optional_second_cast_token_attachment_node(**source)
             or bounty_node(**source)
             or fight_block_node(**source)

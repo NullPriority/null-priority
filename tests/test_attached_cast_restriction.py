@@ -79,7 +79,7 @@ class AttachedCastRestrictionTests(unittest.TestCase):
 
     def test_current_attachment_query_rejects_one_sided_departed_and_noncreature(self):
         from quorune.semantic_runtime.static_cast_rules import source_is_attached_to_creature
-        source=SimpleNamespace(object_id='equipment',zone='battlefield',phased_out=False,attached_to='body')
+        source=SimpleNamespace(object_id='equipment',zone='battlefield',phased_out=False,attached_to='body',attachments=[])
         target=SimpleNamespace(object_id='body',logical_object_id='body-lid',zone='battlefield',phased_out=False,attachments=[])
         from quorune.continuous_effect_model import Layer
         types={'body':'Creature — Human'};layers=[]

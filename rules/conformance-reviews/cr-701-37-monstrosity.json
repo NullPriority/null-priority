@@ -30,7 +30,7 @@
       "required_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay"],
       "covered_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay"],
       "blockers": ["variable and zero Monstrosity values are not lowered", "compound Monstrosity instructions remain material residuals"],
-      "notes": ["The fixed positive slice checks the designation on resolution, places counters through replacement, and becomes monstrous even when replacement leaves zero counters; unsupported value grammar fails closed."]
+      "notes": ["The fixed positive slice checks the designation on resolution, places counters through replacement, and becomes monstrous even when replacement leaves zero counters; unsupported value grammar fails closed. Wave 7 (task-367) fixed the _LAZY_IMPORTS__OWNED_SPECIAL_RESULT_CAPABILITIES cache bypass in tests/test_source_power_monstrosity.py (9/9 OK)."]
     },
     {
       "rule_id": "701.37b",

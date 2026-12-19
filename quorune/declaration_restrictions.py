@@ -723,9 +723,12 @@ def parse_declaration_restriction_line(
         from .battlefield_mana_value_query import even_mana_value_blocker_restriction
 
         return DeclarationRestrictionParse(True, even_mana_value_blocker_restriction())
-    ability_word = _ABILITY_WORD_PREFIX.fullmatch(line)
-    if ability_word:
-        line = ability_word.group("body")
+    if _ABILITY_WORD_PREFIX.fullmatch(line):
+        from .compiler.oracle_source_text import without_ability_word_label
+        stripped = without_ability_word_label(line)
+        if stripped is None:
+            return DeclarationRestrictionParse(False)
+        line = stripped
 
     if parse_declaration_cost_line(line).recognized:
         return DeclarationRestrictionParse(False)

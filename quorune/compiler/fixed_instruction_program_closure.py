@@ -196,6 +196,9 @@ def _is_closed_typed_instruction_family(program):
     from ..rules.graveyard_recycling import is_closed_graveyard_recycling_program
     from ..rules.target_library_inspection import is_closed_target_library_inspection_program
     from ..semantic_runtime.random_hand_look import is_closed_random_hand_look_program
+    from ..semantic_runtime.announced_unblockable_power import is_closed_announced_unblockable_power2_program
+    from ..semantic_runtime.damage_and_controller_draw_x import is_closed_damage_and_draw_x_program
+    from ..semantic_runtime.turn_graveyard_loss import is_closed_turn_graveyard_loss_program
     from ..rules.fixed_damage_roles import is_closed_fixed_damage_role_program
     from ..rules.loyalty_damage import is_closed_loyalty_damage_program
     from ..rules.optional_source_damage import is_closed_optional_source_damage_program
@@ -232,6 +235,9 @@ def _is_closed_typed_instruction_family(program):
         is_closed_graveyard_recycling_program,
         is_closed_target_library_inspection_program,
         is_closed_random_hand_look_program,
+        is_closed_announced_unblockable_power2_program,
+        is_closed_damage_and_draw_x_program,
+        is_closed_turn_graveyard_loss_program,
         is_closed_fixed_damage_role_program,
         is_closed_excess_treasure_program,
         is_closed_loyalty_damage_program,

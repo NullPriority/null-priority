@@ -655,6 +655,13 @@ fn referenced_capabilities<'py>(spec: &Value<'py>) -> PyResult<Value<'py>> {
             .extract()?,
         );
     }
+    if role == "controller_speed" {
+        capabilities
+            .push(attr(py, "quorune.rules.player_speed_model", "SPEED_CAPABILITY")?.extract()?);
+    }
+    if role == "committed_cast_spell_x_value" {
+        capabilities.push("trigger.event.normalized_spell_cast".into());
+    }
     if !aggregate.is_none() {
         if aggregate.getattr("schema_version")?.eq(3)? {
             capabilities.push("damage.batch.fixed_set".into())
