@@ -1051,6 +1051,12 @@ def _ability_zones(
         )
         if origin:
             required.add(next(group for group in origin.groups() if group))
+        elif re.match(
+            r"\s*put (?:this card|(?!target\b|a\b|an\b|each\b|all\b|any\b|your\b|up to\b)[a-z0-9 ,'\u2019-]+) "
+            r"onto the battlefield from the command zone\.\s*$",
+            lower_line.partition(":")[2],
+        ):
+            required.add("command")
     if required:
         # All source payments must be possible from the same origin.
         if len(required) != 1:

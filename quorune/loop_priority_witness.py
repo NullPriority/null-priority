@@ -49,6 +49,25 @@ def _plain_pass(row: Mapping) -> bool:
     return row["payload"] == fields
 
 
+def observed_explicit_passes(
+    events: Sequence["Event"], opportunities: Sequence[Mapping], *, start: int, end: int,
+) -> tuple[str, ...]:
+    """Return priority.pass actors, ignoring Rust unspent-mana notices for auto-passed seats."""
+    explicit_seats = {row["seat"] for row in opportunities if row["outcome"] == "pilot_task_issued"}
+    auto_seats = {row["seat"] for row in opportunities if row["outcome"] == "pass_only_auto_pass"}
+    return tuple(
+        event.actor for event in events
+        if event.code == "priority.pass" and start <= event.event_id < end
+        and not (
+            event.actor in auto_seats
+            and event.actor not in explicit_seats
+            and event.importance == 1
+            and " Unspent mana: " in event.summary
+            and not event.details
+        )
+    )
+
+
 def witnessed_pass_round(
     state: "GameState", order: tuple[str, ...], events: Sequence["Event"], commands: Sequence[Mapping],
     *, start: int, end: int,
@@ -68,7 +87,7 @@ def witnessed_pass_round(
     return (
         all(_plain_pass(row) for row in commands)
         and explicit == [(row["decision_id"], row["actor"]) for row in commands]
-        and tuple(event.actor for event in events if event.code == "priority.pass" and start <= event.event_id < end)
+        and observed_explicit_passes(events, opportunities, start=start, end=end)
         == tuple(actor for _, actor in explicit)
     )
 

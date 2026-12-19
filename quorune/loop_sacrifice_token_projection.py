@@ -120,6 +120,16 @@ def project_sacrifice_token_repeats(session, before, witness: SacrificeTokenRece
         squirrel = new_squirrel
 
     player.stats["tokens_created_by_turn"][str(state.turn_sequence)] += 2 * extra
+    if live_treasure is None and "mana_provenance_v1" in player.stats:
+        final_treasure = state.cards[host._stable_runtime_id("token-object", current.treasure)]
+        lots = player.stats["mana_provenance_v1"]
+        if (isinstance(lots, list) and len(lots) == 1 and isinstance(lots[0], dict)
+                and lots[0].get("treasure") is True and lots[0].get("bundle") == {witness.plan.color: 1}):
+            player.stats["mana_provenance_v1"] = [{
+                **lots[0],
+                "source_ref": final_treasure.ref,
+                "producer_identity": [final_treasure.object_id, f"{final_treasure.object_id}@0"],
+            }]
     state.timestamp_sequence += timestamp_step * extra
     interval.advance(state, extra)
     if not settle_projected_window(host):

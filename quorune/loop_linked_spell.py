@@ -5,7 +5,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, fields, replace
 from typing import TYPE_CHECKING
 
-from .loop_priority_witness import witnessed_pass_round
+from .loop_priority_witness import observed_explicit_passes, witnessed_pass_round
 from .mana import MANA_COLORS
 from .rules.linked_exile_copy_cast import LINKED_EXILE_COPY_AUTHORITY, LinkedCopyReceipt
 from .rules.linked_hand_copy_cast import CAST_OFFER, COPY_CHOICE
@@ -59,7 +59,7 @@ def _linked_spell_receipt(
     public = [event for event in events if event.code != "decision.response"]
     if any("spectator" not in event.visibility for event in public):
         return None
-    effects = [event for event in public if event.code != "priority.pass"]
+    effects = [event for event in public if event.code not in {"priority.pass", "mana.remaining"}]
     mana_count = next((index for index, event in enumerate(effects) if event.code != "mana.ability"), 0)
     if not 1 <= mana_count <= 8:
         return None
@@ -173,8 +173,36 @@ def _observed_linked_spell_rounds(session: "CommanderSession", seat: str, count:
     ):
         emitted = events[begin:end]
         first_round, second_round = rows[parent + 1:cast_index - 1], rows[cast_index + 1:finish]
-        explicit = tuple(row["actor"] for row in (*first_round, *second_round))
-        receipt = _linked_spell_receipt(state, seat, emitted, order, explicit_passes=explicit)
+        activated = next((event for event in emitted if event.code == "stack.activate"), None)
+        cast = next((event for event in emitted if event.code == "stack.cast"), None)
+        parent_resolved = next((event for event in emitted if event.code == "stack.resolve"), None)
+        untap = next((event for event in emitted if event.code == "permanent.untap"), None)
+        if None in (activated, cast, parent_resolved, untap):
+            return None
+        if (not witnessed_pass_round(state, order, emitted, first_round, start=activated.event_id, end=cast.event_id)
+                or not witnessed_pass_round(state, order, emitted, second_round,
+                                            start=parent_resolved.event_id, end=untap.event_id)):
+            return None
+        opps = state.action_opportunities[-100:]
+        first_opps = [row for row in opps if activated.event_id <= row["event_sequence"] < cast.event_id]
+        second_opps = [row for row in opps if parent_resolved.event_id <= row["event_sequence"] < untap.event_id]
+        explicit_first = observed_explicit_passes(emitted, first_opps, start=activated.event_id, end=cast.event_id)
+        explicit_second = observed_explicit_passes(emitted, second_opps, start=parent_resolved.event_id, end=untap.event_id)
+        def _is_unspent_auto(event):
+            if event.code != "priority.pass" or event.importance != 1 or event.details or " Unspent mana: " not in event.summary:
+                return False
+            if activated.event_id <= event.event_id < cast.event_id:
+                round_opps = first_opps
+            elif parent_resolved.event_id <= event.event_id < untap.event_id:
+                round_opps = second_opps
+            else:
+                return False
+            return (
+                event.actor in {r["seat"] for r in round_opps if r["outcome"] == "pass_only_auto_pass"}
+                and event.actor not in {r["seat"] for r in round_opps if r["outcome"] == "pilot_task_issued"}
+            )
+        filtered = [event for event in emitted if not _is_unspent_auto(event)]
+        receipt = _linked_spell_receipt(state, seat, filtered, order, explicit_passes=(*explicit_first, *explicit_second))
         if receipt is None:
             return None
         plan, copy_ref = receipt
@@ -190,14 +218,6 @@ def _observed_linked_spell_rounds(session: "CommanderSession", seat: str, count:
                 or cast_choice["payload"].get("choice") != "cast"
                 or cast_choice["payload"].get("cast") != {"cost_option": option["id"]}
                 or any(row["kind"] != "semantic.choice" or row["actor"] != seat for row in (copy_choice, cast_choice))):
-            return None
-        activated = next(event for event in emitted if event.code == "stack.activate")
-        cast = next(event for event in emitted if event.code == "stack.cast")
-        parent_resolved = next(event for event in emitted if event.code == "stack.resolve")
-        untap = next(event for event in emitted if event.code == "permanent.untap")
-        if (not witnessed_pass_round(state, order, emitted, first_round, start=activated.event_id, end=cast.event_id)
-                or not witnessed_pass_round(state, order, emitted, second_round,
-                                            start=parent_resolved.event_id, end=untap.event_id)):
             return None
         observed.append(plan)
     return tuple(observed)
@@ -245,7 +265,7 @@ def replay_linked_spell_repeat(
 
     def pass_round(window):
         nonlocal accepted
-        allowed = {"mana.ability", "stack.activate", "priority.pass"}
+        allowed = {"mana.ability", "mana.remaining", "stack.activate", "priority.pass"}
         if window == "before-copied-spell":
             allowed.update(("stack.cast", "stack.resolve"))
         for actor in plan.pass_order:

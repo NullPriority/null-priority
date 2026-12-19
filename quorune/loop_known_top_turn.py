@@ -44,6 +44,10 @@ def public_known_top_turn(events: Sequence[Event], seat: str) -> KnownTopTurn | 
     if public is None:
         return None
     moves = [event for event in public if event.code not in _TURN_TRANSITIONS]
+    blink_moves: list[Event] = []
+    if len(moves) == len(_PUBLIC_SEQUENCE) + 4 and tuple(event.code for event in moves[5:9]) == ("zone.move",) * 4:
+        blink_moves = moves[5:9]
+        moves = [*moves[:5], *moves[9:]]
     if tuple(event.code for event in moves) != _PUBLIC_SEQUENCE:
         return None
     mana, cast_turn, scheduled, resolved_turn, cast_return, resolved_return, first, second, move_hand, resolved_hand, top, resolved_top, began, drawn = moves
@@ -72,6 +76,16 @@ def public_known_top_turn(events: Sequence[Event], seat: str) -> KnownTopTurn | 
             or any(not isinstance(ref, str) or not ref for ref in targets)
             or targets[0] == targets[1] or mana_source not in targets):
         return None
+    if blink_moves:
+        expected_blink = {
+            (ref, "battlefield", "exile") for ref in targets
+        } | {
+            (ref, "exile", "battlefield") for ref in targets
+        }
+        if ({(e.details.get("object"), e.details.get("from"), e.details.get("to")) for e in blink_moves} != expected_blink
+                or any(e.turn_sequence != now or e.active_player != seat for e in blink_moves)
+                or any(e.actor not in (seat, None) for e in blink_moves)):
+            return None
     if (scheduled.details.get("source") != turn_spell or began.details.get("source") != turn_spell
             or not isinstance(scheduled.details.get("turn"), str)
             or began.details.get("turn_id") != scheduled.details["turn"] or began.details.get("extra") is not True
@@ -186,8 +200,27 @@ def verify_known_top_turn(before: GameState, after: GameState, seat: str, outcom
     if spell is None or spell.zone != "hand" or spell.owner != seat or spell.face_down:
         return False
     affected = {outcome.turn_spell, outcome.return_spell, *outcome.blink_targets}
-    if any(new != before.cards[key] for key, new in after.cards.items() if new.ref not in affected):
-        return False
+    for key, new in after.cards.items():
+        if new.ref in affected:
+            continue
+        old = before.cards[key]
+        if new == old:
+            continue
+        old_mark = old.annotations.get("last_permanent_activation")
+        new_mark = new.annotations.get("last_permanent_activation")
+        if (old.zone != "battlefield" or new.zone != "battlefield"
+                or new_mark != [old.logical_object_id, before.turn_sequence]
+                or (old_mark is not None and (
+                    not isinstance(old_mark, list) or len(old_mark) != 2
+                    or old_mark[0] != old.logical_object_id
+                    or type(old_mark[1]) is not int or old_mark[1] >= before.turn_sequence
+                ))):
+            return False
+        restored = {k: v for k, v in new.annotations.items() if k != "last_permanent_activation"}
+        if old_mark is not None:
+            restored["last_permanent_activation"] = old_mark
+        if replace(new, annotations=restored) != old:
+            return False
     for actor, player in before.players.items():
         latest = after.players[actor]
         if actor == seat:

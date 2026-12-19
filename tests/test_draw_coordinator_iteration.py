@@ -102,7 +102,7 @@ class DrawCoordinatorIterationTests(unittest.TestCase):
         return DrawPermission(player=seat, drawn_this_turn=0)
 
     def _patch_coordinator(self, host, *, effects=()):
-        effect_source = effects if callable(effects) else lambda *_: effects
+        effect_source = effects if callable(effects) else lambda *_, permission=None: effects
         return (
             mock.patch.object(
                 coordinator,
@@ -191,7 +191,8 @@ class DrawCoordinatorIterationTests(unittest.TestCase):
             label="Replace the midpoint draw",
         )
 
-        def effects(current_host, _seat, _excluded_effect_ids=()):
+        def effects(current_host, _seat, _excluded_effect_ids=(), *, permission=None):
+            del permission
             library = current_host.state.players["A"].zones["library"]
             return (effect,) if len(library) == 1500 else ()
 

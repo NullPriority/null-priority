@@ -904,8 +904,9 @@ def _witnessed_priority_rounds(
                            row["outcome"] == "pass_only_auto_pass" and not row["meaningful_actions_exist"]
                        )) for row in rows)):
             return ()
-        observed_passes = tuple(event.actor for event in events if start <= event.event_id < finish
-                                and event.code == "priority.pass")
+        from .loop_priority_witness import observed_explicit_passes
+
+        observed_passes = observed_explicit_passes(events, rows, start=start, end=finish)
         if observed_passes != tuple(row["seat"] for row in rows if row["outcome"] == "pilot_task_issued"):
             return ()
         rounds.append(tuple(_ObservedStep(actor, "pass", {"id": "pass", "action": "pass"}, {}) for actor in order))
@@ -3122,7 +3123,7 @@ class LoopShortcut:
             # including direct callers. Only legacy source-only strategy hints
             # may decline a hold when the engine finds no useful response.
             exact_ballot = (exact_ballot or interval or proposal.interval_requested
-                            or selected_step is not None
+                            or (selected_step is not None and intervention is None)
                             or data.get("hold_after") is True
                             or (intervention is not None and intervention.action_id is not None))
             deferred = False
