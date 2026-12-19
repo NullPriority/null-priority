@@ -67,8 +67,15 @@ def validate_opponent_prefix_move(host, intent, cards):
     item = next((row for row in host.state.stack if row.ref == intent.source_stack_ref), None)
     if item is None or item.controller != intent.actor:
         raise ValueError("The opponent library batch lost its original resolving controller")
-    bind_opponent_land_prefix(host, item, {"op": OPERATION, "schema_version": 1,
-        "controller": intent.actor, PREFIXES: intent.prefixes, "prefix_published": True})
+    program = host.semantics.get(item.semantic_key) if item.semantic_key else None
+    if program is not None and len(program.effects) == 1 and program.effects[0].get("schema_version") == 2:
+        check = {"op": OPERATION, "schema_version": 2, "controller": intent.actor,
+                 "target_player": item.context.get("target"), "land_count": program.effects[0]["land_count"],
+                 PREFIXES: intent.prefixes, "prefix_published": True}
+    else:
+        check = {"op": OPERATION, "schema_version": 1,
+                 "controller": intent.actor, PREFIXES: intent.prefixes, "prefix_published": True}
+    bind_opponent_land_prefix(host, item, check)
     owners = {row.object_id: owner for owner, rows in prefix_identities(intent.prefixes) for row in rows}
     if (len(cards) != len(owners) or any(card.owner != owners.get(card.object_id)
             or not set(host.seats) <= set(card.revealed_to) for card in cards)):
@@ -82,7 +89,7 @@ class OpponentLandPrefixChoiceHandler:
     schema_version: int = 1
     rule_references: tuple[str, ...] = ("101.4", "404.3", "603.2", "608.2c", "701.20a")
     capability_dependencies: tuple[str, ...] = DEPENDENCIES
-    continuation_fields: tuple[str, ...] = ("controller", PREFIXES, "prefix_published", "player", "orders", "replacement_selections")
+    continuation_fields: tuple[str, ...] = ("controller", "target_player", "land_count", PREFIXES, "prefix_published", "player", "orders", "replacement_selections")
     private_data: tuple[str, ...] = (PREFIXES,)
     projected_fields: tuple[str, ...] = ("stack", "operation", "objects", "legal_actions")
     mutation_path: tuple[str, ...] = ("RevealLibraryCardsIntent", "MoveObjectsSimultaneouslyIntent")
