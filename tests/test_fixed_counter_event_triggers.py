@@ -6532,10 +6532,12 @@ class MainPhaseTriggerRuntimeTests(unittest.TestCase):
                 self.assertTrue(binding["strict_capability_ready"], binding)
                 self.assertEqual("capability_closed", binding["trust_basis"])
                 self.assertEqual([], binding["blockers"])
+                # Commit 271de6eae added first|second|third|fourth X-spell ordinals;
+                # out-of-range ordinals (e.g. "fifth spell") still fail closed.
                 self.assertNotEqual(
                     "exact",
                     compile_oracle_card(
-                        replace(owlin_orig, oracle_text=owlin_orig.oracle_text.replace("first spell", "second spell")),
+                        replace(owlin_orig, oracle_text=owlin_orig.oracle_text.replace("first spell", "fifth spell")),
                         capability_registry=self.registry,
                     ).status,
                 )
