@@ -933,14 +933,22 @@ def _fixed_mana_result_from_tail(ability, tail: str, source_name: str, *, output
         version, operation = next((version, details[1]) for version, details in SOURCE_COUNTER_MANA_RESULTS.items()
                                   if details[0] == name)
         return FixedManaResultSpec(operation, 1, schema_version=version, counter_name=name)
-    damage = re.fullmatch(rf"\s*{subject} deals (?P<amount>[1-9][0-9]*) damage to you\.\s*", tail, re.I)
+    tail_low = tail.casefold()
+    damage = (
+        re.fullmatch(rf"\s*{subject} deals (?P<amount>[1-9][0-9]*) damage to you\.\s*", tail, re.I)
+        if "damage to you" in tail_low else None
+    )
     if damage is not None:
         return FixedManaResultSpec("damage_controller", int(damage["amount"]))
-    if re.fullmatch(rf"\s*{subject} doesn['’]t untap during your next untap step\.\s*", tail, re.I):
+    if ("untap" in tail_low
+            and re.fullmatch(rf"\s*{subject} doesn['’]t untap during your next untap step\.\s*", tail, re.I)):
         return FixedManaResultSpec("skip_actor_untap")
-    depletion = re.fullmatch(
-        rf"\s*If there are no (?P<counter>[a-z][a-z -]*) counters on {subject}, sacrifice it\.\s*",
-        tail, re.I,
+    depletion = (
+        re.fullmatch(
+            rf"\s*If there are no (?P<counter>[a-z][a-z -]*) counters on {subject}, sacrifice it\.\s*",
+            tail, re.I,
+        )
+        if "if there are no" in tail_low else None
     )
     counter_cost = ability.source_counter_removal_cost
     if (depletion is not None and counter_cost is not None and counter_cost.schema_version == 1

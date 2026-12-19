@@ -740,9 +740,14 @@ def _keyword_nodes(
 
 
 _SOURCE_SELF_ZONE_TRIGGER = re.compile(
-    r"(?:when|whenever) (?s:.*?) (?:enters|dies|leaves the battlefield), .+",
+    r"(?:when|whenever) (?P<subject>(?s:.*?)) (?P<event>enters|dies|leaves the battlefield), (?P<body>.+)",
     re.IGNORECASE,
 )
+_SOURCE_SELF_ZONE_SUBJECTS = frozenset({
+    "this artifact", "this aura", "this card", "this creature",
+    "this enchantment", "this equipment", "this land", "this permanent",
+    "this class", "this siege",
+})
 
 
 def _source_self_zone_trigger_match(
@@ -752,7 +757,14 @@ def _source_self_zone_trigger_match(
 ) -> re.Match[str] | None:
     """Bind one mandatory source-self public zone-change trigger."""
 
-    if _SOURCE_SELF_ZONE_TRIGGER.fullmatch(material_line) is None:
+    match = _SOURCE_SELF_ZONE_TRIGGER.fullmatch(material_line)
+    if match is None:
+        return None
+    subject = match.group("subject")
+    if subject.casefold() in _SOURCE_SELF_ZONE_SUBJECTS or SourceReferenceSpec(card_name).matches(subject):
+        return match
+    low_name = card_name.casefold()
+    if "enters" not in low_name and "dies" not in low_name and "leaves the battlefield" not in low_name:
         return None
     source_name = SourceReferenceSpec(card_name).regex_pattern
     return re.fullmatch(
