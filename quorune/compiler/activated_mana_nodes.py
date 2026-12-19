@@ -1393,6 +1393,10 @@ def _compiled_activation_payload(ability, *, card_name, type_line, effect_templa
     source_is_land = "land" in type_line.casefold().partition("—")[0].split()
     from ..rules.all_player_basic_search import template as collective_search_template
 
+    if ability.zones == ("battlefield",) and not ability.mana_ability and public_timing is not None and public_timing.opponents_only:
+        from ..rules.opponents_only_activations import compile_result as compile_opponents_only
+        if (opp_result := compile_opponents_only(ability.effect_text, public_timing=public_timing)) is not None:
+            return ability, *opp_result, ()
     if source_is_land and public_timing is None and (result := collective_search_template(ability)):
         return ability, *result, ()
 
@@ -1546,8 +1550,11 @@ def activated_oracle_node(
         capability_registry=capability_registry,
         capability_profile=capability_profile,
     )
-    gate = activated_result_dependency_gate(**effect_scope) or _activated_effect_dependency_gate(
-        **effect_scope, trusted_mechanics=trusted_mechanics,
+    from ..rules.opponents_only_activations import activation_gate as opponents_only_gate
+    gate = (
+        opponents_only_gate(**effect_scope)
+        or activated_result_dependency_gate(**effect_scope)
+        or _activated_effect_dependency_gate(**effect_scope, trusted_mechanics=trusted_mechanics)
     )
     gate = _activated_cost_dependency_gate(
         ability,

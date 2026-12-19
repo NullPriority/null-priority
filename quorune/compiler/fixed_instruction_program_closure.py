@@ -68,6 +68,7 @@ from ..rules.owner_library_position_shapes import is_closed_draw_source_owner_to
 from ..rules.loot_transform_graveyard import is_closed_loot_transform_or_graveyard_cast_program
 from ..rules.controller_private_top_exile_model import is_closed_controller_private_top_exile_program
 from ..rules.controller_top_exile_activation import is_closed_controller_top_exile_program
+from ..rules.opponents_only_activations import is_closed_program as is_closed_opponents_only_activation
 from ..rules.opponent_library_exile_triggers import (
     is_closed_draw_then_opponent_exile_program,
     is_closed_free_one_opponent_exile_program,
@@ -224,6 +225,7 @@ def _is_closed_typed_instruction_family(program):
         is_closed_loot_transform_or_graveyard_cast_program,
         is_closed_draw_then_opponent_exile_program,
     is_closed_free_one_opponent_exile_program,
+    is_closed_opponents_only_activation,
         is_closed_fixed_source_sacrifice_program,
         is_closed_target_all_counter_variant_program,
         is_closed_chosen_counter_removal_program,
