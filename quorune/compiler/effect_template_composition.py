@@ -407,8 +407,11 @@ def reviewed_effect_template_composition(
     """Preserve owned linked instructions before generic clause composition."""
     global _LAZY_IMPORTS_REVIEWED_EFFECT_TEMPLATE_COMPOSITION
     if _LAZY_IMPORTS_REVIEWED_EFFECT_TEMPLATE_COMPOSITION is None:
+        from . import (
+            mill_templates as _mill_templates,
+            optional_target_result_templates as _optional_target_result_templates,
+        )
         from .permanent_resolution_choices import permanent_resolution_choice_template
-        from .mill_templates import committed_mill_card_template
         from .library_search_templates import spent_colors_library_cast_template
         from .proliferate_templates import counter_snapshot_proliferate_template
         from .tempt_draw_token_templates import tempt_draw_token_template, upkeep_treasure_offer_template
@@ -426,15 +429,17 @@ def reviewed_effect_template_composition(
         from .paid_alternative_cast_results import paid_alternative_spell_result_template
         from .colored_hand_reveal_templates import colored_hand_reveal_template
         from .named_search_templates import named_zone_search_sequence_template
-        from .optional_target_result_templates import optional_target_result_template
         from .reanimation_allocation_templates import reanimation_allocation_template
         from .creature_control_draw_wipe import creature_control_draw_wipe_template
         from .target_artifact_animation import reviewed_target_artifact_animation
         from ..rules.vehicle_dwarf_equipment import compiled_result as vehicle_dwarf_equipment_result
         from ..rules.paid_vehicle_equipment_search import compiled_search as paid_equipment_search_result
         from ..rules.linked_power_toughness_exile import compiled_result as linked_characteristic_exile_result
-        _LAZY_IMPORTS_REVIEWED_EFFECT_TEMPLATE_COMPOSITION = (permanent_resolution_choice_template, committed_mill_card_template, spent_colors_library_cast_template, counter_snapshot_proliferate_template, tempt_draw_token_template, upkeep_treasure_offer_template, graveyard_exile_branch_template, graveyard_exile_token_template, graveyard_exile_type_outcome_template, draw_then_self_suspend_template, current_life_effect_amount_template, turn_life_loss_recovery_template, per_player_query_life_template, metalcraft_redraw_damage_template, per_player_query_damage_template, per_player_life_damage_template, target_player_query_amount_template, paid_alternative_spell_result_template, colored_hand_reveal_template, named_zone_search_sequence_template, optional_target_result_template, reanimation_allocation_template, creature_control_draw_wipe_template, reviewed_target_artifact_animation, vehicle_dwarf_equipment_result, paid_equipment_search_result, linked_characteristic_exile_result)
-    (permanent_resolution_choice_template, committed_mill_card_template, spent_colors_library_cast_template, counter_snapshot_proliferate_template, tempt_draw_token_template, upkeep_treasure_offer_template, graveyard_exile_branch_template, graveyard_exile_token_template, graveyard_exile_type_outcome_template, draw_then_self_suspend_template, current_life_effect_amount_template, turn_life_loss_recovery_template, per_player_query_life_template, metalcraft_redraw_damage_template, per_player_query_damage_template, per_player_life_damage_template, target_player_query_amount_template, paid_alternative_spell_result_template, colored_hand_reveal_template, named_zone_search_sequence_template, optional_target_result_template, reanimation_allocation_template, creature_control_draw_wipe_template, reviewed_target_artifact_animation, vehicle_dwarf_equipment_result, paid_equipment_search_result, linked_characteristic_exile_result) = _LAZY_IMPORTS_REVIEWED_EFFECT_TEMPLATE_COMPOSITION
+        _LAZY_IMPORTS_REVIEWED_EFFECT_TEMPLATE_COMPOSITION = (permanent_resolution_choice_template, _mill_templates, spent_colors_library_cast_template, counter_snapshot_proliferate_template, tempt_draw_token_template, upkeep_treasure_offer_template, graveyard_exile_branch_template, graveyard_exile_token_template, graveyard_exile_type_outcome_template, draw_then_self_suspend_template, current_life_effect_amount_template, turn_life_loss_recovery_template, per_player_query_life_template, metalcraft_redraw_damage_template, per_player_query_damage_template, per_player_life_damage_template, target_player_query_amount_template, paid_alternative_spell_result_template, colored_hand_reveal_template, named_zone_search_sequence_template, _optional_target_result_templates, reanimation_allocation_template, creature_control_draw_wipe_template, reviewed_target_artifact_animation, vehicle_dwarf_equipment_result, paid_equipment_search_result, linked_characteristic_exile_result)
+    (permanent_resolution_choice_template, _mill_templates, spent_colors_library_cast_template, counter_snapshot_proliferate_template, tempt_draw_token_template, upkeep_treasure_offer_template, graveyard_exile_branch_template, graveyard_exile_token_template, graveyard_exile_type_outcome_template, draw_then_self_suspend_template, current_life_effect_amount_template, turn_life_loss_recovery_template, per_player_query_life_template, metalcraft_redraw_damage_template, per_player_query_damage_template, per_player_life_damage_template, target_player_query_amount_template, paid_alternative_spell_result_template, colored_hand_reveal_template, named_zone_search_sequence_template, _optional_target_result_templates, reanimation_allocation_template, creature_control_draw_wipe_template, reviewed_target_artifact_animation, vehicle_dwarf_equipment_result, paid_equipment_search_result, linked_characteristic_exile_result) = _LAZY_IMPORTS_REVIEWED_EFFECT_TEMPLATE_COMPOSITION
+    # Access patched functions via module refs so unittest.mock.patch stays live.
+    committed_mill_card_template = _mill_templates.committed_mill_card_template
+    optional_target_result_template = _optional_target_result_templates.optional_target_result_template
 
     if paid_colors_search := spent_colors_library_cast_template(text):
         return paid_colors_search

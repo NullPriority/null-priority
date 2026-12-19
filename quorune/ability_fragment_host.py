@@ -28,18 +28,16 @@ _BASE_CHAR_HELPERS: tuple | None = None
 def _base_char_helpers():
     global _BASE_CHAR_HELPERS
     if _BASE_CHAR_HELPERS is None:
-        from .preparation import compiled_prepare_spell
+        from . import preparation
         from .preparation_model import PREPARE_SPELL_FIELD
-        from .rules import current_face_keywords
-        from .rules.fuse import fuse_characteristic_values
-        from .rules.prototype import prototype_characteristic_values
-        from .rules.station_symbols import compiled_station_symbols
+        from .rules import current_face_keywords, fuse, prototype, station_symbols
+        # Store module refs so unittest.mock.patch on any helper remains live.
         _BASE_CHAR_HELPERS = (
-            compiled_station_symbols,
-            compiled_prepare_spell,
+            station_symbols,
+            preparation,
             PREPARE_SPELL_FIELD,
-            prototype_characteristic_values,
-            fuse_characteristic_values,
+            prototype,
+            fuse,
             current_face_keywords,
         )
     return _BASE_CHAR_HELPERS
@@ -171,22 +169,22 @@ class AbilityFragmentHostMixin:
             ),
         )
         (
-            compiled_station_symbols,
-            compiled_prepare_spell,
+            station_symbols_mod,
+            preparation_mod,
             prepare_spell_field,
-            prototype_characteristic_values,
-            fuse_characteristic_values,
+            prototype_mod,
+            fuse_mod,
             current_face_keywords_mod,
         ) = _base_char_helpers()
-        if compiled_station_symbols(self, card, record=record) is not None:
+        if station_symbols_mod.compiled_station_symbols(self, card, record=record) is not None:
             # CR721.2: the P/T box belongs to the symbol's static effect,
             # rather than unconditional printed characteristics.
             base.update(power=None, toughness=None)
-        prepare_spell = compiled_prepare_spell(self, card, record=record)
+        prepare_spell = preparation_mod.compiled_prepare_spell(self, card, record=record)
         if prepare_spell is not None:
             base[prepare_spell_field] = prepare_spell.to_dict()
-        base.update(prototype_characteristic_values(card))
-        base.update(fuse_characteristic_values(card))
+        base.update(prototype_mod.prototype_characteristic_values(card))
+        base.update(fuse_mod.fuse_characteristic_values(card))
         base['keywords'] = current_face_keywords_mod.current_printed_face_keywords(self, card, record, base)
         base["ability_fragments"], no_scope = self._compiled_fragment_fields(card, record, error_type)
         scoped_keywords = () if no_scope else {
