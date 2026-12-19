@@ -294,7 +294,7 @@ def early_typed_event_node(*, node_id, line, material_line, span, card_name,
     from ..rules.combat_return_search import source_return_search_node
     from .departure_land_search import departure_search_node
     from .counter_threshold_reset import counter_threshold_reset_node
-    from .damage_templates import off_turn_cast_damage_node
+    from .damage_templates import off_turn_cast_damage_node, off_turn_cast_draw_node
     from .death_toughness_return import death_toughness_return_node
     from .entry_death_shrink import entry_death_shrink_node
     from .fixed_public_multi_event_bindings import controlled_commander_proliferate_node, owned_commander_page_node
@@ -345,6 +345,7 @@ def early_typed_event_node(*, node_id, line, material_line, span, card_name,
         (active_turn_second_action_node, False),
         (casting_player_discard_node, False),
         (off_turn_cast_damage_node, False),
+        (off_turn_cast_draw_node, False),
         (counter_threshold_reset_node, False),
         (landfall_quest_counter_node, False),
         (_creature_growth_cast_node, True),

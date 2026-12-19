@@ -510,6 +510,14 @@ def _bind_referenced_resolution_results(host, bind_combat_damaged_player_metric,
                 from ..rules.end_step_nonattacker_damage import bind_end_step_nonattacker_damage
 
                 raw_effect = bind_end_step_nonattacker_damage(host, scoped_item, raw_effect)
+            if raw_effect is not None:
+                from ..rules.spell_cast_events import bind_off_turn_cast_draw
+
+                raw_effect = bind_off_turn_cast_draw(host, scoped_item, raw_effect)
+            if raw_effect is not None:
+                from ..rules.source_power_self_counters import bind as bind_source_power_self_counters
+
+                raw_effect = bind_source_power_self_counters(host, scoped_item, raw_effect)
     except ValueError as exc:
         raise SemanticNodeError(str(exc)) from exc
     return scoped_item, raw_effect

@@ -271,6 +271,8 @@ def _owned_special_result_capabilities(**context):
         return owned
     from .current_combat_blocker_count import current_blocker_bonus_node_capabilities
     if owned := current_blocker_bonus_node_capabilities(**context):return owned
+    from .source_power_self_counters import node_capabilities as source_power_self_counter_capabilities
+    if owned := source_power_self_counter_capabilities(**context):return owned
     if owned := optional_sacrifice_stat_node_capabilities(**context):return owned
     from .life_gain_counted_results import life_gain_counter_node_capabilities
     if owned := life_gain_counter_node_capabilities(**context):return owned

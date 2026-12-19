@@ -1105,10 +1105,12 @@ def _land_entry_intervening_recheck(host, program, context, controller):
 def source_event_intervening_recheck(host, program, *, context, controller, source_object_id):
     """Recheck a condition whose source occurrence carries the relevant facts."""
     from .spell_cast_events import (
-        OFF_TURN_CAST_DAMAGE_CAPABILITY, OFF_TURN_OPPONENT_TOKEN_CAPABILITY, recheck_off_turn_cast_damage,
+        OFF_TURN_CAST_DAMAGE_CAPABILITY, OFF_TURN_CAST_DRAW_FIELD, OFF_TURN_OPPONENT_TOKEN_CAPABILITY,
+        recheck_off_turn_cast_damage,
     )
 
-    if {OFF_TURN_CAST_DAMAGE_CAPABILITY, OFF_TURN_OPPONENT_TOKEN_CAPABILITY}.intersection(program.capability_dependencies):
+    if ({OFF_TURN_CAST_DAMAGE_CAPABILITY, OFF_TURN_OPPONENT_TOKEN_CAPABILITY}.intersection(program.capability_dependencies)
+            or any(OFF_TURN_CAST_DRAW_FIELD in effect for effect in program.effects)):
         try:
             return recheck_off_turn_cast_damage(host.state, context)
         except (TypeError, ValueError) as exc:

@@ -1250,6 +1250,7 @@ def _battlefield_runtime_requirements(program, required, blockers):
     from ..rules.die_roll_library_depth import die_library_depth_runtime_dependencies
     from ..rules.random_opponent_damage import random_opponent_damage_runtime_dependencies
     from ..rules.current_combat_blocker_count import current_blocker_bonus_runtime_dependencies
+    from ..rules.source_power_self_counters import runtime_dependencies as source_power_self_counter_dependencies
     from ..rules.finite_damage_redirection import finite_damage_redirection_runtime_dependencies
     from ..rules.controller_damage_redirection import redirection_program_dependencies
     from ..rules.grantor_damage_redirection import grantor_redirect_activation_dependencies
@@ -1319,6 +1320,7 @@ def _battlefield_runtime_requirements(program, required, blockers):
         (random_opponent_damage_runtime_dependencies, "random_opponent_damage"),
         (random_activation_target_runtime_dependencies, "random_activation_target"),
         (current_blocker_bonus_runtime_dependencies, "source_current_blocker_count"),
+        (source_power_self_counter_dependencies, "source_power_self_counters"),
         (characteristic_life_exchange_program_dependencies, "characteristic_life_exchange"),
         (player_life_exchange_runtime_dependencies, "player_life_exchange"),
     ):
