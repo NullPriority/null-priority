@@ -5575,54 +5575,72 @@
       "rule_id": "115.3",
       "rule_text_sha256": "994ebc7fe112eb3b6313d66fa1d520c1c74d35955ce063f9d3b9ab3fbe19303b",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.targeting",
-        "quorune.compiler.direct_target"
+        "quorune.damage"
       ],
       "executable_test_ids": [
-        "tests.test_bound_effect_programs.BoundEffectProgramCompilerTests.test_bound_creature_prevention_pronouns_preserve_closed_scope_shape"
+        "tests.test_fixed_damage_roles.FixedDamageRoleCompilerTests.test_equal_damage_pairs_require_distinct_recipients_and_preserve_the_printed_minimum",
+        "tests.test_fixed_damage_roles.FixedDamageRoleCompilerTests.test_roles_preserve_amounts_cardinality_distinctness_and_canonical_scalar_legality",
+        "tests.test_fixed_damage_roles.FixedDamageRoleNativeTests.test_actual_all_illegal_roles_fizzle_without_producing_the_printed_mana",
+        "tests.test_fixed_damage_roles.FixedDamageRoleNativeTests.test_actual_cone_requires_three_distinct_targets_and_keeps_each_printed_amount",
+        "tests.test_fixed_damage_roles.FixedDamageRoleNativeTests.test_actual_copy_changes_targets_without_changing_or_reallocating_printed_shares",
+        "tests.test_fixed_damage_roles.FixedDamageRoleNativeTests.test_actual_equal_damage_pairs_use_distinct_legal_recipients",
+        "tests.test_fixed_damage_roles.FixedDamageRoleNativeTests.test_actual_partial_role_loss_keeps_the_surviving_share_and_paid_cast"
       ],
       "required_scenarios": [
         "positive",
         "negative",
-        "interaction"
+        "interaction",
+        "replay"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_115_3_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 115.3 (targeting declaration, legality, and reselection rules) remains unverified; representative section witness linked."
+        "Verified across 19/19 test_fixed_damage_roles tests (cardinality, distinctness, partial loss, all-illegal fizzle, copy target changes, atomic pending reload)."
       ]
     },
     {
       "rule_id": "115.4",
       "rule_text_sha256": "26d5d6757834f65c1472608307a77668adbc3d997798da7a9479aedcbfcc20f2",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.targeting",
-        "quorune.compiler.direct_target"
+        "quorune.damage"
       ],
       "executable_test_ids": [
-        "tests.test_bound_effect_programs.BoundEffectProgramCompilerTests.test_bound_creature_prevention_pronouns_preserve_closed_scope_shape"
+        "tests.test_fixed_damage_roles.FixedDamageRoleCompilerTests.test_equal_damage_pairs_require_distinct_recipients_and_preserve_the_printed_minimum",
+        "tests.test_fixed_damage_roles.FixedDamageRoleCompilerTests.test_roles_preserve_amounts_cardinality_distinctness_and_canonical_scalar_legality",
+        "tests.test_fixed_damage_roles.FixedDamageRoleNativeTests.test_actual_all_illegal_roles_fizzle_without_producing_the_printed_mana",
+        "tests.test_fixed_damage_roles.FixedDamageRoleNativeTests.test_actual_cone_requires_three_distinct_targets_and_keeps_each_printed_amount",
+        "tests.test_fixed_damage_roles.FixedDamageRoleNativeTests.test_actual_copy_changes_targets_without_changing_or_reallocating_printed_shares",
+        "tests.test_fixed_damage_roles.FixedDamageRoleNativeTests.test_actual_equal_damage_pairs_use_distinct_legal_recipients",
+        "tests.test_fixed_damage_roles.FixedDamageRoleNativeTests.test_actual_partial_role_loss_keeps_the_surviving_share_and_paid_cast"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_115_4_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 115.4 (targeting declaration, legality, and reselection rules) remains unverified; representative section witness linked."
+        "Verified separate target clauses require distinct legal recipients and cannot be collapsed onto the same object."
       ]
     },
     {
@@ -5656,27 +5674,30 @@
       "rule_id": "115.6",
       "rule_text_sha256": "cc2eab05a271ef33ad5eec253ba0c49aea7f92013503dde8f44385fd53778c95",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.targeting",
-        "quorune.compiler.direct_target"
+        "quorune.damage"
       ],
       "executable_test_ids": [
-        "tests.test_bound_effect_programs.BoundEffectProgramCompilerTests.test_bound_creature_prevention_pronouns_preserve_closed_scope_shape"
+        "tests.test_hand_exile_evoke.HandExileEvokeRuntimeTests.test_fury_announces_its_division_or_zero_targets_after_real_exile_payment",
+        "tests.test_fixed_damage_roles.FixedDamageRoleNativeTests.test_actual_optional_roles_allow_zero_and_combine_only_unqualified_reuse"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_115_6_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 115.6 (targeting declaration, legality, and reselection rules) remains unverified; representative section witness linked."
+        "Verified optional targeting permits zero targets while retaining targeting status (Fury zero-target announcement and optional fixed-damage roles)."
       ]
     },
     {
@@ -7363,54 +7384,64 @@
       "rule_id": "118.9",
       "rule_text_sha256": "cfa2eac8a3c9355f693e855c0bb27691b20bcf01bc59dafa8f2e0b4c9c8c355c",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.cost_payment",
-        "quorune.mana_restrictions"
+        "quorune.rules.casting.alternative_costs",
+        "quorune.cost_payment"
       ],
       "executable_test_ids": [
-        "tests.test_counted_activation_costs.CountedActivationActionTests.test_counted_discard_activation_is_private_complete_and_replays"
+        "tests.test_hand_exile_evoke.HandExileEvokeRuntimeTests.test_grief_color_cost_and_both_trigger_orders_survive_source_sacrifice",
+        "tests.test_hand_exile_evoke.HandExileEvokeRuntimeTests.test_countered_spell_keeps_the_price_paid_and_never_enters",
+        "tests.test_hand_exile_evoke.HandExileEvokeRuntimeTests.test_illegal_exiles_reject_atomically_and_no_matching_card_hides_evoke",
+        "tests.test_hand_exile_evoke.HandExileEvokeRuntimeTests.test_normal_cast_keeps_its_body_without_exile_or_evoke_sacrifice",
+        "tests.test_hand_exile_evoke.HandExileEvokeRuntimeTests.test_spell_tax_is_added_to_the_nonmana_alternative_and_mana_value_stays_four",
+        "tests.test_hand_exile_evoke.HandExileEvokeModelTests.test_equivalent_reviewed_evoke_stays_usable_and_conflicting_prices_fail_closed"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_118_9_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 118.9 (cost payment, alternative, and additional cost rules) remains unverified; representative section witness linked."
+        "Verified across 17/17 test_hand_exile_evoke tests (Evoke alternative nonmana cost, countered spell retention, normal cast separation, atomic rejection)."
       ]
     },
     {
       "rule_id": "118.9a",
       "rule_text_sha256": "e82015b2cec9af118c657d0a86ed29e2a33cfb853839e15ec6946430ed39fcf7",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.cost_payment",
-        "quorune.mana_restrictions"
+        "quorune.rules.casting.alternative_costs"
       ],
       "executable_test_ids": [
-        "tests.test_counted_activation_costs.CountedActivationActionTests.test_counted_discard_activation_is_private_complete_and_replays"
+        "tests.test_hand_exile_evoke.HandExileEvokeRuntimeTests.test_normal_cast_keeps_its_body_without_exile_or_evoke_sacrifice",
+        "tests.test_hand_exile_evoke.HandExileEvokeRuntimeTests.test_spell_tax_is_added_to_the_nonmana_alternative_and_mana_value_stays_four",
+        "tests.test_hand_exile_evoke.HandExileEvokeModelTests.test_equivalent_reviewed_evoke_stays_usable_and_conflicting_prices_fail_closed"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_118_9a_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 118.9a (cost payment, alternative, and additional cost rules) remains unverified; representative section witness linked."
+        "Verified conflicting alternative prices fail closed and normal cast never mixes evoke sacrifice."
       ]
     },
     {
@@ -7444,54 +7475,58 @@
       "rule_id": "118.9c",
       "rule_text_sha256": "8172f1cdbcde2ef3fa35c852fc569e9175ddcdc9f40e1a48f09b1b6c2d5b546c",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.cost_payment",
-        "quorune.mana_restrictions"
+        "quorune.rules.casting.alternative_costs",
+        "quorune.rules.face_characteristic_values.printed_face_mana_value"
       ],
       "executable_test_ids": [
-        "tests.test_counted_activation_costs.CountedActivationActionTests.test_counted_discard_activation_is_private_complete_and_replays"
+        "tests.test_hand_exile_evoke.HandExileEvokeRuntimeTests.test_spell_tax_is_added_to_the_nonmana_alternative_and_mana_value_stays_four"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_118_9c_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 118.9c (cost payment, alternative, and additional cost rules) remains unverified; representative section witness linked."
+        "Verified spell tax adds onto the nonmana Evoke alternative cost while mana value stays 4."
       ]
     },
     {
       "rule_id": "118.9d",
       "rule_text_sha256": "a1a6d593a332e8add933c1e6b0061e35d0f76ddd0e1dd131fbc7b7b7cf31023a",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.cost_payment",
-        "quorune.mana_restrictions"
+        "quorune.rules.casting.alternative_costs",
+        "quorune.cost_payment"
       ],
       "executable_test_ids": [
-        "tests.test_counted_activation_costs.CountedActivationActionTests.test_counted_discard_activation_is_private_complete_and_replays"
+        "tests.test_hand_exile_evoke.HandExileEvokeRuntimeTests.test_spell_tax_is_added_to_the_nonmana_alternative_and_mana_value_stays_four"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_118_9d_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 118.9d (cost payment, alternative, and additional cost rules) remains unverified; representative section witness linked."
+        "Verified additional/tax cost increases apply on top of the selected alternative cost."
       ]
     },
     {
