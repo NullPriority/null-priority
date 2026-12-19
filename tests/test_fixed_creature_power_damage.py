@@ -1659,3 +1659,144 @@ class ApexAltisaurFightTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertEqual("priority", game.state.pending_decision.kind)
                 self.assertEqual([], game.state.stack)
                 self.replay(game, load=True)
+
+
+class ChampionOfThePathOpponentDamageTests(InheritedNativeFixture, unittest.TestCase):
+    """Verify untargeted entering-creature power damage to each opponent with LKI and guards."""
+
+    CHAMPION_NAME = "Champion of the Path"
+    ELEMENTAL_NAME = "Test Entering Elemental"
+    NON_ELEMENTAL_NAME = "Test Entering Bear"
+
+    def _build_env(self, tmp):
+        fixture = Path(tmp) / "champion.json"
+        fixture.write_text(json.dumps({
+            "schema_version": 1,
+            "source": "Pinned Champion of the Path witness",
+            "cards": [
+                {
+                    "oracle_id": "fixture:champion-of-the-path",
+                    "name": self.CHAMPION_NAME,
+                    "mana_cost": "{3}{R}", "cmc": 4.0,
+                    "type_line": "Creature — Elemental Warrior",
+                    "oracle_text": (
+                        "As an additional cost to cast this spell, behold an Elemental and exile it. "
+                        "(Choose an Elemental you control or reveal one from your hand, then exile it.)\n"
+                        "Whenever another Elemental you control enters, it deals damage equal to its power to each opponent.\n"
+                        "When this creature leaves the battlefield, return the exiled card to its owner's hand."
+                    ),
+                    "power": "3", "toughness": "4", "loyalty": None, "defense": None,
+                    "colors": ["R"], "color_identity": ["R"], "keywords": [],
+                    "produced_mana": [], "layout": "normal", "legalities": {"commander": "legal"},
+                    "released_at": "2026-01-01",
+                },
+                {
+                    "oracle_id": "fixture:test-entering-elemental",
+                    "name": self.ELEMENTAL_NAME,
+                    "mana_cost": "{2}{R}", "cmc": 3.0, "type_line": "Creature — Elemental",
+                    "oracle_text": "", "power": "4", "toughness": "2",
+                    "loyalty": None, "defense": None, "colors": ["R"], "color_identity": ["R"],
+                    "keywords": [], "produced_mana": [], "layout": "normal",
+                    "legalities": {"commander": "legal"}, "released_at": "2026-01-01",
+                },
+                {
+                    "oracle_id": "fixture:test-entering-bear",
+                    "name": self.NON_ELEMENTAL_NAME,
+                    "mana_cost": "{1}{G}", "cmc": 2.0, "type_line": "Creature — Bear",
+                    "oracle_text": "", "power": "2", "toughness": "2",
+                    "loyalty": None, "defense": None, "colors": ["G"], "color_identity": ["G"],
+                    "keywords": [], "produced_mana": [], "layout": "normal",
+                    "legalities": {"commander": "legal"}, "released_at": "2026-01-01",
+                },
+            ],
+        }), encoding="utf-8")
+        db_path = Path(tmp) / "champion.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], db_path)
+        db = CardDatabase(db_path)
+        registry = load_default_capability_registry()
+        commander = "Generic Bound Commander"
+        deck = DeckDefinition("Champion of the Path witness", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], [commander])
+        return db, registry, deck
+
+    def test_occurrence_power_opponent_damage_guards_fail_closed(self):
+        from quorune.card_programs.adapters import _compile_best_available_card_program_from_ir
+        from quorune.card_programs.binding import bind_card_program_runtime
+        from quorune.creature_power_damage_model import (
+            occurrence_power_opponent_damage_effect, validate_occurrence_power_opponent_damage,
+        )
+        from quorune.rules.creature_power_damage_capability_shapes import _occurrence_power_damage_capabilities
+        from quorune.rules.source_power_opponent_damage import source_power_opponent_damage_program_dependencies
+        from quorune.semantics import SemanticRegistry
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db, registry, _deck = self._build_env(tmp)
+            try:
+                record = db.lookup(self.CHAMPION_NAME, fuzzy=False)
+                ir = compile_oracle_card(record, capability_registry=registry, capability_profile="commander_review")
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                class NoRulings:
+                    def rulings(self, card): return ()
+                program = _compile_best_available_card_program_from_ir(
+                    NoRulings(), record, ir, semantic_registry=SemanticRegistry(),
+                    capability_registry=registry, capability_profile="commander_review",
+                )
+                result = bind_card_program_runtime(program, capability_registry=registry, profile="commander_review")
+                self.assertTrue(result["strict_capability_ready"], result["blockers"])
+                trigger, = (a for a in program.abilities if a.event == "permanent.enter")
+                expected = occurrence_power_opponent_damage_effect()
+                self.assertEqual([expected], trigger.effects)
+                self.assertEqual((), source_power_opponent_damage_program_dependencies(trigger))
+                self.assertTrue(_occurrence_power_damage_capabilities(expected, None, ("cr-120-damage",)))
+                self.assertEqual((), _occurrence_power_damage_capabilities(expected, {"groups": []}, ("cr-120-damage",)))
+                self.assertEqual((), _occurrence_power_damage_capabilities(expected, None, ()))
+                with self.assertRaises(ValueError):
+                    validate_occurrence_power_opponent_damage({**expected, "target": "$target.0"})
+                with self.assertRaises(ValueError):
+                    validate_occurrence_power_opponent_damage({**expected, "schema_version": True})
+            finally:
+                db.close()
+
+    def test_champion_deals_entering_elemental_power_to_each_opponent_with_lki_and_replay(self):
+        from quorune.creature_power_damage_model import OCCURRENCE_POWER_DAMAGE_CONTEXT
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db, registry, deck = self._build_env(tmp)
+            try:
+                self.db, self.registry, self.deck = db, registry, deck
+                game = self.session(94827223)
+                champion = self.add(game.engine, self.CHAMPION_NAME, ref="champion")
+                entrant = self.add(game.engine, self.ELEMENTAL_NAME, zone="hand", ref="elemental-entrant")
+                bear = self.add(game.engine, self.NON_ELEMENTAL_NAME, zone="hand", ref="bear-entrant")
+                bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand")
+                game.state.players["B"].mana_pool["U"] = 1
+                self.assert_closed(game, champion)
+                self.prepare(game, mana={"C": 3, "R": 1, "G": 1})
+                self.checkpoint(game)
+                before = {seat: game.state.players[seat].life for seat in "ABCD"}
+                # Non-Elemental does NOT trigger Champion.
+                self.cast_for(game, "A", bear)
+                self.resolve_top(game)
+                self.assertEqual([], list(game.state.stack))
+                self.assertEqual(before, {seat: game.state.players[seat].life for seat in "ABCD"})
+                # Entering Elemental triggers Champion; snapshot is the Elemental (power 4).
+                self.cast_for(game, "A", entrant)
+                self.resolve_top(game)
+                trigger = game.state.stack[-1]
+                self.assertEqual(champion.object_id, trigger.source_object_id)
+                snapshot = trigger.context[OCCURRENCE_POWER_DAMAGE_CONTEXT]
+                self.assertEqual(4, snapshot["power"])
+                self.assertEqual(entrant.object_id, snapshot["source"]["object_id"])
+                # Even if the entering Elemental leaves before resolution, LKI deals 4 to each opponent.
+                self.cast_for(game, "B", bounce, [entrant.ref])
+                self.resolve_top(game)
+                self.assertEqual("hand", game.state.cards[entrant.object_id].zone)
+                game = self.replay(game, load=True)
+                self.resolve_top(game)
+                self.assertEqual(before["A"], game.state.players["A"].life)
+                for seat in "BCD":
+                    self.assertEqual(before[seat] - 4, game.state.players[seat].life)
+                self.replay(game, load=True)
+            finally:
+                db.close()

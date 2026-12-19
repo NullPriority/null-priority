@@ -17,11 +17,20 @@ _OCCURRENCE_POWER_DAMAGE = re.compile(r"(?:It|That creature) deals damage equal 
 
 
 def occurrence_power_damage_body(body):
+    from ..creature_power_damage_model import occurrence_power_opponent_damage_effect
+    from ..rules.source_power_opponent_damage import SOURCE_POWER_OPPONENT_DAMAGE_MECHANIC
     from .damage_templates import source_pronoun_damage_effect_template
 
     match = _OCCURRENCE_POWER_DAMAGE.fullmatch(body)
     if match is None:
         return None
+    if match["target"].casefold() == "each opponent":
+        return (
+            "occurrence-creature-power-opponent-damage-v1",
+            (occurrence_power_opponent_damage_effect(),),
+            None,
+            (CREATURE_POWER_DAMAGE_MECHANIC, SOURCE_POWER_OPPONENT_DAMAGE_MECHANIC, "cr-120-damage"),
+        )
     target = source_pronoun_damage_effect_template(f"It deals 1 damage to {match['target']}.")
     if target is None or target.target_schema is None:
         return None

@@ -390,10 +390,17 @@ def _damage_for_creature_set(host, creatures, *, actor, reason, to_controller=Fa
 
 
 def _source_power_opponent_proposals(host, effect, *, actor, reason):
-    from .creature_power_damage_model import validate_source_power_opponent_damage
+    from .creature_power_damage_model import (
+        is_occurrence_power_opponent_damage,
+        validate_occurrence_power_opponent_damage,
+        validate_source_power_opponent_damage,
+    )
 
     try:
-        validate_source_power_opponent_damage(effect, resolved=True)
+        if is_occurrence_power_opponent_damage(effect):
+            validate_occurrence_power_opponent_damage(effect, resolved=True)
+        else:
+            validate_source_power_opponent_damage(effect, resolved=True)
     except (TypeError, ValueError) as exc:
         raise CreaturePowerDamageError(str(exc)) from exc
     source = _source_value(host, ref=effect["source"], lki=effect["source_lki"], public_only=True)
@@ -492,6 +499,7 @@ def resolve_creature_power_damage(
 ):
     """Resolve one creature-power instruction through the canonical damage batch."""
     from .creature_power_damage_model import (
+        is_occurrence_power_opponent_damage,
         uses_source_power_opponent_damage,
         uses_target_power_damage_cohort,
         uses_trample_bite,
@@ -520,7 +528,7 @@ def resolve_creature_power_damage(
                     raise CreaturePowerDamageError("Stale trample damage receipt")
                 batch = fields[:3]
         return _resolve_power_damage_batch(host, effect, proposals)
-    if uses_source_power_opponent_damage(effect):
+    if uses_source_power_opponent_damage(effect) or is_occurrence_power_opponent_damage(effect):
         proposals = _source_power_opponent_proposals(host, effect, actor=actor, reason=reason)
         return _resolve_power_damage_batch(host, effect, proposals)
     if is_creature_self_damage_set(effect) or is_creature_controller_damage_set(effect):

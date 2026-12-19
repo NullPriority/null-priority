@@ -566,7 +566,8 @@ class FixedPublicStateConditionSpec:
             or self.kind is not FixedPublicStateConditionKind.PUBLIC_POWER_AGGREGATE_AT_LEAST
             or type(self.amount) is not int or self.amount <= 0
             or not isinstance(aggregate, PublicCharacteristicAggregateSpec)
-            or aggregate.characteristic != "power" or aggregate.reduction not in ("sum", "distinct_count")
+            or (aggregate.characteristic != "power" and not (aggregate.characteristic == "toughness" and aggregate.reduction == "sum"))
+            or aggregate.reduction not in ("sum", "distinct_count")
             or aggregate.controller_relation != "source_controller"
             or aggregate.query != CONTROLLED_CREATURES_POWER_QUERY
             or any(value is not None for value in (

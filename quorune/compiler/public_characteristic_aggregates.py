@@ -28,7 +28,7 @@ _DISTINCT_THRESHOLD = re.compile(
     re.I,
 )
 _TOTAL_POWER_THRESHOLD = re.compile(
-    rf"(?:creatures you control have total power|the total power of creatures you control is) "
+    rf"(?:creatures you control have total (?P<field>power|toughness)|the total (?P<field2>power|toughness) of creatures you control is) "
     rf"(?P<count>{FIXED_COUNT_PATTERN}) or greater",
     re.I,
 )
@@ -47,8 +47,9 @@ def public_creature_power_threshold(text: str):
     amount = fixed_number((distinct or total)["count"])
     if amount == 0:
         return None
+    characteristic = "power" if distinct is not None else (total["field"] or total["field2"]).casefold()
     aggregate = PublicCharacteristicAggregateSpec(
-        "power", "distinct_count" if distinct is not None else "sum",
+        characteristic, "distinct_count" if distinct is not None else "sum",
         "source_controller", CONTROLLED_CREATURES_POWER_QUERY, schema_version=2 if distinct is not None else 1,
     )
     return FixedPublicStateConditionSpec(

@@ -23,6 +23,10 @@ _SEQUENTIAL_SACRIFICE = re.compile(
     r"then (?P<second>sacrifices .+?)\.?$",
     re.I,
 )
+_SHARED_UNTIL_END_OF_TURN = re.compile(
+    r"^Until end of turn, (?P<first>[^.,]+) and (?P<second>[^.,]+)\.$",
+    re.I,
+)
 
 ClauseCompiler = Callable[[str], CompiledEffectTemplate]
 
@@ -282,14 +286,21 @@ def fixed_effect_clause_sequence_template(
         damage_life = fixed_damage_life_clauses(text)
     if compiled is None:
         seq_sac = _SEQUENTIAL_SACRIFICE.fullmatch(normalized)
+        shared_eot = _SHARED_UNTIL_END_OF_TURN.fullmatch(normalized)
         clauses = (
             (shared["damage"], "Target creature attacks this turn if able.") if shared
             else (f"{seq_sac['subject']} {seq_sac['first']}.", f"{seq_sac['subject']} {seq_sac['second']}.") if seq_sac
+            else (f"{shared_eot['first']} until end of turn.", f"{shared_eot['second']} until end of turn.") if shared_eot
             else (damage_life or _two_sentence_clauses(text, source_name=source_name))
         )
         if clauses is None:
             return None
         compiled = tuple(compile_clause(clause) for clause in clauses)
+        if shared_eot is not None and any(
+            len(effects) != 1 or not str(effects[0].get("op") or "").endswith("_until_end_of_turn")
+            for _tid, effects, _ts, _mechs in compiled
+        ):
+            return None
     if any(
         template_id is None
         or len(effects) != 1

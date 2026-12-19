@@ -1215,13 +1215,13 @@ def activation_paid_sacrifice_result(ability, *, source_name, text, compile_fixe
             PAID_DAMAGE_MANA_VALUE_TEMPLATE, (paid_damage_mana_value_effect(),),
             paid_damage_mana_value_target_schema(), PAID_DAMAGE_MANA_VALUE_MECHANICS,
         )
-    if ability.mana_ability or activation_creature_sacrifice_choice(cost) is None:
+    if ability.mana_ability or activation_creature_sacrifice_choice(cost, allow_life_payment=True) is None:
         return None
     from .paid_sacrifice_condition_templates import paid_sacrifice_condition_template
 
-    if conditioned := paid_sacrifice_condition_template(
+    if activation_creature_sacrifice_choice(cost) is not None and (conditioned := paid_sacrifice_condition_template(
         text, cost_schema=cost, compile_fixed=compile_fixed, activation=True, source_name=source_name,
-    ):
+    )):
         return conditioned
     from ..native_rules import native
 
