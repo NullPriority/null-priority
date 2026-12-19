@@ -418,6 +418,8 @@ class DrawResultCoordinatorTests(unittest.TestCase):
         return session
 
     def install_real_result_doubler(self, engine):
+        from quorune.designated_construction import IdentitySnapshot
+
         record = self.db.lookup("Thought Reflection")
         source = next(
             card
@@ -426,6 +428,8 @@ class DrawResultCoordinatorTests(unittest.TestCase):
         )
         source.oracle_id = record.oracle_id
         source.printed_name = record.name
+        if source.initial_identity is not None:
+            source.initial_identity = IdentitySnapshot.capture(record)
         engine.move_card(
             source.object_id,
             "battlefield",

@@ -121,20 +121,24 @@ class FaceDownExileVisibilityTests(InheritedNativeFixture, unittest.TestCase):
         self.prepare(game, actor="B", active="B", mana={"C": 1})
         self.checkpoint(game)
         command = {"a": "c", "crd": card.ref, "from": "exile", "pay": "auto"}
-        with patch.object(type(game), "_reject_concealed_exile_source", return_value=None):
+        with patch.object(type(game), "_reject_concealed_exile_source", return_value=None), \
+             patch("quorune.rules.casting.proposal.current_exile_view_allowed", return_value=True), \
+             patch("quorune.rules.casting.disturb_costs.current_exile_view_allowed", return_value=True):
             accepted = game.act("pilot:B", command)
-        self.assertTrue(accepted.ok, accepted.summary)
-        self.assertEqual("stack", game.state.cards[card.object_id].zone)
-        reopened = self.replay(game, load=True)
+            self.assertTrue(accepted.ok, accepted.summary)
+            self.assertEqual("stack", game.state.cards[card.object_id].zone)
+            reopened = self.replay(game, load=True)
         self.assertEqual(authoritative_state_hash(game.state), authoritative_state_hash(reopened.state))
 
     def test_retained_diagnostics_and_choice_card_stay_private(self):
-        game, card = self.staged_card(406300006)
+        game, card = self.staged_card(406300006, viewers=("B",))
         self.grant_cast(game, card, "B")
         self.prepare(game, actor="B", active="B", mana={})
         payload = game.state.pending_decision.payload_by_actor["B"]
         self.assertIn(card.ref, {row.get("card") for row in payload["legal"]["diagnostic"]["unpayable"]})
         payload["objects"] = [{"id": card.ref, "name": card.printed_name, "cid": card.oracle_id[:8]}]
+        # Simulate a legacy retained diagnostic and choice payload after look permission is absent.
+        card.known_to = []
         self.checkpoint(game)
         retained = deepcopy(payload)
 

@@ -372,7 +372,11 @@ class APNAPCreatureTypeReturnTests(InheritedNativeFixture, unittest.TestCase):
         self.assertIsNone(self.resolve(game))
         returned = [game.state.cards[card.object_id] for card in (bear, elf, changeling)]
         self.assertEqual([("battlefield",seat) for seat in "ABC"], [(row.zone,row.controller) for row in returned])
-        self.assertEqual(1, len({row.zone_timestamp for row in returned}))
+        # CR 613.7m: simultaneous entrants receive consecutive timestamps in APNAP order (B, C, A).
+        self.assertEqual(
+            [returned[1].zone_timestamp + offset for offset in range(3)],
+            [returned[1].zone_timestamp, returned[2].zone_timestamp, returned[0].zone_timestamp],
+        )
         self.assertEqual("graveyard", game.state.cards[outside.object_id].zone)
         self.replay(game, load=True)
 
@@ -400,7 +404,8 @@ class APNAPCreatureTypeReturnTests(InheritedNativeFixture, unittest.TestCase):
         self.assertIsNone(self.resolve(game))
         moved = [game.state.cards[card.object_id] for card in (bear,image)]
         self.assertEqual([("battlefield","B"),("battlefield","C")], [(row.zone,row.controller) for row in moved])
-        self.assertEqual(moved[0].zone_timestamp,moved[1].zone_timestamp)
+        # CR 613.7m: simultaneous entrants receive consecutive timestamps in APNAP order (B, C).
+        self.assertEqual(moved[0].zone_timestamp + 1, moved[1].zone_timestamp)
         self.assertEqual("Generic Bound Body",game.engine.display_name(moved[1].object_id))
         self.replay(game, load=True)
 
