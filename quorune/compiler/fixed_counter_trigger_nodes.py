@@ -966,6 +966,18 @@ def fixed_counter_trigger_binding(
     if intervening is not None:
         if tap := _opponent_creature_nondeclaration_tap_draw(material_line, card_name=card_name):
             return tap
+        if (
+            intervening["prefix"].casefold() == "whenever another permanent you control is turned face up"
+            and intervening["condition"].replace("’", "'").casefold() == "it's a creature"
+        ):
+            if turned := _public_trigger_binding(material_line, card_name=card_name):
+                return turned
+        if (
+            intervening["prefix"].casefold() == "whenever a creature you control enters"
+            and intervening["condition"].casefold() == "that creature is 1/1"
+        ):
+            if entered := _public_trigger_binding(material_line, card_name=card_name):
+                return entered
         from .defended_attacker_payment import defended_attacker_binding
 
         if defended := defended_attacker_binding(intervening):
