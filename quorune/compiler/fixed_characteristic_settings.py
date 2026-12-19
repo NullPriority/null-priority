@@ -304,6 +304,7 @@ def fixed_characteristic_setting_handler(text: str, *, source_name: str | None =
                 validate_setting_condition(source_condition.to_dict())
             except (TypeError, ValueError):
                 return None
+            text = re.sub(r"^it(?:'s|’s)\b", "This permanent is", text, flags=re.I)
             text = re.sub(r'^it\b', 'This permanent', text, flags=re.I)
             if reordered := native.source_flying_knight_setting_type_first(text):
                 text = reordered

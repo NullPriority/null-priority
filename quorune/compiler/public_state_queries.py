@@ -847,7 +847,7 @@ def _condition_source_subject_pattern(source_name: str) -> str:
     return (
         rf"(?:it|This artifact|This battle|This creature|This enchantment|"
         rf"This Equipment|This land|This permanent|This planeswalker|"
-        rf"This token|{source})"
+        rf"This token|This Vehicle|{source})"
     )
 
 
@@ -1363,7 +1363,7 @@ def _source_history_public_state_condition(
     ) or re.fullmatch(
         r"there (?:is|are) no (?P<counter>[A-Za-z0-9+/-]+) counters? on "
         r"this (?:artifact|battle|creature|enchantment|equipment|land|"
-        r"permanent|planeswalker|token)",
+        r"permanent|planeswalker|token|vehicle)",
         normalized,
         re.IGNORECASE,
     )
@@ -1385,7 +1385,7 @@ def _source_history_public_state_condition(
         r"seven|eight|nine|ten|[0-9]+)(?: or more)? "
         r"(?P<counter>(?!more\b)[A-Za-z0-9+/-]+) counters? on "
         r"this (?:artifact|battle|creature|enchantment|equipment|land|"
-        r"permanent|planeswalker|token)",
+        r"permanent|planeswalker|token|vehicle)",
         normalized,
         re.IGNORECASE,
     )
