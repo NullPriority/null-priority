@@ -651,6 +651,14 @@ def _keyword_nodes(
     if entry_keyword is not None:return entry_keyword
     chapter_nodes = ordinary_saga_chapter_nodes(node_id=node_id, line=line, material_line=material_line, span=span, card_name=card_name, printed_subtypes=printed_subtypes, declared_chapters=saga_chapters, trusted_mechanics=trusted_mechanics, capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals, effect_template=effect_template)
     if chapter_nodes is not None: return chapter_nodes
+    from .compiler.gift_card_spells import compile_permanent_gift_etb_trigger_node
+    permanent_gift = compile_permanent_gift_etb_trigger_node(
+        node_id=node_id, record=record, keyword_line=material_line, span=span,
+        capability_registry=capability_registry, capability_profile=capability_profile,
+        residuals=residuals,
+    )
+    if permanent_gift is not None:
+        return (permanent_gift,)
 
     material_line = exact_keyword_material(material_line, keywords)
     mechanics = keyword_mechanics(material_line, keywords) or fixed_keyword_event_effect_mechanics(material_line, keywords) or source_scaled_keyword_event_mechanics(material_line, card_name)

@@ -3,16 +3,109 @@
 from collections.abc import Mapping
 
 from ...gift_card_model import (
-    GIFT_CARD_PROMISE_FIELD, GIFT_EXTRA_TURN_COST_FIELD, GiftCardPromise, GiftSpell,
+    GIFT_CARD_PROMISE_FIELD, GIFT_EXTRA_TURN_COST_FIELD, GiftCardPromise, GiftKind, GiftSpell,
     bind_gift_promise_target_schema, gift_target_matches,
+)
+from ...replacement.immutable import thaw_value
+from ...compiler.gift_card_spells import (
+    PERMANENT_GIFT_COST_FIELD, PERMANENT_GIFT_ETB_CONDITION, PERMANENT_GIFT_ETB_TEMPLATE,
+    permanent_gift_etb_effect,
 )
 from ..gift_card_spells import GIFT_DESTRUCTION_COST_FIELD, gift_card_runtime_dependencies, gift_destruction_target_schema
 from ..gift_fish_spells import gift_fish_runtime_dependencies, gift_fish_target_schema_for_program
 from ..gift_counter_spells import gift_counter_runtime_dependencies, gift_counter_target_schema
 
 
+def _permanent_gift_kind(program) -> GiftKind | None:
+    """Validate a CR 702.174b permanent Gift ETB trigger program and return its GiftKind."""
+    if program is None:
+        return None
+    cost = getattr(program, "cost_schema", None)
+    provenance = getattr(program, "provenance", None) or {}
+    has_cost = isinstance(cost, Mapping) and PERMANENT_GIFT_COST_FIELD in cost
+    has_template = isinstance(provenance, Mapping) and provenance.get("template_id") == PERMANENT_GIFT_ETB_TEMPLATE
+    if not has_cost and not has_template:
+        return None
+    if (not has_cost
+            or set(cost) != {PERMANENT_GIFT_COST_FIELD}
+            or not isinstance(cost[PERMANENT_GIFT_COST_FIELD], Mapping)):
+        raise ValueError("Malformed permanent Gift ETB trigger cost schema")
+    if (isinstance(provenance, Mapping)
+            and "template_id" in provenance
+            and provenance["template_id"] != PERMANENT_GIFT_ETB_TEMPLATE):
+        raise ValueError("Malformed permanent Gift ETB trigger template")
+    marker = cost[PERMANENT_GIFT_COST_FIELD]
+    if (set(marker) != {"schema_version", "kind"}
+            or type(marker.get("schema_version")) is not int
+            or marker["schema_version"] != 1
+            or type(marker.get("kind")) is not str):
+        raise ValueError("Malformed permanent Gift ETB trigger marker")
+    try:
+        kind = GiftKind(marker["kind"])
+    except ValueError as exc:
+        raise ValueError("Unsupported permanent Gift kind") from exc
+    if (getattr(program, "event", None) != "permanent.enter.self"
+            or getattr(program, "active_zone", None) != "battlefield"
+            or not gift_target_matches(
+                thaw_value(getattr(program, "event_condition", None)),
+                PERMANENT_GIFT_ETB_CONDITION,
+            )
+            or getattr(program, "target_schema", None) is not None
+            or getattr(program, "handlers", ())
+            or not gift_target_matches(
+                tuple(thaw_value(getattr(program, "effects", ()))),
+                (permanent_gift_etb_effect(kind),),
+            )):
+        raise ValueError("Malformed permanent Gift ETB trigger program")
+    return kind
+
+
+def permanent_gift_etb_kind_for_oracle(host, oracle_id: str | None) -> GiftKind | None:
+    """Return the unique trusted CR 702.174b GiftKind for an oracle ID, if present."""
+    if not oracle_id:
+        return None
+    semantics = getattr(host, "semantics", None)
+    if semantics is None:
+        return None
+    kinds: list[GiftKind] = []
+    for program in semantics.programs_for_oracle(
+        oracle_id, active_zone="battlefield", event="permanent.enter.self",
+    ):
+        kind = _permanent_gift_kind(program)
+        if kind is None:
+            continue
+        if not host.semantic_program_is_current_trusted(program):
+            raise ValueError("The permanent lost its current Gift ETB trigger authority")
+        kinds.append(kind)
+    if not kinds:
+        return None
+    if len(kinds) != 1:
+        raise ValueError("Ambiguous permanent Gift ETB trigger programs")
+    return kinds[0]
+
+
+def permanent_gift_promise_for_stack_item(host, item) -> GiftCardPromise | None:
+    """Authorize a permanent spell's declared Gift promise via its trusted ETB trigger."""
+    if (type(item.controller) is not str or item.controller not in host.active_seats
+            or item.controller not in host.state.players
+            or item.kind not in {"spell", "spell_copy"}):
+        raise ValueError("A resolving permanent Gift requires an active spell controller")
+    card = host.state.cards.get(item.card_object_id) if item.card_object_id else None
+    if card is None:
+        return None
+    kind = permanent_gift_etb_kind_for_oracle(host, card.oracle_id)
+    if kind is None:
+        return None
+    promise = GiftCardPromise.from_dict(item.context.get(GIFT_CARD_PROMISE_FIELD))
+    promise.active_recipient(host)
+    return promise
+
+
 def _gift_variant(program) -> GiftSpell | None:
     from ..gift_graveyard_spells import runtime_dependencies
+
+    if _permanent_gift_kind(program) is not None:
+        raise ValueError("Permanent Gift requires an entry trigger, not inline spell resolution")
 
     if runtime_dependencies(program):
         return GiftSpell.GRAVEYARD
@@ -67,9 +160,15 @@ def expand_gift_card_costs(host, seat, program, options, *, suppress_source_cost
     if suppress_source_costs or program is None:
         return options
     try:
-        variant = _gift_variant(program)
-        if variant is None:
-            return options
+        permanent_kind = _permanent_gift_kind(program)
+        if permanent_kind is not None:
+            variant = None
+            label_kind = permanent_kind
+        else:
+            variant = _gift_variant(program)
+            if variant is None:
+                return options
+            label_kind = variant.kind
         recipients = _gift_opponents(host, seat)
     except ValueError:
         return []
@@ -80,8 +179,11 @@ def expand_gift_card_costs(host, seat, program, options, *, suppress_source_cost
         # Expanding an already declared price would overwrite its promise.
         if GIFT_CARD_PROMISE_FIELD in option:
             return []
-        result.append(_gift_option(option, None, variant=variant, program=program))
-        result.extend(_gift_option(option, recipient, variant=variant, program=program) for recipient in recipients)
+        result.append(_gift_option(option, None, variant=variant, kind=label_kind, program=program))
+        result.extend(
+            _gift_option(option, recipient, variant=variant, kind=label_kind, program=program)
+            for recipient in recipients
+        )
     try:
         for choice in result:
             _selected_gift(choice)
@@ -90,13 +192,13 @@ def expand_gift_card_costs(host, seat, program, options, *, suppress_source_cost
     return result
 
 
-def _gift_option(option, recipient, *, variant, program):
+def _gift_option(option, recipient, *, variant, program, kind=None):
     choice = {**option, GIFT_CARD_PROMISE_FIELD: GiftCardPromise(recipient).to_dict()}
-    branch = _gift_target_branch(program, variant, recipient is not None)
+    branch = _gift_target_branch(program, variant, recipient is not None) if variant is not None else None
     if branch is not None:
         choice["target_schema"] = branch
     if recipient is not None:
-        label = variant.kind.value
+        label = kind.value if kind is not None else variant.kind.value
         choice.update(id=f"{option['id']}+gift:{recipient}",
                       label=f"{option.get('label') or 'Cast'} and promise {label} to {recipient}")
     return choice
@@ -117,6 +219,15 @@ def _selected_gift(option):
 
 
 def validate_gift_commit(host, seat, program, option):
+    permanent_kind = _permanent_gift_kind(program)
+    if permanent_kind is not None:
+        recipients = _gift_opponents(host, seat)
+        if not host.semantic_program_is_current_trusted(program):
+            raise ValueError("The permanent lost its current Gift authority")
+        promise = _selected_gift(option)
+        if promise.recipient is not None and promise.recipient not in recipients:
+            raise ValueError("The Gift recipient is no longer an active opponent")
+        return
     variant = _gift_variant(program)
     if variant is None:
         if GIFT_CARD_PROMISE_FIELD in option:
