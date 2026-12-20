@@ -366,15 +366,21 @@ class TestP2SB64(unittest.TestCase):
             semantic_key=prog.key,
             context={"source_ref": doc.ref, "source_logical_object_id": doc.logical_object_id},
         )
+        bear_logical = bear.logical_object_id
         _resolve_stack_item(session, item2, [{"target": bear.ref}])
-        self.assertEqual(bear.marked_damage, 3)
+        if bear.zone == "battlefield":
+            engine._check_state_based_actions()
+        bear = engine.state.cards[bear.object_id]
+        self.assertEqual(bear.zone, "exile")
+        self.assertIn(bear.object_id, engine.state.players["B"].zones["exile"])
+        self.assertNotIn(bear.object_id, engine.state.players["B"].zones["graveyard"])
         death_exile_effects = [
             e for e in (engine.state.continuous_effects or ())
             if isinstance(e, ResolvedDamageDeathExile)
         ]
         self.assertTrue(death_exile_effects, "Expected ResolvedDamageDeathExile replacement to be registered")
         locked_ids = {obj.logical_object_id for eff in death_exile_effects for obj in eff.locked_objects}
-        self.assertIn(bear.logical_object_id, locked_ids)
+        self.assertIn(bear_logical, locked_ids)
 
     def test_p2_sb_64_war_doctor_attack_lki_after_leaving(self) -> None:
         session, sem = _build_session(self.db, seed=6404)
