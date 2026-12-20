@@ -45,6 +45,7 @@ from quorune.model import CardInstance, GameConfig, IdentitySnapshot, StackItem
 from quorune.morph import (
     MORPH_FACE_DOWN_ANNOTATION,
     MORPH_METHOD_ANNOTATION,
+    MorphError,
     face_down_characteristics,
     morph_face_down_annotation,
 )
@@ -79,6 +80,7 @@ from quorune.semantic_runtime.p2_b2_06_runtime import (
     SHOWSTOPPING_SURPRISE_DEPS,
     SHOWSTOPPING_SURPRISE_OP,
     SHOWSTOPPING_SURPRISE_ORACLE_ID,
+    active_p2_b2_06_face_down_cost_reductions,
 )
 from quorune.semantics import SemanticProgram, SemanticRegistry
 from quorune.session import CommanderSession
@@ -135,7 +137,8 @@ def _build_session(db: CardDatabase, seed: int) -> tuple[CommanderSession, Capab
     default_reg = load_default_capability_registry()
     trusted_reg = _cloned_registry_with_sb21_trusted()
     sem = SemanticRegistry()
-    records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
+    morph_records = [db.lookup("Daru Lancer"), db.lookup("Glacial Stalker")]
+    records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS] + morph_records
     register_generated_programs(
         db,
         sem,
@@ -154,6 +157,14 @@ def _build_session(db: CardDatabase, seed: int) -> tuple[CommanderSession, Capab
                 closure["blockers"] = []
                 sem.put(replace(prog, trust_level="trusted", requires_arbiter=False, capability_closure=closure))
                 target_keys.add(prog.key)
+    # Trust compiled programs for test morph creatures so CommanderEngine offers cast-morph.
+    for rec in morph_records:
+        for prog in list(sem.programs_for_oracle(rec.oracle_id)):
+            closure = dict(prog.capability_closure or {})
+            closure["trusted"] = True
+            closure["blockers"] = []
+            sem.put(replace(prog, trust_level="trusted", requires_arbiter=False, capability_closure=closure))
+            target_keys.add(prog.key)
 
     config = GameConfig(seed=seed)
     engine = CommanderEngine.create(db, decks, first_player="A", config=config, semantics=sem)
@@ -302,7 +313,7 @@ def _resolve_one_stack_item(session: CommanderSession, max_passes: int = 8) -> N
     start_len = len(engine.state.stack)
     engine._grant_priority(engine.state.active_player)
     for _ in range(max_passes):
-        if len(engine.state.stack) < start_len:
+        if len(engine.state.stack) != start_len or engine.state.pending_trigger_batches:
             break
         principals = session.pending_principals()
         if not principals:
@@ -318,8 +329,14 @@ def _resolve_one_stack_item(session: CommanderSession, max_passes: int = 8) -> N
 
 
 def _action_ids(session: CommanderSession, seat: str = "A") -> list[str]:
+    if session.state.pending_decision is not None and session.state.pending_decision.kind == "priority":
+        session.state.pending_decision = None
+        session.engine._issue_priority(seat)
     pkt = session.packet(f"pilot:{seat}", full=True)
-    return [row["id"] for row in pkt.get("legal_actions", {}).get("actions", ())]
+    decision = pkt.get("decision") or {}
+    ctx = decision.get("ctx") or {}
+    legal = ctx.get("legal") or pkt.get("legal_actions") or {}
+    return [row["id"] for row in legal.get("actions", ())]
 
 
 def _grant_mana(engine: CommanderEngine, seat: str, pool: dict[str, int]) -> None:
@@ -360,14 +377,16 @@ def _install_turn_up_observer(engine: CommanderEngine, card: CardInstance) -> st
 class P2Sb21MetadataTests(unittest.TestCase):
     def test_wire_spec_handlers_and_cap_fragment_consistency(self) -> None:
         handlers = default_semantic_handler_registry()
-        by_op = {h.operation: h for h in handlers.handlers}
+        by_op = {entry["operation"]: entry["handler_id"] for entry in handlers.inventory()}
         for handler in P2_B2_06_HANDLERS:
             self.assertIn(handler.operation, by_op)
-            self.assertEqual(by_op[handler.operation].handler_id, handler.handler_id)
+            self.assertEqual(by_op[handler.operation], handler.handler_id)
 
         face_handlers = [h for h in discover_p2_face_handlers() if "p2_b2_06" in str(h)]
         self.assertEqual(len(face_handlers), 3)
 
+        if not _FRAGMENT_PATH.exists():
+            self.skipTest("local/cap-fragments/p2_sb_21.json is gitignored")
         frag = json.loads(_FRAGMENT_PATH.read_text(encoding="utf-8"))
         self.assertEqual({c["id"] for c in frag["capabilities"]}, set(P2_B2_06_CAPABILITIES))
 
@@ -384,7 +403,7 @@ class P2Sb21ObscuringAetherEngineTests(unittest.TestCase):
         _add_card(engine, OBSCURING_AETHER_ORACLE_ID, "A", "battlefield", by_oid=True, ref="oa-1")
         _add_card(engine, OBSCURING_AETHER_ORACLE_ID, "A", "battlefield", by_oid=True, ref="oa-2")
         morph_card = _add_card(engine, "Daru Lancer", "A", "hand", ref="secret-lancer")
-        wastes = _add_card(engine, "Wastes", "A", "battlefield", ref="w-1")
+        wastes = _add_card(engine, "Plains", "A", "battlefield", ref="w-1")
 
         # Two Obscuring Aethers reduce {3} -> {1}.
         mods = active_fixed_spell_cost_reductions(
@@ -413,7 +432,7 @@ class P2Sb21ObscuringAetherEngineTests(unittest.TestCase):
         engine = session.engine
         _enter_main_phase(session, "A")
         oa = _add_card(engine, OBSCURING_AETHER_ORACLE_ID, "A", "battlefield", by_oid=True, ref="oa-self")
-        _grant_mana(engine, "A", {"GENERIC": 1, "G": 1})
+        _grant_mana(engine, "A", {"C": 1, "G": 1})
 
         # Resolve the real activated ability on the stack.
         ab_key = f"{OBSCURING_AETHER_ORACLE_ID}:ability:ab2"
@@ -455,11 +474,17 @@ class P2Sb21ObscuringAetherEngineTests(unittest.TestCase):
         )
         self.assertEqual(sum(m.generic_reduction for m in face_up_mods), 0)
 
-        # Manifest is not a face-down cast method -> no reduction.
-        manifest_mods = active_fixed_spell_cost_reductions(
-            engine, "A", morph_card, cast_type_line="Creature", face_down_method="manifest"
+        # Manifest is not a face-down cast method -> p2_b2_06 returns no reduction and cast_costs rejects it.
+        self.assertEqual(
+            active_p2_b2_06_face_down_cost_reductions(
+                engine, "A", morph_card, cast_type_line="Creature", face_down_method="manifest"
+            ),
+            (),
         )
-        self.assertEqual(sum(m.generic_reduction for m in manifest_mods), 0)
+        with self.assertRaises(MorphError):
+            active_fixed_spell_cost_reductions(
+                engine, "A", morph_card, cast_type_line="Creature", face_down_method="manifest"
+            )
 
         # Turning Obscuring Aether face down removes its static ability.
         self.assertTrue(ZoneTransitionOwner(engine).turn_face_down(oa))
@@ -507,6 +532,7 @@ class P2Sb21PanopticProjektorEngineTests(unittest.TestCase):
         self.assertEqual(sum(m.generic_reduction for m in mods), 3)
 
         # First face-down cast is free ({3} - {3} = {0}).
+        self.assertIn(f"cast-morph:{first.ref}", _action_ids(session, "A"))
         res = session.act("pilot:A", {"action_id": f"cast-morph:{first.ref}", "pay": "auto"})
         self.assertTrue(res.ok, res.summary)
         _resolve_all_stack(session)
@@ -575,6 +601,7 @@ class P2Sb21PanopticProjektorEngineTests(unittest.TestCase):
             engine, "A", morph_card, cast_type_line="Creature", face_down_method="morph"
         )
         self.assertEqual(sum(m.generic_reduction for m in mods), 4)
+        self.assertIn(f"cast-morph:{morph_card.ref}", _action_ids(session, "A"))
         res = session.act("pilot:A", {"action_id": f"cast-morph:{morph_card.ref}", "pay": "auto"})
         self.assertTrue(res.ok, res.summary)
         _resolve_all_stack(session)
@@ -671,7 +698,7 @@ class P2Sb21ShowstoppingSurpriseEngineTests(unittest.TestCase):
             targets=[target.ref],
             visibility=list(engine.seats),
             context={
-                "target_groups": {"default": [target.ref]},
+                "target_groups": {"target_0": [target.ref]},
                 "target_snapshots": {target.ref: engine._target_snapshot(target.ref)},
             },
         )

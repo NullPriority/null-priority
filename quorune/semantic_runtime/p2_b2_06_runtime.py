@@ -301,8 +301,23 @@ def consume_p2_b2_06_next_face_down_cost_reductions(
     cast_method = getattr(proposal, "cast_method", None)
     if cast_method is None:
         details = getattr(proposal, "details", None)
-        if isinstance(details, Mapping):
-            cast_method = details.get("cast_method")
+        if details is not None:
+            if isinstance(details, Mapping):
+                cast_method = details.get("cast_method")
+            else:
+                get_fn = getattr(details, "get", None)
+                if callable(get_fn):
+                    cast_method = get_fn("cast_method")
+                else:
+                    from ..rules.action_proposals import thaw_json
+
+                    thawed = thaw_json(details)
+                    if isinstance(thawed, Mapping):
+                        cast_method = thawed.get("cast_method")
+    if cast_method is None:
+        cost_opt = getattr(proposal, "cost_option_id", None)
+        if cost_opt in FACE_DOWN_CAST_METHODS:
+            cast_method = cost_opt
     if cast_method not in FACE_DOWN_CAST_METHODS:
         return 0
     players = getattr(getattr(host, "state", None), "players", None)
