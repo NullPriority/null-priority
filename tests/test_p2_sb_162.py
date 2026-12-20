@@ -162,9 +162,11 @@ class TestP2Sb162(unittest.TestCase):
 
     def test_wire_spec_and_registration_p2_sb_162(self) -> None:
         handlers = load_p2_wire_spec_handlers()
-        by_name = {h.card_name: h for h in handlers}
-        self.assertIn(PROGENITOR_MIMIC_NAME, by_name)
-        self.assertIn(READ_THE_RUNES_NAME, by_name)
+        handler_names = {
+            name for h in handlers for name in getattr(h, "face_names", ())
+        }
+        self.assertIn(PROGENITOR_MIMIC_NAME, handler_names)
+        self.assertIn(READ_THE_RUNES_NAME, handler_names)
 
         mimic_rec = self.db.lookup(PROGENITOR_MIMIC_NAME)
         runes_rec = self.db.lookup(READ_THE_RUNES_NAME)
