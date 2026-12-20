@@ -1,0 +1,84 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b5-31-powerful-broker",
+      "card_name": "Powerful Broker",
+      "face_name": "Powerful Broker",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "{T}: For each kind of counter on target permanent or player, give that permanent or player another counter of that kind. Activate only as a sorcery."
+          },
+          "node_index": 0,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": "activate",
+          "template_id": "p2-b5-31-powerful-broker-v1",
+          "effects": [
+            {
+              "op": "p2_b5_31_powerful_broker",
+              "p2_b5_31_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-31",
+            "cr-122-1",
+            "cr-307-5",
+            "cr-602-2",
+            "cr-608-2b"
+          ],
+          "capability_deps": [
+            "activated.powerful_broker.double_counter_kinds_on_target"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via PowerfulBrokerChoiceHandler and PowerfulBrokerIntent: sorcery-speed tap activated ability targeting a permanent or player and giving it one additional counter of each kind already on it."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b5-31-rhinos-rampage",
+      "card_name": "Rhino's Rampage",
+      "face_name": "Rhino's Rampage",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Target creature you control gets +1/+0 until end of turn. It fights target creature an opponent controls. When excess damage is dealt to the creature an opponent controls this way, destroy up to one target noncreature artifact with mana value 3 or less."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b5-31-rhinos-rampage-v1",
+          "effects": [
+            {
+              "op": "p2_b5_31_rhinos_rampage",
+              "p2_b5_31_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-31",
+            "cr-120-4a",
+            "cr-603-12",
+            "cr-608-2",
+            "cr-613-4c",
+            "cr-701-12"
+          ],
+          "capability_deps": [
+            "spell.rhinos_rampage.pump_fight_excess_destroy_artifact"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via RhinosRampageChoiceHandler, RhinosRampageRivalChoiceHandler, RhinosRampageDestroyArtifactChoiceHandler, RhinosRampageIntent, and RhinosRampageDestroyArtifactIntent: grants target creature you control +1/+0 until end of turn, fights target creature an opponent controls, and when excess damage is dealt to the opponent's creature this way triggers an optional destroy up to one target noncreature artifact with mana value 3 or less."
+        }
+      ]
+    }
+  ]
+}
