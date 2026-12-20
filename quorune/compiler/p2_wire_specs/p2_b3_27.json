@@ -1,0 +1,83 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b3-27-enter-the-god-eternals",
+      "card_name": "Enter the God-Eternals",
+      "face_name": "Enter the God-Eternals",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Enter the God-Eternals deals 4 damage to target creature and you gain life equal to the damage dealt this way. Target player mills four cards. Amass Zombies 4."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b3-27-enter-the-god-eternals-v1",
+          "effects": [
+            {
+              "op": "p2_b3_27_enter_the_god_eternals",
+              "p2_b3_27_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-27",
+            "cr-120-3",
+            "cr-608-2b",
+            "cr-701-13",
+            "cr-701-44"
+          ],
+          "capability_deps": [
+            "spell.enter_the_god_eternals.damage_gain_mill_amass"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via EnterTheGodEternalsChoiceHandler and EnterTheGodEternalsIntent: deals 4 damage to target creature, controller gains life equal to damage dealt, target player mills four cards, and controller amasses Zombies 4 (creating a 0/0 black Zombie Army token if they control no Army, or choosing among multiple Armies)."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b3-27-explosion-of-riches",
+      "card_name": "Explosion of Riches",
+      "face_name": "Explosion of Riches",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Draw a card, then each other player may draw a card. Whenever a card is drawn this way, Explosion of Riches deals 5 damage to target opponent chosen at random from among your opponents."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b3-27-explosion-of-riches-v1",
+          "effects": [
+            {
+              "op": "p2_b3_27_explosion_of_riches",
+              "p2_b3_27_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-27",
+            "cr-120-1",
+            "cr-121-1",
+            "cr-603-12",
+            "cr-608-2c"
+          ],
+          "capability_deps": [
+            "spell.explosion_of_riches.may_draw_random_damage_triggers"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ExplosionOfRichesChoiceHandler and ExplosionOfRichesTriggerChoiceHandler: controller draws a card, then each other player in APNAP order may draw a card; for each card drawn this way, a reflexive trigger deals 5 damage via damage_fixed_set to an opponent chosen deterministically at random from among the controller's active opponents."
+        }
+      ]
+    }
+  ]
+}
