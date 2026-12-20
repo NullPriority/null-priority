@@ -245,8 +245,16 @@ def _attach_card(
         entered_battlefield_turn_sequence=max(0, engine.state.turn_sequence - 1) if zone == "battlefield" else None,
     )
     engine.state.cards[object_id] = card
-    engine.state.players[seat].zones[zone].append(object_id)
+    if zone != "stack":
+        engine.state.players[seat].zones[zone].append(object_id)
     return card
+
+
+def _clear_library(engine: CommanderEngine, seat: str) -> None:
+    lib = engine.state.players[seat].zones["library"]
+    for oid in lib:
+        engine.state.cards.pop(oid, None)
+    lib.clear()
 
 
 def _add_card(
@@ -322,12 +330,16 @@ def _push_unexplained_absence(engine: CommanderEngine, seat: str = "A") -> tuple
         if _is_sb22_program(p)
     )
     item = StackItem(
+        stack_id=f"stack-ua-{spell_card.object_id}",
         ref=f"stack-ua-{spell_card.object_id}",
         kind="spell",
         controller=seat,
         label=UNEXPLAINED_ABSENCE_NAME,
         source_object_id=spell_card.object_id,
+        card_object_id=spell_card.object_id,
         semantic_key=prog.key,
+        default_destination="graveyard",
+        visibility=list(engine.seats),
         context={"source_logical_object_id": spell_card.logical_object_id},
     )
     engine.state.stack.append(item)
@@ -488,7 +500,7 @@ class P2Sb22UnexplainedAbsenceTests(unittest.TestCase):
             _resolve_all_stack(session)
 
             def _pick(dec):
-                target_player = dec.details["public_context"]["target_player"]
+                target_player = dec.payload_by_actor["A"]["target_player"]
                 picks = {"A": [p_a.ref], "B": [p_b.ref], "C": [p_c.ref]}
                 return {"cards": picks.get(target_player, [])}
 
@@ -518,7 +530,7 @@ class P2Sb22UnexplainedAbsenceTests(unittest.TestCase):
         _resolve_all_stack(session)
 
         def _skip_all(dec):
-            legal = dec.details["choice_schema"]["legal_refs"]
+            legal = dec.payload_by_actor["A"]["legal_actions"][0]["choice_schema"]["legal_refs"]
             self.assertNotIn(land_a.ref, legal)
             return {"cards": []}
 
@@ -532,7 +544,7 @@ class P2Sb22UnexplainedAbsenceTests(unittest.TestCase):
         session, _ = _build_session(self.db, 2203, players=("A", "B"))
         engine = session.engine
         bear_a = _add_card(engine, "Grizzly Bears", seat="A", zone="battlefield", ref="bears-a")
-        engine.state.players["A"].zones["library"].clear()
+        _clear_library(engine, "A")
 
         _push_unexplained_absence(engine, seat="A")
         engine._grant_priority("A")
@@ -548,7 +560,6 @@ class P2Sb22UnexplainedAbsenceTests(unittest.TestCase):
         engine = session.engine
         bear_a = _add_card(engine, "Grizzly Bears", seat="A", zone="battlefield", ref="bears-a")
         top_a = engine.state.players["A"].zones["library"][-1]
-        real_name = engine.state.cards[top_a].printed_name
 
         _push_unexplained_absence(engine, seat="A")
         engine._grant_priority("A")
@@ -561,9 +572,9 @@ class P2Sb22UnexplainedAbsenceTests(unittest.TestCase):
         self.assertIn("A", cloaked.known_to)
         self.assertNotIn("B", cloaked.known_to)
 
-        proj_b = StateProjector().project(engine, viewer="B")
-        rendered_b = json.dumps(proj_b)
-        self.assertNotIn(real_name, rendered_b)
+        proj = StateProjector(engine.card_db, engine.state)
+        self.assertTrue(proj._card_visible(cloaked, "pilot:A"))
+        self.assertFalse(proj._card_visible(cloaked, "pilot:B"))
 
 
 class P2Sb22WhisperingSnitchTests(unittest.TestCase):
@@ -626,7 +637,7 @@ class P2Sb22WhisperingSnitchTests(unittest.TestCase):
         session, _ = _build_session(self.db, 2212, players=("A", "B"))
         engine = session.engine
         _add_card(engine, WHISPERING_SNITCH_ORACLE_ID, seat="A", zone="battlefield", by_oid=True, ref="snitch-a")
-        engine.state.players["A"].zones["library"].clear()
+        _clear_library(engine, "A")
         life_a = engine.state.players["A"].life
         life_b = engine.state.players["B"].life
 
@@ -653,7 +664,7 @@ class P2Sb22NacatlWarPrideTests(unittest.TestCase):
         commit_engine_attack_declaration(
             engine,
             controller="A",
-            assignments=(AttackDeclarationAssignment(attacker_object_id=nacatl.object_id, defender_seat="B"),),
+            assignments=(AttackDeclarationAssignment(attacker_object_id=nacatl.object_id, target="B", target_kind="player", defending_player="B"),),
         )
         _enter_declare_blockers(engine)
         problem = engine._block_declaration_problem("B")
@@ -670,7 +681,7 @@ class P2Sb22NacatlWarPrideTests(unittest.TestCase):
         commit_engine_attack_declaration(
             engine,
             controller="A",
-            assignments=(AttackDeclarationAssignment(attacker_object_id=nacatl.object_id, defender_seat="B"),),
+            assignments=(AttackDeclarationAssignment(attacker_object_id=nacatl.object_id, target="B", target_kind="player", defending_player="B"),),
         )
         _enter_declare_blockers(engine)
         problem = engine._block_declaration_problem("B")
@@ -691,7 +702,7 @@ class P2Sb22NacatlWarPrideTests(unittest.TestCase):
         commit_engine_attack_declaration(
             engine,
             controller="A",
-            assignments=(AttackDeclarationAssignment(attacker_object_id=nacatl.object_id, defender_seat="B"),),
+            assignments=(AttackDeclarationAssignment(attacker_object_id=nacatl.object_id, target="B", target_kind="player", defending_player="B"),),
         )
         _enter_declare_blockers(engine)
         problem = engine._block_declaration_problem("B")
@@ -711,7 +722,7 @@ class P2Sb22NacatlWarPrideTests(unittest.TestCase):
             commit_engine_attack_declaration(
                 engine,
                 controller="A",
-                assignments=(AttackDeclarationAssignment(attacker_object_id=nacatl.object_id, defender_seat="B"),),
+                assignments=(AttackDeclarationAssignment(attacker_object_id=nacatl.object_id, target="B", target_kind="player", defending_player="B"),),
             )
             _resolve_all_stack(session)
 
@@ -743,7 +754,7 @@ class P2Sb22NacatlWarPrideTests(unittest.TestCase):
         commit_engine_attack_declaration(
             engine,
             controller="A",
-            assignments=(AttackDeclarationAssignment(attacker_object_id=nacatl.object_id, defender_seat="B"),),
+            assignments=(AttackDeclarationAssignment(attacker_object_id=nacatl.object_id, target="B", target_kind="player", defending_player="B"),),
         )
         _resolve_all_stack(session)
 
@@ -763,7 +774,7 @@ class P2Sb22NacatlWarPrideTests(unittest.TestCase):
         commit_engine_attack_declaration(
             engine,
             controller="A",
-            assignments=(AttackDeclarationAssignment(attacker_object_id=nacatl.object_id, defender_seat="B"),),
+            assignments=(AttackDeclarationAssignment(attacker_object_id=nacatl.object_id, target="B", target_kind="player", defending_player="B"),),
         )
         if engine.state.pending_trigger_batches:
             begin_pending_trigger_batch(engine)
@@ -793,7 +804,7 @@ class P2Sb22NacatlWarPrideTests(unittest.TestCase):
         commit_engine_attack_declaration(
             engine,
             controller="A",
-            assignments=(AttackDeclarationAssignment(attacker_object_id=nacatl.object_id, defender_seat="B"),),
+            assignments=(AttackDeclarationAssignment(attacker_object_id=nacatl.object_id, target="B", target_kind="player", defending_player="B"),),
         )
         _resolve_all_stack(session)
 

@@ -96,12 +96,12 @@ def apnap_seats(state: Any) -> tuple[str, ...]:
     """Return active in-game seats in APNAP order starting with the active player."""
     seat_order = [
         seat
-        for seat in getattr(state, "seat_order", ())
+        for seat in state.turn_order
         if seat in state.players and state.players[seat].in_game
     ]
     if not seat_order:
         return ()
-    active = getattr(state, "active_player", None)
+    active = state.active_player
     if active in seat_order:
         idx = seat_order.index(active)
         return tuple(seat_order[idx:] + seat_order[:idx])
