@@ -1,0 +1,85 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b4-58-lash-out",
+      "card_name": "Lash Out",
+      "face_name": "Lash Out",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Lash Out deals 3 damage to target creature. Clash with an opponent. If you win, Lash Out deals 3 damage to that creature's controller."
+          },
+          "node_index": 0,
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "spell.resolve",
+          "template_id": "p2-b4-58-lash-out-v1",
+          "effects": [
+            {
+              "op": "p2_b4_58_lash_out",
+              "p2_b4_58_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-58",
+            "cr-120-3",
+            "cr-608-2b",
+            "cr-608-2h",
+            "cr-701-29"
+          ],
+          "capability_deps": [
+            "spell.lash_out.damage_clash_controller_damage"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via LashOutChoiceHandler and LashOutIntent: deals 3 damage to target creature (fizzling if illegal/missing at resolution per CR 608.2b), clashes with a chosen opponent (CR 701.29: reveals top cards, compares mana values, each player places revealed card on top or bottom of library), and if the caster wins the clash, deals 3 damage to the creature's controller (CR 608.2h)."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b4-58-martyrs-bond",
+      "card_name": "Martyr's Bond",
+      "face_name": "Martyr's Bond",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever this enchantment or another nonland permanent you control is put into a graveyard from the battlefield, each opponent sacrifices a permanent of their choice that shares a card type with it."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "zone.change",
+          "template_id": "p2-b4-58-martyrs-bond-ltb-v1",
+          "effects": [
+            {
+              "op": "p2_b4_58_martyrs_bond",
+              "p2_b4_58_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-58",
+            "cr-101-4",
+            "cr-300-1",
+            "cr-400-7",
+            "cr-603-2",
+            "cr-603-10a",
+            "cr-701-17"
+          ],
+          "capability_deps": [
+            "trigger.ltb.martyrs_bond_each_opponent_sacrifice_shared_type"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via MartyrsBondChoiceHandler and MartyrsBondIntent: leaves-the-battlefield trigger (CR 603.10a) for Martyr's Bond itself or another nonland permanent you control put into a graveyard from the battlefield; each opponent in APNAP order sacrifices one permanent of their choice sharing at least one card type (CR 300.1) with the permanent that went to the graveyard."
+        }
+      ]
+    }
+  ]
+}
