@@ -1,0 +1,111 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b3-51-viviens-stampede",
+      "card_name": "Vivien's Stampede",
+      "face_name": "Vivien's Stampede",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Each creature you control gains vigilance, trample, and melee until end of turn."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b3-51-viviens-stampede-grant-v1",
+          "effects": [
+            {
+              "op": "p2_b3_51_viviens_stampede_grant",
+              "p2_b3_51_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-51",
+            "cr-611-2c",
+            "cr-702-19",
+            "cr-702-20",
+            "cr-702-121"
+          ],
+          "capability_deps": [
+            "spell.viviens_stampede.grant_keywords_and_melee_eot"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ViviensStampedeGrantChoiceHandler and ViviensStampedeGrantIntent: locks in creatures currently controlled by the caster and grants them vigilance, trample, and melee until end of turn, and registers the next-main-phase delayed draw trigger."
+        },
+        {
+          "match": {
+            "exact_material": "At the beginning of the next main phase this turn, draw a card for each player who was dealt combat damage this turn."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "phase.main.begin",
+          "template_id": "p2-b3-51-viviens-stampede-delayed-draw-v1",
+          "effects": [
+            {
+              "op": "p2_b3_51_viviens_stampede_delayed_draw",
+              "p2_b3_51_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-51",
+            "cr-603-7",
+            "cr-505-1",
+            "cr-121-1"
+          ],
+          "capability_deps": [
+            "trigger.viviens_stampede.next_main_phase_draw_combat_damaged_players"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ViviensStampedeDelayedDrawChoiceHandler and ViviensStampedeDelayedDrawIntent: at the beginning of the next main phase this turn, draws a card for each distinct player who was dealt combat damage this turn."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b3-51-zndrsplts-judgment",
+      "card_name": "Zndrsplt's Judgment",
+      "face_name": "Zndrsplt's Judgment",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "For each player, choose friend or foe. Each friend creates a token that's a copy of a creature they control. Each foe returns a creature they control to its owner's hand."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b3-51-zndrsplts-judgment-v1",
+          "effects": [
+            {
+              "op": "p2_b3_51_zndrsplts_judgment",
+              "p2_b3_51_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-51",
+            "cr-111-2",
+            "cr-707-2",
+            "cr-701-1",
+            "cr-101-4"
+          ],
+          "capability_deps": [
+            "spell.zndrsplts_judgment.friend_or_foe_copy_or_bounce"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ZndrspltsJudgmentChoiceHandler and ZndrspltsJudgmentIntent: controller chooses friend or foe for each player; each friend creates a token copy of a creature they control before each foe returns a creature they control to its owner's hand."
+        }
+      ]
+    }
+  ]
+}
