@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
-from quorune.model import CardInstance, GameState, PlayerState, StackItem, TurnHistory
+from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem, TurnHistory
 from quorune.rules.casting.additional_tap_costs import TeamworkDeclaration
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import ObjectChoice, ScalarChoice, SemanticChoiceError
@@ -90,10 +90,15 @@ def _make_state(cards: list[CardInstance], *, active: str = "seat_a") -> GameSta
         if card.object_id not in zone_list:
             zone_list.append(card.object_id)
     state = GameState(
+        game_id="test_p2_sb_193",
+        config=GameConfig(seed=1),
         players=players,
-        turn_order=["seat_a", "seat_b"],
-        active_player=active,
         cards=card_map,
+        deck_names={"seat_a": "Deck A", "seat_b": "Deck B"},
+        commander_oracle_ids={"seat_a": [], "seat_b": []},
+        turn_order=["seat_a", "seat_b"],
+        current_turn=None,
+        last_normal_turn_player=active,
         turn_history=TurnHistory(schema_version=1),
     )
     return state
