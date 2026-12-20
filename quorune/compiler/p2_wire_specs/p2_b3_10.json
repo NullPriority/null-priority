@@ -1,0 +1,122 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b3-10-hatchery-sliver",
+      "card_name": "Hatchery Sliver",
+      "face_name": "Hatchery Sliver",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Replicate {1}{G}"
+          },
+          "node_index": 0,
+          "kind": "keyword_ability",
+          "active_zone": "stack",
+          "event": "spell.cast",
+          "template_id": "p2-b3-10-hatchery-sliver-replicate-v1",
+          "effects": [
+            {
+              "op": "p2_b3_10_hatchery_sliver_replicate",
+              "p2_b3_10_version": 1,
+              "mana_cost": "{1}{G}"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-10",
+            "replicate",
+            "cr-702-56a",
+            "cr-707-10f"
+          ],
+          "capability_deps": [
+            "keyword.hatchery_sliver.replicate_permanent_spell",
+            "casting.additional_cost.replicate_fixed_mana",
+            "trigger.event.normalized_spell_cast",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via hatchery_sliver_printed_replicate_spec and HatcherySliverReplicateHandler; supports permanent spell replicate with token copies (CR 702.56a, CR 707.10f)."
+        },
+        {
+          "match": {
+            "exact_material": "Each Sliver spell you cast has replicate. The replicate cost is equal to its mana cost."
+          },
+          "node_index": 1,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "continuous",
+          "template_id": "p2-b3-10-hatchery-sliver-grant-v1",
+          "effects": [
+            {
+              "op": "p2_b3_10_hatchery_sliver_grant",
+              "p2_b3_10_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b3-10",
+            "replicate",
+            "cr-702-56a",
+            "cr-702-56b",
+            "cr-707-10f"
+          ],
+          "capability_deps": [
+            "continuous.grant.sliver_spells_replicate_mana_cost",
+            "casting.additional_cost.replicate_fixed_mana",
+            "trigger.event.normalized_spell_cast",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via hatchery_sliver_granted_replicate_specs and HatcherySliverGrantHandler; each controlled Hatchery Sliver grants an independent replicate instance equal to the Sliver spell's mana cost."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b3-10-repeated-reverberation",
+      "card_name": "Repeated Reverberation",
+      "face_name": "Repeated Reverberation",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "When you next cast an instant spell, cast a sorcery spell, or activate a loyalty ability this turn, copy that spell or ability twice. You may choose new targets for the copies."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b3-10-repeated-reverberation-resolve-v1",
+          "effects": [
+            {
+              "op": "p2_b3_10_repeated_reverberation_schedule",
+              "p2_b3_10_version": 1,
+              "player": "$controller",
+              "copy_count": 2
+            }
+          ],
+          "mechanics": [
+            "p2-b3-10",
+            "cr-115-7d",
+            "cr-603-7",
+            "cr-606",
+            "cr-707-10"
+          ],
+          "capability_deps": [
+            "spell.repeated_reverberation.next_instant_sorcery_or_loyalty_copy_twice",
+            "trigger.delayed.next_cast_spell_copy",
+            "trigger.event.normalized_spell_cast",
+            "trigger.event.loyalty_ability_activation",
+            "trigger.placement.apnap",
+            "target.revalidate_resolution"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via RepeatedReverberationScheduleHandler (creates one-shot end-of-turn delayed trigger), repeated_reverberation_cast_trigger_items / repeated_reverberation_loyalty_trigger_items, and RepeatedReverberationCopyChoiceHandler (copies spell or loyalty ability twice with optional retargeting)."
+        }
+      ]
+    }
+  ]
+}
