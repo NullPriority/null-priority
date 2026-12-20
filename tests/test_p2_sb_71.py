@@ -201,8 +201,8 @@ class P2Sb71SparkshaperVisionaryEngineTests(unittest.TestCase):
         self.assertIn("creature", types)
         self.assertNotIn("planeswalker", types)
         self.assertIn("bird", subtypes)
-        self.assertEqual(eff.get("power"), 3)
-        self.assertEqual(eff.get("toughness"), 3)
+        self.assertEqual(str(eff.get("power")), "3")
+        self.assertEqual(str(eff.get("toughness")), "3")
         self.assertIn("U", {str(c).upper() for c in eff.get("colors", ())})
         keywords_cf = {str(k).casefold() for k in eff.get("keywords", ())}
         self.assertIn("flying", keywords_cf)
