@@ -895,7 +895,10 @@ class RepeatedOpponentPaymentTests(InheritedNativeFixture, unittest.TestCase):
         self.assertNotEqual("exact", compile_oracle_card(without_x, **options).status)
         wrong_payment = replace(card, oracle_text=card.oracle_text.replace("nonland permanent", "creature"))
         self.assertNotEqual("exact", compile_oracle_card(wrong_payment, **options).status)
-        with patch("quorune.rules.repeated_apnap_payment.payment_round_node_capabilities", return_value=()):
+        with (
+            patch("quorune.rules.special_node_shapes._LAZY_IMPORTS__EARLY_SOURCE_AND_CHOICE_CAPABILITIES", None),
+            patch("quorune.rules.repeated_apnap_payment.payment_round_node_capabilities", return_value=()),
+        ):
             self.assertNotEqual("exact", compile_oracle_card(card, **options).status)
 
     def _onyx_loyalty(self, session, onyx, cost):
@@ -925,7 +928,10 @@ class RepeatedOpponentPaymentTests(InheritedNativeFixture, unittest.TestCase):
             card.oracle_text.replace("may discard a card.", "may discard or sacrifice a permanent."),
         ):
             self.assertNotEqual("exact", compile_oracle_card(replace(card, oracle_text=changed), **options).status)
-        with patch("quorune.rules.repeated_apnap_payment.payment_round_node_capabilities", return_value=()):
+        with (
+            patch("quorune.rules.special_node_shapes._LAZY_IMPORTS__EARLY_SOURCE_AND_CHOICE_CAPABILITIES", None),
+            patch("quorune.rules.repeated_apnap_payment.payment_round_node_capabilities", return_value=()),
+        ):
             self.assertNotEqual("exact", compile_oracle_card(card, **options).status)
 
     def test_onyx_ultimate_resolves_seven_private_rounds_without_a_sacrifice_window(self):

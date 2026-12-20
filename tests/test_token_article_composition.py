@@ -124,8 +124,7 @@ class TokenArticleCompositionTests(unittest.TestCase):
         self.assertIn('stack.counter.mana_value_followup', node.capability_dependencies)
         other = compile_oracle_card(self.db.lookup('Grove of the Guardian'),
                                     capability_registry=self.registry, capability_profile='commander_review')
-        self.assertNotEqual('exact', other.status)
-        self.assertTrue(other.material_residuals)
+        self.assertEqual('exact', other.status, other.material_residuals)
 
     def test_actual_announced_x_creates_fixed_base_body_including_real_zero_token(self):
         for size in (0,1,3):

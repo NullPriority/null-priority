@@ -722,6 +722,9 @@ class VaultbornTyrantNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertNotEqual('exact', withdrawn.status)
         self.assertTrue(any(SOURCE_DEATH_COPY_CAPABILITY in blocker
                             for residual in withdrawn.material_residuals for blocker in residual.blockers))
-        with patch.object(token_copy_templates, 'source_death_copy_node', return_value=None):
+        with (
+            patch('quorune.compiler.early_typed_event_nodes._LAZY_IMPORTS_EARLY_TYPED_EVENT_NODE', None),
+            patch.object(token_copy_templates, 'source_death_copy_node', return_value=None),
+        ):
             mutant = compile_oracle_card(record, capability_registry=self.registry)
         self.assertNotEqual('exact', mutant.status)

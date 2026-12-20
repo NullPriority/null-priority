@@ -246,7 +246,10 @@ class PersistentPublicCopyTests(InheritedNativeFixture, unittest.TestCase):
                             discovered_test_ids=set(discover_tests(ROOT).values()))
         registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
         self.assertNotEqual("exact", compiled(card, registry).status)
-        with patch("quorune.compiler.persistent_public_copy.persistent_public_copy_template", return_value=None):
+        with (
+            patch("quorune.compiler.resolution_effect_templates._LAZY_IMPORTS__SOURCE_INDEPENDENT_RESOLUTION_TEMPLATE", None),
+            patch("quorune.compiler.persistent_public_copy.persistent_public_copy_template", return_value=None),
+        ):
             self.assertNotEqual("exact", compiled(card, self.registry).status)
 
 

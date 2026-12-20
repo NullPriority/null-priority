@@ -73,7 +73,7 @@ class Batch11Wave4Tests(InheritedNativeFixture, unittest.TestCase):
             ("Infernal Caretaker", 2, "zone.move.fixed_public_set"),
             ("Illusionary Armor", 3, "trigger.event.normalized_target_announcement"),
             ("Tenacity", 1, "resolution.effect_sequence.fixed_clauses"),
-            ("War Flare", 1, "resolution.effect_sequence.fixed_clauses"),
+            ("War Flare", 1, "continuous.resolution.controller_creature_stats_then_untap"),
             ("Unstable Mutation", 3, "counter.producer.fixed_attached_effect"),
         )
         for name, program_count, required_cap in cases:

@@ -74,8 +74,13 @@ class FixedStackSpellCopyModelCompilerTests(unittest.TestCase):
                 target_schema=node.target_schema, mechanic_ids=node.mechanics))
             self.assertFalse(fixed_stack_spell_copy_node_capabilities(effects=({**node.effects[0], 'count': 2},),
                 target_schema=node.target_schema, mechanic_ids=node.mechanics))
-        for text in ('Copy target instant or sorcery spell twice. You may choose new targets for the copies.',
-                'Copy target creature spell. You may choose new targets for the copy.',
+        twice = 'Copy target instant or sorcery spell twice. You may choose new targets for the copies.'
+        twice_ir = self.compile(self.record(twice))
+        self.assertEqual('exact', twice_ir.status, twice_ir.material_residuals)
+        twice_node, = twice_ir.faces[0].nodes
+        self.assertEqual('fixed-instant-sorcery-copy-twice-v1', twice_node.template_id)
+        self.assertEqual((*FixedStackSpellCopySpec().effects, *FixedStackSpellCopySpec().effects), twice_node.effects)
+        for text in ('Copy target creature spell. You may choose new targets for the copy.',
                 'Copy target instant or sorcery spell, except that the copy is red. You may choose new targets for the copy.',
                 'Copy target instant or sorcery spell.'):
             self.assertNotEqual('exact', self.compile(self.record(text)).status)
@@ -768,7 +773,7 @@ class FixedStackSpellCopyRuntimeTests(unittest.TestCase):
             'Mirrorpool', 'Dualcaster Mage', 'Twincast', 'Uyo, Silent Prophet', 'Reverberate',
             'Nivix Guildmage', 'Flare of Duplication', 'Kitsa, Otterball Elite', 'Stella Lee, Wild Card',
             'Fury Storm', 'Insidious Will', 'Lithoform Engine', 'Lutri, the Spellchaser', 'Twinning Staff',
-            'Rootha, Mercurial Artist'}
+            'Rootha, Mercurial Artist', 'Echo Mage'}
         pattern = re.compile(r'Copy target instant or sorcery spell(?: you control)?\. You may choose new targets for the copy\.', re.I)
         rows = [r for r in json.loads(FIXTURE.read_text(encoding='utf-8'))['cards']
                 if r['name'] != UNSUPPORTED_COPY_CONTROL and pattern.search(r.get('oracle_text') or '')]

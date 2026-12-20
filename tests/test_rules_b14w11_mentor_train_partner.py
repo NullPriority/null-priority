@@ -340,7 +340,7 @@ class RulesB14w11PartnerAndListenerAuditTests(unittest.TestCase):
         ir = compile_oracle_card(
             trains, capability_registry=registry, capability_profile="commander_review"
         )
-        self.assertNotEqual("exact", ir.status)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
 
 
 if __name__ == "__main__":

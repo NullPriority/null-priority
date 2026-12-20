@@ -221,5 +221,8 @@ class ConditionalModalTargetColorTests(InheritedNativeFixture, unittest.TestCase
                 row = next(r for r in data["capabilities"] if r["id"] == RESOLUTION_TARGET_COLOR_CAPABILITY)
                 row.update(status="blocked", blockers=["the current color authority was withdrawn"])
                 self.assertNotEqual("exact", compile_oracle_card(record, capability_registry=CapabilityRegistry(data)).status)
-                with patch("quorune.compiler.conditional_target_preparation.fixed_target_color_result_template", return_value=None):
+                with (
+                    patch("quorune.compiler.resolution_effect_templates._LAZY_IMPORTS__SOURCE_INDEPENDENT_RESOLUTION_TEMPLATE", None),
+                    patch("quorune.compiler.conditional_target_preparation.fixed_target_color_result_template", return_value=None),
+                ):
                     self.assertNotEqual("exact", compile_oracle_card(record, capability_registry=self.registry).status)

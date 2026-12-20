@@ -621,7 +621,7 @@ def death_source_exile_context(host, context, occurrence, parts):
                 for capability in sorted(DEATH_EXILE_ARRIVAL_CAPABILITIES))
         and not any(
             is_standalone_death_source_exile_program(program)
-            for program in host.semantics.programs_for_event("creature.dies")
+            for program in (host.semantics.programs_for_event("creature.dies") if host.semantics is not None else ())
         )
     ):
         return context

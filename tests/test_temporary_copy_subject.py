@@ -229,7 +229,10 @@ class TemporaryCopySubjectTests(InheritedNativeFixture, unittest.TestCase):
         self.replay(game, load=True)
 
     def test_omitting_the_exact_subject_choice_keeps_the_actual_material_results(self):
-        with patch("quorune.compiler.temporary_self_copy_templates.temporary_copy_subject_template", return_value=None):
+        with (
+            patch("quorune.compiler.resolution_effect_templates._LAZY_IMPORTS__SOURCE_INDEPENDENT_RESOLUTION_TEMPLATE", None),
+            patch("quorune.compiler.temporary_self_copy_templates.temporary_copy_subject_template", return_value=None),
+        ):
             for name in (CYTO, RUSH):
                 report, _ = register_card(self.db, self.registry, name)
                 self.assertFalse(report["strict_capability_ready"], report)

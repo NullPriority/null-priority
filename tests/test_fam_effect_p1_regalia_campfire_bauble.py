@@ -162,6 +162,15 @@ class ThreeP1CompilerAndFailClosedTests(unittest.TestCase):
             "zone.move.owned_commanders_and_shuffle_graveyard",
             LOOK_RANDOM_HAND_CARD_CAPABILITY,
         }
+        while True:
+            added = {
+                c["id"]
+                for c in raw["capabilities"]
+                if c["id"] not in excluded and excluded.intersection(c.get("dependencies", ()))
+            }
+            if not added:
+                break
+            excluded |= added
         raw["capabilities"] = [c for c in raw["capabilities"] if c["id"] not in excluded]
         stripped_reg = CapabilityRegistry(raw)
         stripped_reg.mark_evidence_verified(DEFAULT_REGISTRY.evidence_fingerprint)

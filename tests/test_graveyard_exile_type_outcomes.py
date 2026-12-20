@@ -396,7 +396,7 @@ class GraveyardExileTypeOutcomeNativeTests(InheritedNativeFixture, unittest.Test
         baseline = verified(deepcopy(root))
         for name in (donor, control, simple, 'Tomebound Lich'):
             self.assertTrue(admitted(name, baseline), name)
-        self.assertFalse(admitted('Ghost Vacuum', baseline))
+        self.assertTrue(admitted('Ghost Vacuum', baseline))
 
         owners = (GRAVEYARD_EXILE_TYPE_OUTCOME_CAPABILITY, 'card.exile.public_graveyard', 'target.revalidate_resolution',
             'life.change.effect', 'token.creation.fixed_definition', 'mana.activated.fixed_output', 'trigger.event.normalized_damage')

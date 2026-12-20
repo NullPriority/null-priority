@@ -179,6 +179,15 @@ class Wave12HeavyweightsTests(InheritedNativeFixture, unittest.TestCase):
     def test_default_fails_closed_and_extended_compiles_exact(self):
         raw = read_capability_registry_document(Path(DEFAULT_CAPABILITY_REGISTRY))
         excluded = {STS_CAP, CTD_CAP, HN_CAP}
+        while True:
+            added = {
+                row["id"]
+                for row in raw["capabilities"]
+                if row["id"] not in excluded and excluded.intersection(row.get("dependencies", ()))
+            }
+            if not added:
+                break
+            excluded |= added
         raw["capabilities"] = [row for row in raw["capabilities"] if row["id"] not in excluded]
         stripped = CapabilityRegistry(raw)
         stripped.mark_evidence_verified(self.default_registry.evidence_fingerprint)

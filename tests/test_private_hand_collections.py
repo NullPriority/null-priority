@@ -83,7 +83,10 @@ class PrivateHandCollectionCompilerTests(unittest.TestCase):
                 PrivateHandCollectionSpec.from_dict({**source, **change})
         text = "Put up to two creature cards from your hand onto the battlefield."
         self.assertEqual("exact", self.compile(text).status)
-        with patch("quorune.compiler.hand_entry_collection_templates.private_hand_collection_template", return_value=None):
+        with (
+            patch("quorune.compiler.resolution_effect_templates._LAZY_IMPORTS__SOURCE_CONTEXT_RESOLUTION_TEMPLATE", None),
+            patch("quorune.compiler.hand_entry_collection_templates.private_hand_collection_template", return_value=None),
+        ):
             self.assertNotEqual("exact", self.compile(text).status)
 
     def test_collection_dependencies_are_required(self):

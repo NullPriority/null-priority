@@ -301,7 +301,7 @@ class CountedWardAndAttackValuesTests(InheritedNativeFixture, unittest.TestCase)
         cases = [
             (self.cast_source, "rounded up", "rounded down",
              "quorune.compiler.opponent_top_exile_templates.opponent_top_exile_trigger_result"),
-            (self.ward_source, "2 permanents", "three permanents",
+            (self.ward_source, "2 permanents", "four permanents",
              "quorune.compiler.ward_cost_templates.ward_sacrifice_scope"),
             (self.entry_source, "cards in exile", "cards in a hand",
              "quorune.compiler.runtime_templates.dynamic_self_entry_counter_handler"),

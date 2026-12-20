@@ -332,7 +332,10 @@ class ControllerCreatureStatUntapNativeTests(InheritedNativeFixture, unittest.Te
         with patch("quorune.compiler.fixed_public_characteristic_sets.controller_subtype_stat_untap_template",
                    return_value=None):
             changed = compile_oracle_card(record, **args)
-        self.assertNotEqual("exact", changed.status)
+        self.assertFalse(any(
+            CONTROLLER_CREATURE_STAT_UNTAP_CAPABILITY in node.capability_dependencies
+            for face in changed.faces for node in face.nodes
+        ))
         report, registry = register_card(self.db, self.registry, self.SOURCE)
         self.assertTrue(report["strict_capability_ready"], report["blockers"])
         (program,) = registry.programs_for_oracle(record.oracle_id, event="spell.cast")

@@ -85,7 +85,26 @@ def _fake_morph_host(record, programs, *, trusted=True, admitted=True):
 class RulesB5w4VariableXMorphWireTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.capabilities = load_default_capability_registry()
+        from quorune.rules.capabilities import CapabilityRegistry, read_capability_registry_document
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
+        excluded = {
+            VARIABLE_X_MORPH_CAPABILITY_ID,
+            VARIABLE_X_MEGAMORPH_CAPABILITY_ID,
+            VARIABLE_X_DISGUISE_CAPABILITY_ID,
+        }
+        while True:
+            added = {
+                row["id"]
+                for row in raw["capabilities"]
+                if row["id"] not in excluded and excluded.intersection(row.get("dependencies", ()))
+            }
+            if not added:
+                break
+            excluded |= added
+        raw["capabilities"] = [row for row in raw["capabilities"] if row["id"] not in excluded]
+        default_reg = load_default_capability_registry()
+        cls.capabilities = CapabilityRegistry(raw)
+        cls.capabilities.mark_evidence_verified(default_reg.evidence_fingerprint)
         cls.temporary = tempfile.TemporaryDirectory()
         db_path = Path(cls.temporary.name) / "morph-wire.sqlite3"
         build_fixture_database([FIXTURE_PATH], db_path)

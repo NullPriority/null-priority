@@ -92,7 +92,10 @@ class TokenCreationBindingTests(unittest.TestCase):
         row.update(status='blocked',blockers=['Token creation event owner deliberately withdrawn'])
         missing=CapabilityRegistry(value);missing.mark_evidence_verified('0'*64)
         self.assertNotEqual('exact',compile_oracle_card(record,capability_registry=missing,capability_profile='commander_review').status)
-        with patch.object(token_creation_event_bindings,'token_creation_event_binding_spec',return_value=None):
+        with (
+            patch('quorune.compiler.tap_state_event_bindings._LAZY_IMPORTS_PUBLIC_TRIGGER_BINDING_SPEC', None),
+            patch.object(token_creation_event_bindings, 'token_creation_event_binding_spec', return_value=None),
+        ):
             self.assertNotEqual('exact',compile_oracle_card(record,capability_registry=registry,capability_profile='commander_review').status)
 
     def test_counter_target_self_exclusion_uses_the_source_reference_and_rejects_another_name(self):

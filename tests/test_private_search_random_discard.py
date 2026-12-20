@@ -248,10 +248,13 @@ class PrivateSearchRandomDiscardTests(InheritedNativeFixture, TestCase):
         ):
             mutated = compile_oracle_card(replace(record, oracle_text=alternative), capability_registry=self.registry)
             self.assertNotEqual("exact", mutated.status)
-        with patch(
-            "quorune.compiler.library_search_templates.private_search_random_discard_effect_template",
-            return_value=None,
-        ) as omitted:
+        with (
+            patch("quorune.compiler.resolution_effect_templates._LAZY_IMPORTS__SOURCE_INDEPENDENT_RESOLUTION_TEMPLATE", None),
+            patch(
+                "quorune.compiler.library_search_templates.private_search_random_discard_effect_template",
+                return_value=None,
+            ) as omitted,
+        ):
             self.assertNotEqual("exact", compile_oracle_card(record, capability_registry=self.registry).status)
             omitted.assert_called()
         game, spell, _, _ = self.scene(701230905)
