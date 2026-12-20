@@ -145,13 +145,15 @@ def _effective_card_data(host_or_query: Any, card: Any) -> dict[str, Any]:
                 "keywords": list(getattr(rec, "keywords", ()) or ()),
                 "colors": list(getattr(rec, "colors", ()) or ()),
             }
+    annotations = getattr(card, "annotations", None)
+    ann_map = annotations if isinstance(annotations, Mapping) else {}
     return {
         "name": name,
-        "type_line": str(getattr(card, "type_line", "") or ""),
-        "power": getattr(card, "printed_power", None),
-        "toughness": getattr(card, "printed_toughness", None),
-        "keywords": list(getattr(card, "keywords", ()) or ()),
-        "colors": list(getattr(card, "colors", ()) or ()),
+        "type_line": str(ann_map.get("type_line") or getattr(card, "type_line", "") or ""),
+        "power": ann_map.get("power") if "power" in ann_map else getattr(card, "printed_power", None),
+        "toughness": ann_map.get("toughness") if "toughness" in ann_map else getattr(card, "printed_toughness", None),
+        "keywords": list(ann_map.get("keywords") or getattr(card, "keywords", ()) or ()),
+        "colors": list(ann_map.get("colors") or getattr(card, "colors", ()) or ()),
     }
 
 

@@ -95,17 +95,24 @@ def _make_state(*seats: str, active: str | None = None, turn_sequence: int = 1) 
         }
         players[seat] = p
     return GameState(
+        game_id="test-p2-sb-213",
         config=GameConfig(seed=42),
         players=players,
+        cards={},
+        deck_names={seat: f"{seat}-deck" for seat in seat_list},
+        commander_oracle_ids={seat: [] for seat in seat_list},
         turn_order=seat_list,
-        turn_sequence=turn_sequence,
-        active_player=active_seat,
-        priority_player=active_seat,
-        phase="main1",
-        step="main",
-        turn_history=TurnHistory(),
         current_turn=None,
         last_normal_turn_player=None,
+        active_player=active_seat,
+        priority_player=active_seat,
+        phase="main",
+        step="precombat_main",
+        turn_sequence=turn_sequence,
+        stack=[],
+        events=[],
+        annotations=[],
+        turn_history=TurnHistory(schema_version=1),
     )
 
 
@@ -128,6 +135,10 @@ def _add_card(
     annotations: dict = {}
     if type_line:
         annotations["type_line"] = type_line
+    if power is not None:
+        annotations["power"] = power
+    if toughness is not None:
+        annotations["toughness"] = toughness
     card = CardInstance(
         object_id=str(object_id),
         ref=ref,
@@ -140,10 +151,6 @@ def _add_card(
         controller=ctrl,
         tapped=tapped,
     )
-    if power is not None:
-        card.printed_power = power
-    if toughness is not None:
-        card.printed_toughness = toughness
     state.cards[str(object_id)] = card
     if zone in state.players[ctrl].zones:
         state.players[ctrl].zones[zone].append(str(object_id))
