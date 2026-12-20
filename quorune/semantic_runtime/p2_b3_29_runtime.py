@@ -359,7 +359,13 @@ def bind_p2_b3_29_effect(host: Any, item: Any, raw_effect: Mapping[str, Any]) ->
     """Bind ``p2_b3_29_*`` raw effects from a resolving StackItem to intents."""
     op = raw_effect.get("op")
     if op == UNBREATHING_HORDE_ETB_OP:
-        obj_ref = getattr(item, "source_ref", None) or getattr(item, "ref", None)
+        obj_ref = (
+            raw_effect.get("object_ref")
+            or getattr(item, "source_object_id", None)
+            or getattr(item, "card_object_id", None)
+            or getattr(item, "source_ref", None)
+            or getattr(item, "ref", None)
+        )
         return UnbreathingHordeEntryCountersIntent(
             actor=str(item.controller),
             stack_ref=str(item.ref),
@@ -367,7 +373,13 @@ def bind_p2_b3_29_effect(host: Any, item: Any, raw_effect: Mapping[str, Any]) ->
             reason=UNBREATHING_HORDE_NAME,
         )
     if op == UNBREATHING_HORDE_PREVENT_OP:
-        obj_ref = str(raw_effect.get("object_ref") or getattr(item, "source_ref", None) or item.ref)
+        obj_ref = str(
+            raw_effect.get("object_ref")
+            or getattr(item, "source_object_id", None)
+            or getattr(item, "card_object_id", None)
+            or getattr(item, "source_ref", None)
+            or item.ref
+        )
         amount = int(raw_effect.get("damage_amount", 0))
         preventable = bool(raw_effect.get("preventable", True))
         return UnbreathingHordePreventDamageIntent(
