@@ -14,6 +14,7 @@ This module makes zero edits to locked files and is ready to wire via the
 minimal 1-2 line hooks documented in ``share_the_spoils_hook_spec()``.
 """
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -79,15 +80,47 @@ class ShareTheSpoilsExileGrant:
     color_only_mana_waiver: bool = True
 
 
+_COMPILED_SPOILS_CACHE: dict[tuple[str, str | None], bool] = {}
+
+
 def _is_share_the_spoils_card(host: Any, card: Any) -> bool:
-    if getattr(card, "oracle_id", None) == SHARE_THE_SPOILS_ORACLE_ID:
-        return True
-    record_fn = getattr(host, "card_record", None)
-    if callable(record_fn):
-        record = record_fn(card)
-        if record is not None and getattr(record, "oracle_id", None) == SHARE_THE_SPOILS_ORACLE_ID:
+    if card is None:
+        return False
+    annotations = getattr(card, "annotations", None)
+    if isinstance(annotations, Mapping):
+        declared = annotations.get("semantic_capabilities")
+        if isinstance(declared, (tuple, list, set, frozenset)) and SHARE_THE_SPOILS_CAPABILITY in declared:
             return True
-    return False
+    record_fn = getattr(host, "card_record", None)
+    record = record_fn(card) if callable(record_fn) else None
+    if record is None:
+        return False
+    from ..oracle_ir import compile_oracle_card
+    from .capabilities import load_default_capability_registry
+
+    registry = load_default_capability_registry()
+    oracle_id = getattr(record, "oracle_id", None)
+    cache_key = (
+        (oracle_id, getattr(registry, "evidence_fingerprint", None))
+        if isinstance(oracle_id, str) and oracle_id
+        else None
+    )
+    cached = _COMPILED_SPOILS_CACHE.get(cache_key) if cache_key is not None else None
+    if cached is not None:
+        return cached
+    ir = compile_oracle_card(
+        record,
+        capability_registry=registry,
+        capability_profile="commander_review",
+    )
+    matched = any(
+        node.exact and node.template_id == SHARE_THE_SPOILS_TEMPLATE_ID
+        for face in ir.faces
+        for node in face.nodes
+    )
+    if cache_key is not None:
+        _COMPILED_SPOILS_CACHE[cache_key] = matched
+    return matched
 
 
 def find_active_share_the_spoils_sources(host: Any) -> tuple[ShareTheSpoilsSource, ...]:

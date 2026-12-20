@@ -178,6 +178,13 @@ class CardSnapshot:
     entered_order: int = 0
     oracle_text: str = ""
     is_copy: bool = False
+    capabilities: frozenset[str] = field(default_factory=frozenset)
+
+    def has_capability(self, capability: str) -> bool:
+        if capability in self.capabilities:
+            return True
+        declared = self.annotations.get("semantic_capabilities")
+        return isinstance(declared, (tuple, list, set, frozenset)) and capability in declared
 
     def is_creature(self) -> bool:
         if self.face_down:
@@ -380,11 +387,11 @@ def can_block_pair(
     if attacker.face_down:
         return True, None
 
-    if attacker.oracle_id == DAXOS_OF_MELETIS_ORACLE_ID:
+    if attacker.has_capability(CAPABILITY_DAXOS_HIT_EXILE):
         if blocker.effective_power() >= DAXOS_BLOCKER_POWER_CEILING + 1:
             return False, "daxos_power_3_or_greater"
 
-    if attacker.oracle_id == JESKAI_INFILTRATOR_ORACLE_ID:
+    if attacker.has_capability(CAPABILITY_JESKAI_MANIFEST_PILE):
         other_creatures = sum(
             1
             for card in battlefield_cards
@@ -397,7 +404,7 @@ def can_block_pair(
         if other_creatures == 0:
             return False, "jeskai_infiltrator_solo"
 
-    if attacker.oracle_id == LOCKE_TREASURE_HUNTER_ORACLE_ID:
+    if attacker.has_capability(CAPABILITY_LOCKE_MUG):
         if blocker.effective_power() > attacker.effective_power():
             return False, "locke_greater_power"
 
@@ -457,7 +464,7 @@ def goblin_spymaster_end_step_trigger(
     """
     if spymaster.zone != "battlefield" or spymaster.phased_out or spymaster.face_down:
         return None
-    if spymaster.oracle_id != GOBLIN_SPYMASTER_ORACLE_ID:
+    if not spymaster.has_capability(CAPABILITY_GOBLIN_SPYMASTER):
         return None
     if end_step_player in set(eliminated):
         return None
@@ -581,7 +588,7 @@ def odric_should_trigger(
     """
     if odric.zone != "battlefield" or odric.phased_out or odric.face_down:
         return False
-    if odric.oracle_id != ODRIC_MASTER_TACTICIAN_ORACLE_ID:
+    if not odric.has_capability(CAPABILITY_ODRIC_BLOCK_CHOICE):
         return False
     after_ids = set(entered_attacking_after_declaration)
     declared_ids = {
@@ -757,7 +764,7 @@ def can_cast_sabin(
     has_flash: bool = False,
 ) -> tuple[bool, str]:
     """Validate casting Sabin, Master Monk from hand or graveyard."""
-    if card.oracle_id != SABIN_MASTER_MONK_ORACLE_ID:
+    if not card.has_capability(CAPABILITY_SABIN_BLITZ_GY):
         return False, "not_sabin"
     if card.owner != seat and card.controller != seat:
         return False, "not_controller"
@@ -1007,7 +1014,7 @@ def daxos_combat_damage_trigger(
 ) -> DaxosHitResult:
     """Resolve Daxos of Meletis's combat-damage-to-player trigger."""
     if (
-        daxos.oracle_id != DAXOS_OF_MELETIS_ORACLE_ID
+        not daxos.has_capability(CAPABILITY_DAXOS_HIT_EXILE)
         or daxos.face_down
         or not is_combat
         or target_kind != "player"
@@ -1109,7 +1116,7 @@ def jeskai_infiltrator_combat_damage_trigger(
       no abilities/types, reusing ``quorune.manifest`` annotations.
     """
     if (
-        infiltrator.oracle_id != JESKAI_INFILTRATOR_ORACLE_ID
+        not infiltrator.has_capability(CAPABILITY_JESKAI_MANIFEST_PILE)
         or infiltrator.face_down
         or not is_combat
         or target_kind != "player"
@@ -1310,7 +1317,7 @@ def locke_mug_attack_trigger(
       those milled cards (persists even if Locke leaves play or changes control).
     """
     if (
-        locke.oracle_id != LOCKE_TREASURE_HUNTER_ORACLE_ID
+        not locke.has_capability(CAPABILITY_LOCKE_MUG)
         or locke.face_down
         or not is_declared_attacker
     ):

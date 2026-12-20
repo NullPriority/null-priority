@@ -55,6 +55,7 @@ def _make_elixir(object_id: str, controller: str, zone: str = "battlefield", *, 
         controller=controller,
         zone=zone,
         ref=object_id,
+        annotations={"semantic_capabilities": ("random.planar_die.extra_roll_ignore_one",)},
     )
     if phased_out:
         card.phased_out = True

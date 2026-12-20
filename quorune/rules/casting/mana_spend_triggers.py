@@ -117,7 +117,7 @@ def spent_mana_cast_triggers(
                     source_card is None
                     or source_card.logical_object_id != rider.source_logical_object_id
                     or source_card.controller != rider.controller
-                    or not is_barracks_of_the_thousand(source_card)
+                    or not is_barracks_of_the_thousand(source_card, host=host)
                 ):
                     continue
                 source_key = (rider.controller, rider.source_object_id, rider.source_logical_object_id)

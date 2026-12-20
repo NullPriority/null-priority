@@ -534,7 +534,7 @@ class BarracksBackRulingsTests(InheritedNativeFixture, unittest.TestCase):
                         barracks.phased_out = True
 
                     if case != "flickered":
-                        self.assertFalse(is_barracks_of_the_thousand(barracks))
+                        self.assertFalse(is_barracks_of_the_thousand(barracks, host=engine))
                     self.assertEqual(spent_mana_cast_triggers(engine, event, (payment,)), [])
                 finally:
                     engine.card_db = orig_db

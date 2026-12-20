@@ -391,8 +391,16 @@ def _construction_issue(card: CardRecord, *, supplemental=False, circled=False, 
 
     # A printed choice cannot be inferred from produced_mana or deck metadata.
     oracle_lines = (getattr(card, "oracle_text", None) or "").splitlines()
-    if (card.name == "Cryptic Spires"
-            or "As you create your deck, circle two of the colors below." in oracle_lines) and not circled:
+    requires_circled = (
+        "As you create your deck, circle two of the colors below." in oracle_lines
+        or any(
+            len(line) == 6
+            and line[0] == "{" and line[2] == "}" and line[3] == "{" and line[5] == "}"
+            and line[1] in "WUBRG" and line[4] in "WUBRG" and line[1] != line[4]
+            for line in oracle_lines
+        )
+    )
+    if requires_circled and not circled:
         return "Cryptic Spires requires unsupported circled colors during deck construction"
     lines = card.type_line.split("//")
     lines.extend(face.get("type_line") or "" for face in card.faces)

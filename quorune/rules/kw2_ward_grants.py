@@ -131,9 +131,14 @@ def is_transformed_permanent(card: Any) -> bool:
     if int(getattr(card, "transform_count", 0) or 0) > 0:
         return True
     active_face = getattr(card, "active_face", None)
-    if active_face in {1, "back"}:
+    if active_face == 1:
         return True
-    return False
+    faces = getattr(card, "faces", None)
+    if isinstance(faces, (tuple, list)) and len(faces) == 2:
+        back = faces[1].get("name") if isinstance(faces[1], dict) else getattr(faces[1], "name", None)
+        if back and active_face == back:
+            return True
+    return bool(getattr(card, "is_back_face", False))
 
 
 def transformed_ward_grant_applies(source: Any, candidate: Any) -> bool:

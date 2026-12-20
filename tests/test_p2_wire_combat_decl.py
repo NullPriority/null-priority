@@ -283,7 +283,7 @@ class P2WireCombatDeclTests(unittest.TestCase):
         rulings = _fetch_rulings(GOBLIN_SPYMASTER_ORACLE_ID)
         self.assertEqual(1, len(rulings))
 
-        spy = CardSnapshot("s1", "s1@1", "Goblin Spymaster", GOBLIN_SPYMASTER_ORACLE_ID, "A", "A", "battlefield", "Creature — Goblin Rogue", power=2, toughness=1, keywords=("First strike",))
+        spy = CardSnapshot("s1", "s1@1", "Goblin Spymaster", GOBLIN_SPYMASTER_ORACLE_ID, "A", "A", "battlefield", "Creature — Goblin Rogue", power=2, toughness=1, keywords=("First strike",), capabilities=frozenset({CAPABILITY_GOBLIN_SPYMASTER}))
         self.assertIsNone(goblin_spymaster_end_step_trigger(spy, end_step_player="A", token_object_id="t0"))
         token = goblin_spymaster_end_step_trigger(spy, end_step_player="B", token_object_id="t1")
         self.assertIsNotNone(token)
@@ -303,7 +303,7 @@ class P2WireCombatDeclTests(unittest.TestCase):
         rulings = _fetch_rulings(ODRIC_MASTER_TACTICIAN_ORACLE_ID)
         self.assertEqual(3, len(rulings))
 
-        odric = CardSnapshot("od", "od@1", "Odric, Master Tactician", ODRIC_MASTER_TACTICIAN_ORACLE_ID, "A", "A", "battlefield", "Legendary Creature — Human Soldier", power=3, toughness=4, keywords=("First strike",))
+        odric = CardSnapshot("od", "od@1", "Odric, Master Tactician", ODRIC_MASTER_TACTICIAN_ORACLE_ID, "A", "A", "battlefield", "Legendary Creature — Human Soldier", power=3, toughness=4, keywords=("First strike",), capabilities=frozenset({CAPABILITY_ODRIC_BLOCK_CHOICE}))
         others = [CardSnapshot(f"a{i}", f"a{i}@1", f"Attacker {i}", f"oa{i}", "A", "A", "battlefield", "Creature", power=2, toughness=2) for i in range(3)]
         blocker_free = CardSnapshot("b1", "b1@1", "Wall", "ob1", "B", "B", "battlefield", "Creature", power=2, toughness=4)
         blocker_cost = CardSnapshot("b2", "b2@1", "Guard", "ob2", "B", "B", "battlefield", "Creature", power=2, toughness=2, block_cost_required=True)
@@ -325,7 +325,7 @@ class P2WireCombatDeclTests(unittest.TestCase):
         rulings = _fetch_rulings(SABIN_MASTER_MONK_ORACLE_ID)
         self.assertEqual(5, len(rulings))
 
-        sabin = CardSnapshot("sb", "sb@1", "Sabin, Master Monk", SABIN_MASTER_MONK_ORACLE_ID, "A", "A", "graveyard", "Legendary Creature — Human Noble Monk", mana_cost="{4}{R}", mana_value=5, power=4, toughness=3, keywords=("Double strike", "Blitz"))
+        sabin = CardSnapshot("sb", "sb@1", "Sabin, Master Monk", SABIN_MASTER_MONK_ORACLE_ID, "A", "A", "graveyard", "Legendary Creature — Human Noble Monk", mana_cost="{4}{R}", mana_value=5, power=4, toughness=3, keywords=("Double strike", "Blitz"), capabilities=frozenset({CAPABILITY_SABIN_BLITZ_GY}))
         discard = CardSnapshot("d1", "d1@1", "Mountain", "dm1", "A", "A", "hand", "Basic Land — Mountain")
         draw_card = CardSnapshot("dr", "dr@1", "Bolt", "dr1", "A", "A", "library", "Instant")
         hand = [discard]
@@ -348,7 +348,7 @@ class P2WireCombatDeclTests(unittest.TestCase):
         rulings = _fetch_rulings(DAXOS_OF_MELETIS_ORACLE_ID)
         self.assertEqual(4, len(rulings))
 
-        daxos = CardSnapshot("dx", "dx@1", "Daxos of Meletis", DAXOS_OF_MELETIS_ORACLE_ID, "A", "A", "battlefield", "Legendary Creature — Human Soldier", power=2, toughness=2)
+        daxos = CardSnapshot("dx", "dx@1", "Daxos of Meletis", DAXOS_OF_MELETIS_ORACLE_ID, "A", "A", "battlefield", "Legendary Creature — Human Soldier", power=2, toughness=2, capabilities=frozenset({CAPABILITY_DAXOS_HIT_EXILE}))
         small = CardSnapshot("sm", "sm@1", "Bear", "osm", "B", "B", "battlefield", "Creature", power=2, toughness=2)
         big = CardSnapshot("bg", "bg@1", "Hill Giant", "obg", "B", "B", "battlefield", "Creature", power=3, toughness=3)
         self.assertTrue(can_block_pair(daxos, small, battlefield_cards=[daxos, small])[0])
@@ -366,7 +366,7 @@ class P2WireCombatDeclTests(unittest.TestCase):
         rulings = _fetch_rulings(JESKAI_INFILTRATOR_ORACLE_ID)
         self.assertEqual(30, len(rulings))
 
-        ji = CardSnapshot("ji", "ji@1", "Jeskai Infiltrator", JESKAI_INFILTRATOR_ORACLE_ID, "B", "A", "battlefield", "Creature — Human Monk", mana_cost="{2}{U}", power=2, toughness=3)
+        ji = CardSnapshot("ji", "ji@1", "Jeskai Infiltrator", JESKAI_INFILTRATOR_ORACLE_ID, "B", "A", "battlefield", "Creature — Human Monk", mana_cost="{2}{U}", power=2, toughness=3, capabilities=frozenset({CAPABILITY_JESKAI_MANIFEST_PILE}))
         top = CardSnapshot("tp", "tp@1", "Grizzly Bears", "otp", "A", "A", "library", "Creature — Bear", mana_cost="{1}{G}", power=2, toughness=2)
         bf = [ji]
         lib = [top]
@@ -388,7 +388,7 @@ class P2WireCombatDeclTests(unittest.TestCase):
         rulings = _fetch_rulings(LOCKE_TREASURE_HUNTER_ORACLE_ID)
         self.assertEqual(6, len(rulings))
 
-        locke = CardSnapshot("lk", "lk@1", "Locke, Treasure Hunter", LOCKE_TREASURE_HUNTER_ORACLE_ID, "A", "A", "battlefield", "Legendary Creature — Human Rogue", power=2, toughness=3)
+        locke = CardSnapshot("lk", "lk@1", "Locke, Treasure Hunter", LOCKE_TREASURE_HUNTER_ORACLE_ID, "A", "A", "battlefield", "Legendary Creature — Human Rogue", power=2, toughness=3, capabilities=frozenset({CAPABILITY_LOCKE_MUG}))
         c_a = CardSnapshot("la", "la@1", "Mountain", "ola", "A", "A", "library", "Basic Land — Mountain")
         c_b = CardSnapshot("lb", "lb@1", "Swamp", "olb", "B", "B", "library", "Basic Land — Swamp")
         c_c = CardSnapshot("lc", "lc@1", "Bolt", "olc", "C", "C", "library", "Instant")

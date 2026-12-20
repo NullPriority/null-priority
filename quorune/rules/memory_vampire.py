@@ -106,15 +106,51 @@ def memory_vampire_evidence_cost() -> EvidenceCost:
     )
 
 
+_COMPILED_MEMORY_VAMPIRE_CACHE: dict[tuple[str, str | None], bool] = {}
+
+
 def _is_memory_vampire_card(host: Any, card: Any) -> bool:
-    if getattr(card, "oracle_id", None) == MEMORY_VAMPIRE_ORACLE_ID:
-        return True
-    record_fn = getattr(host, "card_record", None)
-    if callable(record_fn):
-        record = record_fn(card)
-        if record is not None and getattr(record, "oracle_id", None) == MEMORY_VAMPIRE_ORACLE_ID:
+    if card is None:
+        return False
+    annotations = getattr(card, "annotations", None)
+    if isinstance(annotations, Mapping):
+        declared = annotations.get("semantic_capabilities")
+        if isinstance(declared, (tuple, list, set, frozenset)) and MEMORY_VAMPIRE_CAPABILITY in declared:
             return True
-    return False
+    record_fn = getattr(host, "card_record", None)
+    record = record_fn(card) if callable(record_fn) else None
+    if record is None:
+        return False
+    from ..oracle_ir import compile_oracle_card
+    from .capabilities import load_default_capability_registry
+
+    registry = load_default_capability_registry()
+    oracle_id = getattr(record, "oracle_id", None)
+    cache_key = (
+        (oracle_id, getattr(registry, "evidence_fingerprint", None))
+        if isinstance(oracle_id, str) and oracle_id
+        else None
+    )
+    cached = _COMPILED_MEMORY_VAMPIRE_CACHE.get(cache_key) if cache_key is not None else None
+    if cached is not None:
+        return cached
+    ir = compile_oracle_card(
+        record,
+        capability_registry=registry,
+        capability_profile="commander_review",
+    )
+    matched = any(
+        node.exact
+        and any(
+            isinstance(effect, Mapping) and effect.get("op") == MEMORY_VAMPIRE_OPERATION
+            for effect in node.effects
+        )
+        for face in ir.faces
+        for node in face.nodes
+    )
+    if cache_key is not None:
+        _COMPILED_MEMORY_VAMPIRE_CACHE[cache_key] = matched
+    return matched
 
 
 @dataclass(frozen=True, slots=True)

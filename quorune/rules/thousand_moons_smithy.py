@@ -65,17 +65,88 @@ def barracks_trigger_effect_spec() -> dict[str, object]:
     return {"op": "move_if_in_zone", MARKER_BARRACKS: 1}
 
 
-def is_barracks_of_the_thousand(source) -> bool:
+_COMPILED_BARRACKS_CACHE: dict[tuple[str, str | None], bool] = {}
+
+
+def _record_is_barracks_back_face(record: Any, active_face: Any) -> bool:
+    if record is None:
+        return False
+    faces = getattr(record, "faces", None) or ()
+    if len(faces) != 2 or not isinstance(faces[1], Mapping):
+        return False
+    back_name = faces[1].get("name")
+    if not back_name or active_face != back_name:
+        return False
+    from ..oracle_ir import compile_oracle_card
+    from .capabilities import load_default_capability_registry
+
+    registry = load_default_capability_registry()
+    oracle_id = getattr(record, "oracle_id", None)
+    cache_key = (
+        (oracle_id, getattr(registry, "evidence_fingerprint", None))
+        if isinstance(oracle_id, str) and oracle_id
+        else None
+    )
+    cached = _COMPILED_BARRACKS_CACHE.get(cache_key) if cache_key is not None else None
+    if cached is not None:
+        return cached
+    ir = compile_oracle_card(
+        record,
+        capability_registry=registry,
+        capability_profile="commander_review",
+    )
+    matched = any(
+        node.exact
+        and any(
+            isinstance(effect, Mapping)
+            and effect.get("op") == "move_if_in_zone"
+            and effect.get(MARKER_BARRACKS) == 1
+            for effect in node.effects
+        )
+        for face in ir.faces
+        for node in face.nodes
+    )
+    if cache_key is not None:
+        _COMPILED_BARRACKS_CACHE[cache_key] = matched
+    return matched
+
+
+def is_barracks_of_the_thousand(source, *, host: Any = None) -> bool:
     """Return True if `source` is currently Barracks of the Thousand on the battlefield."""
     if source is None or getattr(source, "zone", None) != "battlefield":
         return False
     if getattr(source, "phased_out", False) or getattr(source, "face_down", False):
         return False
     annotations = getattr(source, "annotations", None) or {}
+    declared = annotations.get("semantic_capabilities")
+    if isinstance(declared, (tuple, list, set, frozenset)) and CAPABILITY_BACK in declared:
+        return True
+    if annotations.get(MARKER_BARRACKS) == 1:
+        return True
     copy_overrides = annotations.get("copy_overrides")
-    if isinstance(copy_overrides, Mapping) and copy_overrides.get("name"):
-        return str(copy_overrides["name"]) == BACK_FACE
-    return getattr(source, "active_face", None) == BACK_FACE
+    if isinstance(copy_overrides, Mapping):
+        copy_caps = copy_overrides.get("semantic_capabilities")
+        if isinstance(copy_caps, (tuple, list, set, frozenset)) and CAPABILITY_BACK in copy_caps:
+            return True
+        if copy_overrides.get(MARKER_BARRACKS) == 1:
+            return True
+        if copy_overrides.get("name"):
+            if host is not None:
+                copy_oid = copy_overrides.get("oracle_id")
+                card_db = getattr(host, "card_db", None)
+                if copy_oid and card_db is not None:
+                    by_oid = getattr(card_db, "by_oracle_id", None)
+                    if callable(by_oid):
+                        return _record_is_barracks_back_face(by_oid(copy_oid), copy_overrides.get("name"))
+                record_fn = getattr(host, "card_record", None)
+                if callable(record_fn):
+                    return _record_is_barracks_back_face(record_fn(source), copy_overrides.get("name"))
+            return False
+    if host is not None:
+        record_fn = getattr(host, "card_record", None)
+        if callable(record_fn):
+            return _record_is_barracks_back_face(record_fn(source), getattr(source, "active_face", None))
+    return False
 
 
 def main_phase_event_condition() -> dict[str, Any]:
@@ -446,7 +517,15 @@ def execute_smithy_tap_five_transform(
 
     transformed = False
     if source_card is not None and source_card.zone == "battlefield":
-        if source_card.active_face != BACK_FACE:
+        record_fn = getattr(host, "card_record", None)
+        record = record_fn(source_card) if callable(record_fn) else None
+        faces = getattr(record, "faces", None) or ()
+        back_name = (
+            faces[1].get("name")
+            if len(faces) == 2 and isinstance(faces[1], Mapping)
+            else None
+        )
+        if not back_name or source_card.active_face != back_name:
             expected_count = getattr(source_card, "transform_count", 0)
             result = transform_permanent(
                 host,
