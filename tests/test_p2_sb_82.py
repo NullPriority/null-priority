@@ -95,10 +95,11 @@ def _make_engine_and_db():
     return db, engine
 
 
-def _place_card_on_battlefield(engine, db, seat: str, name: str, *, counters=None, attached_to=None, characteristics=None):
+def _place_card_on_battlefield(engine, db, seat: str, name: str, *, counters=None, attached_to=None):
     rec = db.lookup(name)
     ref = engine._next_ref("obj")
     card = CardInstance(
+        object_id=ref,
         ref=ref,
         oracle_id=rec.oracle_id,
         printed_name=rec.name,
@@ -107,7 +108,6 @@ def _place_card_on_battlefield(engine, db, seat: str, name: str, *, counters=Non
         zone="battlefield",
         counters=dict(counters or {}),
         attached_to=attached_to,
-        characteristics=dict(characteristics or {}),
     )
     engine.state.cards[card.object_id] = card
     engine.state.players[seat].zones["battlefield"].append(card.object_id)
@@ -118,6 +118,7 @@ def _push_to_top_of_library(engine, db, seat: str, name: str):
     rec = db.lookup(name)
     ref = engine._next_ref("obj")
     card = CardInstance(
+        object_id=ref,
         ref=ref,
         oracle_id=rec.oracle_id,
         printed_name=rec.name,
@@ -195,7 +196,7 @@ class TestP2SB82(unittest.TestCase):
         plain = _place_card_on_battlefield(engine, db, "p1", "Grizzly Bears")
         with_counter = _place_card_on_battlefield(engine, db, "p1", "Grizzly Bears", counters={"+1/+1": 1})
         equipped = _place_card_on_battlefield(engine, db, "p1", "Grizzly Bears")
-        _place_card_on_battlefield(engine, db, "p1", "Sol Ring", attached_to=equipped.ref, characteristics={"type_line": "Artifact — Equipment"})
+        _place_card_on_battlefield(engine, db, "p1", "Skullclamp", attached_to=equipped.ref)
         friendly_aura_host = _place_card_on_battlefield(engine, db, "p1", "Grizzly Bears")
         _place_card_on_battlefield(engine, db, "p1", "Pacifism", attached_to=friendly_aura_host.ref)
         enemy_aura_host = _place_card_on_battlefield(engine, db, "p1", "Grizzly Bears")
@@ -305,8 +306,33 @@ class TestP2SB82(unittest.TestCase):
 
         # Record 2 spells cast this turn -> second spell must not trigger
         turn_no = int(getattr(engine.state, "turn_sequence", 0) or getattr(engine.state, "turn", 0) or 0)
-        engine.state.events.append(Event(kind="spell.cast", actor="p1", message="cast 1", turn=turn_no))
-        engine.state.events.append(Event(kind="spell.cast", actor="p1", message="cast 2", turn=turn_no))
+        base_rev = int(getattr(engine.state, "revision", 0) or 0)
+        engine.state.events.append(
+            Event(
+                event_id="ev-cast-1",
+                revision=base_rev + 1,
+                turn_sequence=turn_no,
+                active_player="p1",
+                phase="main1",
+                step="main",
+                actor="p1",
+                code="spell.cast",
+                summary="cast 1",
+            )
+        )
+        engine.state.events.append(
+            Event(
+                event_id="ev-cast-2",
+                revision=base_rev + 2,
+                turn_sequence=turn_no,
+                active_player="p1",
+                phase="main1",
+                step="main",
+                actor="p1",
+                code="spell.cast",
+                summary="cast 2",
+            )
+        )
         self.assertFalse(is_first_spell_this_turn(engine.state, "p1"))
         self.assertIsNone(queue_rashmi_and_ragavan_spell_cast_trigger(engine, rar, target_opponent="p2"))
 

@@ -328,10 +328,17 @@ def spells_cast_this_turn(state: Any, controller: str) -> int:
     current_turn = int(getattr(state, "turn_sequence", 0) or getattr(state, "turn", 0) or 0)
     count = 0
     for ev in getattr(state, "events", ()) or ():
-        ev_turn = getattr(ev, "turn", None)
+        ev_turn = getattr(ev, "turn_sequence", None)
+        if ev_turn is None:
+            ev_turn = getattr(ev, "turn", None)
         if ev_turn is not None and int(ev_turn) != current_turn:
             continue
-        kind = str(getattr(ev, "kind", "") or getattr(ev, "event_type", "") or "").casefold()
+        kind = str(
+            getattr(ev, "code", "")
+            or getattr(ev, "kind", "")
+            or getattr(ev, "event_type", "")
+            or ""
+        ).casefold()
         if kind not in {"spell.cast", "cast", "cast_spell"}:
             continue
         details = getattr(ev, "details", None) or getattr(ev, "payload", None) or {}
@@ -925,7 +932,6 @@ def queue_mirror_style_master_backup_trigger(
         label=f"{MIRROR_STYLE_MASTER_NAME} — Backup 1",
         kind="triggered_ability",
         controller=source_card.controller,
-        owner=source_card.owner,
         source_object_id=source_card.object_id,
         targets=(target_ref,),
         context={
@@ -958,7 +964,6 @@ def queue_mirror_style_master_attack_trigger(
         label=f"{MIRROR_STYLE_MASTER_NAME} — Attack copy modified",
         kind="triggered_ability",
         controller=source_card.controller,
-        owner=source_card.owner,
         source_object_id=source_card.object_id,
         context={
             "event": "creature.attacks",
@@ -1002,7 +1007,6 @@ def queue_rashmi_and_ragavan_spell_cast_trigger(
         label=f"{RASHMI_AND_RAGAVAN_NAME} — First spell cast",
         kind="triggered_ability",
         controller=source_card.controller,
-        owner=source_card.owner,
         source_object_id=source_card.object_id,
         targets=(target_opponent,),
         context={
