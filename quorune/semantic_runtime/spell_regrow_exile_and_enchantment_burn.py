@@ -210,6 +210,18 @@ def legal_starfall_targets(
     return tuple(sorted(dict.fromkeys(refs)))
 
 
+def _player_zone_list(player: Any, zone_name: str) -> list[str] | None:
+    zones = getattr(player, "zones", None)
+    if isinstance(zones, Mapping):
+        zone = zones.get(zone_name)
+        if isinstance(zone, list):
+            return zone
+    attr = getattr(player, zone_name, None)
+    if isinstance(attr, list):
+        return attr
+    return None
+
+
 def _move_graveyard_card_to_hand(
     host_or_query: Any,
     card: Any,
@@ -225,8 +237,8 @@ def _move_graveyard_card_to_hand(
     _remove_from_all_zones(state, ref)
     player = _player_state(host_or_query, controller)
     if player is not None:
-        hand = getattr(player, "hand", None)
-        if isinstance(hand, list) and ref not in hand:
+        hand = _player_zone_list(player, "hand")
+        if hand is not None and ref not in hand:
             hand.append(ref)
     if hasattr(card, "zone"):
         card.zone = "hand"
@@ -261,8 +273,8 @@ def _exile_spell_source(
         ]
     player = _player_state(host_or_query, owner or controller)
     if player is not None:
-        exile = getattr(player, "exile", None)
-        if isinstance(exile, list) and source_ref not in exile:
+        exile = _player_zone_list(player, "exile")
+        if exile is not None and source_ref not in exile:
             exile.append(source_ref)
     if card is not None and hasattr(card, "zone"):
         card.zone = "exile"
