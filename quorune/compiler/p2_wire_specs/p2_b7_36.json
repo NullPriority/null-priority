@@ -1,0 +1,111 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b7-36-burning-tree-shaman",
+      "card_name": "Burning-Tree Shaman",
+      "face_name": "Burning-Tree Shaman",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever a player activates an ability that isn't a mana ability, this creature deals 1 damage to that player."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "activate_ability",
+          "template_id": "p2-b7-36-burning-tree-shaman-v1",
+          "effects": [
+            {
+              "op": "p2_b7_36_burning_tree_shaman",
+              "p2_b7_36_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-36",
+            "cr-120-3a",
+            "cr-602-1",
+            "cr-603-2",
+            "cr-605-1a"
+          ],
+          "capability_deps": [
+            "trigger.burning_tree_shaman.non_mana_ability_damage"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via BurningTreeShamanChoiceHandler: whenever a player activates a non-mana ability, Burning-Tree Shaman deals 1 damage to that player."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b7-36-jagged-poppet",
+      "card_name": "Jagged Poppet",
+      "face_name": "Jagged Poppet",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever this creature is dealt damage, discard that many cards."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "dealt_damage",
+          "template_id": "p2-b7-36-jagged-poppet-dealt-damage-v1",
+          "effects": [
+            {
+              "op": "p2_b7_36_jagged_poppet_dealt_damage",
+              "p2_b7_36_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-36",
+            "cr-603-2",
+            "cr-609-3",
+            "cr-701-8a"
+          ],
+          "capability_deps": [
+            "trigger.jagged_poppet.dealt_damage_discard"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via JaggedPoppetDealtDamageChoiceHandler: whenever Jagged Poppet is dealt damage, its controller discards that many cards."
+        },
+        {
+          "match": {
+            "exact_material": "Hellbent — Whenever this creature deals combat damage to a player, if you have no cards in hand, that player discards cards equal to the damage."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "deals_combat_damage_to_player",
+          "template_id": "p2-b7-36-jagged-poppet-hellbent-v1",
+          "effects": [
+            {
+              "op": "p2_b7_36_jagged_poppet_hellbent",
+              "p2_b7_36_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-36",
+            "cr-603-2",
+            "cr-603-4",
+            "cr-609-3",
+            "cr-701-8a"
+          ],
+          "capability_deps": [
+            "trigger.jagged_poppet.hellbent_combat_damage_discard"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via JaggedPoppetHellbentChoiceHandler: Hellbent intervening-if combat damage trigger causes the damaged player to discard cards equal to the damage if controller has no cards in hand."
+        }
+      ]
+    }
+  ]
+}
