@@ -1,0 +1,85 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b5-43-waterbending-lesson",
+      "card_name": "Waterbending Lesson",
+      "face_name": "Waterbending Lesson",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Draw three cards. Then discard a card unless you waterbend {2}."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b5-43-waterbending-lesson-v1",
+          "effects": [
+            {
+              "op": "p2_b5_43_waterbending_lesson",
+              "p2_b5_43_version": 1,
+              "player": "$controller",
+              "draw_count": 3,
+              "waterbend_cost": 2
+            }
+          ],
+          "mechanics": [
+            "p2-b5-43",
+            "cr-121-1",
+            "cr-701-8",
+            "cr-701-67"
+          ],
+          "capability_deps": [
+            "spell.waterbending_lesson.draw_three_discard_unless_waterbend"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via WaterbendingLessonChoiceHandler and WaterbendingLessonIntent: draw three cards, then discard a card unless the controller pays waterbend {2} (tapping untapped artifacts and/or creatures they control to pay {1} each, plus any remaining generic mana)."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b5-43-sold-out",
+      "card_name": "Sold Out",
+      "face_name": "Sold Out",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Exile target creature. If it was dealt damage this turn, create a Clue token."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b5-43-sold-out-v1",
+          "effects": [
+            {
+              "op": "p2_b5_43_sold_out",
+              "p2_b5_43_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-43",
+            "cr-111-10f",
+            "cr-400-7",
+            "cr-406-2",
+            "cr-608-2b",
+            "cr-701-10"
+          ],
+          "capability_deps": [
+            "spell.sold_out.exile_creature_conditional_clue"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via SoldOutChoiceHandler and SoldOutIntent: exile target creature via ZoneTransitionOwner (passing exiling_controller) and, if that creature had been dealt damage this turn (snapshotted before zone transition), create a Clue artifact token."
+        }
+      ]
+    }
+  ]
+}
