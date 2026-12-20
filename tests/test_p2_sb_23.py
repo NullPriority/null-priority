@@ -199,7 +199,8 @@ def _attach_card(
         entered_battlefield_turn_sequence=max(0, engine.state.turn_sequence - 1) if zone == "battlefield" else None,
     )
     engine.state.cards[object_id] = card
-    engine.state.players[seat].zones[zone].append(object_id)
+    if zone in engine.state.players[seat].zones:
+        engine.state.players[seat].zones[zone].append(object_id)
     return card
 
 
@@ -342,7 +343,8 @@ def _resolve_warp_world_on_engine(engine: CommanderEngine, seat: str = "A") -> d
     finally:
         if engine.state.stack and engine.state.stack[-1].ref == item.ref:
             engine.state.stack.pop()
-        engine.state.players[seat].zones["stack"].remove(ww_card.object_id)
+        if ww_card.object_id in engine.state.players[seat].zones.get("stack", ()):
+            engine.state.players[seat].zones["stack"].remove(ww_card.object_id)
         engine.state.players[seat].zones["graveyard"].append(ww_card.object_id)
         ww_card.zone = "graveyard"
 
@@ -402,27 +404,32 @@ class P2Sb23WarpWorldEngineTests(unittest.TestCase):
         engine = session.engine
         _clear_battlefield(engine)
         # Seat A owns 2 nontoken permanents + 2 tokens => reveal count 4.
-        p1 = _add_synthetic(engine, "A", "battlefield", name="Bear One", type_line="Creature — Bear")
-        p2 = _add_synthetic(engine, "A", "battlefield", name="Rock One", type_line="Artifact")
+        p1 = _add_card(engine, "Grizzly Bears", seat="A", zone="battlefield")
+        p2 = _add_card(engine, "Darksteel Relic", seat="A", zone="battlefield")
         create_tokens(engine, "A", name="Treasure", quantity=2, tapped=False, characteristics={
             "type_line": "Token Artifact — Treasure", "colors": (), "power": None, "toughness": None,
         }, reason="setup")
-        # Override shuffle deterministically so we inspect exact layered entry order.
+        # Script shuffle so the 4 target test cards are on top of A's library while p1/p2 stay inside.
+        c_cre = _add_card(engine, "Runeclaw Bear", seat="A", zone="library")
+        c_enc = _add_card(engine, "Lattice Library", seat="A", zone="library")
+        c_aur = _add_card(engine, "Sensory Deprivation", seat="A", zone="library")
+        c_sor = _add_card(engine, "Divination", seat="A", zone="library")
+        _set_library_top_first(engine, "A", [c_cre, c_enc, c_aur, c_sor])
+        _set_library_top_first(engine, "B", [])
+        _set_library_top_first(engine, "C", [])
+        _set_library_top_first(engine, "D", [])
         orig_shuffle = engine.shuffle_library
-        engine.shuffle_library = lambda *a, **kw: None  # type: ignore[method-assign]
+
+        def _scripted_shuffle(seat, *a, **kw):
+            if seat == "A":
+                lib = engine.state.players["A"].zones["library"]
+                for card in reversed([c_cre, c_enc, c_aur, c_sor]):
+                    if card.object_id in lib:
+                        lib.remove(card.object_id)
+                    lib.append(card.object_id)
+
+        engine.shuffle_library = _scripted_shuffle  # type: ignore[method-assign]
         try:
-            # Make library have 4 cards: Creature, Enchantment, Aura (enchants creature), Sorcery.
-            c_cre = _add_synthetic(engine, "A", "library", name="Top Creature", type_line="Creature — Elf")
-            c_enc = _add_synthetic(engine, "A", "library", name="Top Enchant", type_line="Enchantment")
-            c_aur = _add_synthetic(
-                engine, "A", "library", name="Top Aura",
-                type_line="Enchantment — Aura", oracle_text="Enchant creature\nEnchanted creature gets +1/+1.",
-            )
-            c_sor = _add_synthetic(engine, "A", "library", name="Top Sorcery", type_line="Sorcery")
-            _set_library_top_first(engine, "A", [c_cre, c_enc, c_aur, c_sor])
-            _set_library_top_first(engine, "B", [])
-            _set_library_top_first(engine, "C", [])
-            _set_library_top_first(engine, "D", [])
             summary = _resolve_warp_world_on_engine(engine, "A")
         finally:
             engine.shuffle_library = orig_shuffle  # type: ignore[method-assign]
@@ -446,20 +453,26 @@ class P2Sb23WarpWorldEngineTests(unittest.TestCase):
         session, _ = _build_session(self.db, seed=2302)
         engine = session.engine
         _clear_battlefield(engine)
-        _add_synthetic(engine, "A", "battlefield", name="Count Land A", type_line="Land")
-        _add_synthetic(engine, "A", "battlefield", name="Count Land B", type_line="Land")
+        _add_card(engine, "Plains", seat="A", zone="battlefield")
+        _add_card(engine, "Mountain", seat="A", zone="battlefield")
+        c_enc = _add_card(engine, "Lattice Library", seat="A", zone="library")
+        c_aur = _add_card(engine, "Steal Enchantment", seat="A", zone="library")
+        _set_library_top_first(engine, "A", [c_enc, c_aur])
+        _set_library_top_first(engine, "B", [])
+        _set_library_top_first(engine, "C", [])
+        _set_library_top_first(engine, "D", [])
         orig_shuffle = engine.shuffle_library
-        engine.shuffle_library = lambda *a, **kw: None  # type: ignore[method-assign]
+
+        def _scripted_shuffle(seat, *a, **kw):
+            if seat == "A":
+                lib = engine.state.players["A"].zones["library"]
+                for card in reversed([c_enc, c_aur]):
+                    if card.object_id in lib:
+                        lib.remove(card.object_id)
+                    lib.append(card.object_id)
+
+        engine.shuffle_library = _scripted_shuffle  # type: ignore[method-assign]
         try:
-            c_enc = _add_synthetic(engine, "A", "library", name="Only Enchantment", type_line="Enchantment")
-            c_aur = _add_synthetic(
-                engine, "A", "library", name="Enchantment Aura",
-                type_line="Enchantment — Aura", oracle_text="Enchant enchantment",
-            )
-            _set_library_top_first(engine, "A", [c_enc, c_aur])
-            _set_library_top_first(engine, "B", [])
-            _set_library_top_first(engine, "C", [])
-            _set_library_top_first(engine, "D", [])
             summary = _resolve_warp_world_on_engine(engine, "A")
         finally:
             engine.shuffle_library = orig_shuffle  # type: ignore[method-assign]
@@ -474,8 +487,8 @@ class P2Sb23WarpWorldEngineTests(unittest.TestCase):
         engine = session.engine
         _clear_battlefield(engine)
         # B controls a permanent owned by A!
-        stolen = _add_synthetic(engine, "B", "battlefield", name="Stolen Relic", type_line="Artifact", owner="A")
-        cmd = _add_synthetic(engine, "A", "battlefield", name="Test Commander", type_line="Legendary Creature — Human", owner="A")
+        stolen = _add_card(engine, "Darksteel Relic", seat="B", zone="battlefield", owner="A")
+        cmd = _add_card(engine, "Isamaru, Hound of Konda", seat="A", zone="battlefield", owner="A")
         summary = _resolve_warp_world_on_engine(engine, "A")
         self.assertEqual(summary["counts"]["A"], 2)
         self.assertEqual(summary["counts"]["B"], 0)
@@ -490,7 +503,7 @@ class P2Sb23WarpWorldEngineTests(unittest.TestCase):
             engine = session.engine
             _clear_battlefield(engine)
             for seat in ("A", "B", "C", "D"):
-                _add_synthetic(engine, seat, "battlefield", name=f"Land {seat}", type_line="Land")
+                _add_card(engine, "Plains", seat=seat, zone="battlefield")
                 create_tokens(engine, seat, name=f"Tok {seat}", quantity=1, tapped=False, characteristics={
                     "type_line": "Token Creature — Goblin", "colors": ("R",), "power": "1", "toughness": "1",
                 }, reason="setup")
@@ -517,9 +530,9 @@ class P2Sb23ClavilenoEngineTests(unittest.TestCase):
         engine = session.engine
         _clear_battlefield(engine)
         clavileno = _add_card(engine, CLAVILENO_ORACLE_ID, seat="A", zone="battlefield", by_oid=True)
-        vamp = _add_synthetic(engine, "A", "battlefield", name="Test Vampire", type_line="Creature — Vampire")
-        _add_synthetic(engine, "A", "battlefield", name="Test Bear", type_line="Creature — Bear")
-        _add_synthetic(engine, "A", "battlefield", name="Already Demon", type_line="Creature — Vampire Demon")
+        vamp = _add_card(engine, "Highborn Vampire", seat="A", zone="battlefield")
+        _add_card(engine, "Grizzly Bears", seat="A", zone="battlefield")
+        _add_card(engine, "Bringer of the Last Gift", seat="A", zone="battlefield")
 
         # Direct real-runtime grant on the attacking Vampire.
         intent = ClavilenoGrantIntent(
@@ -566,7 +579,7 @@ class P2Sb23ClavilenoEngineTests(unittest.TestCase):
         tok_eff = engine._effective_card_data(tok)
         self.assertEqual(str(tok_eff.get("power")), "4")
         self.assertEqual(str(tok_eff.get("toughness")), "3")
-        self.assertIn("Flying", tok_eff.get("keywords", ()))
+        self.assertIn("flying", {str(k).casefold() for k in tok_eff.get("keywords", ())})
         self.assertIsNotNone(clavileno)
 
     def test_clavileno_excludes_non_vampire_existing_demon_and_auto_continues(self) -> None:
