@@ -161,7 +161,7 @@ class TestP2Sb144(unittest.TestCase):
         registry = default_semantic_choice_registry()
         for op in (ZAFFAI_OP, NIKO_CHAPTER_1_OP, NIKO_CHAPTER_2_OP, NIKO_CHAPTER_3_OP):
             self.assertIn(op, P2_B4_24_OPS)
-            self.assertIsNotNone(registry.get(op))
+            self.assertIsNotNone(registry.handler_for_operation(op))
 
         for intent_cls in P2_B4_24_INTENT_TYPES:
             self.assertIn(intent_cls, CREATION_INTENT_TYPES)
@@ -191,7 +191,7 @@ class TestP2Sb144(unittest.TestCase):
     def test_zaffai_scry_only_low_mv_p2_sb_144(self) -> None:
         engine = _make_engine(seed=101)
         registry = default_semantic_choice_registry()
-        handler = registry.get(ZAFFAI_OP)
+        handler = registry.handler_for_operation(ZAFFAI_OP)
         lib = engine.state.players["p1"].zones["library"]
         top_card = engine.state.cards[lib[-1]]
         second_card = engine.state.cards[lib[-2]]
@@ -309,7 +309,7 @@ class TestP2Sb144(unittest.TestCase):
     def test_zaffai_empty_library_auto_continue_p2_sb_144(self) -> None:
         engine = _make_engine(seed=404)
         engine.state.players["p1"].zones["library"] = []
-        handler = default_semantic_choice_registry().get(ZAFFAI_OP)
+        handler = default_semantic_choice_registry().handler_for_operation(ZAFFAI_OP)
         prep = handler.prepare(
             {
                 "op": ZAFFAI_OP,
@@ -372,7 +372,7 @@ class TestP2Sb144(unittest.TestCase):
         )
 
         life_before = engine.state.players["p1"].life
-        handler = default_semantic_choice_registry().get(NIKO_CHAPTER_1_OP)
+        handler = default_semantic_choice_registry().handler_for_operation(NIKO_CHAPTER_1_OP)
         prep = handler.prepare(
             {
                 "op": NIKO_CHAPTER_1_OP,
@@ -395,7 +395,7 @@ class TestP2Sb144(unittest.TestCase):
     def test_niko_chapter_2_adds_restricted_wu_p2_sb_144(self) -> None:
         engine = _make_engine(seed=606)
         pool_before = dict(engine.state.players["p1"].mana_pool)
-        handler = default_semantic_choice_registry().get(NIKO_CHAPTER_2_OP)
+        handler = default_semantic_choice_registry().handler_for_operation(NIKO_CHAPTER_2_OP)
         prep = handler.prepare(
             {
                 "op": NIKO_CHAPTER_2_OP,
@@ -449,7 +449,7 @@ class TestP2Sb144(unittest.TestCase):
             oracle_id=NIKO_DEFIES_DESTINY_ORACLE_ID,
             annotations={"keywords": []},
         )
-        handler = default_semantic_choice_registry().get(NIKO_CHAPTER_3_OP)
+        handler = default_semantic_choice_registry().handler_for_operation(NIKO_CHAPTER_3_OP)
         prep = handler.prepare(
             {
                 "op": NIKO_CHAPTER_3_OP,
@@ -485,7 +485,7 @@ class TestP2Sb144(unittest.TestCase):
 
     def test_niko_chapter_3_auto_continue_when_no_targets_p2_sb_144(self) -> None:
         engine = _make_engine(seed=808)
-        handler = default_semantic_choice_registry().get(NIKO_CHAPTER_3_OP)
+        handler = default_semantic_choice_registry().handler_for_operation(NIKO_CHAPTER_3_OP)
         prep = handler.prepare(
             {
                 "op": NIKO_CHAPTER_3_OP,
