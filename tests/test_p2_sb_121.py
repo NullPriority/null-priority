@@ -97,7 +97,8 @@ def _spawn_card(engine: CommanderEngine, owner: str, card_name: str, zone: str =
             annotations={"type_line": rec.type_line, "keywords": list(rec.keywords or ())},
         )
         engine.state.cards[card.object_id] = card
-        engine.state.players[owner].zones[zone].append(card.object_id)
+        if zone in engine.state.players[owner].zones:
+            engine.state.players[owner].zones[zone].append(card.object_id)
     return card
 
 
