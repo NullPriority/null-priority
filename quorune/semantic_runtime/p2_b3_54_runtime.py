@@ -131,7 +131,7 @@ def _is_artifact(host: Any, card: Any) -> bool:
     if not tl:
         return False
     types, _subtypes, _supertypes = type_parts(tl)
-    return "Artifact" in types
+    return "artifact" in types
 
 
 def _is_indestructible(host: Any, card: Any) -> bool:

@@ -194,8 +194,8 @@ class P2Sb114Tests(unittest.TestCase):
             handler.complete(prep.continuation_effect, {"target_ref": mtn.ref}, engine)
 
         completion = handler.complete(prep.continuation_effect, {"target_ref": ring.ref}, engine)
-        self.assertEqual(len(completion.prepend_effects), 1)
-        intent = completion.prepend_effects[0]
+        self.assertEqual(len(completion.intents), 1)
+        intent = completion.intents[0]
         self.assertIsInstance(intent, GoblinArchaeologistIntent)
         self.assertEqual(intent.target_ref, ring.ref)
 
@@ -335,10 +335,11 @@ class P2Sb114Tests(unittest.TestCase):
             },
             SimpleNamespace(actor="p1", query=engine_win),
         )
-        self.assertIsInstance(prep, AutoContinue)
-        self.assertIsInstance(prep.prepend_effects[0], GoblinKaboomistUpkeepIntent)
+        self.assertIsInstance(prep.auto_continue, AutoContinue)
+        self.assertEqual(len(prep.preparation_intents), 1)
+        self.assertIsInstance(prep.preparation_intents[0], GoblinKaboomistUpkeepIntent)
 
-        _actor, res_win = execute_creation_intent(engine_win, prep.prepend_effects[0])
+        _actor, res_win = execute_creation_intent(engine_win, prep.preparation_intents[0])
         self.assertTrue(res_win["won"])
         self.assertEqual(res_win["self_damage"], 0)
         self.assertEqual(kaboom_win.marked_damage, 0)

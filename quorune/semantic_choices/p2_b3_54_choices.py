@@ -80,9 +80,10 @@ class GoblinArchaeologistChoiceHandler:
 
         prebound_target = effect.get("_target_ref")
         if isinstance(prebound_target, str) and prebound_target:
-            return AutoContinue(
-                reason="goblin_archaeologist_target_bound",
-                prepend_effects=(
+            return SemanticChoicePreparation(
+                request=None,
+                continuation_effect=FrozenMap(dict(effect)),
+                preparation_intents=(
                     GoblinArchaeologistIntent(
                         actor=actor,
                         source_ref=source_ref,
@@ -90,14 +91,16 @@ class GoblinArchaeologistChoiceHandler:
                         stack_ref=stack_ref,
                     ),
                 ),
+                auto_continue=AutoContinue(reason="goblin_archaeologist_target_bound"),
             )
 
         host = getattr(context, "query", None) or getattr(context, "host", None) or context
         legal_refs = legal_artifact_target_refs(host)
         if not legal_refs:
-            return AutoContinue(
-                reason="goblin_archaeologist_no_legal_artifact",
-                prepend_effects=(
+            return SemanticChoicePreparation(
+                request=None,
+                continuation_effect=FrozenMap(dict(effect)),
+                preparation_intents=(
                     GoblinArchaeologistIntent(
                         actor=actor,
                         source_ref=source_ref,
@@ -105,6 +108,7 @@ class GoblinArchaeologistChoiceHandler:
                         stack_ref=stack_ref,
                     ),
                 ),
+                auto_continue=AutoContinue(reason="goblin_archaeologist_no_legal_artifact"),
             )
 
         continuation = FrozenMap(
@@ -148,9 +152,10 @@ class GoblinArchaeologistChoiceHandler:
     ) -> SemanticChoiceCompletion:
         if not isinstance(response, Mapping):
             raise SemanticChoiceError("Goblin Archaeologist choice response must be a mapping")
-        actor = continuation.get("_actor")
-        source_ref = continuation.get("_source_ref")
-        stack_ref = str(continuation.get("_stack_ref") or "")
+        effect = continuation.effect if hasattr(continuation, "effect") else continuation
+        actor = effect.get("_actor")
+        source_ref = effect.get("_source_ref")
+        stack_ref = str(effect.get("_stack_ref") or "")
         if type(actor) is not str or not actor:
             raise SemanticChoiceError("Goblin Archaeologist continuation missing actor")
         if type(source_ref) is not str or not source_ref:
@@ -171,7 +176,7 @@ class GoblinArchaeologistChoiceHandler:
             )
 
         return SemanticChoiceCompletion(
-            prepend_effects=(
+            intents=(
                 GoblinArchaeologistIntent(
                     actor=actor,
                     source_ref=source_ref,
@@ -179,6 +184,7 @@ class GoblinArchaeologistChoiceHandler:
                     stack_ref=stack_ref,
                 ),
             ),
+            prepend_effects=(),
         )
 
 
@@ -207,7 +213,7 @@ class GoblinKaboomistUpkeepChoiceHandler:
     replay_fixture: str = "goblin-kaboomist-upkeep"
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_114",)
 
-    def prepare(self, effect: Mapping[str, Any], context: Any) -> AutoContinue:
+    def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
         if effect.get("p2_b3_54_version") != 1:
             raise SemanticChoiceError("Goblin Kaboomist upkeep effect version is invalid")
         actor = effect.get("_actor") or getattr(context, "actor", None)
@@ -218,15 +224,17 @@ class GoblinKaboomistUpkeepChoiceHandler:
             raise SemanticChoiceError("Goblin Kaboomist upkeep requires a valid source_ref")
         stack_ref = str(effect.get("_stack_ref") or "")
 
-        return AutoContinue(
-            reason="goblin_kaboomist_upkeep",
-            prepend_effects=(
+        return SemanticChoicePreparation(
+            request=None,
+            continuation_effect=FrozenMap(dict(effect)),
+            preparation_intents=(
                 GoblinKaboomistUpkeepIntent(
                     actor=actor,
                     source_ref=source_ref,
                     stack_ref=stack_ref,
                 ),
             ),
+            auto_continue=AutoContinue(reason="goblin_kaboomist_upkeep"),
         )
 
     def complete(
