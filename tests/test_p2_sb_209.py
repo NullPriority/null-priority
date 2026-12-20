@@ -97,6 +97,8 @@ def _make_state(seats: tuple[str, ...] = ("p1", "p2"), *, turn_seq: int = 1) -> 
         deck_names={seat: f"{seat}-deck" for seat in seats},
         commander_oracle_ids={seat: [] for seat in seats},
         turn_order=list(seats),
+        current_turn=None,
+        last_normal_turn_player=None,
         turn_sequence=turn_seq,
         active_player=seats[0],
         priority_player=seats[0],
