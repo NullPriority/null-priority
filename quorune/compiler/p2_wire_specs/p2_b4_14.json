@@ -1,0 +1,81 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b4-14-grave-endeavor",
+      "card_name": "Grave Endeavor",
+      "face_name": "Grave Endeavor",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Roll two d10 and choose one result. Return a creature card from your graveyard to the battlefield with a number of +1/+1 counters on it equal to that result. Then each opponent loses X life and you gain X life, where X is the other result."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b4-14-grave-endeavor-v1",
+          "effects": [
+            {
+              "op": "p2_b4_14_grave_endeavor",
+              "p2_b4_14_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-14",
+            "cr-706-2",
+            "cr-122-1a",
+            "cr-119-3"
+          ],
+          "capability_deps": [
+            "spell.grave_endeavor.roll_two_d10_reanimate_drain"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via GraveEndeavorChoiceHandler, GraveEndeavorReturnChoiceHandler, and GraveEndeavorResolveIntent: rolls two d10 deterministically, lets the controller choose one result and a creature card in their graveyard to return with that many +1/+1 counters, then each opponent loses X life and the controller gains X life where X is the other result."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b4-14-hellish-rebuke",
+      "card_name": "Hellish Rebuke",
+      "face_name": "Hellish Rebuke",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Until end of turn, permanents your opponents control gain \"When this permanent deals damage to the player who cast Hellish Rebuke, sacrifice this permanent. You lose 2 life.\""
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b4-14-hellish-rebuke-v1",
+          "effects": [
+            {
+              "op": "p2_b4_14_hellish_rebuke",
+              "p2_b4_14_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-14",
+            "cr-611-2c",
+            "cr-603-2",
+            "cr-113-1c"
+          ],
+          "capability_deps": [
+            "spell.hellish_rebuke.grant_damage_sacrifice_trigger_eot"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via HellishRebukeChoiceHandler, HellishRebukeIntent, HellishRebukeTriggerChoiceHandler, and HellishRebukeTriggerIntent: snapshots permanents opponents control on resolution and grants until end of turn a triggered ability that sacrifices the permanent and causes its controller to lose 2 life when it deals damage to Hellish Rebuke's caster."
+        }
+      ]
+    }
+  ]
+}
