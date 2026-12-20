@@ -89,10 +89,7 @@ class HexgoldSlashChoiceHandler:
         if target_ref:
             return SemanticChoicePreparation(
                 request=None,
-                auto_continue=AutoContinue(
-                    value=FrozenMap({"target": target_ref}),
-                    reason="target_prebound",
-                ),
+                auto_continue=AutoContinue(reason="target_prebound"),
                 continuation_effect=FrozenMap({}),
             )
 
@@ -100,17 +97,14 @@ class HexgoldSlashChoiceHandler:
         if not legal_refs:
             return SemanticChoicePreparation(
                 request=None,
-                auto_continue=AutoContinue(
-                    value=FrozenMap({"target": ""}),
-                    reason="no_legal_creatures",
-                ),
+                auto_continue=AutoContinue(reason="no_legal_creatures"),
                 continuation_effect=FrozenMap({}),
             )
 
         choice = ObjectChoice(
             field_name="target",
             zones=("battlefield",),
-            candidates=legal_refs,
+            legal_refs=legal_refs,
             minimum=1,
             maximum=min(1, len(legal_refs)),
         )
@@ -190,10 +184,7 @@ class ChandrasPyrelingChoiceHandler:
     ) -> SemanticChoicePreparation:
         return SemanticChoicePreparation(
             request=None,
-            auto_continue=AutoContinue(
-                value=FrozenMap({"apply": True}),
-                reason="triggered_effect_no_choice",
-            ),
+            auto_continue=AutoContinue(reason="triggered_effect_no_choice"),
             continuation_effect=FrozenMap({}),
         )
 
