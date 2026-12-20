@@ -209,7 +209,7 @@ def is_artifact_card(host: Any, card: Any) -> bool:
 
 
 def _active_opponent_order(host: Any, actor: str) -> tuple[str, ...]:
-    ordered = apnap_order(host.state, actor)
+    ordered = apnap_order(tuple(host.state.turn_order), actor)
     return tuple(
         seat
         for seat in ordered

@@ -160,7 +160,10 @@ class TestTheRuinousPowersP2Sb97(unittest.TestCase):
         top_p2 = _add_card(engine, db, "Sol Ring", owner="p2", zone="library")
         top_p3 = _add_card(engine, db, "Arcane Signet", owner="p3", zone="library")
 
-        engine_copy = copy.deepcopy(engine)
+        _, engine_copy = _make_engine(seed=101, seats=("p1", "p2", "p3"))
+        ruinous_copy = _add_card(engine_copy, db, THE_RUINOUS_POWERS_NAME, owner="p1", zone="battlefield")
+        _add_card(engine_copy, db, "Sol Ring", owner="p2", zone="library")
+        _add_card(engine_copy, db, "Arcane Signet", owner="p3", zone="library")
         intent = TheRuinousPowersUpkeepIntent(
             actor="p1",
             source_object_id=ruinous.object_id,
@@ -192,7 +195,12 @@ class TestTheRuinousPowersP2Sb97(unittest.TestCase):
         )
 
         # Deterministic selection on identical state/seed
-        _, result_copy = execute_p2_b3_37_intent(engine_copy, intent)
+        intent_copy = TheRuinousPowersUpkeepIntent(
+            actor="p1",
+            source_object_id=ruinous_copy.object_id,
+            source_ref=ruinous_copy.ref,
+        )
+        _, result_copy = execute_p2_b3_37_intent(engine_copy, intent_copy)
         self.assertEqual(result["chosen_opponent"], result_copy["chosen_opponent"])
         self.assertEqual(result["exiled_ref"], result_copy["exiled_ref"])
 
@@ -299,11 +307,12 @@ class TestTheirNumberIsLegionP2Sb97(unittest.TestCase):
         self.assertEqual(len(tokens), 3)
         for tok in tokens:
             self.assertTrue(tok.tapped)
-            types, subtypes, _ = type_parts(tok.annotations.get("type_line", ""))
-            self.assertIn("Artifact", types)
-            self.assertIn("Creature", types)
-            self.assertIn("Necron", subtypes)
-            self.assertIn("Warrior", subtypes)
+            tl = engine._effective_card_data(tok).get("type_line", "")
+            types, subtypes, _ = type_parts(tl)
+            self.assertIn("artifact", {t.lower() for t in types})
+            self.assertIn("creature", {t.lower() for t in types})
+            self.assertIn("necron", {s.lower() for s in subtypes})
+            self.assertIn("warrior", {s.lower() for s in subtypes})
 
     def test_x_zero_still_exiles_self_p2_sb_97(self) -> None:
         db, engine = _make_engine(seed=505, seats=("p1", "p2"))
