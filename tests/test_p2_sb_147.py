@@ -120,8 +120,8 @@ class TestP2Sb147(unittest.TestCase):
         return card
 
     def _oracle_id_for(self, card_name: str) -> str:
-        row = self.db.get_by_name(card_name)
-        return str(row["oracle_id"]) if row is not None else CURIOUS_HERD_ORACLE_ID
+        row = self.db.lookup(card_name)
+        return str(row.oracle_id) if row is not None else CURIOUS_HERD_ORACLE_ID
 
     def test_registration_and_wire_specs_p2_sb_147(self) -> None:
         spec_path = (
@@ -141,29 +141,33 @@ class TestP2Sb147(unittest.TestCase):
             self.assertNotIn("oracle_text_hash", handler)
 
         registry = default_semantic_choice_registry()
-        self.assertEqual(registry.handler_for(CURIOUS_HERD_OP).handler_id, CURIOUS_HERD_HANDLER_ID)
-        self.assertEqual(registry.handler_for(DECOY_GAMBIT_OP).handler_id, DECOY_GAMBIT_HANDLER_ID)
+        self.assertEqual(registry.handler_for_operation(CURIOUS_HERD_OP).handler_id, CURIOUS_HERD_HANDLER_ID)
+        self.assertEqual(registry.handler_for_operation(DECOY_GAMBIT_OP).handler_id, DECOY_GAMBIT_HANDLER_ID)
         for intent_cls in P2_B4_27_INTENT_TYPES:
             self.assertIn(intent_cls, CREATION_INTENT_TYPES)
         self.assertEqual(P2_B4_27_OPS, frozenset({CURIOUS_HERD_OP, DECOY_GAMBIT_OP}))
 
         # Verify wire spec loader sees both cards cleanly
-        loaded = load_p2_wire_spec_handlers()
-        loaded_names = {h.card_name for h in loaded}
-        self.assertIn(CURIOUS_HERD_NAME, loaded_names)
-        self.assertIn(DECOY_GAMBIT_NAME, loaded_names)
+        loaded = [
+            h
+            for h in load_p2_wire_spec_handlers()
+            if h.face_names & {CURIOUS_HERD_NAME, DECOY_GAMBIT_NAME}
+        ]
+        self.assertEqual(len(loaded), 2)
 
         # Verify compile_oracle_card produces lowered nodes for both cards
-        ch_row = self.db.get_by_name(CURIOUS_HERD_NAME)
-        dg_row = self.db.get_by_name(DECOY_GAMBIT_NAME)
+        ch_row = self.db.lookup(CURIOUS_HERD_NAME)
+        dg_row = self.db.lookup(DECOY_GAMBIT_NAME)
         self.assertIsNotNone(ch_row)
         self.assertIsNotNone(dg_row)
-        ch_ir = compile_oracle_card(ch_row)
-        dg_ir = compile_oracle_card(dg_row)
-        self.assertEqual(ch_ir.nodes[0].template_id, CURIOUS_HERD_TEMPLATE_ID)
-        self.assertIn(CURIOUS_HERD_CAPABILITY, ch_ir.nodes[0].capability_deps)
-        self.assertEqual(dg_ir.nodes[0].template_id, DECOY_GAMBIT_TEMPLATE_ID)
-        self.assertIn(DECOY_GAMBIT_CAPABILITY, dg_ir.nodes[0].capability_deps)
+        self.assertEqual(ch_row.oracle_id, CURIOUS_HERD_ORACLE_ID)
+        self.assertEqual(dg_row.oracle_id, DECOY_GAMBIT_ORACLE_ID)
+        ch_nodes = compile_oracle_card(ch_row).faces[0].nodes
+        dg_nodes = compile_oracle_card(dg_row).faces[0].nodes
+        self.assertEqual(ch_nodes[0].template_id, CURIOUS_HERD_TEMPLATE_ID)
+        self.assertIn(CURIOUS_HERD_CAPABILITY, ch_nodes[0].capability_deps)
+        self.assertEqual(dg_nodes[0].template_id, DECOY_GAMBIT_TEMPLATE_ID)
+        self.assertIn(DECOY_GAMBIT_CAPABILITY, dg_nodes[0].capability_deps)
 
     def test_curious_herd_choice_and_resolution_p2_sb_147(self) -> None:
         engine = self._create_engine()
