@@ -325,9 +325,11 @@ card_effective_toughness_p2_b4_10 = _card_toughness
 
 
 def _next_stack_ids(state: Any) -> tuple[str, str]:
-    seq = int(getattr(state, "stack_sequence", 0)) + 1
-    state.stack_sequence = seq
-    return f"stack-{seq}", f"st-{seq}"
+    existing = {getattr(item, "stack_id", "") for item in getattr(state, "stack", ())}
+    seq = len(existing) + 1
+    while f"stack-p2-b4-10-{seq}" in existing:
+        seq += 1
+    return f"stack-p2-b4-10-{seq}", f"st-p2-b4-10-{seq}"
 
 
 # ---------------------------------------------------------------------------
@@ -572,8 +574,11 @@ def queue_sigardian_zealot_combat_triggers(
             kind="trigger",
             controller=active_player,
             card_object_id=None,
-            source_ref=card.ref,
-            context={"effects": [effect], "source_object_id": card.object_id},
+            context={
+                "effects": [effect],
+                "source_object_id": card.object_id,
+                "source_ref": card.ref,
+            },
         )
         state.stack.append(item)
         queued.append(item)
@@ -607,27 +612,12 @@ def find_active_undead_alchemist(
 
 
 def _do_mill(host: Any, target_player: str, count: int, reason: str) -> list[CardInstance]:
-    from ..milling import MillRequest, mill_cards
+    from ..milling import MillRequest, current_public_milled_cards, mill_cards
 
     if count <= 0:
         return []
     result = mill_cards(host, MillRequest(target_player, target_player, count, reason))
-    if isinstance(result, Mapping):
-        cards = result.get("cards") or result.get("milled_cards") or ()
-        return list(cards)
-    moved_refs = getattr(result, "moved_refs", None) or getattr(result, "milled_refs", None) or ()
-    out: list[CardInstance] = []
-    for ref in moved_refs:
-        card = _find_card_by_ref(host.state, ref)
-        if card is not None:
-            out.append(card)
-    if not out:
-        moved_ids = getattr(result, "moved_object_ids", None) or ()
-        for oid in moved_ids:
-            card = _find_card_by_object_id(host.state, oid)
-            if card is not None:
-                out.append(card)
-    return out
+    return list(current_public_milled_cards(host, result))
 
 
 def replace_zombie_combat_damage_with_mill(
@@ -763,8 +753,11 @@ def queue_undead_alchemist_triggers_for_card(
             kind="trigger",
             controller=seat,
             card_object_id=None,
-            source_ref=alchemist.ref,
-            context={"effects": [effect], "source_object_id": alchemist.object_id},
+            context={
+                "effects": [effect],
+                "source_object_id": alchemist.object_id,
+                "source_ref": alchemist.ref,
+            },
         )
         state.stack.append(item)
         queued.append(item)

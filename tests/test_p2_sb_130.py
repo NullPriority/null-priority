@@ -236,7 +236,7 @@ class TestP2SB130(unittest.TestCase):
         for cap_id in P2_B4_10_CAPABILITIES:
             self.assertEqual(cap_reg.capability(cap_id)["status"], "trusted")
 
-        sem_reg = SemanticRegistry(cap_reg)
+        sem_reg = SemanticRegistry()
         self.assertIsNotNone(sem_reg)
 
         choice_reg = default_semantic_choice_registry()
@@ -285,7 +285,7 @@ class TestP2SB130(unittest.TestCase):
             kind="trigger",
             controller="A",
             card_object_id=None,
-            source_ref=zealot.ref,
+            context={"source_ref": zealot.ref},
         )
         bound = bind_p2_b4_10_effect(
             engine,
