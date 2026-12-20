@@ -685,10 +685,10 @@ class CrashingWaveStunChoiceHandler:
                 field_name="target_refs",
                 legal_refs=legal,
                 zones=("battlefield",),
-                minimum=stun_total,
-                maximum=stun_total,
+                minimum=1,
+                maximum=min(stun_total, len(legal)),
                 optional=False,
-                distinct=False,
+                distinct=True,
             ),
             public_context=FrozenMap(
                 {
