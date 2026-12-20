@@ -4,6 +4,7 @@ from dataclasses import dataclass
 
 from _quorune_rules_native import AttachmentReassignment
 from ..semantic_choices.model import SemanticChoiceError
+from .rdup_5_common import call_native, is_closed_native_program
 
 OPERATION = "choose_optional_attachment_reassignment"
 MECHANIC = "optional-per-attachment-controlled-creature"
@@ -24,11 +25,7 @@ def attachment_reassignment_runtime_dependencies(program):
 
 
 def is_closed_attachment_reassignment_program(program):
-    try:
-        required = attachment_reassignment_runtime_dependencies(program)
-    except (TypeError, ValueError, KeyError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_native_program(attachment_reassignment_runtime_dependencies, program)
 
 
 def attachment_reassignment_snapshot(host, actor, item):
@@ -38,10 +35,7 @@ def attachment_reassignment_snapshot(host, actor, item):
 def commit_attachment_reassignment(host, effect, *, actor, reason):
     from ..errors import GameRuleError
 
-    try:
-        return AttachmentReassignment.commit(host, effect, actor, reason)
-    except (ValueError, TypeError, KeyError) as exc:
-        raise GameRuleError(str(exc)) from exc
+    return call_native(AttachmentReassignment.commit, GameRuleError, host, effect, actor, reason)
 
 
 @dataclass(frozen=True, slots=True)
@@ -59,13 +53,7 @@ class AttachmentReassignmentHandler:
     test_modules: tuple[str, ...] = ("tests.test_batch_b_attachment_reassignment",)
 
     def prepare(self, effect, context):
-        try:
-            return AttachmentReassignment.prepare(effect, context)
-        except (ValueError, TypeError, KeyError) as exc:
-            raise SemanticChoiceError(str(exc)) from exc
+        return call_native(AttachmentReassignment.prepare, SemanticChoiceError, effect, context)
 
     def complete(self, continuation, response, query):
-        try:
-            return AttachmentReassignment.complete(continuation, response, query)
-        except (ValueError, TypeError, KeyError) as exc:
-            raise SemanticChoiceError(str(exc)) from exc
+        return call_native(AttachmentReassignment.complete, SemanticChoiceError, continuation, response, query)
