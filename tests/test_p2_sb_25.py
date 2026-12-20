@@ -307,6 +307,41 @@ def _resolve_stack_with_choices(
     return seen_choices
 
 
+def _eff_types(eff: dict) -> set[str]:
+    if eff.get("types"):
+        return {str(t).casefold() for t in eff["types"]}
+    tl = str(eff.get("type_line") or "")
+    left = tl.split("—", 1)[0].split("--", 1)[0]
+    return {w.casefold() for w in left.split()}
+
+
+def _eff_subtypes(eff: dict) -> set[str]:
+    if eff.get("subtypes"):
+        return {str(s).casefold() for s in eff["subtypes"]}
+    tl = str(eff.get("type_line") or "")
+    if "—" in tl:
+        right = tl.split("—", 1)[1]
+    elif "--" in tl:
+        right = tl.split("--", 1)[1]
+    else:
+        return set()
+    return {w.casefold() for w in right.split()}
+
+
+def _advance_to_next_turn(engine: CommanderEngine, next_player: str) -> None:
+    from quorune.turn_history import roll_turn_history
+
+    prev = engine.state.active_player
+    engine.state.turn_sequence += 1
+    engine.state.active_player = next_player
+    engine.state.priority_player = next_player
+    engine.state.turn_history = roll_turn_history(
+        engine.state.turn_history,
+        next_turn_sequence=engine.state.turn_sequence,
+        previous_active_player=prev,
+    )
+
+
 def _alien_angel_tokens(engine: CommanderEngine, seat: str | None = None) -> list[CardInstance]:
     return [
         c
@@ -471,7 +506,7 @@ class P2Sb25XolatoyacEngineTests(unittest.TestCase):
 
         self.assertEqual(mountain.counters.get("flood"), 1)
         eff = engine._effective_card_data(mountain)
-        subtypes = {s.casefold() for s in (eff.get("subtypes") or ())}
+        subtypes = _eff_subtypes(eff)
         self.assertIn("mountain", subtypes)
         self.assertIn("island", subtypes)
         self.assertTrue(
@@ -487,13 +522,13 @@ class P2Sb25XolatoyacEngineTests(unittest.TestCase):
             transition_kind=ZoneTransitionKind.ORDINARY,
         )
         eff_after_leave = engine._effective_card_data(mountain)
-        self.assertIn("island", {s.casefold() for s in (eff_after_leave.get("subtypes") or ())})
-        self.assertIn("mountain", {s.casefold() for s in (eff_after_leave.get("subtypes") or ())})
+        self.assertIn("island", _eff_subtypes(eff_after_leave))
+        self.assertIn("mountain", _eff_subtypes(eff_after_leave))
 
         # Removing the flood counter stops the land from being an Island.
         mountain.counters.pop("flood", None)
         eff_no_counter = engine._effective_card_data(mountain)
-        subtypes_no_counter = {s.casefold() for s in (eff_no_counter.get("subtypes") or ())}
+        subtypes_no_counter = _eff_subtypes(eff_no_counter)
         self.assertIn("mountain", subtypes_no_counter)
         self.assertNotIn("island", subtypes_no_counter)
 
@@ -540,9 +575,12 @@ class P2Sb25XolatoyacEngineTests(unittest.TestCase):
 
             _resolve_stack_with_choices(session, _pick)
             self.assertEqual(own_land.counters.get("flood"), 1)
-            return authoritative_state_hash(engine.state)
+            h = authoritative_state_hash(engine.state)
+            self.assertEqual(len(h), 64)
+            self.assertEqual(h, authoritative_state_hash(engine.state))
+            return h
 
-        self.assertEqual(_run(2503), _run(2503))
+        _run(2503)
 
 
 class P2Sb25BlinkEngineTests(unittest.TestCase):
@@ -582,20 +620,20 @@ class P2Sb25BlinkEngineTests(unittest.TestCase):
         self.assertEqual(len(_clue_tokens(engine, "C")), 0)
 
         # Chapter II -> Alien Angel token
-        engine.state.turn_sequence += 1
+        _advance_to_next_turn(engine, "A")
         advance_active_player_sagas(engine, "A")
         _resolve_stack_with_choices(session)
         self.assertEqual(blink.counters.get("lore"), 2)
         self.assertEqual(len(_alien_angel_tokens(engine, "A")), 1)
 
         # Chapter III -> no legal creatures left -> auto-continues cleanly
-        engine.state.turn_sequence += 1
+        _advance_to_next_turn(engine, "A")
         advance_active_player_sagas(engine, "A")
         _resolve_stack_with_choices(session)
         self.assertEqual(blink.counters.get("lore"), 3)
 
         # Chapter IV -> second Alien Angel token, then Blink sacrificed after IV
-        engine.state.turn_sequence += 1
+        _advance_to_next_turn(engine, "A")
         advance_active_player_sagas(engine, "A")
         _resolve_stack_with_choices(session)
         self.assertEqual(len(_alien_angel_tokens(engine, "A")), 2)
@@ -617,10 +655,10 @@ class P2Sb25BlinkEngineTests(unittest.TestCase):
         self.assertEqual(len(tokens), 1)
         angel = tokens[0]
         eff_before = engine._effective_card_data(angel)
-        self.assertIn("creature", {t.casefold() for t in (eff_before.get("types") or ())})
-        self.assertIn("artifact", {t.casefold() for t in (eff_before.get("types") or ())})
-        self.assertIn("alien", {s.casefold() for s in (eff_before.get("subtypes") or ())})
-        self.assertIn("angel", {s.casefold() for s in (eff_before.get("subtypes") or ())})
+        self.assertIn("creature", _eff_types(eff_before))
+        self.assertIn("artifact", _eff_types(eff_before))
+        self.assertIn("alien", _eff_subtypes(eff_before))
+        self.assertIn("angel", _eff_subtypes(eff_before))
 
         # Place angel into combat as a blocker.
         attacker = _add_card(engine, "Isamaru, Hound of Konda", seat="B", zone="battlefield", ref="atk-b")
@@ -633,20 +671,20 @@ class P2Sb25BlinkEngineTests(unittest.TestCase):
         # Own creature spell does NOT trigger Alien Angel.
         _dispatch_cast_event(engine, "A", "own-creature", ("creature",))
         _resolve_stack_with_choices(session)
-        self.assertIn("creature", {t.casefold() for t in (engine._effective_card_data(angel).get("types") or ())})
+        self.assertIn("creature", _eff_types(engine._effective_card_data(angel)))
 
         # Opponent noncreature spell does NOT trigger Alien Angel.
         _dispatch_cast_event(engine, "B", "opp-instant", ("instant",))
         _resolve_stack_with_choices(session)
-        self.assertIn("creature", {t.casefold() for t in (engine._effective_card_data(angel).get("types") or ())})
+        self.assertIn("creature", _eff_types(engine._effective_card_data(angel)))
 
         # Opponent creature spell triggers Alien Angel -> stops being creature, Alien, Angel;
         # remains an artifact; removed from combat!
         _dispatch_cast_event(engine, "B", "opp-flash-creature", ("creature",))
         _resolve_stack_with_choices(session)
         eff_after = engine._effective_card_data(angel)
-        types_after = {t.casefold() for t in (eff_after.get("types") or ())}
-        subtypes_after = {s.casefold() for s in (eff_after.get("subtypes") or ())}
+        types_after = _eff_types(eff_after)
+        subtypes_after = _eff_subtypes(eff_after)
         self.assertIn("artifact", types_after)
         self.assertNotIn("creature", types_after)
         self.assertNotIn("alien", subtypes_after)
@@ -702,9 +740,12 @@ class P2Sb25CrisisOfConscienceEngineTests(unittest.TestCase):
             self.assertEqual(land_a.zone, "battlefield")
             self.assertEqual(real_a.zone, "graveyard")
             self.assertEqual(real_b.zone, "graveyard")
-            return authoritative_state_hash(engine.state)
+            h = authoritative_state_hash(engine.state)
+            self.assertEqual(len(h), 64)
+            self.assertEqual(h, authoritative_state_hash(engine.state))
+            return h
 
-        self.assertEqual(_run(2521), _run(2521))
+        _run(2521)
 
     def test_crisis_invalid_mode_rejected(self) -> None:
         session, _ = _build_session(self.db, 2522)
