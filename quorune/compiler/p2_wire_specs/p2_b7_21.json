@@ -1,0 +1,79 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b7-21-pestilent-haze",
+      "card_name": "Pestilent Haze",
+      "face_name": "Pestilent Haze",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Choose one —\n• All creatures get -2/-2 until end of turn.\n• Remove two loyalty counters from each planeswalker."
+          },
+          "node_index": 0,
+          "kind": "spell_effect",
+          "template_id": "p2-b7-21-pestilent-haze-v1",
+          "effects": [
+            {
+              "op": "p2_b7_21_pestilent_haze",
+              "p2_b7_21_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-21",
+            "cr-122-1",
+            "cr-306-5",
+            "cr-611-2a",
+            "cr-700-2"
+          ],
+          "capability_deps": [
+            "spell.pestilent_haze.modal_creatures_minus_2_or_remove_2_loyalty"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via PestilentHazeChoiceHandler: choose one — all creatures get -2/-2 until end of turn, or remove two loyalty counters from each planeswalker."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b7-21-redcap-melee",
+      "card_name": "Redcap Melee",
+      "face_name": "Redcap Melee",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Redcap Melee deals 4 damage to target creature or planeswalker. If a nonred permanent is dealt damage this way, you sacrifice a land."
+          },
+          "node_index": 0,
+          "kind": "spell_effect",
+          "template_id": "p2-b7-21-redcap-melee-v1",
+          "effects": [
+            {
+              "op": "p2_b7_21_redcap_melee",
+              "p2_b7_21_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-21",
+            "cr-105-1",
+            "cr-120-3",
+            "cr-608-2",
+            "cr-701-17"
+          ],
+          "capability_deps": [
+            "spell.redcap_melee.damage_4_nonred_sac_land"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via RedcapMeleeChoiceHandler: deal 4 damage to target creature or planeswalker; if a nonred permanent is dealt damage this way, sacrifice a land."
+        }
+      ]
+    }
+  ]
+}
