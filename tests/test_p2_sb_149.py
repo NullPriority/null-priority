@@ -133,7 +133,7 @@ class TestP2Sb149(unittest.TestCase):
             oracle_id=oracle_id,
             printed_name=card_name,
             marked_damage=0,
-            annotations=[],
+            annotations={},
             zone=zone,
             owner=owner,
             controller=ctrl,
@@ -162,9 +162,13 @@ class TestP2Sb149(unittest.TestCase):
             self.assertNotIn("oracle_text_hash", handler)
 
         handlers = load_p2_wire_spec_handlers()
-        handler_ids = {h.handler_id for h in handlers}
-        self.assertIn("p2-b4-29-netherborn-altar", handler_ids)
-        self.assertIn("p2-b4-29-selective-adaptation", handler_ids)
+        all_faces = {
+            f.lower()
+            for h in handlers
+            for f in h.face_names
+        }
+        self.assertIn(NETHERBORN_ALTAR_NAME.lower(), all_faces)
+        self.assertIn(SELECTIVE_ADAPTATION_NAME.lower(), all_faces)
 
         reg = default_semantic_choice_registry()
         self.assertIsNotNone(reg.get(NETHERBORN_ALTAR_OP))
@@ -186,7 +190,7 @@ class TestP2Sb149(unittest.TestCase):
                 SELECTIVE_ADAPTATION_CAPABILITY,
             ),
         ):
-            rec = self.db.get_by_name(name)
+            rec = self.db.lookup(name)
             self.assertIsNotNone(rec)
             self.assertEqual(rec.oracle_id, expected_oid)
             ir = compile_oracle_card(rec)
@@ -294,7 +298,7 @@ class TestP2Sb149(unittest.TestCase):
         prep = handler.prepare(effect, engine)
         self.assertIsNotNone(prep.request)
         self.assertIsInstance(prep.request.choice, ObjectChoice)
-        self.assertEqual(set(prep.request.choice.options), {c.ref for c in legal})
+        self.assertEqual(set(prep.request.choice.legal_refs), {c.ref for c in legal})
 
         with self.assertRaises(SemanticChoiceError):
             handler.complete(effect, engine, prep.request, {"commander_ref": "not_a_cmd"})

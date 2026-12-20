@@ -423,6 +423,8 @@ def _card_record_for(host: Any, card: Any) -> Any | None:
     name = getattr(card, "printed_name", None) or getattr(card, "name", None)
     oid = getattr(card, "oracle_id", None)
     for fn_name, arg in (
+        ("by_oracle_id", oid),
+        ("lookup", name),
         ("get_by_oracle_id", oid),
         ("get_by_name", name),
         ("get", name),
@@ -465,6 +467,12 @@ def card_selective_adaptation_keywords(host: Any, card: Any) -> tuple[str, ...]:
         rec_text = getattr(rec, "oracle_text", None)
         if isinstance(rec_text, str) and rec_text:
             text_sources.append(rec_text)
+        rec_faces = getattr(rec, "faces", None) or getattr(rec, "card_faces", None)
+        if isinstance(rec_faces, (list, tuple)):
+            for face in rec_faces:
+                ftext = getattr(face, "oracle_text", None)
+                if isinstance(ftext, str) and ftext:
+                    text_sources.append(ftext)
 
     for raw_text in text_sources:
         cleaned = _strip_reminder_text(raw_text).lower()

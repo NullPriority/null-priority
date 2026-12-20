@@ -160,13 +160,14 @@ class NetherbornAltarChoiceHandler:
             )
 
         choice = ObjectChoice(
-            choice_id="netherborn_altar_commander",
-            prompt="Choose a commander in your command zone to put into your hand.",
-            options=legal_refs,
-            min_choices=1,
-            max_choices=1,
+            field_name="commander_ref",
+            legal_refs=legal_refs,
+            zones=("command",),
+            minimum=1,
+            maximum=1,
+            distinct=True,
         )
-        payload = FrozenMap(
+        public_context = FrozenMap(
             {
                 "card_name": NETHERBORN_ALTAR_NAME,
                 "source_ref": source_ref,
@@ -176,10 +177,9 @@ class NetherbornAltarChoiceHandler:
             }
         )
         request = SemanticChoiceRequest(
-            handler_id=self.handler_id,
-            actor=actor,
+            prompt="Choose a commander in your command zone to put into your hand.",
             choice=choice,
-            payload=payload,
+            public_context=public_context,
         )
         return SemanticChoicePreparation(
             request=request,
@@ -356,13 +356,14 @@ class SelectiveAdaptationChoiceHandler:
                     continuation_effect=updated,
                 )
             choice = ObjectChoice(
-                choice_id="selective_adaptation_battlefield",
-                prompt="Choose one of the chosen cards to put onto the battlefield.",
-                options=chosen_refs,
-                min_choices=1,
-                max_choices=1,
+                field_name="battlefield_ref",
+                legal_refs=chosen_refs,
+                zones=("library",),
+                minimum=1,
+                maximum=1,
+                distinct=True,
             )
-            payload = FrozenMap(
+            public_context = FrozenMap(
                 {
                     "card_name": SELECTIVE_ADAPTATION_NAME,
                     "source_ref": source_ref,
@@ -374,23 +375,23 @@ class SelectiveAdaptationChoiceHandler:
             )
             return SemanticChoicePreparation(
                 request=SemanticChoiceRequest(
-                    handler_id=self.handler_id,
-                    actor=actor,
+                    prompt="Choose one of the chosen cards to put onto the battlefield.",
                     choice=choice,
-                    payload=payload,
+                    public_context=public_context,
                 ),
                 auto_continue=None,
                 continuation_effect=updated,
             )
 
         choice = ObjectChoice(
-            choice_id="selective_adaptation_keywords",
-            prompt="Choose up to one card per listed keyword from the revealed cards.",
-            options=tuple(matching_refs),
-            min_choices=0,
-            max_choices=min(len(SELECTIVE_ADAPTATION_KEYWORDS), len(matching_refs)),
+            field_name="selected_refs",
+            legal_refs=tuple(matching_refs),
+            zones=("library",),
+            minimum=0,
+            maximum=min(len(SELECTIVE_ADAPTATION_KEYWORDS), len(matching_refs)),
+            distinct=True,
         )
-        payload = FrozenMap(
+        public_context = FrozenMap(
             {
                 "card_name": SELECTIVE_ADAPTATION_NAME,
                 "source_ref": source_ref,
@@ -403,10 +404,9 @@ class SelectiveAdaptationChoiceHandler:
         )
         return SemanticChoicePreparation(
             request=SemanticChoiceRequest(
-                handler_id=self.handler_id,
-                actor=actor,
+                prompt="Choose up to one card per listed keyword from the revealed cards.",
                 choice=choice,
-                payload=payload,
+                public_context=public_context,
             ),
             auto_continue=None,
             continuation_effect=updated,
@@ -430,8 +430,8 @@ class SelectiveAdaptationChoiceHandler:
         revealed_refs = tuple(str(c.ref) for c in revealed)
 
         stage = ""
-        if request is not None and isinstance(request.payload, Mapping):
-            stage = str(request.payload.get("stage") or "")
+        if request is not None and isinstance(request.public_context, Mapping):
+            stage = str(request.public_context.get("stage") or "")
 
         assignments_pairs: tuple[tuple[str, str], ...] = ()
         battlefield_ref = str(effect.get("battlefield_ref") or "")
