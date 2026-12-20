@@ -559,7 +559,7 @@ class GraveyardExileBranchNativeTests(InheritedNativeFixture, unittest.TestCase)
         both = {cling, deathgorge}
         withdrawals = {
             GRAVEYARD_EXILE_BRANCH_CAPABILITY: both,
-            'card.exile.public_graveyard': both | {cremate},
+            'card.exile.public_graveyard': both | {cremate, ghost},
             'target.revalidate_resolution': both | {cremate, ghost},
             'life.change.effect': both,
             'effect.choice.optional_fixed': {deathgorge},
