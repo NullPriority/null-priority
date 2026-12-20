@@ -70,13 +70,22 @@ def _make_engine_and_db():
     db = CardDatabase(resolve_pinned_card_db())
     d1 = DeckDefinition(
         name="p1-deck",
-        entries=[DeckEntry("Mountain", 40, "mainboard"), DeckEntry("Island", 30, "mainboard"), DeckEntry("Forest", 29, "mainboard")],
-        commanders=[DeckEntry(RASHMI_AND_RAGAVAN_NAME, 1, "commander")],
+        entries=[
+            DeckEntry(RASHMI_AND_RAGAVAN_NAME, 1, "commander"),
+            DeckEntry("Mountain", 40, "mainboard"),
+            DeckEntry("Island", 30, "mainboard"),
+            DeckEntry("Forest", 29, "mainboard"),
+        ],
+        commanders=[RASHMI_AND_RAGAVAN_NAME],
     )
     d2 = DeckDefinition(
         name="p2-deck",
-        entries=[DeckEntry("Mountain", 50, "mainboard"), DeckEntry("Forest", 49, "mainboard")],
-        commanders=[DeckEntry("Krenko, Mob Boss", 1, "commander")],
+        entries=[
+            DeckEntry("Krenko, Mob Boss", 1, "commander"),
+            DeckEntry("Mountain", 50, "mainboard"),
+            DeckEntry("Forest", 49, "mainboard"),
+        ],
+        commanders=["Krenko, Mob Boss"],
     )
     engine = CommanderEngine.create(
         db,
