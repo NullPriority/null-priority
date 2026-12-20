@@ -2,6 +2,11 @@
 
 from ..combat_constraints import DeclarationRequirement
 from ..team import TeamLedger
+from .rdup_6_common import (
+    combat_attack_requirement_node,
+    matches_normalized_rule_line,
+    source_has_trusted_battlefield_capability,
+)
 
 CAPABILITY = "combat.requirement.opponent_must_attack_controller_or_planeswalker"
 TEMPLATE = "opponent-must-attack-controller-or-planeswalker-v1"
@@ -12,72 +17,27 @@ _TEXT = "each opponent must attack you or a planeswalker you control with at lea
 
 
 def matches_opponent_must_attack_line(material_line: str) -> bool:
-    return " ".join(material_line.casefold().replace("’", "'").split()) == _TEXT
+    return matches_normalized_rule_line(material_line, _TEXT)
 
 
 def opponent_must_attack_node(
     *, node_id, line, material_line, span, capability_registry, capability_profile, residuals,
 ):
-    if not matches_opponent_must_attack_line(material_line):
-        return None
-    from ..compiler.dependency_gate import explicit_capabilities_gate
-    from ..compiler.ir_model import OracleNode, append_residual
-
-    gate = explicit_capabilities_gate(
-        DEPENDENCIES,
+    return combat_attack_requirement_node(
+        node_id=node_id,
+        line=line,
+        material_line=material_line,
+        span=span,
+        expected_text=_TEXT,
+        dependencies=DEPENDENCIES,
+        reason="Opponent-wide attack requirement depends on untrusted capability contracts",
+        template_id=TEMPLATE,
+        event=EVENT,
+        effect=EFFECT,
         capability_registry=capability_registry,
         capability_profile=capability_profile,
+        residuals=residuals,
     )
-    blocked = (
-        append_residual(
-            residuals,
-            kind="dependency_contract",
-            text=line,
-            span=span,
-            reason="Opponent-wide attack requirement depends on untrusted capability contracts",
-            blockers=gate.blockers,
-        ),
-    ) if gate.blockers else ()
-    closure = gate.closure
-    return OracleNode(
-        node_id=node_id,
-        kind="static_ability",
-        text=line,
-        span=span,
-        active_zone="battlefield",
-        event=EVENT,
-        lowerable=True,
-        exact=not blocked,
-        template_id=TEMPLATE,
-        effects=(dict(EFFECT),),
-        target_schema=None,
-        mechanics=("cr-508-declare-attackers-step",),
-        runtime_coverage=(),
-        residual_ids=blocked,
-        capability_dependencies=gate.capabilities,
-        capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None,
-    )
-
-
-def _source_has_requirement(host, card) -> bool:
-    semantics = getattr(host, "semantics", None)
-    if semantics is None:
-        return False
-    oracle_id = getattr(card, "oracle_id", None)
-    if not oracle_id:
-        record = host.card_record(card) if hasattr(host, "card_record") else None
-        oracle_id = getattr(record, "oracle_id", None)
-    if not oracle_id:
-        return False
-    for program in semantics.programs_for_oracle(oracle_id):
-        if (program.event == EVENT
-                and program.active_zone == "battlefield"
-                and CAPABILITY in program.capability_dependencies
-                and host.semantic_program_is_current_trusted(program)):
-            return True
-    return False
 
 
 def opponent_must_attack_player_requirements(
@@ -99,7 +59,9 @@ def opponent_must_attack_player_requirements(
     )
     for source in sources:
         controller = source.controller
-        if controller not in active_seats or not _source_has_requirement(host, source):
+        if controller not in active_seats or not source_has_trusted_battlefield_capability(
+            host, source, event=EVENT, capability=CAPABILITY,
+        ):
             continue
         if not any(ledger.are_opponents(controller, seat) for seat in attacking_seats):
             continue
