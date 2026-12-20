@@ -190,10 +190,10 @@ class TestP2Sb275(unittest.TestCase):
     def test_unseal_mill_and_return_two_creatures_p2_sb_275(self) -> None:
         cards = [
             _make_card("u1", "unseal_1", "Unseal the Necropolis", UNSEAL_ORACLE_ID, "p1", zone="stack", type_line="Instant"),
+            _make_card("l1_d", "p1_lib_d", "Forest D", LAND_ORACLE_ID, "p1", zone="library", type_line="Land — Forest"),
             _make_card("l1_a", "p1_lib_a", "Bear A", BEAR_ORACLE_ID, "p1", zone="library"),
             _make_card("l1_b", "p1_lib_b", "Spell B", SPELL_ORACLE_ID, "p1", zone="library", type_line="Sorcery"),
             _make_card("l1_c", "p1_lib_c", "Bear C", BEAR_ORACLE_ID, "p1", zone="library"),
-            _make_card("l1_d", "p1_lib_d", "Forest D", LAND_ORACLE_ID, "p1", zone="library", type_line="Land — Forest"),
             _make_card("l2_a", "p2_lib_a", "P2 Land", LAND_ORACLE_ID, "p2", zone="library", type_line="Land"),
             _make_card("l2_b", "p2_lib_b", "P2 Bear", BEAR_ORACLE_ID, "p2", zone="library"),
             _make_card("l3_a", "p3_lib_a", "P3 Spell", SPELL_ORACLE_ID, "p3", zone="library", type_line="Instant"),
