@@ -353,7 +353,7 @@ class P2Sb40MeTheImmortalEngineTests(unittest.TestCase):
                 "source_logical_object_id": me_card.logical_object_id,
             },
         )
-        engine.state.close_decision()
+        engine.permissions.close_decision()
         engine.state.stack.append(item)
         engine._prepare_stack_resolution()
 
@@ -400,7 +400,7 @@ class P2Sb40MeTheImmortalEngineTests(unittest.TestCase):
         )
         # Move Me off the battlefield before the trigger resolves (CR 400.7).
         engine.move_card(me_card.object_id, "graveyard", reason="test removal")
-        engine.state.close_decision()
+        engine.permissions.close_decision()
         engine.state.stack.append(item)
         engine._prepare_stack_resolution()
 
@@ -487,7 +487,7 @@ class P2Sb40RunForYourLifeEngineTests(unittest.TestCase):
             visibility=list(engine.seats),
             context={},
         )
-        engine.state.close_decision()
+        engine.permissions.close_decision()
         engine.state.stack.append(item)
         engine._prepare_stack_resolution()
 
@@ -539,7 +539,7 @@ class P2Sb40RunForYourLifeEngineTests(unittest.TestCase):
         )
         # Remove second target before resolution; first must still get effects.
         engine.move_card(attacker_2.object_id, "graveyard", reason="test removal")
-        engine.state.close_decision()
+        engine.permissions.close_decision()
         engine.state.stack.append(item)
         engine._prepare_stack_resolution()
 
@@ -581,7 +581,7 @@ class P2Sb40StartTheTardisEngineTests(unittest.TestCase):
             visibility=list(engine.seats),
             context={},
         )
-        engine.state.close_decision()
+        engine.permissions.close_decision()
         engine.state.stack.append(item)
         engine._prepare_stack_resolution()
 
