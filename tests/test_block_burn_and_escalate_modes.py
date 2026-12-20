@@ -480,10 +480,10 @@ class BlockBurnAndEscalateModesTests(unittest.TestCase):
         self.assertIsNotNone(prep.request)
         self.assertEqual(prep.request.actor, "p2")
         self.assertEqual(set(prep.request.choice.legal_refs), {"a1", "a2"})
-        normalized = sac_handler.normalize_response(prep.request, {"sacrifice_ref": "a2"})
-        self.assertEqual(normalized, {"sacrifice_ref": "a2"})
+        comp = sac_handler.complete(prep.request, {"sacrifice_ref": "a2"}, sink)
+        self.assertEqual(dict(comp.prepend_effects[0]), {"sacrifice_ref": "a2"})
         with self.assertRaises(SemanticChoiceError):
-            sac_handler.normalize_response(prep.request, {"sacrifice_ref": "not_attacking"})
+            sac_handler.complete(prep.request, {"sacrifice_ref": "not_attacking"}, sink)
 
         # No attacking creatures -> auto_continue with request=None
         prep_empty = sac_handler.prepare(sink, {"target_opponent": "p3", "source_ref": "ba"})
@@ -494,16 +494,17 @@ class BlockBurnAndEscalateModesTests(unittest.TestCase):
         modes_handler = BlessedAllianceModesChoiceHandler()
         mprep = modes_handler.prepare(sink, {"controller": "p1", "source_ref": "ba"})
         self.assertIsNotNone(mprep.request)
-        mnorm = modes_handler.normalize_response(
+        mcomp = modes_handler.complete(
             mprep.request,
             {
                 "modes": [BLESSED_ALLIANCE_MODE_GAIN_LIFE, BLESSED_ALLIANCE_MODE_UNTAP_CREATURES],
                 "target_player": "p1",
                 "untap_target_refs": ["a1", "a2"],
             },
+            sink,
         )
-        self.assertEqual(mnorm["target_player"], "p1")
-        self.assertEqual(mnorm["untap_target_refs"], ["a1", "a2"])
+        self.assertEqual(mcomp.prepend_effects[0]["target_player"], "p1")
+        self.assertEqual(list(mcomp.prepend_effects[0]["untap_target_refs"]), ["a1", "a2"])
 
     def test_bind_effect_passthrough(self) -> None:
         class _Item:

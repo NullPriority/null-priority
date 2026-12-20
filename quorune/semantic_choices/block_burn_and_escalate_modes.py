@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from ..semantic_runtime.block_burn_and_escalate_modes import (
+    BLESSED_ALLIANCE_CAPABILITY,
     BLESSED_ALLIANCE_HANDLER_ID,
     BLESSED_ALLIANCE_MAX_UNTAP_TARGETS,
     BLESSED_ALLIANCE_MODES,
@@ -23,6 +24,8 @@ from .model import (
     AutoContinue,
     ObjectChoice,
     ScalarChoice,
+    SemanticChoiceCompletion,
+    SemanticChoiceContinuation,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
@@ -38,6 +41,21 @@ class BlessedAllianceModesChoiceHandler:
 
     handler_id = BLESSED_ALLIANCE_HANDLER_ID
     operation = BLESSED_ALLIANCE_OP
+    schema_version = 1
+    rule_references = ("608.2b", "701.17", "701.21", "702.120")
+    capability_dependencies = (
+        "casting.escalate.fixed_mana",
+        "life.change.effect",
+        "permanent.untap.effect",
+        "target.revalidate_resolution",
+        BLESSED_ALLIANCE_CAPABILITY,
+    )
+    continuation_fields = ("source_ref", "controller", "modes")
+    private_data = ()
+    projected_fields = ("modes", "target_player", "untap_target_refs", "target_opponent")
+    mutation_path = ("quorune.semantic_runtime.block_burn_and_escalate_modes",)
+    replay_fixture = "tests/test_block_burn_and_escalate_modes.py"
+    test_modules = ("tests.test_block_burn_and_escalate_modes",)
 
     def prepare(self, context: Any, payload: Mapping[str, Any]) -> SemanticChoicePreparation:
         del context
@@ -74,12 +92,13 @@ class BlessedAllianceModesChoiceHandler:
             )
         )
 
-    def normalize_response(
+    def complete(
         self,
-        request: SemanticChoiceRequest,
-        response: Any,
-    ) -> dict[str, Any]:
-        del request
+        continuation: SemanticChoiceContinuation | SemanticChoiceRequest,
+        response: Mapping[str, Any],
+        query: Any = None,
+    ) -> SemanticChoiceCompletion:
+        del continuation, query
         if isinstance(response, Mapping) and "modes" in response:
             raw_modes = response["modes"]
         else:
@@ -100,7 +119,7 @@ class BlessedAllianceModesChoiceHandler:
                 out["untap_target_refs"] = list(untap)
             if BLESSED_ALLIANCE_MODE_SACRIFICE_ATTACKER in selected and "target_opponent" in response:
                 out["target_opponent"] = _extract_str(response, "target_opponent")
-        return out
+        return SemanticChoiceCompletion(prepend_effects=(out,))
 
 
 class BlessedAllianceSacrificeChoiceHandler:
@@ -108,6 +127,18 @@ class BlessedAllianceSacrificeChoiceHandler:
 
     handler_id = BLESSED_ALLIANCE_SACRIFICE_HANDLER_ID
     operation = BLESSED_ALLIANCE_SACRIFICE_OP
+    schema_version = 1
+    rule_references = ("608.2b", "701.17", "702.120")
+    capability_dependencies = (
+        "target.revalidate_resolution",
+        BLESSED_ALLIANCE_CAPABILITY,
+    )
+    continuation_fields = ("source_ref", "target_opponent", "legal_refs")
+    private_data = ()
+    projected_fields = ("sacrifice_ref",)
+    mutation_path = ("quorune.semantic_runtime.block_burn_and_escalate_modes",)
+    replay_fixture = "tests/test_block_burn_and_escalate_modes.py"
+    test_modules = ("tests.test_block_burn_and_escalate_modes",)
 
     def prepare(self, context: Any, payload: Mapping[str, Any]) -> SemanticChoicePreparation:
         target_opponent = str(payload.get("target_opponent") or "")
@@ -151,18 +182,24 @@ class BlessedAllianceSacrificeChoiceHandler:
             )
         )
 
-    def normalize_response(
+    def complete(
         self,
-        request: SemanticChoiceRequest,
-        response: Any,
-    ) -> dict[str, Any]:
+        continuation: SemanticChoiceContinuation | SemanticChoiceRequest,
+        response: Mapping[str, Any],
+        query: Any = None,
+    ) -> SemanticChoiceCompletion:
+        del query
         selected = _extract_str(response, "sacrifice_ref", "selected_ref", "ref")
-        legal = set(request.choice.legal_refs)
-        if selected not in legal:
+        if isinstance(continuation, SemanticChoiceRequest):
+            legal_refs = continuation.choice.legal_refs
+        else:
+            payload = getattr(continuation, "payload", None) or getattr(continuation, "context", None) or {}
+            legal_refs = tuple(payload.get("legal_refs") or ())
+        if selected not in set(legal_refs):
             raise SemanticChoiceError(
                 f"Selected creature {selected!r} is not a legal attacking creature to sacrifice"
             )
-        return {"sacrifice_ref": selected}
+        return SemanticChoiceCompletion(prepend_effects=({"sacrifice_ref": selected},))
 
 
 BLOCK_BURN_AND_ESCALATE_CHOICE_HANDLERS: tuple[Any, ...] = (
