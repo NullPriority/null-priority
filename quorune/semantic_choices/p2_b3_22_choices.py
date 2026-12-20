@@ -89,20 +89,20 @@ class RashmiAndRagavanChoiceHandler:
             "exiled_card_ref": exiled_ref,
         })
         request = SemanticChoiceRequest(
-            actor=controller,
             prompt=(
                 f"{RASHMI_AND_RAGAVAN_NAME}: cast {exiled_ref} without paying its mana cost? "
                 "(Choose it to cast free, or choose nothing to be able to cast it this turn.)"
             ),
-            schema=ObjectChoice(
+            choice=ObjectChoice(
+                field_name="objects",
+                legal_refs=(exiled_ref,),
+                zones=("exile",),
                 visibility="actor_private",
-                options=(exiled_ref,),
                 minimum=0,
                 maximum=1,
             ),
-            continuation=continuation,
         )
-        return SemanticChoicePreparation(request=request)
+        return SemanticChoicePreparation(request=request, continuation_effect=continuation)
 
     def complete(self, effect: Mapping[str, Any], response: Any, context: Any) -> SemanticChoiceCompletion:
         controller = str(effect.get("controller") or context.stack_controller)

@@ -265,9 +265,9 @@ class TestP2SB82(unittest.TestCase):
             {"controller": "p1", "stack_ref": item.ref, "exiled_card_ref": top_card.ref},
             ctx,
         )
-        self.assertEqual(prep.request.schema.visibility, "actor_private")
+        self.assertEqual(prep.request.choice.visibility, "actor_private")
         comp_free = handler.complete(
-            prep.request.continuation,
+            prep.continuation_effect,
             {"selected_refs": [top_card.ref]},
             ctx,
         )
@@ -277,7 +277,7 @@ class TestP2SB82(unittest.TestCase):
         self.assertTrue(free_res["without_paying_mana_cost"])
 
         # Decline free cast -> grants cast-this-turn permission
-        comp_decline = handler.complete(prep.request.continuation, {"selected_refs": []}, ctx)
+        comp_decline = handler.complete(prep.continuation_effect, {"selected_refs": []}, ctx)
         self.assertIsInstance(comp_decline.intents[0], RashmiAndRagavanGrantPermissionIntent)
         grant_res = execute_creation_intent(engine, comp_decline.intents[0])
         self.assertTrue(grant_res["permission_granted"])
