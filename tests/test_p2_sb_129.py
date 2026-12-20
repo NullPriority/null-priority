@@ -72,9 +72,14 @@ def _cloned_registry_with_sb129_trusted() -> CapabilityRegistry:
     )
     for cap_id in (GHOULS_NIGHT_OUT_CAPABILITY, HOUR_OF_ETERNITY_CAPABILITY):
         row = copy.deepcopy(tmpl)
-        row["id"] = cap_id
-        row["status"] = "supported"
-        row["trust"] = "trusted"
+        row.update(
+            id=cap_id,
+            dependencies=[],
+            dependency_fail_closed_status="passed",
+            dependency_fail_closed_rationale="",
+            status="trusted",
+            blockers=[],
+        )
         raw["capabilities"].append(row)
     return CapabilityRegistry(raw)
 
