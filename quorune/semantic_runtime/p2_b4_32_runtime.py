@@ -65,7 +65,6 @@ FLOORBOARDS_RESOLVE_HANDLER_ID = (
 )
 FLOORBOARDS_RESOLVED_EVENT = "p2.b4_32.from_under_the_floorboards.resolved"
 FLOORBOARDS_RESOLVED_STATS_KEY = "p2_b4_32_floorboards_resolutions"
-ZOMBIE_TOKEN_ORACLE_ID = "p2_b4_32_zombie_token_2_2_black"
 
 P2_B4_32_ORACLE_IDS: dict[str, str] = {
     BOUNTY_OF_THE_LUXA_NAME: BOUNTY_OF_THE_LUXA_ORACLE_ID,
@@ -598,14 +597,24 @@ def _execute_floorboards_resolve(
         count = 3
 
     created_refs: list[str] = []
-    for idx in range(count):
-        token = _create_zombie_token(
+    if count > 0:
+        from ..token_creation import create_tokens
+
+        refs = create_tokens(
             sink,
-            controller=intent.actor,
-            source_ref=intent.source_ref,
-            index=idx,
+            intent.actor,
+            name="Zombie",
+            quantity=count,
+            tapped=True,
+            characteristics={
+                "type_line": "Creature — Zombie",
+                "colors": ["B"],
+                "power": "2",
+                "toughness": "2",
+            },
+            reason=FLOORBOARDS_NAME,
         )
-        created_refs.append(str(token.ref))
+        created_refs.extend(str(r) for r in refs)
 
     player = (getattr(state, "players", None) or {}).get(intent.actor)
     life_before = int(getattr(player, "life", 0)) if player is not None else 0

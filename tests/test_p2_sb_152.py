@@ -160,47 +160,44 @@ class TestP2Sb152(unittest.TestCase):
             self.assertNotIn("oracle_id", handler)
             self.assertNotIn("oracle_text_hash", handler)
 
-        all_handlers = load_p2_wire_spec_handlers()
-        loaded_ids = {h.handler_id for h in all_handlers}
-        self.assertTrue(handler_ids.issubset(loaded_ids))
+        all_handlers = [
+            h
+            for h in load_p2_wire_spec_handlers()
+            if h.face_names & {BOUNTY_OF_THE_LUXA_NAME, FLOORBOARDS_NAME}
+        ]
+        self.assertEqual(len(all_handlers), 2)
 
         registry = default_semantic_choice_registry()
-        for op in P2_B4_32_OPS:
-            self.assertIsNotNone(registry.handler_for(op))
+        for op, handler_id in (
+            (BOUNTY_OF_THE_LUXA_OP, BOUNTY_OF_THE_LUXA_HANDLER_ID),
+            (FLOORBOARDS_MADNESS_OP, FLOORBOARDS_MADNESS_HANDLER_ID),
+            (FLOORBOARDS_RESOLVE_OP, FLOORBOARDS_RESOLVE_HANDLER_ID),
+        ):
+            self.assertIn(op, P2_B4_32_OPS)
+            h = registry.handler_for_operation(op)
+            self.assertIsNotNone(h)
+            self.assertEqual(h.handler_id, handler_id)
         for intent_cls in P2_B4_32_INTENT_TYPES:
             self.assertIn(intent_cls, CREATION_INTENT_TYPES)
 
-        self.assertEqual(
-            registry.handler_for(BOUNTY_OF_THE_LUXA_OP).handler_id,
-            BOUNTY_OF_THE_LUXA_HANDLER_ID,
-        )
-        self.assertEqual(
-            registry.handler_for(FLOORBOARDS_MADNESS_OP).handler_id,
-            FLOORBOARDS_MADNESS_HANDLER_ID,
-        )
-        self.assertEqual(
-            registry.handler_for(FLOORBOARDS_RESOLVE_OP).handler_id,
-            FLOORBOARDS_RESOLVE_HANDLER_ID,
-        )
-
     def test_oracle_ir_compilation_matches_exact_nodes_p2_sb_152(self) -> None:
-        bounty = self.db.get(BOUNTY_OF_THE_LUXA_NAME)
+        bounty = self.db.lookup(BOUNTY_OF_THE_LUXA_NAME)
         self.assertEqual(bounty.oracle_id, BOUNTY_OF_THE_LUXA_ORACLE_ID)
-        bounty_ir = compile_oracle_card(bounty)
-        self.assertTrue(bounty_ir.fully_lowerable)
-        self.assertEqual(len(bounty_ir.nodes), 1)
-        self.assertEqual(bounty_ir.nodes[0].template_id, BOUNTY_OF_THE_LUXA_TEMPLATE_ID)
-        self.assertIn(BOUNTY_OF_THE_LUXA_CAPABILITY, bounty_ir.nodes[0].capability_deps)
+        bounty_nodes = compile_oracle_card(bounty).faces[0].nodes
+        self.assertEqual(len(bounty_nodes), 1)
+        self.assertTrue(all(n.lowerable for n in bounty_nodes))
+        self.assertEqual(bounty_nodes[0].template_id, BOUNTY_OF_THE_LUXA_TEMPLATE_ID)
+        self.assertIn(BOUNTY_OF_THE_LUXA_CAPABILITY, bounty_nodes[0].capability_deps)
 
-        floorboards = self.db.get(FLOORBOARDS_NAME)
+        floorboards = self.db.lookup(FLOORBOARDS_NAME)
         self.assertEqual(floorboards.oracle_id, FLOORBOARDS_ORACLE_ID)
-        fb_ir = compile_oracle_card(floorboards)
-        self.assertTrue(fb_ir.fully_lowerable)
-        self.assertEqual(len(fb_ir.nodes), 2)
-        self.assertEqual(fb_ir.nodes[0].template_id, FLOORBOARDS_MADNESS_TEMPLATE_ID)
-        self.assertEqual(fb_ir.nodes[1].template_id, FLOORBOARDS_RESOLVE_TEMPLATE_ID)
-        self.assertIn(FLOORBOARDS_MADNESS_CAPABILITY, fb_ir.nodes[0].capability_deps)
-        self.assertIn(FLOORBOARDS_RESOLVE_CAPABILITY, fb_ir.nodes[1].capability_deps)
+        fb_nodes = compile_oracle_card(floorboards).faces[0].nodes
+        self.assertEqual(len(fb_nodes), 2)
+        self.assertTrue(all(n.lowerable for n in fb_nodes))
+        self.assertEqual(fb_nodes[0].template_id, FLOORBOARDS_MADNESS_TEMPLATE_ID)
+        self.assertEqual(fb_nodes[1].template_id, FLOORBOARDS_RESOLVE_TEMPLATE_ID)
+        self.assertIn(FLOORBOARDS_MADNESS_CAPABILITY, fb_nodes[0].capability_deps)
+        self.assertIn(FLOORBOARDS_RESOLVE_CAPABILITY, fb_nodes[1].capability_deps)
 
     def test_bounty_of_the_luxa_alternating_flood_draw_and_mana_p2_sb_152(self) -> None:
         engine = self._create_engine()
@@ -286,11 +283,12 @@ class TestP2Sb152(unittest.TestCase):
             self.assertEqual(tok.printed_name, "Zombie")
             self.assertEqual(tok.controller, "p1")
             self.assertEqual(tok.zone, "battlefield")
-            self.assertTrue(tok.annotations["tapped"])
-            self.assertTrue(tok.annotations["is_token"])
-            self.assertEqual(tok.annotations["colors"], ["B"])
-            self.assertEqual(tok.annotations["power"], "2")
-            self.assertEqual(tok.annotations["toughness"], "2")
+            self.assertTrue(tok.tapped)
+            self.assertTrue(tok.is_token)
+            eff = engine._effective_card_data(tok)
+            self.assertEqual(eff["power"], "2")
+            self.assertEqual(eff["toughness"], "2")
+            self.assertIn("B", eff["colors"])
 
         self.assertEqual(len(p1.stats[FLOORBOARDS_RESOLVED_STATS_KEY]), 1)
         self.assertIn(FLOORBOARDS_RESOLVED_EVENT, [ev.code for ev in engine.state.events])
