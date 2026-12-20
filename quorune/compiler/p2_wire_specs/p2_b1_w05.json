@@ -15,7 +15,12 @@
           "node_index": 0,
           "kind": "triggered_ability",
           "active_zone": "battlefield",
-          "event": "creature.attacks",
+          "event": "player.attacks",
+          "event_condition": {
+            "field": "player",
+            "op": "eq",
+            "value": "$source.controller"
+          },
           "template_id": "p2-b1-w05-shaun-attack-copy-synth-v1",
           "effects": [
             {
@@ -42,10 +47,12 @@
           "capability_deps": [
             "trigger.event.normalized_public_action",
             "trigger.placement.apnap",
+            "token.creation.fixed_copy",
+            "token.creation.fixed_attacking_definition",
             "trigger.attack.shaun_synth_token_copy"
           ],
-          "lowerable": false,
-          "reason": "Shaun attack trigger requires live tapped-and-attacking nonlegendary Synth token copy handler with independent attack-target declaration."
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ShaunAttackCopyChoiceHandler and execute_shaun_synth_token_copy_intent; awaiting trust-prom promotion of trigger.attack.shaun_synth_token_copy."
         },
         {
           "match": {
@@ -75,8 +82,8 @@
             "trigger.placement.apnap",
             "trigger.ltb.exile_all_controlled_synth_tokens"
           ],
-          "lowerable": false,
-          "reason": "Shaun LTB trigger requires live handler to exile all Synth tokens controlled by its controller, not only tokens it created."
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ShaunLtbExileSynthsHandler and execute_shaun_ltb_exile_synths_intent; awaiting trust-prom promotion of trigger.ltb.exile_all_controlled_synth_tokens."
         }
       ]
     },
@@ -112,8 +119,8 @@
             "trigger.placement.apnap",
             "trigger.etb.energy_per_target_opponent_nonbasic_land"
           ],
-          "lowerable": false,
-          "reason": "The Motherlode ETB requires live handler granting energy counters equal to target opponent's nonbasic lands."
+          "lowerable": true,
+          "reason": "Stage B runtime wired via MotherlodeEtbEnergyChoiceHandler and execute_motherlode_etb_energy_intent; awaiting trust-prom promotion of trigger.etb.energy_per_target_opponent_nonbasic_land."
         },
         {
           "match": {
@@ -123,6 +130,11 @@
           "kind": "triggered_ability",
           "active_zone": "battlefield",
           "event": "creature.attacks",
+          "event_condition": {
+            "field": "card",
+            "op": "eq",
+            "value": "$source.ref"
+          },
           "template_id": "p2-b1-w05-motherlode-attack-reflexive-v1",
           "effects": [
             {
@@ -140,10 +152,11 @@
           "capability_deps": [
             "trigger.event.normalized_self_attack",
             "trigger.placement.apnap",
+            "cost.energy.fixed_resolution_payment",
             "trigger.attack.motherlode_reflexive_energy_destroy_land"
           ],
-          "lowerable": false,
-          "reason": "The Motherlode attack trigger requires live optional single {E}{E}{E}{E} payment and reflexive targeted land destruction plus non-flying block restriction."
+          "lowerable": true,
+          "reason": "Stage B runtime wired via MotherlodeAttackPayChoiceHandler, MotherlodeReflexiveTargetChoiceHandler, and MotherlodeReflexiveResolveHandler; awaiting trust-prom promotion of trigger.attack.motherlode_reflexive_energy_destroy_land."
         }
       ]
     },
@@ -418,6 +431,20 @@
           "kind": "triggered_ability",
           "active_zone": "battlefield",
           "event": "step.begin",
+          "event_condition": {
+            "all": [
+              {
+                "field": "player",
+                "op": "eq",
+                "value": "$source.controller"
+              },
+              {
+                "field": "step",
+                "op": "eq",
+                "value": "beginning_combat"
+              }
+            ]
+          },
           "template_id": "p2-b1-w05-admiral-brass-reanimate-pirate-v1",
           "effects": [
             {
@@ -440,10 +467,11 @@
             "trigger.event.normalized_public_action",
             "trigger.placement.apnap",
             "counter.rule.finality",
+            "zone.reanimate.entry_counters",
             "trigger.combat.admiral_brass_reanimate_pirate_finality"
           ],
-          "lowerable": false,
-          "reason": "Admiral Brass combat trigger requires live graveyard Pirate reanimation with finality counter, base P/T 4/4 override, and haste until end of turn."
+          "lowerable": true,
+          "reason": "Stage B runtime wired via AdmiralBrassReanimateChoiceHandler and execute_admiral_brass_reanimate_intent; awaiting trust-prom promotion of trigger.combat.admiral_brass_reanimate_pirate_finality."
         }
       ]
     }

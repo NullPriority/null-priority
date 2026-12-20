@@ -59,6 +59,51 @@ __all__ = [
     "select_synth_tokens_to_exile",
     "should_enter_with_flying_counter",
     "state_replay_hash",
+    # Stage B real runtime wiring exports (p2-sb-06)
+    "ADMIRAL_BRASS_CAPABILITY",
+    "ADMIRAL_BRASS_HANDLER_ID",
+    "ADMIRAL_BRASS_NAME",
+    "ADMIRAL_BRASS_OP",
+    "ADMIRAL_BRASS_ORACLE_ID",
+    "ADMIRAL_BRASS_RUNTIME_DEPS",
+    "ADMIRAL_BRASS_TEMPLATE_ID",
+    "MOTHERLODE_ATTACK_CAPABILITY",
+    "MOTHERLODE_ATTACK_HANDLER_ID",
+    "MOTHERLODE_ATTACK_OP",
+    "MOTHERLODE_ATTACK_RUNTIME_DEPS",
+    "MOTHERLODE_ATTACK_TEMPLATE_ID",
+    "MOTHERLODE_ETB_CAPABILITY",
+    "MOTHERLODE_ETB_HANDLER_ID",
+    "MOTHERLODE_ETB_OP",
+    "MOTHERLODE_ETB_RUNTIME_DEPS",
+    "MOTHERLODE_ETB_TEMPLATE_ID",
+    "MOTHERLODE_NAME",
+    "MOTHERLODE_ORACLE_ID",
+    "MOTHERLODE_REFLEXIVE_RESOLVE_HANDLER_ID",
+    "MOTHERLODE_REFLEXIVE_RESOLVE_OP",
+    "MOTHERLODE_REFLEXIVE_TARGET_HANDLER_ID",
+    "MOTHERLODE_REFLEXIVE_TARGET_OP",
+    "P2_SB_06_ORACLE_IDS",
+    "SHAUN_ATTACK_CAPABILITY",
+    "SHAUN_ATTACK_DEST_HANDLER_ID",
+    "SHAUN_ATTACK_DEST_OP",
+    "SHAUN_ATTACK_HANDLER_ID",
+    "SHAUN_ATTACK_OP",
+    "SHAUN_ATTACK_RUNTIME_DEPS",
+    "SHAUN_ATTACK_TEMPLATE_ID",
+    "SHAUN_LTB_CAPABILITY",
+    "SHAUN_LTB_HANDLER_ID",
+    "SHAUN_LTB_OP",
+    "SHAUN_LTB_RUNTIME_DEPS",
+    "SHAUN_LTB_TEMPLATE_ID",
+    "SHAUN_NAME",
+    "SHAUN_ORACLE_ID",
+    "bind_admiral_brass_reanimate",
+    "bind_motherlode_attack_reflexive",
+    "bind_motherlode_etb_energy",
+    "bind_motherlode_reflexive_resolve",
+    "bind_shaun_attack_copy",
+    "bind_shaun_ltb_exile_synths",
 ]
 
 
@@ -406,4 +451,171 @@ def build_admiral_brass_reanimation_spec(
         "base_toughness": 4,
         "overwrites_prior_pt_setting": True,
         "grant_haste": "until_end_of_turn",
+    }
+
+
+# ---------------------------------------------------------------------------
+# Stage B Real Runtime Wiring constants & occurrence binders (p2-sb-06)
+# ---------------------------------------------------------------------------
+
+SHAUN_ORACLE_ID = "0bd11d6c-b707-4b37-b49c-a3274b2a5a81"
+SHAUN_NAME = "Shaun, Father of Synths"
+SHAUN_ATTACK_OP = "p2_b1_w05_shaun_attack_copy_synth"
+SHAUN_ATTACK_HANDLER_ID = "choice.p2-b1-w05.shaun-attack-copy-synth.v1"
+SHAUN_ATTACK_DEST_OP = "p2_b1_w05_shaun_attack_copy_synth_dest"
+SHAUN_ATTACK_DEST_HANDLER_ID = "choice.p2-b1-w05.shaun-attack-copy-synth-dest.v1"
+SHAUN_ATTACK_TEMPLATE_ID = "p2-b1-w05-shaun-attack-copy-synth-v1"
+SHAUN_ATTACK_CAPABILITY = "trigger.attack.shaun_synth_token_copy"
+SHAUN_ATTACK_RUNTIME_DEPS: tuple[str, ...] = (
+    "trigger.event.normalized_public_action",
+    "trigger.placement.apnap",
+    "token.creation.fixed_copy",
+    "token.creation.fixed_attacking_definition",
+)
+
+SHAUN_LTB_OP = "p2_b1_w05_shaun_ltb_exile_synths"
+SHAUN_LTB_HANDLER_ID = "trigger.p2-b1-w05.shaun-ltb-exile-synths.v1"
+SHAUN_LTB_TEMPLATE_ID = "p2-b1-w05-shaun-ltb-exile-synths-v1"
+SHAUN_LTB_CAPABILITY = "trigger.ltb.exile_all_controlled_synth_tokens"
+SHAUN_LTB_RUNTIME_DEPS: tuple[str, ...] = (
+    "trigger.event.normalized_zone_change",
+    "trigger.placement.apnap",
+)
+
+MOTHERLODE_ORACLE_ID = "5ae50388-7e36-4a83-a618-0148944c5099"
+MOTHERLODE_NAME = "The Motherlode, Excavator"
+MOTHERLODE_ETB_OP = "p2_b1_w05_motherlode_etb_energy"
+MOTHERLODE_ETB_HANDLER_ID = "choice.p2-b1-w05.motherlode-etb-energy.v1"
+MOTHERLODE_ETB_TEMPLATE_ID = "p2-b1-w05-motherlode-etb-energy-v1"
+MOTHERLODE_ETB_CAPABILITY = "trigger.etb.energy_per_target_opponent_nonbasic_land"
+MOTHERLODE_ETB_RUNTIME_DEPS: tuple[str, ...] = (
+    "trigger.event.normalized_zone_change",
+    "trigger.placement.apnap",
+)
+
+MOTHERLODE_ATTACK_OP = "p2_b1_w05_motherlode_attack_reflexive"
+MOTHERLODE_ATTACK_HANDLER_ID = "choice.p2-b1-w05.motherlode-attack-reflexive.v1"
+MOTHERLODE_REFLEXIVE_TARGET_OP = "p2_b1_w05_motherlode_reflexive_target"
+MOTHERLODE_REFLEXIVE_TARGET_HANDLER_ID = "choice.p2-b1-w05.motherlode-reflexive-target.v1"
+MOTHERLODE_REFLEXIVE_RESOLVE_OP = "p2_b1_w05_motherlode_reflexive_resolve"
+MOTHERLODE_REFLEXIVE_RESOLVE_HANDLER_ID = "trigger.p2-b1-w05.motherlode-reflexive-resolve.v1"
+MOTHERLODE_ATTACK_TEMPLATE_ID = "p2-b1-w05-motherlode-attack-reflexive-v1"
+MOTHERLODE_ATTACK_CAPABILITY = "trigger.attack.motherlode_reflexive_energy_destroy_land"
+MOTHERLODE_ATTACK_RUNTIME_DEPS: tuple[str, ...] = (
+    "trigger.event.normalized_self_attack",
+    "trigger.placement.apnap",
+    "cost.energy.fixed_resolution_payment",
+)
+
+ADMIRAL_BRASS_ORACLE_ID = "4df179b4-7c6b-4e63-9d7d-62f4df377989"
+ADMIRAL_BRASS_NAME = "Admiral Brass, Unsinkable"
+ADMIRAL_BRASS_OP = "p2_b1_w05_admiral_brass_reanimate_pirate"
+ADMIRAL_BRASS_HANDLER_ID = "choice.p2-b1-w05.admiral-brass-reanimate-pirate.v1"
+ADMIRAL_BRASS_TEMPLATE_ID = "p2-b1-w05-admiral-brass-reanimate-pirate-v1"
+ADMIRAL_BRASS_CAPABILITY = "trigger.combat.admiral_brass_reanimate_pirate_finality"
+ADMIRAL_BRASS_RUNTIME_DEPS: tuple[str, ...] = (
+    "trigger.event.normalized_public_action",
+    "trigger.placement.apnap",
+    "counter.rule.finality",
+    "zone.reanimate.entry_counters",
+)
+
+P2_SB_06_ORACLE_IDS: tuple[str, ...] = (
+    SHAUN_ORACLE_ID,
+    MOTHERLODE_ORACLE_ID,
+    ADMIRAL_BRASS_ORACLE_ID,
+)
+
+
+def bind_shaun_attack_copy(host: Any, item: Any, raw_effect: Mapping[str, Any]) -> dict[str, Any]:
+    """Bind Shaun, Father of Synths' resolving player-attack trigger."""
+    del host
+    if item.kind != "triggered_ability" or item.context.get("currently_resolving") is not True:
+        raise ValueError("Shaun attack trigger requires a resolving triggered ability")
+    if item.context.get("event") not in ("player.attacks", "creature.attacks"):
+        raise ValueError("Shaun attack trigger requires a player.attacks occurrence")
+    bound = dict(raw_effect)
+    bound["player"] = item.controller
+    bound["stack_ref"] = item.ref
+    bound["source_object_id"] = item.source_object_id or ""
+    bound["source_logical_object_id"] = str(item.context.get("source_logical_object_id") or "")
+    return bound
+
+
+def bind_shaun_ltb_exile_synths(host: Any, item: Any, raw_effect: Mapping[str, Any]) -> dict[str, Any]:
+    """Bind Shaun, Father of Synths' resolving LTB trigger."""
+    del host
+    if item.kind != "triggered_ability" or item.context.get("currently_resolving") is not True:
+        raise ValueError("Shaun LTB trigger requires a resolving triggered ability")
+    if item.context.get("event") not in ("permanent.leave.self", "permanent.leave"):
+        raise ValueError("Shaun LTB trigger requires a permanent.leave.self occurrence")
+    bound = dict(raw_effect)
+    bound["_controller"] = item.controller
+    return bound
+
+
+def bind_motherlode_etb_energy(host: Any, item: Any, raw_effect: Mapping[str, Any]) -> dict[str, Any]:
+    """Bind The Motherlode, Excavator's resolving ETB trigger."""
+    del host
+    if item.kind != "triggered_ability" or item.context.get("currently_resolving") is not True:
+        raise ValueError("The Motherlode ETB trigger requires a resolving triggered ability")
+    if item.context.get("event") not in ("permanent.enter.self", "permanent.enter"):
+        raise ValueError("The Motherlode ETB trigger requires a permanent.enter.self occurrence")
+    bound = dict(raw_effect)
+    bound["player"] = item.controller
+    bound["stack_ref"] = item.ref
+    return bound
+
+
+def bind_motherlode_attack_reflexive(host: Any, item: Any, raw_effect: Mapping[str, Any]) -> dict[str, Any]:
+    """Bind The Motherlode, Excavator's resolving self-attack trigger."""
+    del host
+    if item.kind != "triggered_ability" or item.context.get("currently_resolving") is not True:
+        raise ValueError("The Motherlode attack trigger requires a resolving triggered ability")
+    if item.context.get("event") != "creature.attacks":
+        raise ValueError("The Motherlode attack trigger requires a creature.attacks occurrence")
+    defending_player = item.context.get("defending_player")
+    if not isinstance(defending_player, str) or not defending_player.strip():
+        raise ValueError("The Motherlode attack trigger requires a defending_player")
+    bound = dict(raw_effect)
+    bound["player"] = item.controller
+    bound["defending_player"] = defending_player.strip()
+    bound["energy_cost"] = int(raw_effect.get("energy_cost", 4))
+    bound["stack_ref"] = item.ref
+    bound["source_object_id"] = item.source_object_id or ""
+    bound["source_logical_object_id"] = str(item.context.get("source_logical_object_id") or "")
+    return bound
+
+
+def bind_motherlode_reflexive_resolve(host: Any, item: Any, raw_effect: Mapping[str, Any]) -> dict[str, Any]:
+    """Bind The Motherlode's resolving CR 603.12 reflexive trigger."""
+    del host
+    if item.kind != "triggered_ability" or item.context.get("currently_resolving") is not True:
+        raise ValueError("The Motherlode reflexive trigger requires a resolving triggered ability")
+    if item.context.get("event") != "trigger.reflexive":
+        raise ValueError("The Motherlode reflexive trigger requires a trigger.reflexive occurrence")
+    bound = dict(raw_effect)
+    bound["player"] = item.controller
+    bound["stack_ref"] = item.ref
+    return bound
+
+
+def bind_admiral_brass_reanimate(host: Any, item: Any, raw_effect: Mapping[str, Any]) -> dict[str, Any]:
+    """Bind Admiral Brass, Unsinkable's resolving beginning-of-combat trigger."""
+    del host
+    if item.kind != "triggered_ability" or item.context.get("currently_resolving") is not True:
+        raise ValueError("Admiral Brass combat trigger requires a resolving triggered ability")
+    if item.context.get("event") != "step.begin":
+        raise ValueError("Admiral Brass combat trigger requires a step.begin occurrence")
+    return {
+        "op": ADMIRAL_BRASS_OP,
+        "p2_b1_w05_version": 1,
+        "player": item.controller,
+        "stack_ref": item.ref,
+        "optional": bool(raw_effect.get("optional", True)),
+        "subtype": str(raw_effect.get("subtype") or "pirate"),
+        "counter_kind": str(raw_effect.get("counter_kind") or "finality"),
+        "base_power": int(raw_effect.get("base_power", 4)),
+        "base_toughness": int(raw_effect.get("base_toughness", 4)),
+        "grant_haste": str(raw_effect.get("grant_haste") or "until_end_of_turn"),
     }

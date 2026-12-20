@@ -253,6 +253,32 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             return item, bind_yao_guai_etb_destroy(host, item, raw_effect)
         if raw_effect.get("op") == MIRKO_END_STEP_OP:
             return item, bind_mirko_end_step_reanimate(host, item, raw_effect)
+        from ..rules.p2_b1_w05 import (
+            ADMIRAL_BRASS_OP,
+            MOTHERLODE_ATTACK_OP,
+            MOTHERLODE_ETB_OP,
+            MOTHERLODE_REFLEXIVE_RESOLVE_OP,
+            SHAUN_ATTACK_OP,
+            SHAUN_LTB_OP,
+            bind_admiral_brass_reanimate,
+            bind_motherlode_attack_reflexive,
+            bind_motherlode_etb_energy,
+            bind_motherlode_reflexive_resolve,
+            bind_shaun_attack_copy,
+            bind_shaun_ltb_exile_synths,
+        )
+        if raw_effect.get("op") == SHAUN_ATTACK_OP:
+            return item, bind_shaun_attack_copy(host, item, raw_effect)
+        if raw_effect.get("op") == SHAUN_LTB_OP:
+            return item, bind_shaun_ltb_exile_synths(host, item, raw_effect)
+        if raw_effect.get("op") == MOTHERLODE_ETB_OP:
+            return item, bind_motherlode_etb_energy(host, item, raw_effect)
+        if raw_effect.get("op") == MOTHERLODE_ATTACK_OP:
+            return item, bind_motherlode_attack_reflexive(host, item, raw_effect)
+        if raw_effect.get("op") == MOTHERLODE_REFLEXIVE_RESOLVE_OP:
+            return item, bind_motherlode_reflexive_resolve(host, item, raw_effect)
+        if raw_effect.get("op") == ADMIRAL_BRASS_OP:
+            return item, bind_admiral_brass_reanimate(host, item, raw_effect)
     except (TypeError, ValueError, KeyError) as exc:
         raise SemanticNodeError(str(exc)) from exc
     return None
