@@ -137,7 +137,7 @@ class P2Sb141RegistrationTests(unittest.TestCase):
         self.assertIn(RECONSTRUCT_HISTORY_NAME, names)
 
         choice_reg = default_semantic_choice_registry()
-        ops = set(choice_reg.operations())
+        ops = set(choice_reg.operations)
         for op in P2_B4_21_OPS:
             self.assertIn(op, ops)
 

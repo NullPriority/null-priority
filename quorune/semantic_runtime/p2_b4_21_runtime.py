@@ -667,9 +667,9 @@ def _execute_reconstruct_history(
         dest_controllers = {oid: intent.actor for oid in oids}
         move_sim = getattr(owner, "move_cards_simultaneously", None)
         if callable(move_sim):
+            changes = tuple((oid, "hand") for oid in oids)
             move_sim(
-                oids,
-                "hand",
+                changes,
                 destination_controllers=dest_controllers,
                 reason=RECONSTRUCT_HISTORY_NAME,
             )
