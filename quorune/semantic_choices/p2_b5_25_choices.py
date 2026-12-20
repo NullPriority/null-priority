@@ -220,7 +220,7 @@ class VisionOfLoveChoiceHandler:
             prompt=f"{VISION_OF_LOVE_NAME}: you may sacrifice an artifact or discard a card to draw two cards.",
             choice=ScalarChoice(
                 field_name="option",
-                allowed_values=tuple(options),
+                legal_values=tuple(options),
             ),
             public_context=FrozenMap(
                 {
@@ -636,7 +636,7 @@ class WidowsBiteChoiceHandler:
             prompt=f"Choose a mode for {WIDOWS_BITE_NAME}.",
             choice=ScalarChoice(
                 field_name="mode",
-                allowed_values=WIDOWS_MODES,
+                legal_values=WIDOWS_MODES,
             ),
             public_context=FrozenMap(
                 {
