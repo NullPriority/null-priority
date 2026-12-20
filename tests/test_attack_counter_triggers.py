@@ -357,18 +357,42 @@ class AttackCounterTriggerModelAndCompilerTests(unittest.TestCase):
                 "life or tied for most life, put a +1/+1 counter on it."
             ),
         )
+        ir = compile_oracle_card(
+            equivalent,
+            capability_registry=self.capabilities,
+            capability_profile="commander_review",
+        )
+        self.assertNotEqual("exact", ir.status)
+        self.assertTrue(ir.material_residuals)
+
+        # CR 702.149b: trigger.event.creature.trains is promoted to trusted in
+        # the shipped registry; verify it compiles exact when trusted and fails
+        # closed when blocked.
         listener = _keyword_card(
             "Training",
             text="Training\nWhenever this creature trains, draw a card.",
         )
-        for record in (equivalent, listener):
-            ir = compile_oracle_card(
-                record,
-                capability_registry=self.capabilities,
-                capability_profile="commander_review",
-            )
-            self.assertNotEqual("exact", ir.status)
-            self.assertTrue(ir.material_residuals)
+        exact_listener = compile_oracle_card(
+            listener,
+            capability_registry=self.capabilities,
+            capability_profile="commander_review",
+        )
+        self.assertEqual("exact", exact_listener.status, exact_listener.material_residuals)
+        listener_doc = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
+        listener_dep = next(
+            row
+            for row in listener_doc["capabilities"]
+            if row["id"] == "trigger.event.creature.trains"
+        )
+        listener_dep["status"] = "blocked"
+        listener_dep["blockers"] = ["test mutation"]
+        blocked_listener = compile_oracle_card(
+            listener,
+            capability_registry=CapabilityRegistry(listener_doc),
+            capability_profile="commander_review",
+        )
+        self.assertNotEqual("exact", blocked_listener.status)
+        self.assertTrue(blocked_listener.material_residuals)
 
         value = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
         dependency = next(

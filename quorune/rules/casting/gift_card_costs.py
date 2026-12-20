@@ -90,7 +90,9 @@ def permanent_gift_promise_for_stack_item(host, item) -> GiftCardPromise | None:
             or item.controller not in host.state.players
             or item.kind not in {"spell", "spell_copy"}):
         raise ValueError("A resolving permanent Gift requires an active spell controller")
-    card = host.state.cards.get(item.card_object_id) if item.card_object_id else None
+    card_object_id = getattr(item, "card_object_id", None)
+    cards = getattr(host.state, "cards", None)
+    card = cards.get(card_object_id) if card_object_id and isinstance(cards, Mapping) else None
     if card is None:
         return None
     kind = permanent_gift_etb_kind_for_oracle(host, card.oracle_id)

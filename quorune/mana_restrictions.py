@@ -106,7 +106,14 @@ def _has_devoid_spell_fact(spend_context: str | None) -> bool:
         return False
     spend_context, _caster, _mode = _split_exile_play_caster(spend_context)
     spend_context, _colors = split_spell_colors(spend_context)
-    return spend_context.startswith(_SPELL_CONTEXT) and "devoid=1" in spend_context.split(";")
+    if not spend_context.startswith(_SPELL_CONTEXT):
+        return False
+    if "devoid=1" in spend_context.split(";"):
+        return True
+    if ";cast-flags=" in spend_context:
+        _base, _, flags = spend_context.rpartition(";cast-flags=")
+        return _valid_cast_flags(flags) and "V" in flags
+    return False
 
 
 def with_exile_cast_origin(spend_context: str) -> str:

@@ -54,7 +54,8 @@ class StatusTests(unittest.TestCase):
         card = CardInstance("A", "target", "o", "Stone", "A", "B", "battlefield")
         state = NS(cards={"A": card}, players={"A": owner})
         marker = next(m for m in slots.sheet_slots(sheet)
-                      if isinstance(m, slots.Marker) and m.kind is slots.MarkerKind.ABILITY)
+                      if isinstance(m, slots.Marker) and m.kind is slots.MarkerKind.ABILITY
+                      and slots.printed_grants(m))
         self.assertFalse(slots.placement_choices(state, "B", card))
         self.assertNotIn(marker, slots.placement_choices(state, "A", card))
         owner.counters["ticket"] = marker.tickets

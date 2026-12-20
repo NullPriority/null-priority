@@ -66,11 +66,12 @@ class TimedPublicActivationTests(InheritedNativeFixture, unittest.TestCase):
         fields = {"event": "activate", "active_zone": "battlefield", "effects": ({"op": "draw"},)}
         for timing in PublicActivationTiming:
             descriptor = public_activation_descriptor(timing)
-            version = 2 if timing in TIMINGS.values() else 1
+            version = 3 if timing.opponents_only else 2 if timing in TIMINGS.values() else 1
             self.assertEqual({"schema_version": version, "timing": timing.value}, descriptor)
             program = SimpleNamespace(**fields, cost_schema={PUBLIC_ACTIVATION_FIELD: descriptor})
             self.assertIs(timing, public_activation_program_timing(program))
-            for updates in ({"schema_version": 3 - version}, {"schema_version": True},
+            bad_version = 2 if version == 3 else 3 - version
+            for updates in ({"schema_version": bad_version}, {"schema_version": True},
                             {"timing": "during_any_draw"}, {"phase": "main"}):
                 with self.subTest(timing=timing, updates=updates), self.assertRaises(ValueError):
                     public_activation_program_timing(SimpleNamespace(

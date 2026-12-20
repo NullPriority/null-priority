@@ -37,44 +37,34 @@ def fixture(case):
 
 class KeywordBoundaries(unittest.TestCase):
     def test_crew_prohibition_and_mentor_resolution_are_not_the_base_keywords(self):
-        # 702.122d and 702.134c need a prohibition producer and a resolved
-        # source-target event respectively. Never promote the adjacent line.
-        from test_mentor_rules import _mentor_card
-
-        registry = load_default_capability_registry()
-        for ordinary, unsupported, keywords, kind in (
-            ("Mentor", "Whenever this creature mentors another creature, draw a card.",
-             ("Mentor",), "Creature — Human Soldier"),
-        ):
-            with self.subTest(unsupported=unsupported):
-                base = replace(_mentor_card(), oracle_text=ordinary, keywords=keywords, type_line=kind)
-                for text, expected in ((ordinary, True), (ordinary + "\n" + unsupported, False)):
-                    ir = compile_oracle_card(replace(base, oracle_text=text), capability_registry=registry,
-                                             capability_profile="commander_review")
-                    self.assertEqual(expected, ir.status == "exact", ir.material_residuals)
-                    self.assertEqual(not expected, bool(ir.material_residuals))
-
-        # CR 702.122d: activation.crew.prohibition is now promoted to trusted in
-        # the shipped registry; verify it compiles exact when trusted and still
+        # 702.122d (activation.crew.prohibition) and 702.134c
+        # (trigger.event.creature.mentors) are now promoted to trusted in the
+        # shipped registry; verify each compiles exact when trusted and still
         # prevents the whole card from being exact when blocked.
-        import json
+        from test_mentor_rules import _mentor_card
         from quorune.rules.capabilities import CapabilityRegistry, DEFAULT_CAPABILITY_REGISTRY
 
-        crew_text = "Crew 3\nThis creature can't crew Vehicles."
-        crew_card = replace(_mentor_card(), oracle_text=crew_text, keywords=("Crew",),
-                            type_line="Artifact Creature — Vehicle")
-        exact_ir = compile_oracle_card(crew_card, capability_registry=registry,
-                                       capability_profile="commander_review")
-        self.assertEqual("exact", exact_ir.status, exact_ir.material_residuals)
-        raw_registry = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
-        for row in raw_registry["capabilities"]:
-            if row["id"] == "activation.crew.prohibition":
-                row["status"] = "blocked"
-                row["blockers"] = ["Fixture blocked capability"]
-        blocked_ir = compile_oracle_card(crew_card, capability_registry=CapabilityRegistry(raw_registry),
-                                         capability_profile="commander_review")
-        self.assertNotEqual("exact", blocked_ir.status)
-        self.assertTrue(blocked_ir.material_residuals)
+        registry = load_default_capability_registry()
+        for text, keywords, kind, blocked_capability in (
+            ("Mentor\nWhenever this creature mentors another creature, draw a card.",
+             ("Mentor",), "Creature — Human Soldier", "trigger.event.creature.mentors"),
+            ("Crew 3\nThis creature can't crew Vehicles.",
+             ("Crew",), "Artifact Creature — Vehicle", "activation.crew.prohibition"),
+        ):
+            with self.subTest(blocked_capability=blocked_capability):
+                card = replace(_mentor_card(), oracle_text=text, keywords=keywords, type_line=kind)
+                exact_ir = compile_oracle_card(card, capability_registry=registry,
+                                               capability_profile="commander_review")
+                self.assertEqual("exact", exact_ir.status, exact_ir.material_residuals)
+                raw_registry = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
+                for row in raw_registry["capabilities"]:
+                    if row["id"] == blocked_capability:
+                        row["status"] = "blocked"
+                        row["blockers"] = ["Fixture blocked capability"]
+                blocked_ir = compile_oracle_card(card, capability_registry=CapabilityRegistry(raw_registry),
+                                                 capability_profile="commander_review")
+                self.assertNotEqual("exact", blocked_ir.status)
+                self.assertTrue(blocked_ir.material_residuals)
 
     def test_surge_and_spectacle_do_not_share_a_history_predicate(self):
         # 702.117a, 702.137a. Free-for-all only. Another player's spell
