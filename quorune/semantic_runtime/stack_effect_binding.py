@@ -1897,6 +1897,26 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_tpm_dso = bind_team_pump_must_block_and_destroy_shrink_others_effect(host, item, raw_effect)
             if bound_tpm_dso is not None:
                 return item, bound_tpm_dso
+        from .damage_redirect_shield_and_combat_damage_exile_mill import DAMAGE_REDIRECT_SHIELD_AND_COMBAT_DAMAGE_EXILE_MILL_OPS, bind_damage_redirect_shield_and_combat_damage_exile_mill_effect
+        if raw_effect.get("op") in DAMAGE_REDIRECT_SHIELD_AND_COMBAT_DAMAGE_EXILE_MILL_OPS:
+            bound_drs_cdem = bind_damage_redirect_shield_and_combat_damage_exile_mill_effect(host, item, raw_effect)
+            if bound_drs_cdem is not None:
+                return item, bound_drs_cdem
+        from .graveyard_named_copy_exile_and_soulbond_attack_block_gate import GRAVEYARD_NAMED_COPY_EXILE_AND_SOULBOND_ATTACK_BLOCK_GATE_OPS, bind_graveyard_named_copy_exile_and_soulbond_attack_block_gate_effect
+        if raw_effect.get("op") in GRAVEYARD_NAMED_COPY_EXILE_AND_SOULBOND_ATTACK_BLOCK_GATE_OPS:
+            bound_gnc_sabg = bind_graveyard_named_copy_exile_and_soulbond_attack_block_gate_effect(host, item, raw_effect)
+            if bound_gnc_sabg is not None:
+                return item, bound_gnc_sabg
+        from .regrow_creature_edict_and_paired_pump_eot import REGROW_CREATURE_EDICT_AND_PAIRED_PUMP_EOT_OPS, bind_regrow_creature_edict_and_paired_pump_eot_effect
+        if raw_effect.get("op") in REGROW_CREATURE_EDICT_AND_PAIRED_PUMP_EOT_OPS:
+            bound_rce_ppe = bind_regrow_creature_edict_and_paired_pump_eot_effect(host, item, raw_effect)
+            if bound_rce_ppe is not None:
+                return item, bound_rce_ppe
+        from .landfall_player_creature_burn_and_fling_smaller_ally import LANDFALL_PLAYER_CREATURE_BURN_AND_FLING_SMALLER_ALLY_OPS, bind_landfall_player_creature_burn_and_fling_smaller_ally_effect
+        if raw_effect.get("op") in LANDFALL_PLAYER_CREATURE_BURN_AND_FLING_SMALLER_ALLY_OPS:
+            bound_lpc_fsa = bind_landfall_player_creature_burn_and_fling_smaller_ally_effect(host, item, raw_effect)
+            if bound_lpc_fsa is not None:
+                return item, bound_lpc_fsa
         from .static_control_judgment_sahagin_runtime import P2_B5_58_OPS, bind_p2_b5_58_effect
         if raw_effect.get("op") in P2_B5_58_OPS:
             bound_b5_58 = bind_p2_b5_58_effect(host, item, raw_effect)
