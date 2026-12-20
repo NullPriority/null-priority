@@ -134,6 +134,22 @@ def _put_on_battlefield(
 ) -> CardInstance:
     ctrl = controller or owner
     oid = f"obj-{ref}"
+    copy_overrides: dict[str, object] = {
+        "name": name,
+        "type_line": type_line,
+        "oracle_text": oracle_text,
+    }
+    if power is not None:
+        copy_overrides["power"] = power
+    if toughness is not None:
+        copy_overrides["toughness"] = toughness
+    annotations: dict[str, object] = {
+        "type_line": type_line,
+        "oracle_text": oracle_text,
+        "copy_overrides": copy_overrides,
+    }
+    if is_commander:
+        annotations["is_commander"] = True
     card = CardInstance(
         object_id=oid,
         ref=ref,
@@ -142,14 +158,9 @@ def _put_on_battlefield(
         owner=owner,
         controller=ctrl,
         zone="battlefield",
-        type_line=type_line,
-        oracle_text=oracle_text,
-        power=power,
-        toughness=toughness,
-        logical_object_id=f"log-{ref}",
+        is_commander=is_commander,
+        annotations=annotations,
     )
-    if is_commander:
-        card.annotations["is_commander"] = True
     engine.state.cards[oid] = card
     engine.state.players[ctrl].zones["battlefield"].append(oid)
     return card
@@ -374,15 +385,15 @@ class TestGrellPhilosopherSB100(unittest.TestCase):
             {"op": GRELL_PHILOSOPHER_OP, "p2_b3_40_version": 1, "player": "$controller"},
         )
         prep = handler.prepare(bound, ctx)
-        self.assertIsInstance(prep, SemanticChoiceRequest)
-        self.assertIsInstance(prep.choice_kind, ObjectChoice)
-        self.assertEqual(prep.choice_kind.visibility, "actor_private")
-        self.assertEqual(prep.choice_kind.object_refs, (art_b.ref, art_c.ref))
+        self.assertIsNotNone(prep.request)
+        self.assertIsInstance(prep.request.choice, ObjectChoice)
+        self.assertEqual(prep.request.choice.visibility, "actor_private")
+        self.assertEqual(prep.request.choice.legal_refs, (art_b.ref, art_c.ref))
 
         with self.assertRaises(SemanticChoiceError):
-            handler.complete(prep, "art-own", ctx)
+            handler.complete(prep.continuation_effect, {"artifact": "art-own"}, ctx.query)
 
-        completion = handler.complete(prep, art_c.ref, ctx)
+        completion = handler.complete(prep.continuation_effect, {"artifact": art_c.ref}, ctx.query)
         self.assertEqual(len(completion.intents), 1)
         self.assertEqual(completion.intents[0].target_artifact_ref, art_c.ref)
 
@@ -537,8 +548,9 @@ class TestHauntedOneSB100(unittest.TestCase):
             },
             ctx,
         )
-        self.assertIsInstance(tap_prep, AutoContinue)
-        self.assertEqual(len(tap_prep.intents), 1)
+        self.assertIsInstance(tap_prep.auto_continue, AutoContinue)
+        self.assertIsNone(tap_prep.request)
+        self.assertEqual(len(tap_prep.preparation_intents), 1)
 
         undying_handler = reg.handler_for_operation(HAUNTED_ONE_UNDYING_OP)
         undying_prep = undying_handler.prepare(
@@ -552,8 +564,9 @@ class TestHauntedOneSB100(unittest.TestCase):
             },
             ctx,
         )
-        self.assertIsInstance(undying_prep, AutoContinue)
-        self.assertEqual(len(undying_prep.intents), 1)
+        self.assertIsInstance(undying_prep.auto_continue, AutoContinue)
+        self.assertIsNone(undying_prep.request)
+        self.assertEqual(len(undying_prep.preparation_intents), 1)
 
 
 if __name__ == "__main__":

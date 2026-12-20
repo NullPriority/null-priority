@@ -139,9 +139,16 @@ def _strip_reminder_text(text: str) -> str:
 
 def _effective_types(state_or_host: Any, card: Any) -> tuple[set[str], set[str], set[str]]:
     if hasattr(state_or_host, "_effective_type_parts"):
-        return state_or_host._effective_type_parts(card)
-    type_line = str(getattr(card, "type_line", "") or "")
-    return type_parts(type_line)
+        try:
+            return state_or_host._effective_type_parts(card)
+        except Exception:
+            pass
+    type_line = getattr(card, "type_line", None)
+    if not type_line:
+        ann = getattr(card, "annotations", None) or {}
+        overrides = ann.get("copy_overrides") or {}
+        type_line = overrides.get("type_line") or ann.get("type_line") or ""
+    return type_parts(str(type_line))
 
 
 def is_creature_card(card: Any, host: Any = None) -> bool:
@@ -266,13 +273,22 @@ def horror_cards_controlled(host_or_state: Any, actor: str) -> tuple[Any, ...]:
     return tuple(found)
 
 
-def extract_activated_abilities(card: Any) -> tuple[dict[str, str], ...]:
+def extract_activated_abilities(card: Any, host: Any = None) -> tuple[dict[str, str], ...]:
     """Extract activated abilities (``cost: effect``) from a card's oracle text.
 
     Strips reminder text ``(...)`` and preserves both mana and non-mana
     activated abilities.
     """
-    raw_text = str(getattr(card, "oracle_text", "") or "")
+    raw_text = getattr(card, "oracle_text", None)
+    if not raw_text:
+        ann = getattr(card, "annotations", None) or {}
+        overrides = ann.get("copy_overrides") or {}
+        raw_text = overrides.get("oracle_text") or ann.get("oracle_text") or ""
+    if not raw_text and host is not None and hasattr(host, "db"):
+        rec = getattr(host.db, "by_oracle_id", {}).get(getattr(card, "oracle_id", None))
+        if rec is not None:
+            raw_text = getattr(rec, "oracle_text", "") or ""
+    raw_text = str(raw_text or "")
     if not raw_text:
         return ()
     abilities: list[dict[str, str]] = []
@@ -521,7 +537,7 @@ def _execute_grell_philosopher_grant(
             "granted_abilities": (),
         }
 
-    abilities = extract_activated_abilities(target)
+    abilities = extract_activated_abilities(target, sink)
     horrors = horror_cards_controlled(sink, intent.actor)
     affected_ids = tuple(str(h.object_id) for h in horrors)
     affected_refs = tuple(str(h.ref) for h in horrors)

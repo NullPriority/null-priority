@@ -20,6 +20,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
+from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.p2_b3_40_runtime import (
     GRELL_PHILOSOPHER_CAPABILITY,
     GRELL_PHILOSOPHER_HANDLER_ID,
@@ -96,61 +97,85 @@ class GrellPhilosopherChoiceHandler:
         source_oid = effect.get("_source_object_id")
 
         if target_ref:
-            return AutoContinue(
-                intents=(
-                    GrellPhilosopherGrantIntent(
-                        actor=actor,
-                        target_artifact_ref=str(target_ref),
-                        target_artifact_logical_id=(
-                            str(target_logical_id) if target_logical_id is not None else None
-                        ),
-                        source_object_id=str(source_oid) if source_oid is not None else None,
+            intent = GrellPhilosopherGrantIntent(
+                actor=actor,
+                target_artifact_ref=str(target_ref),
+                target_artifact_logical_id=(
+                    str(target_logical_id) if target_logical_id is not None else None
+                ),
+                source_object_id=str(source_oid) if source_oid is not None else None,
+            )
+            return SemanticChoicePreparation(
+                request=None,
+                continuation_effect=FrozenMap(dict(effect)),
+                preparation_intents=(intent,),
+                auto_continue=AutoContinue(
+                    reason=(
+                        f"{GRELL_PHILOSOPHER_NAME}: grant activated abilities of target "
+                        "artifact to each Horror you control until end of turn."
                     ),
-                )
+                ),
             )
 
         candidates = _opponent_artifact_candidates(context.query, actor)
         if not candidates:
-            return AutoContinue(intents=())
+            return SemanticChoicePreparation(
+                request=None,
+                continuation_effect=FrozenMap(dict(effect)),
+                preparation_intents=(),
+                auto_continue=AutoContinue(
+                    reason=f"{GRELL_PHILOSOPHER_NAME}: no legal opponent artifact targets.",
+                ),
+            )
 
-        return SemanticChoiceRequest(
-            handler_id=self.handler_id,
-            actor=actor,
-            prompt=(
-                f"{GRELL_PHILOSOPHER_NAME}: Choose target artifact an opponent controls "
-                "for your Horrors to copy its activated abilities until end of turn."
-            ),
-            choice_kind=ObjectChoice(
-                object_refs=candidates,
-                minimum=1,
-                maximum=1,
-                visibility="actor_private",
-            ),
-            continuation={
+        continuation = FrozenMap(
+            {
                 "op": GRELL_PHILOSOPHER_OP,
                 "p2_b3_40_version": 1,
                 "_actor": actor,
                 "_target_artifact_ref": None,
                 "_target_artifact_logical_id": None,
                 "_source_object_id": source_oid,
-                "_candidates": list(candidates),
-            },
+                "_candidates": candidates,
+            }
+        )
+        return SemanticChoicePreparation(
+            request=SemanticChoiceRequest(
+                prompt=(
+                    f"{GRELL_PHILOSOPHER_NAME}: Choose target artifact an opponent controls "
+                    "for your Horrors to copy its activated abilities until end of turn."
+                ),
+                choice=ObjectChoice(
+                    "artifact",
+                    candidates,
+                    ("battlefield",),
+                    minimum=1,
+                    maximum=1,
+                    optional=False,
+                    visibility="actor_private",
+                ),
+                public_context=FrozenMap(
+                    {
+                        "card_name": GRELL_PHILOSOPHER_NAME,
+                        "source_object_id": source_oid,
+                    }
+                ),
+            ),
+            continuation_effect=continuation,
         )
 
     def complete(
         self,
-        request: SemanticChoiceRequest,
-        selection: Any,
-        context: Any,
+        continuation: Mapping[str, Any],
+        response: Mapping[str, Any],
+        query: Any,
     ) -> SemanticChoiceCompletion:
-        if request.handler_id != self.handler_id:
-            raise SemanticChoiceError("Mismatched handler_id for Grell Philosopher choice")
-        cont = request.continuation
-        candidates = tuple(str(c) for c in (cont.get("_candidates") or ()))
-        if isinstance(selection, str):
-            chosen = (selection,)
-        elif isinstance(selection, (list, tuple)):
-            chosen = tuple(str(s) for s in selection)
+        candidates = tuple(str(c) for c in (continuation.get("_candidates") or ()))
+        raw_selection = response.get("artifact") if isinstance(response, Mapping) else response
+        if isinstance(raw_selection, str):
+            chosen = (raw_selection,)
+        elif isinstance(raw_selection, (list, tuple)):
+            chosen = tuple(str(s) for s in raw_selection)
         else:
             raise SemanticChoiceError("Grell Philosopher selection must be an artifact ref")
         if len(chosen) != 1 or chosen[0] not in candidates:
@@ -159,19 +184,19 @@ class GrellPhilosopherChoiceHandler:
             )
         target_ref = chosen[0]
         target_logical_id: str | None = None
-        for row in context.query.objects(zones=("battlefield",)):
+        for row in query.objects(zones=("battlefield",)):
             if str(row.ref) == target_ref:
                 target_logical_id = getattr(row, "logical_object_id", None)
                 break
         return SemanticChoiceCompletion(
             intents=(
                 GrellPhilosopherGrantIntent(
-                    actor=str(cont["_actor"]),
+                    actor=str(continuation["_actor"]),
                     target_artifact_ref=target_ref,
                     target_artifact_logical_id=target_logical_id,
                     source_object_id=(
-                        str(cont["_source_object_id"])
-                        if cont.get("_source_object_id") is not None
+                        str(continuation["_source_object_id"])
+                        if continuation.get("_source_object_id") is not None
                         else None
                     ),
                 ),
@@ -215,23 +240,30 @@ class HauntedOneTapChoiceHandler:
             raise SemanticChoiceError(
                 f"{HAUNTED_ONE_NAME} tap trigger requires actor and commander_object_id"
             )
-        return AutoContinue(
-            intents=(
-                HauntedOneTapBuffIntent(
-                    actor=actor,
-                    commander_object_id=commander_oid,
-                    commander_logical_id=effect.get("_commander_logical_id"),
-                    source_object_id=effect.get("_source_object_id"),
-                    source_logical_object_id=effect.get("_source_logical_object_id"),
+        intent = HauntedOneTapBuffIntent(
+            actor=actor,
+            commander_object_id=commander_oid,
+            commander_logical_id=effect.get("_commander_logical_id"),
+            source_object_id=effect.get("_source_object_id"),
+            source_logical_object_id=effect.get("_source_logical_object_id"),
+        )
+        return SemanticChoicePreparation(
+            request=None,
+            continuation_effect=FrozenMap(dict(effect)),
+            preparation_intents=(intent,),
+            auto_continue=AutoContinue(
+                reason=(
+                    f"{HAUNTED_ONE_NAME}: commander and creatures you control sharing a "
+                    "creature type with it get +2/+0 and gain undying until end of turn."
                 ),
-            )
+            ),
         )
 
     def complete(
         self,
-        request: SemanticChoiceRequest,
-        selection: Any,
-        context: Any,
+        continuation: Mapping[str, Any],
+        response: Mapping[str, Any],
+        query: Any,
     ) -> SemanticChoiceCompletion:
         raise SemanticChoiceError("HauntedOneTapChoiceHandler auto-continues and accepts no choice")
 
@@ -269,22 +301,26 @@ class HauntedOneUndyingChoiceHandler:
         card_oid = str(effect.get("_card_object_id") or "")
         if not actor or not card_oid:
             raise SemanticChoiceError("Undying trigger requires actor and card_object_id")
-        return AutoContinue(
-            intents=(
-                HauntedOneUndyingReturnIntent(
-                    actor=actor,
-                    card_object_id=card_oid,
-                    card_logical_id=effect.get("_card_logical_id"),
-                    plus_one_counters_at_death=int(effect.get("_plus_one_counters_at_death", 0)),
-                ),
-            )
+        intent = HauntedOneUndyingReturnIntent(
+            actor=actor,
+            card_object_id=card_oid,
+            card_logical_id=effect.get("_card_logical_id"),
+            plus_one_counters_at_death=int(effect.get("_plus_one_counters_at_death", 0)),
+        )
+        return SemanticChoicePreparation(
+            request=None,
+            continuation_effect=FrozenMap(dict(effect)),
+            preparation_intents=(intent,),
+            auto_continue=AutoContinue(
+                reason="Undying: return creature with a +1/+1 counter if it had none on death.",
+            ),
         )
 
     def complete(
         self,
-        request: SemanticChoiceRequest,
-        selection: Any,
-        context: Any,
+        continuation: Mapping[str, Any],
+        response: Mapping[str, Any],
+        query: Any,
     ) -> SemanticChoiceCompletion:
         raise SemanticChoiceError(
             "HauntedOneUndyingChoiceHandler auto-continues and accepts no choice"
