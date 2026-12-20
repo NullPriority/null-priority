@@ -450,6 +450,22 @@ class CharacteristicEvaluationHostMixin:
                     operations=(ContinuousOperation("set_colors", [chosen]),),
                     characteristic_defining=True, duration=ContinuousEffectDuration.ZONE_OBJECT,
                 ))
+        if ((maximum_layer is None or maximum_layer >= Layer.COLOR)
+                and card.is_commander
+                and card.zone not in {"outside_game", "outside"}
+                and (not card.face_down or ignore_face_down)
+                and not card.is_token and not card.is_spell_copy
+                and not card.annotations.get("copy_overrides") and card.permanent_composition is None):
+            from .semantic_runtime.p2_b2_20_runtime import clara_chosen_color_for_card
+
+            clara_color = clara_chosen_color_for_card(card)
+            if clara_color is not None:
+                runtime_effects = (*runtime_effects, ContinuousEffect(
+                    effect_id=f"{card.object_id}:clara-pregame-color-definition",
+                    source_id=card.object_id, layer=Layer.COLOR, sublayer="5", timestamp=0,
+                    operations=(ContinuousOperation("set_colors", [clara_color]),),
+                    characteristic_defining=True, duration=ContinuousEffectDuration.ZONE_OBJECT,
+                ))
         if (maximum_layer is None or maximum_layer >= Layer.TEXT) and any(
             effect.layer is Layer.TEXT and any(
                 op.op in {"transfer_text", "add_oracle_names"} for op in effect.operations

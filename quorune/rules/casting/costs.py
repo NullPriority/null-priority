@@ -402,11 +402,10 @@ def _cast_schema_and_mechanics(
         with_mutate_cost_schema,
         with_fixed_public_alternative_costs,
     ):
-        schema = augment(
-            host,
-            card,
-            schema,
-            suppress_source_costs=suppress_source_costs,
+        schema = (
+            augment(host, card, schema, suppress_source_costs=suppress_source_costs, seat=seat)
+            if augment is with_replicate_cost_schema
+            else augment(host, card, schema, suppress_source_costs=suppress_source_costs)
         )
         if schema is None:
             return None

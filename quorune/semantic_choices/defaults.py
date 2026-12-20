@@ -491,6 +491,10 @@ def _selection_and_replacement_handlers():
         CurseOfFenricCh3ChoiceHandler,
         DayOfTheDoctorCh4ChoiceHandler,
     )
+    from .p2_b2_20_choices import (
+        BillPottsCopyChoiceHandler,
+        ClaraPreGameColorChoiceHandler,
+    )
     return (
         Vault112Chapter3ChoiceHandler(),
         Vault11SecretVoteChoiceHandler(),
@@ -577,4 +581,6 @@ def _selection_and_replacement_handlers():
         CurseOfFenricCh2ChoiceHandler(),
         CurseOfFenricCh3ChoiceHandler(),
         DayOfTheDoctorCh4ChoiceHandler(),
+        BillPottsCopyChoiceHandler(),
+        ClaraPreGameColorChoiceHandler(),
     )
