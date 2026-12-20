@@ -155,14 +155,14 @@ class CompellingDeterrenceChoiceHandler:
                     ),
                 )
             request = SemanticChoiceRequest(
-                actor=owner_seat,
                 prompt=(
                     f"{COMPELLING_DETERRENCE_NAME}: Discard a card "
                     f"(may be the returned card {target_ref})."
                 ),
-                choice_schema=ObjectChoice(
+                choice=ObjectChoice(
                     field_name="discard_ref",
                     legal_refs=discard_legal_refs,
+                    zones=("hand",),
                     minimum=1,
                     maximum=1,
                 ),
@@ -171,6 +171,7 @@ class CompellingDeterrenceChoiceHandler:
                         "card_name": COMPELLING_DETERRENCE_NAME,
                         "capability": self.capability,
                         "controller": controller,
+                        "actor": owner_seat,
                         "owner_seat": owner_seat,
                         "bounced_ref": target_ref,
                         "source_ref": source_ref,
@@ -208,11 +209,11 @@ class CompellingDeterrenceChoiceHandler:
             )
 
         request = SemanticChoiceRequest(
-            actor=controller,
             prompt=f"{COMPELLING_DETERRENCE_NAME}: Choose target nonland permanent to return.",
-            choice_schema=ObjectChoice(
+            choice=ObjectChoice(
                 field_name="target_ref",
                 legal_refs=legal_refs,
+                zones=("battlefield",),
                 minimum=1,
                 maximum=1,
             ),
@@ -251,7 +252,7 @@ class CompellingDeterrenceChoiceHandler:
         legal_refs = set(effect.get("legal_refs") or ())
 
         if phase == "discard":
-            owner_seat = str(effect.get("owner_seat") or request.actor)
+            owner_seat = str(effect.get("owner_seat") or request.public_context.get("owner_seat") or "")
             target_ref = str(effect.get("target_ref") or "")
             chosen_discard = _extract_single_ref(response, "discard_ref")
             if chosen_discard not in legal_refs:
@@ -364,11 +365,11 @@ class BounceDiscardOwnerCardChoiceHandler:
                 ),
             )
         request = SemanticChoiceRequest(
-            actor=owner_seat,
             prompt=f"{COMPELLING_DETERRENCE_NAME}: Discard a card.",
-            choice_schema=ObjectChoice(
+            choice=ObjectChoice(
                 field_name="discard_ref",
                 legal_refs=hand_refs,
+                zones=("hand",),
                 minimum=1,
                 maximum=1,
             ),
@@ -377,6 +378,7 @@ class BounceDiscardOwnerCardChoiceHandler:
                     "card_name": COMPELLING_DETERRENCE_NAME,
                     "capability": self.capability,
                     "controller": controller,
+                    "actor": owner_seat,
                     "owner_seat": owner_seat,
                     "bounced_ref": bounced_ref,
                     "source_ref": source_ref,
@@ -406,7 +408,7 @@ class BounceDiscardOwnerCardChoiceHandler:
     ) -> SemanticChoiceCompletion:
         controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
-        owner_seat = str(effect.get("owner_seat") or request.actor)
+        owner_seat = str(effect.get("owner_seat") or request.public_context.get("owner_seat") or "")
         bounced_ref = str(effect.get("bounced_ref") or "")
         legal_refs = set(effect.get("legal_refs") or ())
         chosen = _extract_single_ref(response, "discard_ref")
@@ -502,9 +504,8 @@ class LilianasIndignationChoiceHandler:
             )
 
         request = SemanticChoiceRequest(
-            actor=controller,
             prompt=f"{LILIANAS_INDIGNATION_NAME}: Choose target player (X={x_value}).",
-            choice_schema=ScalarChoice(
+            choice=ScalarChoice(
                 field_name="target_seat",
                 legal_values=legal_seats,
             ),
