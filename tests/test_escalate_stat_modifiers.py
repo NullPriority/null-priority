@@ -139,6 +139,20 @@ def _make_frame(controller: str = "p1", stack_object: str = "stack:1") -> Semant
     )
 
 
+def _make_context(query: _FakeSink, controller: str = "p1", stack_ref: str = "stack:1") -> SemanticChoiceContext:
+    return SemanticChoiceContext(
+        actor=controller,
+        stack_ref=stack_ref,
+        stack_controller=controller,
+        stack_label="Escalate spell",
+        source_ref=stack_ref,
+        card_ref=None,
+        semantic_program_id="prog-escalate",
+        semantic_program_version=1,
+        query=query,
+    )
+
+
 def _make_continuation(handler_id: str, effect: dict, controller: str = "p1") -> SemanticChoiceContinuation:
     return SemanticChoiceContinuation(
         handler_id=handler_id,
@@ -332,10 +346,7 @@ class TestEscalateStatModifiers(unittest.TestCase):
         handler = self.choice_registry.handler_for_operation(BORROWED_GRACE_OP)
         self.assertIsNotNone(handler)
         state = _make_state()
-        ctx = SemanticChoiceContext(
-            query=_FakeSink(state, self.card_db),
-            semantic_frame=_make_frame(controller="p1"),
-        )
+        ctx = _make_context(_FakeSink(state, self.card_db), controller="p1")
         prep = handler.prepare({"controller": "$controller", "source_ref": "stack:1"}, ctx)
         self.assertIsNotNone(prep.request)
         self.assertIsInstance(prep.request.choice, ScalarChoice)
@@ -489,7 +500,7 @@ class TestEscalateStatModifiers(unittest.TestCase):
             annotations={"type_line": "Creature — Human"},
         )
         sink = _FakeSink(state, self.card_db)
-        ctx = SemanticChoiceContext(query=sink, semantic_frame=_make_frame(controller="p1"))
+        ctx = _make_context(sink, controller="p1")
 
         # With modes bound and only one creature on battlefield, ObjectChoice allows same target (distinct=False)
         target_prep = handler.prepare(
