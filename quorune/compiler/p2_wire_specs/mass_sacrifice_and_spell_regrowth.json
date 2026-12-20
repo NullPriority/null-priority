@@ -1,0 +1,85 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "mass-sacrifice-emrakuls-evangel",
+      "card_name": "Emrakul's Evangel",
+      "face_name": "Emrakul's Evangel",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "{T}, Sacrifice this creature and any number of other non-Eldrazi creatures: Create a 3/2 colorless Eldrazi Horror creature token for each creature sacrificed this way."
+          },
+          "node_index": 0,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": "activate",
+          "template_id": "emrakuls-evangel-mass-sacrifice-tokens-v1",
+          "effects": [
+            {
+              "op": "emrakuls_evangel_mass_sacrifice_tokens",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "mass-sacrifice",
+            "token-creation",
+            "cr-111-tokens",
+            "cr-602-activating-activated-abilities",
+            "cr-701-21-sacrifice"
+          ],
+          "capability_deps": [
+            "activated.sacrifice.self_and_any_non_eldrazi_create_eldrazi_horror_tokens"
+          ],
+          "lowerable": true,
+          "reason": "Wired via EmrakulsEvangelChoiceHandler: tap, sacrifice Emrakul's Evangel and any number (0 or more) of other non-Eldrazi creatures you control, then create a 3/2 colorless Eldrazi Horror token for each creature sacrificed this way (including itself)."
+        }
+      ]
+    },
+    {
+      "handler_id": "spell-regrowth-shreds-of-sanity",
+      "card_name": "Shreds of Sanity",
+      "face_name": "Shreds of Sanity",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Return up to one target instant card and up to one target sorcery card from your graveyard to your hand, then discard a card. Exile Shreds of Sanity."
+          },
+          "node_index": 0,
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "shreds-of-sanity-regrow-discard-exile-v1",
+          "effects": [
+            {
+              "op": "shreds_of_sanity_regrow_discard_exile",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "spell-regrowth",
+            "discard",
+            "self-exile",
+            "cr-115-1a",
+            "cr-608-2b",
+            "cr-701-8-discard",
+            "cr-406-exile"
+          ],
+          "capability_deps": [
+            "spell.graveyard_return.up_to_one_instant_and_sorcery_discard_exile_self"
+          ],
+          "lowerable": true,
+          "reason": "Wired via ShredsOfSanityChoiceHandler: return up to one target instant and up to one target sorcery from your graveyard to your hand (0 targets legal; all-illegal fizzles without discard or self-exile), then discard a card (including possibly a returned card), then exile Shreds of Sanity."
+        }
+      ]
+    }
+  ]
+}
