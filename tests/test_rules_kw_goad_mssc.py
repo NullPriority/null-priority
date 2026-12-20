@@ -450,8 +450,16 @@ class KwGoadMsscTests(unittest.TestCase):
             toughness="5",
             keywords=("Treasure", "Crew"),
         )
-        loco_res = [r for f in self._compile(loco).faces for r in f.residuals]
-        self.assertTrue(any(r.kind == "unsupported_crew_cost" for r in loco_res))
+        loco_ir = self._compile(loco)
+        self.assertTrue(
+            any(
+                n.template_id == "kw2-crew-once-each-turn-v1" and n.exact
+                for f in loco_ir.faces
+                for n in f.nodes
+            )
+        )
+        loco_res = [r for f in loco_ir.faces for r in f.residuals]
+        self.assertTrue(any(r.kind == "trigger_effect" for r in loco_res))
 
         spec = OrdinaryCrewAbilitySpec(ability_id="ab1", line_index=0, oracle_line="Crew 2", threshold=2)
         self.assertEqual(OrdinaryCrewAbilitySpec.from_dict(spec.to_dict()), spec)

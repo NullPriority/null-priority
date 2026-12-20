@@ -81,7 +81,7 @@ _TARGET_PLAYER_BASIC_LAND_SEARCH = re.compile(
 _COUNTED_START = (
     rf"Search your library for (?P<optional>up to )?"
     rf"(?P<count>an|{FIXED_COUNT_PATTERN}) "
-    r"(?:(?P<quality>(?:[^.,]|,(?=\s*(?:(?:and/or|or)\s+)?[a-z]+(?:,|\s+(?:and/or|or)\s+|\s+cards?\b)))+?) )?card(?P<plural>s)?"
+    r"(?:(?P<quality>[^,.;]+(?:, (?:(?:and/or|or) )?(?:artifact|battle|creature|enchantment|instant|kindred|land|planeswalker|sorcery)\b)*) )?card(?P<plural>s)?"
     r"(?: named (?P<name>.+?))?"
     r"(?: with mana value (?P<mv>[0-9]+)"
     r"(?: (?P<comparison>or less|or greater))?)?, "

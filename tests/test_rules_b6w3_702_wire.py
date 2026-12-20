@@ -79,8 +79,19 @@ class B6w3DependencyGateTests(unittest.TestCase):
         )
 
     def test_fortify_gate_remains_fail_closed_without_registry_capability(self):
+        # attachment.fortify.fixed_mana is now registered (P2_wire_sa_77_capabilities.json);
+        # confirm the closure stays fail-closed when it is absent from a registry snapshot.
+        from copy import deepcopy
+        from quorune.rules.capabilities import CapabilityRegistry, read_capability_registry_document
+        from common import ROOT
+
         closure = self.registry.closure(("attachment.fortify.fixed_mana",), profile="commander_review")
-        self.assertIn("missing:attachment.fortify.fixed_mana", closure.blockers)
+        self.assertTrue(closure.trusted)
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
+        stripped = deepcopy(raw)
+        stripped["capabilities"] = [row for row in stripped["capabilities"] if row["id"] != "attachment.fortify.fixed_mana"]
+        missing_closure = CapabilityRegistry(stripped).closure(("attachment.fortify.fixed_mana",), profile="commander_review")
+        self.assertIn("missing:attachment.fortify.fixed_mana", missing_closure.blockers)
         gate = self._gate("Fortify {3}", ("fortify",))
         self.assertEqual(("mechanic:fortify-dedicated-lowering-required",), gate.blockers)
 

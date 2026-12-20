@@ -116,11 +116,13 @@ def _loop_participants(host):
         program = host.semantics.get(key)
         if program.oracle_id in programs:
             programs[program.oracle_id].append(program)
+    from .rules.object_continuation import CAST_COST_PROVENANCE_FIELD
     participants = {}
     for card in sources:
         if card.zone == "battlefield" and (
             card.face_down or card.phased_out or card.object_kind != "card" or card.permanent_composition is not None
-            or card.attached_to or card.attachments or set(card.annotations) - {LINKED_ABILITY_EXILE_ANNOTATION}
+            or card.attached_to or card.attachments
+            or set(card.annotations) - {LINKED_ABILITY_EXILE_ANNOTATION, CAST_COST_PROVENANCE_FIELD}
         ):
             return None
         automatic = []

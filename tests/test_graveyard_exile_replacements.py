@@ -201,11 +201,11 @@ class GraveyardExileRegistrationTests(unittest.TestCase):
     def test_six_complete_originals_close_normally_while_result_and_sibling_neighbors_remain_unready(self):
         registry=load_default_capability_registry();semantics=SemanticRegistry()
         # The current catalog closes Dauthi's void-counter play and both of Liesa's graveyard abilities.
-        ready_cards = (*CANDIDATES, 'Dauthi Voidwalker', 'Liesa, Forgotten Archangel')
+        ready_cards = (*CANDIDATES, 'Dauthi Voidwalker', 'Liesa, Forgotten Archangel', 'Kalitas, Traitor of Ghet')
         with tempfile.TemporaryDirectory() as directory:
             path=Path(directory)/'originals.sqlite3';build_fixture_database([FIXTURE],path)
             with CardDatabase(path) as db:
-                for name in (*CANDIDATES,'Kalitas, Traitor of Ghet','Liesa, Forgotten Archangel','Dauthi Voidwalker'):
+                for name in ready_cards:
                     with self.subTest(name=name):
                         card=db.lookup(name,fuzzy=False);register_generated_programs(db,semantics,(card,),trust_level='provisional',capability_registry=registry,
                             capability_profile='commander_review',promote_exact_runtime_handlers=True,promote_exact_trigger_programs=True,

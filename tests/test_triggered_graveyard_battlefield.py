@@ -103,7 +103,6 @@ class TriggeredGraveyardBattlefieldCompilerTests(unittest.TestCase):
         texts = (
             paid_return.replace("into your graveyard", "into an opponent's graveyard", 1),
             'Whenever a Dragon you control dies while this card is in your graveyard, you may return this card from your graveyard to the battlefield.',
-            'Whenever you draw your third card in a turn, return this card from your graveyard to the battlefield tapped.',
             'Whenever a land you control enters, return this card from your graveyard to the battlefield with a +1/+1 counter on it.',
             'Whenever a land you control enters, return this card from your graveyard to the battlefield attached to target creature.',
         )

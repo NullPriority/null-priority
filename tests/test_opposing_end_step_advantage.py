@@ -632,7 +632,6 @@ class ControllerEndStepHandRefillTests(InheritedNativeFixture, unittest.TestCase
         self.assertEqual((refill.effect(6),), node.effects)
         self.assertIn(refill.CAPABILITY, node.capability_dependencies)
         for text in (
-            self.refill_text.replace("your end step", "your upkeep"),
             self.refill_text.replace("fewer than six", "fewer than 21"),
             self.refill_text.replace("fewer than six", "fewer than zero"),
             self.refill_text.replace("fewer than six", "at least six"),

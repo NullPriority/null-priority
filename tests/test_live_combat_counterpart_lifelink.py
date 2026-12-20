@@ -180,6 +180,6 @@ class LiveCombatCounterpartLifelinkTests(InheritedNativeFixture, unittest.TestCa
         self.replay(game, load=True)
 
     def test_actual_blocker_witness_kills_dropping_the_current_pair(self):
-        with patch("quorune.combat.current_block_counterpart_ids", return_value=()):
+        with patch("quorune.card_programs.runtime.current_block_counterpart_ids", return_value=()):
             with self.assertRaisesRegex(AssertionError, "A live blocker receives lifelink"):
                 self.test_actual_blocker_gets_lifelink_for_its_ability_and_simultaneous_combat_damage()

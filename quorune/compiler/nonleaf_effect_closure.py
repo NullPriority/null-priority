@@ -59,6 +59,22 @@ def direct_effect_program_is_closed(program):
 
     if is_closed_life_gain_loss(program):
         return True
+    if (
+        len(program.effects) == 1
+        and program.target_schema is None
+        and set(program.effects[0]) == {"op", "card"}
+        and program.effects[0].get("op") == "destroy"
+        and isinstance(program.effects[0].get("card"), dict)
+        and program.effects[0]["card"].get("kind") == "source_attachment"
+        and {"permanent.destroy.effect", "attachment.reference.current_or_lki"} <= set(program.capability_dependencies)
+    ):
+        from ..attachment_references import AttachmentReferenceSpec
+
+        try:
+            AttachmentReferenceSpec.from_dict(program.effects[0]["card"])
+        except (KeyError, TypeError, ValueError):
+            return False
+        return True
     from ..rules.currency_converter_linked import (
         linked_discard_exile_runtime_dependencies,
         uses_linked_discard_exile,

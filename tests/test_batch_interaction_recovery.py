@@ -219,6 +219,8 @@ class BatchInteractionRecoveryTests(unittest.TestCase):
                 'resolution.effect.fixed_public_self_replacement', 'damage.source.stack_current_or_lki'),
             'Kruphix, God of Horizons': (
                 'mana.pool.static_color_retention', 'continuous.characteristics.conditional_creature_type_removal'),
+            'Temple of the Dragon Queen': (
+                'zone.entry.reveal_hand_or_tapped', 'zone.entry.public_designation'),
         }
         for witness in data['admission_boundaries']:
             with self.subTest(card=witness['name']):

@@ -83,8 +83,8 @@ class PublicLifeGainCompilerTests(unittest.TestCase):
             path=Path(d)/'life.sqlite3';build_fixture_database([FIXTURE],path)
             with CardDatabase(path) as db:
                 semantics=SemanticRegistry()
-                supported = (*CANDIDATES, "Grollub")
-                for name in (*supported,'Aria of Flame','Putrid Warrior','Fiery Justice','Grove of the Burnwillows'):
+                supported = (*CANDIDATES, "Grollub", "Putrid Warrior")
+                for name in (*supported,'Aria of Flame','Fiery Justice','Grove of the Burnwillows'):
                     card=db.lookup(name,fuzzy=False)
                     register_generated_programs(db,semantics,(card,),trust_level='provisional',capability_registry=self.registry,capability_profile='commander_review',promote_exact_runtime_handlers=True,promote_exact_trigger_programs=True,promote_exact_effect_programs=True,promote_exact_capability_declarations=True)
                     program=compile_best_available_card_program(db,card,semantic_registry=semantics,capability_registry=self.registry,capability_profile='commander_review')
