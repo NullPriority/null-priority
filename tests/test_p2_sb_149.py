@@ -208,8 +208,9 @@ class TestP2Sb149(unittest.TestCase):
             self.assertIsNotNone(rec)
             self.assertEqual(rec.oracle_id, expected_oid)
             ir = compile_oracle_card(rec)
-            self.assertEqual(len(ir.nodes), 1)
-            node = ir.nodes[0]
+            nodes = ir.faces[0].nodes
+            self.assertEqual(len(nodes), 1)
+            node = nodes[0]
             self.assertTrue(node.lowerable)
             self.assertEqual(node.template_id, expected_template)
             self.assertIn(expected_cap, node.capability_deps)
@@ -266,7 +267,7 @@ class TestP2Sb149(unittest.TestCase):
         self.assertTrue(any(e.code == NETHERBORN_ALTAR_EVENT for e in engine.state.events))
 
     def test_netherborn_altar_two_commanders_choice_and_lki_p2_sb_149(self) -> None:
-        engine = self._create_engine(partner_p1=True)
+        engine = self._create_engine()
         p1 = engine.state.players["P1"]
         start_life = int(p1.life)
         altar = self._place_card(
@@ -278,9 +279,19 @@ class TestP2Sb149(unittest.TestCase):
             zone="battlefield",
             owner="P1",
         )
+        partner = self._place_card(
+            engine,
+            object_id="9003",
+            ref="partner_cmd_ref",
+            card_name="Thrasios, Triton Hero",
+            oracle_id="3d867016-2601-4a37-a73d-308898d3bd37",
+            zone="command",
+            owner="P1",
+            is_commander=True,
+        )
+        partner.commander_designation_id = "p1_partner_designation_two"
         legal = commanders_in_command_zone(engine, "P1")
         self.assertEqual(len(legal), 2)
-        partner = next(c for c in legal if c.printed_name == "Thrasios, Triton Hero")
 
         # Pay cost (1 soul counter) and record LKI, then remove Altar before resolution
         activate_netherborn_altar(engine, "P1", altar.ref)
