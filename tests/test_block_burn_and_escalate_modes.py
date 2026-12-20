@@ -478,7 +478,7 @@ class BlockBurnAndEscalateModesTests(unittest.TestCase):
         sac_handler = BlessedAllianceSacrificeChoiceHandler()
         prep = sac_handler.prepare(sink, {"target_opponent": "p2", "source_ref": "ba"})
         self.assertIsNotNone(prep.request)
-        self.assertEqual(prep.request.actor, "p2")
+        self.assertEqual(prep.request.public_context["actor"], "p2")
         self.assertEqual(set(prep.request.choice.legal_refs), {"a1", "a2"})
         comp = sac_handler.complete(prep.request, {"sacrifice_ref": "a2"}, sink)
         self.assertEqual(dict(comp.prepend_effects[0]), {"sacrifice_ref": "a2"})
