@@ -53,10 +53,10 @@ from quorune.semantic_runtime.p2_b4_50_runtime import (
     FIREBALL_COST_STATS_KEY,
     FIREBALL_COST_TEMPLATE_ID,
     FIREBALL_DAMAGE_CAPABILITY,
+    FIREBALL_DAMAGE_EVENT,
     FIREBALL_DAMAGE_HANDLER_ID,
     FIREBALL_DAMAGE_OP,
     FIREBALL_DAMAGE_TEMPLATE_ID,
-    FIREBALL_EVENT,
     FIREBALL_FIZZLE_EVENT,
     FIREBALL_NAME,
     FIREBALL_ORACLE_ID,
@@ -431,7 +431,7 @@ class TestP2SB170(unittest.TestCase):
         self.assertEqual(bear.marked_damage, 2)
         self.assertEqual(len(engine.state.players["p1"].stats[FIREBALL_STATS_KEY]), 1)
         self.assertTrue(
-            any(ev.get("type") == FIREBALL_EVENT for ev in engine.state.events)
+            any(ev.get("type") == FIREBALL_DAMAGE_EVENT for ev in engine.state.events)
         )
 
         # Partial illegality: X=6 across 2 targets -> 3 each even if giant leaves before resolution.

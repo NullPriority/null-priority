@@ -589,7 +589,7 @@ def _execute_fireball_resolve(
         _log_event(
             sink,
             intent.actor,
-            FIREBALL_EVENT,
+            FIREBALL_DAMAGE_EVENT,
             f"{FIREBALL_NAME} resolved: X={intent.x_value} across {original_count} target(s) -> {per_target} each",
             details,
         )
