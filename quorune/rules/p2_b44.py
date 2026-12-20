@@ -34,6 +34,10 @@ from .p2_common import (
     require_nonneg_int as _require_non_negative_int,
     state_replay_hash,
 )
+from .p2_shield_counters import (
+    apply_shield_counter_damage,
+    apply_shield_counter_destroy,
+)
 
 
 FAMILY_ID = "p2-b44"
@@ -765,65 +769,6 @@ def resolve_magus_sisters_mode(
                 "amount": _require_non_negative_int(target_power, "target_power"),
             },
         ],
-    }
-
-
-def apply_shield_counter_damage(
-    shield_counters: int,
-    incoming_damage: int,
-    *,
-    preventable: bool = True,
-) -> dict[str, Any]:
-    """Apply shield counter replacement to incoming damage (CR 122.1c).
-
-    Per 2025-06-06 rulings:
-    - If a permanent has multiple shield counters, only ONE is removed.
-    - If damage is unpreventable, damage is still dealt AND a shield counter is still removed.
-    """
-    shields = _require_non_negative_int(shield_counters, "shield_counters")
-    dmg = _require_non_negative_int(incoming_damage, "incoming_damage")
-    if shields == 0 or dmg == 0:
-        return {
-            "damage_dealt": dmg,
-            "shield_counters_removed": 0,
-            "shield_counters_remaining": shields,
-            "prevented": False,
-        }
-    if preventable:
-        return {
-            "damage_dealt": 0,
-            "shield_counters_removed": 1,
-            "shield_counters_remaining": shields - 1,
-            "prevented": True,
-        }
-    return {
-        "damage_dealt": dmg,
-        "shield_counters_removed": 1,
-        "shield_counters_remaining": shields - 1,
-        "prevented": False,
-    }
-
-
-def apply_shield_counter_destroy(
-    shield_counters: int,
-    *,
-    reason: str = "destroy",
-) -> dict[str, Any]:
-    """Apply shield counter replacement to a destroy event (CR 122.1c).
-
-    Shield counters do NOT prevent sacrifices.
-    """
-    shields = _require_non_negative_int(shield_counters, "shield_counters")
-    if reason == "sacrifice" or shields == 0:
-        return {
-            "destroyed": True,
-            "shield_counters_removed": 0,
-            "shield_counters_remaining": shields,
-        }
-    return {
-        "destroyed": False,
-        "shield_counters_removed": 1,
-        "shield_counters_remaining": shields - 1,
     }
 
 
