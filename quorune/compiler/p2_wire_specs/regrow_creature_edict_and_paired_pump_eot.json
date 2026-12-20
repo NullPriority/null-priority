@@ -1,0 +1,91 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "regrow-creature-edict-grave-exchange",
+      "card_name": "Grave Exchange",
+      "face_name": "Grave Exchange",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Return target creature card from your graveyard to your hand. Target player sacrifices a creature of their choice."
+          },
+          "node_index": 0,
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "grave-exchange-regrow-creature-edict-v1",
+          "effects": [
+            {
+              "op": "grave_exchange_regrow_creature_and_edict",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "target-graveyard-creature-card",
+            "return-to-hand",
+            "target-player",
+            "sacrifice-creature",
+            "cr-115-1a",
+            "cr-601-2c",
+            "cr-608-2b-illegal-targets",
+            "cr-609-3",
+            "cr-701-17a-sacrifice",
+            "cr-701-21a-sacrifice"
+          ],
+          "capability_deps": [
+            "spell.regrow_target_creature_and_target_player_edict"
+          ],
+          "lowerable": true,
+          "reason": "Wired via GraveExchangeChoiceHandler: targets both a creature card in your graveyard and a player (cannot cast without legal targets for both; a player controlling no creatures is legal); on resolution, fizzles only if both targets are illegal, otherwise performs the effect for each still-legal target."
+        }
+      ]
+    },
+    {
+      "handler_id": "paired-pump-eot-joint-assault",
+      "card_name": "Joint Assault",
+      "face_name": "Joint Assault",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Target creature gets +2/+2 until end of turn. If it's paired with a creature, that creature also gets +2/+2 until end of turn."
+          },
+          "node_index": 0,
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "joint-assault-paired-pump-eot-v1",
+          "effects": [
+            {
+              "op": "joint_assault_paired_pump_eot",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "target-creature",
+            "pump-eot",
+            "soulbond-paired-check",
+            "cr-115-1a",
+            "cr-514-2-cleanup-eot",
+            "cr-608-2b-illegal-targets",
+            "cr-608-2h",
+            "cr-702-95"
+          ],
+          "capability_deps": [
+            "spell.target_creature_and_paired_partner_pump_eot"
+          ],
+          "lowerable": true,
+          "reason": "Wired via JointAssaultChoiceHandler: targets one creature only; fizzles if that creature is illegal on resolution; checks pairing only at resolution so later unpairing does not remove the bonus and later pairing does not grant it."
+        }
+      ]
+    }
+  ]
+}
