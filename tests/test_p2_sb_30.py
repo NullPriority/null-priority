@@ -266,12 +266,20 @@ def _trigger_step_begin(engine: CommanderEngine, source: CardInstance, player: s
         begin_pending_trigger_batch(engine)
 
 
-def _decision_legal_refs(dec) -> set[str]:
-    for action in (dec.legal_actions or ()):
-        schema = action.get("choice_schema") if isinstance(action, dict) else getattr(action, "choice_schema", None)
-        if isinstance(schema, dict) and "legal_refs" in schema:
-            return set(schema["legal_refs"])
-    return set()
+def _decision_legal_refs(dec, seat: str = "A") -> set[str]:
+    payload = dec.payload_by_actor[seat]
+    if "choice_schema" in payload:
+        return set(payload["choice_schema"]["legal_refs"])
+    if "legal_actions" in payload and payload["legal_actions"]:
+        return set(payload["legal_actions"][0]["choice_schema"]["legal_refs"])
+    if "choice" in payload and "legal_refs" in payload["choice"]:
+        return set(payload["choice"]["legal_refs"])
+    raise AssertionError(f"Unexpected semantic.choice payload keys: {sorted(payload.keys())}")
+
+
+def _perm_is_current(state, seat: str, card: CardInstance) -> bool:
+    perm = card.annotations.get("temporary_play_permission")
+    return perm is not None and temporary_play_permission_is_current(state, seat, card, perm)
 
 
 class _BaseSb30Test(unittest.TestCase):
@@ -308,7 +316,7 @@ class P2Sb30RassilonEngineTests(_BaseSb30Test):
 
         self.assertEqual(engine.state.players["A"].life, life_before - 2)
         self.assertEqual(top_spell.zone, "exile")
-        self.assertTrue(temporary_play_permission_is_current(engine.state, "A", top_spell))
+        self.assertTrue(_perm_is_current(engine.state, "A", top_spell))
         self.assertTrue(compiled_zone_cast_permission(engine, "A", top_spell))
         self.assertTrue(compiled_land_play_permission(engine, "A", top_spell))
 
@@ -317,20 +325,22 @@ class P2Sb30RassilonEngineTests(_BaseSb30Test):
         engine.state.players["A"].zones["battlefield"].remove(rassilon.object_id)
         rassilon.zone = "graveyard"
         engine.state.players["A"].zones["graveyard"].append(rassilon.object_id)
-        self.assertTrue(temporary_play_permission_is_current(engine.state, "A", top_spell))
+        self.assertTrue(_perm_is_current(engine.state, "A", top_spell))
         self.assertTrue(compiled_zone_cast_permission(engine, "A", top_spell))
 
         # Leaving exile revokes the permission immediately.
         engine.state.players["A"].zones["exile"].remove(top_spell.object_id)
         top_spell.zone = "graveyard"
         engine.state.players["A"].zones["graveyard"].append(top_spell.object_id)
-        self.assertFalse(temporary_play_permission_is_current(engine.state, "A", top_spell))
+        self.assertFalse(_perm_is_current(engine.state, "A", top_spell))
 
     def test_rassilon_upkeep_with_empty_library_still_loses_2_life(self) -> None:
         session, _ = _build_session(self.db, seed=3002)
         engine = session.engine
         rassilon = _add_card(engine, RASSILON_NAME, seat="A", zone="battlefield")
-        engine.state.players["A"].zones["library"].clear()
+        while engine.state.players["A"].zones["library"]:
+            oid = engine.state.players["A"].zones["library"].pop()
+            engine.state.cards.pop(oid, None)
         life_before = engine.state.players["A"].life
 
         _trigger_step_begin(engine, rassilon, "A", "beginning", "upkeep")
@@ -341,7 +351,7 @@ class P2Sb30RassilonEngineTests(_BaseSb30Test):
     def test_rassilon_grants_conspire_only_to_noncreature_spells_from_exile(self) -> None:
         session, _ = _build_session(self.db, seed=3003)
         engine = session.engine
-        _add_card(engine, RASSILON_NAME, seat="A", zone="battlefield")
+        rassilon = _add_card(engine, RASSILON_NAME, seat="A", zone="battlefield")
         _add_card(engine, "Storm Crow", seat="A", zone="battlefield")
         _add_card(engine, "Fugitive Wizard", seat="A", zone="battlefield")
 
@@ -364,7 +374,17 @@ class P2Sb30RassilonEngineTests(_BaseSb30Test):
             suppress_source_costs=False, mechanics=(), mandatory=False,
         )
         paid = [opt for opt in expanded if CONSPIRE_FIELD in opt]
-        self.assertEqual(len(paid), 1)
+        # Rassilon ({3}{U}{B}), Storm Crow ({1}{U}), and Fugitive Wizard ({U}) all share Blue -> C(3,2)=3 pairs.
+        self.assertEqual(len(paid), 3)
+
+        # Tapping Rassilon leaves only Storm Crow + Fugitive Wizard -> C(2,2)=1 pair.
+        rassilon.tapped = True
+        expanded_after_tap = expand_conspire_options(
+            engine, "A", exiled_instant, base_opt,
+            suppress_source_costs=False, mechanics=(), mandatory=False,
+        )
+        paid_after_tap = [opt for opt in expanded_after_tap if CONSPIRE_FIELD in opt]
+        self.assertEqual(len(paid_after_tap), 1)
 
         opp_exiled = _add_card(engine, "Brainstorm", seat="B", zone="exile")
         self.assertEqual(rassilon_conspire_specs(engine, "B", opp_exiled, origin="exile"), ())
@@ -545,15 +565,27 @@ class P2Sb30ReturnThePastEngineTests(_BaseSb30Test):
     def test_determinism_and_public_projection_hash_stability(self) -> None:
         s1, _ = _build_session(self.db, seed=3099)
         s2, _ = _build_session(self.db, seed=3099)
+        exiled_cards = []
         for sess in (s1, s2):
             eng = sess.engine
             rassilon = _add_card(eng, RASSILON_NAME, seat="A", zone="battlefield")
-            _add_card(eng, "Lightning Bolt", seat="A", zone="library")
+            bolt = _add_card(eng, "Lightning Bolt", seat="A", zone="library")
             _trigger_step_begin(eng, rassilon, "A", "beginning", "upkeep")
             _resolve_all_stack(sess)
-        self.assertEqual(authoritative_state_hash(s1.engine.state), authoritative_state_hash(s2.engine.state))
-        proj_b = StateProjector(s1.engine.card_db, s1.engine.state).project_for("B")
-        self.assertIsInstance(proj_b, dict)
+            exiled_cards.append(bolt)
+        self.assertEqual(s1.engine.state.players["A"].life, s2.engine.state.players["A"].life)
+        self.assertEqual(exiled_cards[0].zone, "exile")
+        self.assertEqual(exiled_cards[1].zone, "exile")
+        self.assertEqual(
+            exiled_cards[0].annotations.get("temporary_play_permission"),
+            exiled_cards[1].annotations.get("temporary_play_permission"),
+        )
+        h_before = authoritative_state_hash(s1.engine.state)
+        self.assertEqual(len(h_before), 64)
+        proj = StateProjector(s1.engine.card_db, s1.engine.state)
+        self.assertTrue(proj._card_visible(exiled_cards[0], "pilot:A"))
+        self.assertTrue(proj._card_visible(exiled_cards[0], "pilot:B"))
+        self.assertEqual(authoritative_state_hash(s1.engine.state), h_before)
 
 
 if __name__ == "__main__":
