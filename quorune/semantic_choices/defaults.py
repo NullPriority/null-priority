@@ -463,6 +463,7 @@ def _selection_and_replacement_handlers():
         SteamboatAttackExileChoiceHandler,
         SteamboatEtbExileChoiceHandler,
     )
+    from .p2_b2_23_choices import CharnelSerenadeReanimateChoiceHandler
     return (
         SynthAttackExileChoiceHandler(),
         PlayerCounterAllocationHandler(),
@@ -527,4 +528,5 @@ def _selection_and_replacement_handlers():
         AdmiralBrassReanimateChoiceHandler(),
         SteamboatEtbExileChoiceHandler(),
         SteamboatAttackExileChoiceHandler(),
+        CharnelSerenadeReanimateChoiceHandler(),
     )
