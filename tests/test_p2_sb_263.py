@@ -141,8 +141,8 @@ class TestP2Sb263(unittest.TestCase):
         self.assertIn(BATTLEFIELD_IMPROVISATION_NAME, by_name)
         self.assertIn(MISTHIOSS_FURY_NAME, by_name)
 
-        bi_rec = self.db.by_oracle_id[BATTLEFIELD_IMPROVISATION_ORACLE_ID]
-        mf_rec = self.db.by_oracle_id[MISTHIOSS_FURY_ORACLE_ID]
+        bi_rec = self.db.by_oracle_id(BATTLEFIELD_IMPROVISATION_ORACLE_ID)
+        mf_rec = self.db.by_oracle_id(MISTHIOSS_FURY_ORACLE_ID)
         self.assertEqual(
             by_name[BATTLEFIELD_IMPROVISATION_NAME]["nodes"][0]["match"]["exact_material"],
             bi_rec.oracle_text,
