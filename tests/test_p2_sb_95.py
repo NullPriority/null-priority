@@ -34,7 +34,7 @@ from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
 from quorune.model import CardInstance, GameConfig, StackItem
 from quorune.oracle_ir import compile_oracle_card
-from quorune.semantic_choices.defaults import default_semantic_choice_handlers
+from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.p2_b3_35_choices import (
     NeyamShaiMuradChoiceHandler,
     OutOfTheTombsDrawChoiceHandler,
@@ -195,9 +195,9 @@ class P2Sb95WireSpecTests(unittest.TestCase):
     def test_hooks_registered(self) -> None:
         for intent_cls in P2_B3_35_INTENT_TYPES:
             self.assertIn(intent_cls, CREATION_INTENT_TYPES)
-        choice_ops = {h.operation for h in default_semantic_choice_handlers()}
+        registry = default_semantic_choice_registry()
         for handler in P2_B3_35_CHOICE_HANDLERS:
-            self.assertIn(handler.operation, choice_ops)
+            self.assertIs(registry.handler_for_operation(handler.operation).__class__, handler.__class__)
         self.assertEqual(
             P2_B3_35_OPS,
             {NEYAM_SHAI_MURAD_OP, OUT_OF_THE_TOMBS_UPKEEP_OP, OUT_OF_THE_TOMBS_DRAW_OP},
