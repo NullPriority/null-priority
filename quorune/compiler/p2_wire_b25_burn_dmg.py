@@ -276,6 +276,47 @@ def compile_theater_of_horrors_faces(
         if all(face.nodes[idx].exact and face.nodes[idx].lowerable for idx in (0, 1)):
             updated.append(face)
             continue
+        if capability_registry is not None:
+            from dataclasses import replace as _replace
+            from ..rules.linked_exile_play import LINKED_EXILE_PLAY_CAPABILITY
+
+            native_gate = explicit_capabilities_gate(
+                (LINKED_EXILE_PLAY_CAPABILITY,),
+                capability_registry=capability_registry,
+                capability_profile=capability_profile,
+            )
+            if native_gate.blockers:
+                residuals_fb = list(face.residuals)
+                node0 = face.nodes[0]
+                span0 = SourceSpan(node0.span.start, node0.span.end, node0.span.line)
+                rid = append_residual(
+                    residuals_fb,
+                    kind="dependency_contract",
+                    text=face.oracle_text[span0.start : span0.end],
+                    span=span0,
+                    reason=_THEATER_SPECS[0].reason,
+                    blockers=native_gate.blockers,
+                )
+                updated.append(
+                    OracleFaceIR(
+                        face_id=face.face_id,
+                        face_name=face.face_name,
+                        oracle_text=face.oracle_text,
+                        nodes=(
+                            _replace(
+                                node0,
+                                exact=False,
+                                lowerable=False,
+                                residual_ids=(*node0.residual_ids, rid),
+                                capability_dependencies=native_gate.capabilities,
+                            ),
+                            face.nodes[1],
+                            face.nodes[2],
+                        ),
+                        residuals=tuple(residuals_fb),
+                    )
+                )
+                continue
         if any(
             normalize_line(material_line_for(face.nodes[idx].text))
             != normalize_line(material_line_for(spec.exact_material or ""))
