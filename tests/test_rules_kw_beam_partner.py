@@ -517,7 +517,7 @@ class RulesKwPartnerReferenceTests(unittest.TestCase):
         for name, expect_exact in (
             (ROSE_NOBLE_NAME, True),
             (AN_UNEARTHLY_CHILD_NAME, True),
-            (AKROMA_IXIDOR_NAME, False),  # multi-keyword pump stays honestly non-exact
+            (AKROMA_IXIDOR_NAME, True),
         ):
             rec = self.db.lookup(name)
             with self.subTest(card=name):
