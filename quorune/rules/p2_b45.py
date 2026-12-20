@@ -20,6 +20,12 @@ from dataclasses import dataclass
 import random
 from typing import Any
 from .p2_common import apnap_order, is_creature, is_instant_or_sorcery, split_type_line, state_replay_hash
+from .p2_manifest import (
+    can_turn_manifest_face_up,
+    manifest_public_view,
+    manifest_top_card_dict as manifest_top_card,
+    turn_permanent_face_up,
+)
 
 
 FAMILY_ID = "p2-b45"
@@ -431,139 +437,6 @@ def resolve_tempt_with_glory(
 # ---------------------------------------------------------------------------
 # Temur War Shaman ({4}{G}{G} Creature — Human Shaman, 4/5)
 # ---------------------------------------------------------------------------
-
-
-def manifest_top_card(
-    controller_seat: str,
-    top_card: Mapping[str, Any],
-    *,
-    entry_ordinal: int,
-) -> dict[str, Any]:
-    """Manifest ``top_card`` onto the battlefield face down as a 2/2 creature."""
-    return {
-        "id": top_card["id"],
-        "controller": controller_seat,
-        "owner": top_card.get("owner", controller_seat),
-        "zone": "battlefield",
-        "face_down": True,
-        "manifested": True,
-        "entry_ordinal": entry_ordinal,
-        "tapped": False,
-        "abilities_removed": False,
-        "attached_ids": [],
-        "actual_card": dict(top_card),
-        "characteristics": {
-            "name": "",
-            "mana_cost": "",
-            "mana_value": 0,
-            "type_line": "Creature",
-            "colors": [],
-            "power": 2,
-            "toughness": 2,
-            "abilities": [],
-        },
-    }
-
-
-def manifest_public_view(
-    permanent: Mapping[str, Any],
-    viewer_seat: str,
-) -> dict[str, Any]:
-    """Return a privacy-safe view of a face-down manifested permanent."""
-    if not permanent.get("face_down", False) or viewer_seat == permanent.get("controller"):
-        return dict(permanent)
-    redacted = {
-        "id": permanent["id"],
-        "controller": permanent["controller"],
-        "owner": permanent["owner"],
-        "zone": permanent["zone"],
-        "face_down": True,
-        "manifested": permanent.get("manifested", False),
-        "entry_ordinal": permanent.get("entry_ordinal"),
-        "tapped": permanent.get("tapped", False),
-        "attached_ids": list(permanent.get("attached_ids", ())),
-        "characteristics": dict(permanent["characteristics"]),
-    }
-    return redacted
-
-
-def can_turn_manifest_face_up(
-    permanent: Mapping[str, Any],
-    *,
-    payment_method: str = "mana_cost",
-    has_priority: bool = True,
-) -> tuple[bool, str | None]:
-    """Check whether a face-down manifested permanent can be turned face up.
-
-    Per rulings (2014-11-24):
-    - Special action: requires priority, does not use the stack.
-    - Manifested creature cards can be turned face up even after losing abilities.
-    - Morph cost works only if the face-up card has morph.
-    """
-    if not has_priority:
-        return False, "no_priority"
-    if not permanent.get("face_down", False):
-        return False, "already_face_up"
-    actual = permanent.get("actual_card", {})
-    if payment_method == "morph":
-        if not actual.get("morph_cost"):
-            return False, "no_morph_ability"
-        return True, None
-    if payment_method == "mana_cost":
-        if not permanent.get("manifested", False):
-            return False, "not_manifested"
-        if not is_creature(actual):
-            return False, "not_a_creature_card"
-        return True, None
-    return False, "unknown_payment_method"
-
-
-def turn_permanent_face_up(
-    permanent: Mapping[str, Any],
-    *,
-    shaman_controller: str,
-) -> dict[str, Any]:
-    """Attempt to turn ``permanent`` face up and report Temur War Shaman trigger.
-
-    Per rulings (2014-11-24):
-    - Instant/sorcery cards are revealed and stay face down; no trigger fires.
-    - Tapped state and attachments are preserved; ETB triggers do not fire.
-    - Double-faced cards turn face up on their front face.
-    """
-    actual = permanent.get("actual_card", {})
-    if is_instant_or_sorcery(actual):
-        return {
-            "permanent": dict(permanent),
-            "turned_face_up": False,
-            "revealed_to_all": True,
-            "reason": "instant_or_sorcery_stays_face_down",
-            "triggers_etb": False,
-            "triggers_shaman": False,
-        }
-    updated = dict(permanent)
-    updated["face_down"] = False
-    updated["tapped"] = bool(permanent.get("tapped", False))
-    updated["attached_ids"] = list(permanent.get("attached_ids", ()))
-    updated["characteristics"] = {
-        "name": actual.get("name", ""),
-        "mana_cost": actual.get("mana_cost", ""),
-        "mana_value": int(actual.get("mana_value", 0)),
-        "type_line": actual.get("type_line", ""),
-        "colors": list(actual.get("colors", ())),
-        "power": int(actual.get("power", 0)) if is_creature(actual) else None,
-        "toughness": int(actual.get("toughness", 0)) if is_creature(actual) else None,
-    }
-    is_creature = is_creature(actual)
-    triggers_shaman = is_creature and updated.get("controller") == shaman_controller
-    return {
-        "permanent": updated,
-        "turned_face_up": True,
-        "revealed_to_all": True,
-        "reason": None,
-        "uses_stack": False,
-        "triggers_etb": False,
-        "triggers_shaman": triggers_shaman,
-    }
 
 
 def resolve_shaman_fight_trigger(

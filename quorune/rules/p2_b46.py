@@ -21,6 +21,17 @@ import json
 import random
 from typing import Any
 
+from .p2_manifest import (
+    ManifestedPermanent,
+    NON_PERMANENT_TYPES,
+    can_manifest_dfc_transform,
+    exile_manifested_on_controller_leave,
+    manifest_top_card_record as manifest_top_card,
+    manifested_public_view,
+    reveal_face_down_on_departure,
+    turn_face_up_manifested,
+)
+
 FAMILY_ID = "p2-b46"
 
 FAMILY_CARDS = (
@@ -34,265 +45,12 @@ FAMILY_CARDS = (
 )
 
 CAZUR_NAME = "Cazur, Ruthless Stalker"
-NON_PERMANENT_TYPES = frozenset({"Instant", "Sorcery"})
 
 
 def state_replay_hash(payload: Any) -> str:
     """Return a deterministic SHA-256 hex digest for replay verification."""
     encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
     return hashlib.sha256(encoded).hexdigest()
-
-
-# ---------------------------------------------------------------------------
-# Shared manifest / face-down helpers (Thieving Amalgam & Ugin's Mastery)
-# ---------------------------------------------------------------------------
-
-
-@dataclass(frozen=True, slots=True)
-class ManifestedPermanent:
-    """State for a face-down manifested permanent on the battlefield."""
-
-    object_ref: str
-    card_name: str
-    owner: str
-    controller: str
-    front_types: tuple[str, ...]
-    mana_cost: str = ""
-    morph_cost: str | None = None
-    is_double_faced: bool = False
-    face_down: bool = True
-    tapped: bool = False
-    origin: str = "manifest"
-    manifest_order: int = 0
-    schema_version: int = 1
-
-    def __post_init__(self) -> None:
-        if self.schema_version != 1:
-            raise ValueError("ManifestedPermanent requires schema_version=1")
-        if type(self.object_ref) is not str or not self.object_ref:
-            raise ValueError("ManifestedPermanent requires a non-empty object_ref")
-        if type(self.card_name) is not str or not self.card_name:
-            raise ValueError("ManifestedPermanent requires a non-empty card_name")
-        if type(self.owner) is not str or not self.owner:
-            raise ValueError("ManifestedPermanent requires a non-empty owner")
-        if type(self.controller) is not str or not self.controller:
-            raise ValueError("ManifestedPermanent requires a non-empty controller")
-        if self.manifest_order < 0:
-            raise ValueError("manifest_order must be non-negative")
-        if self.origin not in ("manifest", "morph", "disguise", "cloak"):
-            raise ValueError(f"Unsupported face-down origin {self.origin!r}")
-
-    def characteristics(self) -> dict[str, Any]:
-        """Return public battlefield characteristics (2/2 colorless while face down)."""
-        if self.face_down:
-            return {
-                "name": None,
-                "power": 2,
-                "toughness": 2,
-                "colors": (),
-                "types": ("Creature",),
-                "subtypes": (),
-                "mana_cost": "",
-                "mana_value": 0,
-                "abilities": (),
-                "tapped": self.tapped,
-                "face_down": True,
-                "origin": self.origin,
-                "manifest_order": self.manifest_order,
-            }
-        return {
-            "name": self.card_name,
-            "types": self.front_types,
-            "mana_cost": self.mana_cost,
-            "tapped": self.tapped,
-            "face_down": False,
-            "origin": self.origin,
-            "manifest_order": self.manifest_order,
-        }
-
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "schema_version": self.schema_version,
-            "object_ref": self.object_ref,
-            "card_name": self.card_name,
-            "owner": self.owner,
-            "controller": self.controller,
-            "front_types": list(self.front_types),
-            "mana_cost": self.mana_cost,
-            "morph_cost": self.morph_cost,
-            "is_double_faced": self.is_double_faced,
-            "face_down": self.face_down,
-            "tapped": self.tapped,
-            "origin": self.origin,
-            "manifest_order": self.manifest_order,
-        }
-
-    @classmethod
-    def from_dict(cls, value: Any) -> ManifestedPermanent:
-        expected = {
-            "schema_version",
-            "object_ref",
-            "card_name",
-            "owner",
-            "controller",
-            "front_types",
-            "mana_cost",
-            "morph_cost",
-            "is_double_faced",
-            "face_down",
-            "tapped",
-            "origin",
-            "manifest_order",
-        }
-        if not isinstance(value, Mapping) or set(value) != expected:
-            raise ValueError("ManifestedPermanent fields are closed")
-        return cls(
-            schema_version=value["schema_version"],
-            object_ref=value["object_ref"],
-            card_name=value["card_name"],
-            owner=value["owner"],
-            controller=value["controller"],
-            front_types=tuple(value["front_types"]),
-            mana_cost=value["mana_cost"],
-            morph_cost=value["morph_cost"],
-            is_double_faced=bool(value["is_double_faced"]),
-            face_down=bool(value["face_down"]),
-            tapped=bool(value["tapped"]),
-            origin=value["origin"],
-            manifest_order=int(value["manifest_order"]),
-        )
-
-
-def manifest_top_card(
-    library: Sequence[Mapping[str, Any]],
-    *,
-    owner: str,
-    controller: str,
-    manifest_order: int = 0,
-) -> tuple[ManifestedPermanent | None, tuple[Mapping[str, Any], ...]]:
-    """Manifest the top card of ``library`` under ``controller``'s control.
-
-    Returns ``(permanent_or_none, remaining_library)``. Empty library returns ``(None, ())``.
-    """
-    if not library:
-        return None, ()
-    top = library[0]
-    rest = tuple(library[1:])
-    perm = ManifestedPermanent(
-        object_ref=str(top["object_ref"]),
-        card_name=str(top["name"]),
-        owner=owner,
-        controller=controller,
-        front_types=tuple(top.get("types", ())),
-        mana_cost=str(top.get("mana_cost", "")),
-        morph_cost=top.get("morph_cost"),
-        is_double_faced=bool(top.get("is_double_faced", False)),
-        face_down=True,
-        tapped=False,
-        origin="manifest",
-        manifest_order=manifest_order,
-    )
-    return perm, rest
-
-
-def manifested_public_view(perm: ManifestedPermanent, viewer: str) -> dict[str, Any]:
-    """Return a privacy-safe view of a manifested permanent for ``viewer``.
-
-    Only the controller may inspect a face-down permanent; even its owner cannot
-    (Thieving Amalgam 2019-08-23 & Ugin's Mastery 2023-07-28 rulings).
-    """
-    view = perm.characteristics()
-    view["object_ref"] = perm.object_ref
-    view["owner"] = perm.owner
-    view["controller"] = perm.controller
-    if perm.face_down and viewer != perm.controller:
-        view["hidden_identity"] = True
-        view["true_name"] = None
-        view["front_types"] = None
-        view["mana_cost"] = ""
-    else:
-        view["hidden_identity"] = False
-        view["true_name"] = perm.card_name
-        view["front_types"] = perm.front_types
-        view["mana_cost"] = perm.mana_cost
-    return view
-
-
-def turn_face_up_manifested(
-    perm: ManifestedPermanent,
-    *,
-    via_special_action: bool = True,
-    use_morph_cost: bool = False,
-) -> tuple[ManifestedPermanent, dict[str, Any]]:
-    """Attempt to turn a face-down manifested permanent face up.
-
-    Preserves ``object_ref`` and ``tapped`` state, and never fires ETB triggers.
-    Instant/sorcery cards are revealed and remain face down without firing
-    turn-face-up triggers.
-    """
-    if not perm.face_down:
-        return perm, {"status": "already_face_up", "revealed": False, "triggered_face_up": False}
-
-    is_creature = "Creature" in perm.front_types
-    is_instant_or_sorcery = bool(NON_PERMANENT_TYPES.intersection(perm.front_types))
-
-    if via_special_action:
-        if use_morph_cost:
-            if perm.morph_cost is None:
-                return perm, {"status": "no_morph_cost", "revealed": False, "triggered_face_up": False}
-        elif not is_creature:
-            return perm, {"status": "not_creature_card", "revealed": False, "triggered_face_up": False}
-        paid_cost = perm.morph_cost if use_morph_cost else perm.mana_cost
-    else:
-        paid_cost = None
-        if is_instant_or_sorcery:
-            return perm, {
-                "status": "revealed_instant_or_sorcery",
-                "revealed": True,
-                "revealed_name": perm.card_name,
-                "triggered_face_up": False,
-                "remains_face_down": True,
-            }
-
-    turned = ManifestedPermanent(
-        object_ref=perm.object_ref,
-        card_name=perm.card_name,
-        owner=perm.owner,
-        controller=perm.controller,
-        front_types=perm.front_types,
-        mana_cost=perm.mana_cost,
-        morph_cost=perm.morph_cost,
-        is_double_faced=perm.is_double_faced,
-        face_down=False,
-        tapped=perm.tapped,
-        origin=perm.origin,
-        manifest_order=perm.manifest_order,
-    )
-    return turned, {
-        "status": "turned_face_up",
-        "revealed": True,
-        "revealed_name": perm.card_name,
-        "paid_cost": paid_cost,
-        "uses_stack": False,
-        "triggers_etb": False,
-        "triggered_face_up": True,
-        "preserves_tapped_state": turned.tapped == perm.tapped,
-    }
-
-
-def can_manifest_dfc_transform(perm: ManifestedPermanent) -> bool:
-    """A transforming double-faced card cannot transform while face down."""
-    return not perm.face_down and perm.is_double_faced
-
-
-def reveal_face_down_on_departure(perm: ManifestedPermanent) -> dict[str, Any]:
-    """Leaving the battlefield reveals a face-down permanent to all players."""
-    return {
-        "object_ref": perm.object_ref,
-        "revealed": perm.face_down,
-        "revealed_name": perm.card_name,
-        "owner": perm.owner,
-    }
 
 
 # ---------------------------------------------------------------------------
@@ -370,21 +128,6 @@ def resolve_thieving_amalgam_death_trigger(
         "owner_life_loss": 2 if owner_still_in_game else 0,
         "controller_life_gain": 2,
     }
-
-
-def exile_manifested_on_controller_leave(
-    permanents: Sequence[ManifestedPermanent],
-    leaving_player: str,
-) -> tuple[tuple[ManifestedPermanent, ...], tuple[str, ...]]:
-    """Exile manifested permanents controlled by a player who leaves a multiplayer game."""
-    kept: list[ManifestedPermanent] = []
-    exiled_refs: list[str] = []
-    for perm in permanents:
-        if perm.controller == leaving_player or perm.owner == leaving_player:
-            exiled_refs.append(perm.object_ref)
-        else:
-            kept.append(perm)
-    return tuple(kept), tuple(exiled_refs)
 
 
 # ---------------------------------------------------------------------------
