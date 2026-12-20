@@ -532,10 +532,10 @@ def _execute_kindred_charge(sink: Any, intent: KindredChargeIntent) -> dict[str,
                 reason=reason,
             )
         )
-        for tid in new_ids:
-            created_ids.append(tid)
-            tok = state.cards.get(tid)
+        for tok_handle in new_ids:
+            tok = state.cards.get(tok_handle) or _card_by_ref(sink, tok_handle)
             if tok is not None:
+                created_ids.append(tok.object_id)
                 created_refs.append(tok.ref)
                 if isinstance(tok.annotations, dict):
                     tok.annotations["kindred_charge_token"] = True
@@ -547,6 +547,8 @@ def _execute_kindred_charge(sink: Any, intent: KindredChargeIntent) -> dict[str,
                             granted.append("haste")
                     else:
                         tok.annotations["granted_keywords"] = ["haste"]
+            else:
+                created_ids.append(tok_handle)
 
     if created_ids and player is not None:
         rider_list.append(
