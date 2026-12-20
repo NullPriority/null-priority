@@ -79,11 +79,25 @@ def _make_state(
     step: str = "main",
     seed: int = 12345,
 ) -> GameState:
-    players = {seat: PlayerState(seat=seat, name=seat, in_game=True) for seat in seats}
+    players: dict[str, PlayerState] = {}
+    for seat in seats:
+        p = PlayerState(seat=seat, name=seat, in_game=True, life=40)
+        p.zones = {
+            "library": [],
+            "hand": [],
+            "battlefield": [],
+            "graveyard": [],
+            "exile": [],
+            "command": [],
+        }
+        players[seat] = p
     return GameState(
+        game_id="test-p2-sb-217",
         config=GameConfig(seed=seed),
         players=players,
         cards={},
+        deck_names={seat: f"{seat}-deck" for seat in seats},
+        commander_oracle_ids={seat: [] for seat in seats},
         turn_order=list(seats),
         active_player=active_player,
         priority_player=active_player,
