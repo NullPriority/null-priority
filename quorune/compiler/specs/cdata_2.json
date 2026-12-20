@@ -1,0 +1,16 @@
+{
+  "targeted_graveyard_cast_templates": {
+    "regexes": {
+      "instruction": "You may cast target instant or sorcery card from (?P<owner>a|an opponent['’]s) graveyard without paying its mana cost\\.(?P<rider> If that spell would be put into (?:a|their) graveyard, exile it instead\\.)?",
+      "source_power_instruction": "You may cast target instant or sorcery card with mana value less than or equal to (?P<source>.+?)['’]s power from your graveyard without paying its mana cost\\. If that spell would be put into your graveyard, exile it instead\\.",
+      "surveil_and_cast": "surveil 2\\. Then you may cast an instant or sorcery spell with mana value 2 or less from your graveyard without paying its mana cost\\. If that spell would be put into your graveyard, exile it instead\\.",
+      "flashback_grant": "Target instant or sorcery card in your graveyard gains flashback until end of turn\\. The flashback cost is equal to its mana cost\\.(?: \\(You may cast that card from your graveyard for its flashback cost\\. Then exile it\\.\\))?"
+    },
+    "texts": {
+      "opponent_spell_set": "for each opponent, you may cast up to one target instant or sorcery card from that player's graveyard without paying its mana cost. if a spell cast this way would be put into a graveyard, exile it instead.",
+      "opponent_exile_cast": "exile target instant or sorcery card from an opponent's graveyard. you may cast it this turn, and mana of any type can be spent to cast that spell. if that spell would be put into a graveyard, exile it instead.",
+      "any_paid_graveyard_cast": "you may cast target instant or sorcery card from a graveyard, and mana of any type can be spent to cast that spell. if that spell would be put into a graveyard, exile it instead.",
+      "graveyard_flashback_set": "each instant and sorcery card in your graveyard gains flashback until end of turn. the flashback cost is equal to its mana cost."
+    }
+  }
+}
