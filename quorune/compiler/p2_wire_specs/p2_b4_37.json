@@ -1,0 +1,118 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b4-37-predict",
+      "card_name": "Predict",
+      "face_name": "Predict",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Choose a card name, then target player mills a card. If a card with the chosen name was milled this way, you draw two cards. Otherwise, you draw a card."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b4-37-predict-v1",
+          "effects": [
+            {
+              "op": "p2_b4_37_predict",
+              "p2_b4_37_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-37",
+            "cr-121-2",
+            "cr-201-4",
+            "cr-608-2b",
+            "cr-608-2c",
+            "cr-701-13"
+          ],
+          "capability_deps": [
+            "spell.predict.choose_name_mill_conditional_draw"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via PredictChoiceHandler and PredictIntent: controller chooses a card name (CR 201.4), target player mills a card (CR 701.13); if a card with the chosen name was milled this way, controller draws two cards, otherwise draws one card."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b4-37-arahbo-roar-of-the-world",
+      "card_name": "Arahbo, Roar of the World",
+      "face_name": "Arahbo, Roar of the World",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Eminence — At the beginning of combat on your turn, if Arahbo is in the command zone or on the battlefield, another target Cat you control gets +3/+3 until end of turn."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "all",
+          "event": "step.beginning_of_combat",
+          "template_id": "p2-b4-37-arahbo-eminence-v1",
+          "effects": [
+            {
+              "op": "p2_b4_37_arahbo_eminence",
+              "p2_b4_37_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-37",
+            "cr-400-7",
+            "cr-507-1",
+            "cr-603-2",
+            "cr-603-4",
+            "cr-613-4c",
+            "cr-903-3"
+          ],
+          "capability_deps": [
+            "trigger.eminence.arahbo_begin_combat_cat_pump"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ArahboEminenceChoiceHandler and ArahboEminenceIntent: Eminence intervening-if trigger checks Arahbo is in the command zone or on the battlefield (CR 603.4, CR 903.3) and gives another target Cat you control +3/+3 until end of turn (CR 613.4c, CR 400.7-aware riders on PlayerState.stats)."
+        },
+        {
+          "match": {
+            "exact_material": "Whenever another Cat you control attacks, you may pay {1}{G}{W}. If you do, it gains trample and gets +X/+X until end of turn, where X is its power."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.attacks",
+          "template_id": "p2-b4-37-arahbo-attack-v1",
+          "effects": [
+            {
+              "op": "p2_b4_37_arahbo_attack",
+              "p2_b4_37_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-37",
+            "cr-400-7",
+            "cr-603-2",
+            "cr-603-12",
+            "cr-608-2h",
+            "cr-613-1f",
+            "cr-613-4c",
+            "cr-702-19"
+          ],
+          "capability_deps": [
+            "trigger.attacks.arahbo_cat_pay_double_power_trample"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ArahboAttackChoiceHandler and ArahboAttackIntent: when another Cat you control attacks, optionally pay {1}{G}{W}; if you do, it gains trample and gets +X/+X until end of turn where X is its current effective power at resolution (CR 608.2h, CR 400.7-aware riders on PlayerState.stats)."
+        }
+      ]
+    }
+  ]
+}
