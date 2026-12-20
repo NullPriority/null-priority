@@ -86,21 +86,10 @@ P2_B4_29_OPS: frozenset[str] = frozenset(
 # Generic helpers
 # ---------------------------------------------------------------------------
 
-def _resolve_state(host_or_query: Any) -> Any:
-    return getattr(host_or_query, "state", host_or_query)
+from .p2_runtime_helpers_1 import shared_resolve_state_87928090 as _resolve_state
 
 
-def _current_turn_sequence(host_or_query: Any) -> int:
-    state = _resolve_state(host_or_query)
-    for attr in ("turn_sequence", "turn_number"):
-        val = getattr(state, attr, None)
-        if isinstance(val, int) and not isinstance(val, bool):
-            return val
-    turn_history = getattr(state, "turn_history", None)
-    seq = getattr(turn_history, "turn_sequence", None)
-    if isinstance(seq, int) and not isinstance(seq, bool):
-        return seq
-    return 0
+from .p2_runtime_helpers_2 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
 
 
 def _card_by_ref(host_or_query: Any, ref: str) -> Any | None:

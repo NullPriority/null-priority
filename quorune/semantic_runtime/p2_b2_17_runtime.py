@@ -146,13 +146,7 @@ def _require_resolving_stack_item(sink: Any, stack_ref: str, actor: str, label: 
     return item
 
 
-def _is_targetable_by(host: Any, card: Any, actor: str) -> bool:
-    keywords = {str(k).casefold() for k in host._combat_keywords(card)}
-    if "shroud" in keywords:
-        return False
-    if "hexproof" in keywords and card.controller != actor:
-        return False
-    return True
+from .p2_runtime_helpers_2 import shared_is_targetable_by_3d89c6d0 as _is_targetable_by
 
 
 def _effective_name(host: Any, card: Any) -> str:
@@ -191,18 +185,7 @@ def _game_seed(sink: Any) -> int:
     return int(seed) if seed is not None else 0
 
 
-def _source_ids_from_item(host: Any, item: Any) -> tuple[str, str]:
-    src_oid = str(getattr(item, "source_object_id", None) or "")
-    src_lid = str(
-        getattr(item, "source_logical_object_id", None)
-        or (item.context or {}).get("source_logical_object_id")
-        or ""
-    )
-    if src_oid and not src_lid:
-        src_card = host.state.cards.get(src_oid)
-        if src_card is not None:
-            src_lid = src_card.logical_object_id
-    return src_oid, src_lid
+from .p2_runtime_helpers_1 import shared_source_ids_from_item_272b61e2 as _source_ids_from_item
 
 
 # ---------------------------------------------------------------------------

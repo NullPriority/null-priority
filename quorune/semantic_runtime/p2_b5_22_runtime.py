@@ -63,43 +63,16 @@ P2_B5_22_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-def _resolve_state(host_or_query: Any) -> Any:
-    return getattr(host_or_query, "state", host_or_query)
+from .p2_runtime_helpers_1 import shared_resolve_state_87928090 as _resolve_state
 
 
-def _current_turn_sequence(host_or_query: Any) -> int:
-    state = _resolve_state(host_or_query)
-    for attr in ("turn_sequence", "turn_number"):
-        val = getattr(state, attr, None)
-        if isinstance(val, int) and not isinstance(val, bool):
-            return val
-    turn_history = getattr(state, "turn_history", None)
-    seq = getattr(turn_history, "turn_sequence", None)
-    if isinstance(seq, int) and not isinstance(seq, bool):
-        return seq
-    return 0
+from .p2_runtime_helpers_2 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
 
 
-def _card_by_ref(host_or_query: Any, ref: str) -> Any | None:
-    if not ref:
-        return None
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    return next(
-        (card for card in cards.values() if getattr(card, "ref", None) == ref),
-        None,
-    )
+from .p2_runtime_helpers_2 import shared_card_by_ref_fb1de3e9 as _card_by_ref
 
 
-def _card_by_object_id_or_ref(host_or_query: Any, identifier: str) -> Any | None:
-    if not identifier:
-        return None
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    card = cards.get(identifier)
-    if card is not None:
-        return card
-    return _card_by_ref(host_or_query, identifier)
+from .p2_runtime_helpers_3 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
 
 
 def _card_types(host_or_query: Any, card: Any) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
@@ -137,13 +110,7 @@ def _is_battlefield_creature(host_or_query: Any, card: Any) -> bool:
     return "creature" in types
 
 
-def _ensure_counters_dict(card: Any) -> dict[str, int]:
-    counters = getattr(card, "counters", None)
-    if isinstance(counters, dict):
-        return counters
-    counters = {}
-    setattr(card, "counters", counters)
-    return counters
+from .p2_runtime_helpers_2 import shared_ensure_counters_dict_7ffcf549 as _ensure_counters_dict
 
 
 def _append_event(

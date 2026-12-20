@@ -30,13 +30,7 @@ def _is_artifact_or_enchantment_row(row: Any) -> bool:
     return "artifact" in types or "enchantment" in types
 
 
-def _row_mana_value(row: Any) -> int:
-    raw = row.mana_value
-    if type(raw) is int:
-        return max(0, raw)
-    if type(raw) is float:
-        return max(0, int(raw))
-    return 0
+from .p2_choice_helpers_1 import shared_row_mana_value_01e1a63a as _row_mana_value
 
 
 def _eligible_yao_guai_targets(query: Any, cast_x: int) -> FrozenMap:

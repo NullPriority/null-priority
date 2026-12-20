@@ -62,52 +62,22 @@ P2_B5_10_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-def _resolve_state(host_or_query: Any) -> Any:
-    return getattr(host_or_query, "state", host_or_query)
+from .p2_runtime_helpers_1 import shared_resolve_state_87928090 as _resolve_state
 
 
-def _resolve_card_db(host_or_query: Any) -> Any | None:
-    for attr in ("card_db", "db"):
-        db = getattr(host_or_query, attr, None)
-        if db is not None:
-            return db
-    host = getattr(host_or_query, "host", None)
-    if host is not None:
-        for attr in ("card_db", "db"):
-            db = getattr(host, attr, None)
-            if db is not None:
-                return db
-    return None
+from .p2_runtime_helpers_1 import shared_resolve_card_db_d6935d21 as _resolve_card_db
 
 
-def _card_by_ref(host_or_query: Any, ref: str) -> Any | None:
-    if not ref:
-        return None
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    return next(
-        (card for card in cards.values() if getattr(card, "ref", None) == ref),
-        None,
-    )
+from .p2_runtime_helpers_2 import shared_card_by_ref_fb1de3e9 as _card_by_ref
 
 
-def _card_by_object_id_or_ref(host_or_query: Any, identifier: str) -> Any | None:
-    if not identifier:
-        return None
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    card = cards.get(identifier)
-    if card is not None:
-        return card
-    return _card_by_ref(host_or_query, identifier)
+from .p2_runtime_helpers_3 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
 
 
-def _on_battlefield(card: Any) -> bool:
-    return str(getattr(card, "zone", "") or "").lower() == "battlefield"
+from .p2_runtime_helpers_1 import shared_on_battlefield_b40dc9a3 as _on_battlefield
 
 
-def _card_controller(card: Any) -> str:
-    return str(getattr(card, "controller", "") or getattr(card, "owner", "") or "")
+from .p2_runtime_helpers_1 import shared_card_controller_0e92d43a as _card_controller
 
 
 def _card_record(host_or_query: Any, card: Any) -> Any | None:

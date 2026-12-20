@@ -89,21 +89,10 @@ P2_B3_55_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-def _card_by_ref(sink: Any, ref: str) -> Any | None:
-    if not ref:
-        return None
-    return next(
-        (card for card in sink.state.cards.values() if card.ref == ref),
-        None,
-    )
+from .p2_runtime_helpers_1 import shared_card_by_ref_974c62ad as _card_by_ref
 
 
-def _is_on_battlefield(card: Any) -> bool:
-    return (
-        card is not None
-        and getattr(card, "zone", None) == "battlefield"
-        and not bool(getattr(card, "phased_out", False))
-    )
+from .p2_runtime_helpers_1 import shared_is_on_battlefield_73fef024 as _is_on_battlefield
 
 
 def _state_annotations(sink: Any) -> list[dict[str, Any]]:
@@ -144,34 +133,7 @@ def _turn_sequence(sink: Any) -> int:
     return int(getattr(sink.state, "turn_sequence", 0) or 0)
 
 
-def _card_type_line(host: Any, card: Any) -> str:
-    eff = getattr(host, "_effective_card_data", None)
-    if callable(eff):
-        try:
-            data = eff(card)
-            if isinstance(data, Mapping):
-                tl = data.get("type_line")
-                if isinstance(tl, str) and tl.strip():
-                    return tl
-        except Exception:
-            pass
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        tl = ann.get("type_line")
-        if isinstance(tl, str) and tl.strip():
-            return tl
-    printed_tl = getattr(card, "type_line", None)
-    if isinstance(printed_tl, str) and printed_tl.strip():
-        return printed_tl
-    db = getattr(host, "db", None)
-    if db is not None and getattr(card, "oracle_id", None):
-        try:
-            rec = db.by_oracle_id(card.oracle_id)
-            if rec is not None and getattr(rec, "type_line", None):
-                return str(rec.type_line)
-        except Exception:
-            pass
-    return ""
+from .p2_runtime_helpers_1 import shared_card_type_line_0336cdd9 as _card_type_line
 
 
 def _is_damageable_permanent(host: Any, card: Any) -> bool:

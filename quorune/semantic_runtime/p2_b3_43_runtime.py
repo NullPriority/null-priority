@@ -73,13 +73,7 @@ _MAIN_PHASES = frozenset({"precombat_main", "postcombat_main", "main1", "main2"}
 # Helpers
 # ---------------------------------------------------------------------------
 
-def _card_by_ref(sink: Any, ref: str) -> Any | None:
-    if not ref:
-        return None
-    return next(
-        (card for card in sink.state.cards.values() if card.ref == ref),
-        None,
-    )
+from .p2_runtime_helpers_1 import shared_card_by_ref_974c62ad as _card_by_ref
 
 
 def _card_type_line(host: Any, card: Any) -> str:

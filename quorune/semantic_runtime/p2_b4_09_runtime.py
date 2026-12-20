@@ -86,37 +86,13 @@ P2_B4_09_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-def _resolve_state(host_or_query: Any) -> Any:
-    return getattr(host_or_query, "state", host_or_query)
+from .p2_runtime_helpers_1 import shared_resolve_state_87928090 as _resolve_state
 
 
-def _card_by_ref(host_or_query: Any, ref: str) -> Any | None:
-    if not ref:
-        return None
-    state = _resolve_state(host_or_query)
-    return next(
-        (card for card in state.cards.values() if card.ref == ref),
-        None,
-    )
+from .p2_runtime_helpers_2 import shared_card_by_ref_ed11a9b8 as _card_by_ref
 
 
-def _card_record(host_or_query: Any, card: Any) -> Any | None:
-    getter = getattr(host_or_query, "card_record", None)
-    if callable(getter):
-        rec = getter(card)
-        if rec is not None:
-            return rec
-    card_db = getattr(host_or_query, "card_db", None)
-    if card_db is None:
-        card_db = getattr(host_or_query, "db", None)
-    if card_db is not None:
-        lookup = getattr(card_db, "lookup", None)
-        if callable(lookup):
-            try:
-                return lookup(card.printed_name)
-            except Exception:
-                return None
-    return None
+from .p2_runtime_helpers_1 import shared_card_record_9acac491 as _card_record
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
@@ -184,16 +160,7 @@ def active_players_apnap(host_or_query: Any, caster: str) -> tuple[str, ...]:
     )
 
 
-def _log_event(
-    sink: Any,
-    actor: str,
-    code: str,
-    summary: str,
-    details: Mapping[str, Any],
-) -> None:
-    logger = getattr(sink, "_log", None)
-    if callable(logger):
-        logger(actor, code, summary, dict(details))
+from .p2_runtime_helpers_1 import shared_log_event_94dfe0c7 as _log_event
 
 
 def _hour_of_eternity_copy_characteristics(sink: Any, card: Any) -> dict[str, Any]:

@@ -97,37 +97,13 @@ P2_B4_17_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-def _resolve_state(host_or_query: Any) -> Any:
-    return getattr(host_or_query, "state", host_or_query)
+from .p2_runtime_helpers_1 import shared_resolve_state_87928090 as _resolve_state
 
 
-def _card_by_ref(host_or_query: Any, ref: str) -> Any | None:
-    if not ref:
-        return None
-    state = _resolve_state(host_or_query)
-    return next(
-        (card for card in state.cards.values() if card.ref == ref),
-        None,
-    )
+from .p2_runtime_helpers_2 import shared_card_by_ref_ed11a9b8 as _card_by_ref
 
 
-def _card_record(host_or_query: Any, card: Any) -> Any | None:
-    getter = getattr(host_or_query, "card_record", None)
-    if callable(getter):
-        rec = getter(card)
-        if rec is not None:
-            return rec
-    card_db = getattr(host_or_query, "card_db", None)
-    if card_db is None:
-        card_db = getattr(host_or_query, "db", None)
-    if card_db is not None:
-        lookup = getattr(card_db, "lookup", None)
-        if callable(lookup):
-            try:
-                return lookup(card.printed_name)
-            except Exception:
-                return None
-    return None
+from .p2_runtime_helpers_1 import shared_card_record_9acac491 as _card_record
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
@@ -214,10 +190,7 @@ def deterministic_d20_roll(
     return Random(roll_key).randint(1, 20)
 
 
-def _emit_log(sink: Any, actor: str, code: str, summary: str, details: Mapping[str, Any]) -> None:
-    log_fn = getattr(sink, "_log", None)
-    if callable(log_fn):
-        log_fn(actor, code, summary, dict(details))
+from .p2_runtime_helpers_1 import shared_emit_log_fbd20abb as _emit_log
 
 
 def _add_plus_one_counters(sink: Any, object_id: str, amount: int, *, reason: str) -> int:

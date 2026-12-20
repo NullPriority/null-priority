@@ -60,106 +60,31 @@ P2_B7_30_OPS: frozenset[str] = frozenset(
 # Generic helpers
 # ---------------------------------------------------------------------------
 
-def _resolve_state(host_or_query: Any) -> Any:
-    return getattr(host_or_query, "state", host_or_query)
+from .p2_runtime_helpers_1 import shared_resolve_state_87928090 as _resolve_state
 
 
-def _current_turn_sequence(host_or_query: Any) -> int:
-    state = _resolve_state(host_or_query)
-    val = getattr(state, "turn_sequence", None)
-    if isinstance(val, int) and not isinstance(val, bool):
-        return val
-    return 0
+from .p2_runtime_helpers_2 import shared_current_turn_sequence_6554e55c as _current_turn_sequence
 
 
-def _ensure_stats_list(pstate: Any, key: str) -> list[dict[str, Any]]:
-    stats = getattr(pstate, "stats", None)
-    if not isinstance(stats, dict):
-        stats = {}
-        pstate.stats = stats
-    existing = stats.get(key)
-    if not isinstance(existing, list):
-        existing = []
-        stats[key] = existing
-    return existing
+from .p2_runtime_helpers_1 import shared_ensure_stats_list_f4d5c2a5 as _ensure_stats_list
 
 
-def _log_event(
-    sink: Any,
-    actor: str,
-    code: str,
-    summary: str,
-    details: Mapping[str, Any],
-) -> None:
-    logger = getattr(sink, "_log", None)
-    if callable(logger):
-        logger(actor, code, summary, dict(details))
+from .p2_runtime_helpers_1 import shared_log_event_94dfe0c7 as _log_event
 
 
-def _card_by_ref(host_or_query: Any, ref: str) -> Any | None:
-    if not ref:
-        return None
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    if ref in cards:
-        return cards[ref]
-    for card in cards.values():
-        if str(getattr(card, "ref", "")) == ref:
-            return card
-    return None
+from .p2_runtime_helpers_2 import shared_card_by_ref_e07b1332 as _card_by_ref
 
 
-def _card_by_oid(host_or_query: Any, oid: str) -> Any | None:
-    if not oid:
-        return None
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    return cards.get(oid)
+from .p2_runtime_helpers_2 import shared_card_by_oid_687b2761 as _card_by_oid
 
 
-def _card_type_line(host_or_query: Any, card: Any) -> str:
-    if card is None:
-        return ""
-    annotations = getattr(card, "annotations", None) or {}
-    if isinstance(annotations, Mapping):
-        ann_tl = annotations.get("type_line")
-        if isinstance(ann_tl, str) and ann_tl.strip():
-            return ann_tl
-    oracle_id = getattr(card, "oracle_id", None)
-    card_db = getattr(host_or_query, "card_db", None)
-    if oracle_id and card_db is not None:
-        by_oid = getattr(card_db, "by_oracle_id", None)
-        if callable(by_oid):
-            try:
-                entry = by_oid(oracle_id)
-                tl = getattr(entry, "type_line", None)
-                if isinstance(tl, str) and tl.strip():
-                    return tl
-            except Exception:
-                pass
-    return ""
+from .p2_runtime_helpers_1 import shared_card_type_line_09ca151d as _card_type_line
 
 
-def _is_creature_card(host_or_query: Any, card: Any) -> bool:
-    tl = _card_type_line(host_or_query, card)
-    if not tl:
-        return False
-    types, _subtypes, _supertypes = type_parts(tl)
-    return "creature" in types
+from .p2_runtime_helpers_2 import shared_is_creature_card_7d799f5b as _is_creature_card
 
 
-def _resolve_x_value(effect: Mapping[str, Any], item: Any) -> int:
-    for key in ("x_value", "chosen_x", "x", "value_x"):
-        raw = effect.get(key)
-        if isinstance(raw, int) and not isinstance(raw, bool):
-            return max(0, raw)
-    context = getattr(item, "context", None)
-    if isinstance(context, Mapping):
-        for key in ("x_value", "chosen_x", "x", "value_x"):
-            raw = context.get(key)
-            if isinstance(raw, int) and not isinstance(raw, bool):
-                return max(0, raw)
-    return 0
+from .p2_runtime_helpers_1 import shared_resolve_x_value_0c7b331e as _resolve_x_value
 
 
 def _resolve_mode(effect: Mapping[str, Any], item: Any) -> str:
@@ -223,70 +148,16 @@ def _resolve_target_ref(effect: Mapping[str, Any], item: Any) -> str:
     return ""
 
 
-def _top_library_refs(host_or_query: Any, controller: str, count: int) -> tuple[str, ...]:
-    """Return refs of the top ``count`` cards in ``controller``'s library (top-first)."""
-    if count <= 0:
-        return ()
-    state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(controller)
-    if pstate is None:
-        return ()
-    zones = getattr(pstate, "zones", None) or {}
-    library = zones.get("library") or []
-    cards = getattr(state, "cards", None) or {}
-    take = min(count, len(library))
-    if take <= 0:
-        return ()
-    # Library convention: index -1 is the top, index 0 is the bottom.
-    top_oids = list(reversed(library[-take:]))
-    refs: list[str] = []
-    for oid in top_oids:
-        card = cards.get(oid)
-        if card is not None:
-            refs.append(str(getattr(card, "ref", oid)))
-    return tuple(refs)
+from .p2_runtime_helpers_2 import shared_top_library_refs_d623cc8d as _top_library_refs
 
 
-def _find_stack_item(host_or_query: Any, target_ref: str) -> tuple[int, Any] | tuple[None, None]:
-    if not target_ref:
-        return None, None
-    state = _resolve_state(host_or_query)
-    stack = getattr(state, "stack", None)
-    if not isinstance(stack, list):
-        return None, None
-    for idx, entry in enumerate(stack):
-        ref = str(getattr(entry, "ref", "") or "")
-        sid = str(getattr(entry, "stack_id", "") or "")
-        if ref == target_ref or sid == target_ref:
-            return idx, entry
-    return None, None
+from .p2_runtime_helpers_2 import shared_find_stack_item_b31b7cc6 as _find_stack_item
 
 
-def _is_spell_stack_item(entry: Any) -> bool:
-    if entry is None:
-        return False
-    kind = str(getattr(entry, "kind", "") or "").lower()
-    if "ability" in kind:
-        return False
-    return True
+from .p2_runtime_helpers_2 import shared_is_spell_stack_item_f321c337 as _is_spell_stack_item
 
 
-def _is_uncounterable(host_or_query: Any, item: Any) -> bool:
-    ann = getattr(item, "annotations", None)
-    if isinstance(ann, Mapping) and ann.get("cant_be_countered"):
-        return True
-    ctx = getattr(item, "context", None)
-    if isinstance(ctx, Mapping) and ctx.get("cant_be_countered"):
-        return True
-    src_oid = getattr(item, "card_object_id", None) or getattr(item, "source_object_id", None)
-    if src_oid:
-        card = _card_by_oid(host_or_query, str(src_oid)) or _card_by_ref(host_or_query, str(src_oid))
-        if card is not None:
-            card_ann = getattr(card, "annotations", None)
-            if isinstance(card_ann, Mapping) and card_ann.get("cant_be_countered"):
-                return True
-    return False
+from .p2_runtime_helpers_3 import shared_is_uncounterable_7e8d8301 as _is_uncounterable
 
 
 def _can_pay_generic_mana(host_or_query: Any, seat: str, amount: int) -> bool:
@@ -302,96 +173,13 @@ def _can_pay_generic_mana(host_or_query: Any, seat: str, amount: int) -> bool:
     return spendable_total(pool) >= amount
 
 
-def _spend_generic_mana(sink: Any, seat: str, amount: int, *, context: str) -> bool:
-    if amount <= 0:
-        return True
-    state = _resolve_state(sink)
-    player = (getattr(state, "players", None) or {}).get(seat)
-    if player is None:
-        return False
-    from ..mana_provenance import ManaProvenanceError, spend_mana
-    from ..util import normalize_mana_bundle, pay_mana_from_pool, spendable_total
-
-    pool = normalize_mana_bundle(getattr(player, "mana_pool", None) or {})
-    if spendable_total(pool) < amount:
-        return False
-    remaining, spent = pay_mana_from_pool(pool, {"GENERIC": amount})
-    try:
-        spend_mana(
-            player,
-            spent,
-            snow_payment=None,
-            restriction_allows=lambda _origin, _ctx: True,
-            spend_context=context,
-        )
-    except ManaProvenanceError:
-        player.mana_pool = remaining
-    return True
+from .p2_runtime_helpers_2 import shared_spend_generic_mana_e0f61c0e as _spend_generic_mana
 
 
-def _move_card_to_zone(sink: Any, card: Any, dest_zone: str, *, owner_seat: str) -> None:
-    oid = str(getattr(card, "object_id", "") or "")
-    if callable(getattr(sink, "active_seats", None)) and callable(getattr(sink, "move_card", None)):
-        from ..zone_transitions import ZoneTransitionOwner
-
-        ZoneTransitionOwner(sink).move_card(oid, dest_zone, controller=owner_seat)
-        return
-    if callable(getattr(sink, "move_card", None)):
-        sink.move_card(oid, dest_zone, controller=owner_seat)
-        return
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    old_zone = str(getattr(card, "zone", "") or "")
-    old_owner = str(getattr(card, "owner", "") or owner_seat)
-    old_pstate = players.get(old_owner)
-    if old_pstate is not None and old_zone:
-        old_list = (getattr(old_pstate, "zones", None) or {}).get(old_zone)
-        if isinstance(old_list, list) and oid in old_list:
-            old_list.remove(oid)
-    dest_pstate = players.get(owner_seat)
-    if dest_pstate is not None:
-        dest_zones = getattr(dest_pstate, "zones", None)
-        if isinstance(dest_zones, dict):
-            dest_list = dest_zones.setdefault(dest_zone, [])
-            if oid not in dest_list:
-                dest_list.append(oid)
-    card.zone = dest_zone
+from .p2_runtime_helpers_2 import shared_move_card_to_zone_6f84c6d5 as _move_card_to_zone
 
 
-def _counter_stack_entry(sink: Any, item: Any, *, countered_by: str, reason: str) -> bool:
-    stack_ref = str(getattr(item, "ref", None) or getattr(item, "stack_id", "") or "")
-    counter_fn = getattr(sink, "_counter_stack_item", None)
-    if callable(counter_fn):
-        try:
-            counter_fn(stack_ref, reason=reason, countered_by=countered_by)
-            return True
-        except TypeError:
-            pass
-
-    state = _resolve_state(sink)
-    stack = getattr(state, "stack", None)
-    if not isinstance(stack, list):
-        return False
-    removed_idx: int | None = None
-    for idx, entry in enumerate(stack):
-        if entry is item or (stack_ref and str(getattr(entry, "ref", "") or "") == stack_ref):
-            removed_idx = idx
-            break
-    if removed_idx is None:
-        return False
-    removed = stack.pop(removed_idx)
-
-    if not _is_spell_stack_item(removed):
-        return True
-
-    card_oid = getattr(removed, "card_object_id", None) or getattr(removed, "source_object_id", None)
-    card = _card_by_oid(sink, str(card_oid)) if card_oid else None
-    if card is None and card_oid:
-        card = _card_by_ref(sink, str(card_oid))
-    if card is not None and getattr(card, "zone", None) == "stack":
-        owner = str(getattr(card, "owner", None) or getattr(removed, "controller", "") or "")
-        _move_card_to_zone(sink, card, "graveyard", owner_seat=owner)
-    return True
+from .p2_runtime_helpers_3 import shared_counter_stack_entry_f0e15e04 as _counter_stack_entry
 
 
 def _count_named_in_graveyard(host_or_query: Any, controller: str, card_name: str) -> int:

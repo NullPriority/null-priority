@@ -108,12 +108,7 @@ P2_B2_27_OPS: frozenset[str] = frozenset({
 })
 
 
-def _find_resolving_stack_item(sink: Any, stack_ref: str) -> Any | None:
-    """Locate the resolving stack item by ref, scanning top-down."""
-    for candidate in reversed(sink.state.stack):
-        if candidate.ref == stack_ref:
-            return candidate
-    return None
+from .p2_runtime_helpers_2 import shared_find_resolving_stack_item_350a8a8c as _find_resolving_stack_item
 
 
 # ---------------------------------------------------------------------------

@@ -65,69 +65,19 @@ P2_B6_34_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-def _resolve_state(host_or_query: Any) -> Any:
-    return getattr(host_or_query, "state", host_or_query)
+from .p2_runtime_helpers_1 import shared_resolve_state_87928090 as _resolve_state
 
 
-def _card_by_ref(host_or_query: Any, ref: str) -> Any | None:
-    if not ref:
-        return None
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    return next(
-        (card for card in cards.values() if getattr(card, "ref", None) == ref),
-        None,
-    )
+from .p2_runtime_helpers_2 import shared_card_by_ref_fb1de3e9 as _card_by_ref
 
 
-def _card_by_object_id_or_ref(host_or_query: Any, ident: str) -> Any | None:
-    if not ident:
-        return None
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    if ident in cards:
-        return cards[ident]
-    return _card_by_ref(host_or_query, ident)
+from .p2_runtime_helpers_3 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
 
 
-def _card_record_for(host_or_query: Any, card: Any) -> Any | None:
-    card_db = getattr(host_or_query, "card_db", None)
-    if card_db is None:
-        return None
-    oid = getattr(card, "oracle_id", None)
-    if isinstance(oid, str) and oid and hasattr(card_db, "by_oracle_id"):
-        try:
-            rec = card_db.by_oracle_id(oid)
-            if rec is not None:
-                return rec
-        except Exception:
-            pass
-    name = getattr(card, "printed_name", None) or getattr(card, "name", None)
-    if not name:
-        return None
-    try:
-        return card_db.lookup(name)
-    except Exception:
-        return None
+from .p2_runtime_helpers_1 import shared_card_record_for_53d234fe as _card_record_for
 
 
-def _card_type_line(host_or_query: Any, card: Any) -> str:
-    if card is None:
-        return ""
-    tl = getattr(card, "type_line", None)
-    if isinstance(tl, str) and tl:
-        return tl
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        ann_tl = ann.get("type_line")
-        if isinstance(ann_tl, str) and ann_tl:
-            return ann_tl
-    rec = _card_record_for(host_or_query, card)
-    if rec is not None:
-        rec_tl = getattr(rec, "type_line", None)
-        if isinstance(rec_tl, str) and rec_tl:
-            return rec_tl
-    return ""
+from .p2_runtime_helpers_2 import shared_card_type_line_a6e0f76f as _card_type_line
 
 
 def _card_types_and_subtypes(host_or_query: Any, card: Any) -> tuple[frozenset[str], frozenset[str]]:
@@ -162,8 +112,7 @@ def _card_mana_value(host_or_query: Any, card: Any) -> float | None:
     return None
 
 
-def _is_battlefield_permanent(card: Any) -> bool:
-    return card is not None and getattr(card, "zone", None) == "battlefield"
+from .p2_runtime_helpers_1 import shared_is_battlefield_permanent_dba5647e as _is_battlefield_permanent
 
 
 def _is_battlefield_creature(host_or_query: Any, card: Any) -> bool:
@@ -180,22 +129,10 @@ def _is_volcanic_spite_target(host_or_query: Any, card: Any) -> bool:
     return bool(types & {"creature", "planeswalker", "battle"})
 
 
-def _ensure_stats_dict(player_state: Any, key: str) -> dict[str, Any]:
-    stats = getattr(player_state, "stats", None)
-    if stats is None:
-        stats = {}
-        setattr(player_state, "stats", stats)
-    bucket = stats.get(key)
-    if not isinstance(bucket, dict):
-        bucket = {}
-        stats[key] = bucket
-    return bucket
+from .p2_runtime_helpers_1 import shared_ensure_stats_dict_a85c4446 as _ensure_stats_dict
 
 
-def _log_event(sink: Any, actor: str, code: str, summary: str, details: Mapping[str, Any]) -> None:
-    log_fn = getattr(sink, "_log", None)
-    if callable(log_fn):
-        log_fn(actor, code, summary, dict(details))
+from .p2_runtime_helpers_1 import shared_log_event_01936d56 as _log_event
 
 
 def _move_card_to_exile(sink: Any, card: Any, actor: str) -> None:

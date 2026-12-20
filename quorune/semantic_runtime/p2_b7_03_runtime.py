@@ -55,73 +55,19 @@ P2_B7_03_OPS: frozenset[str] = frozenset(
 # Generic helpers
 # ---------------------------------------------------------------------------
 
-def _resolve_state(host_or_query: Any) -> Any:
-    return getattr(host_or_query, "state", host_or_query)
+from .p2_runtime_helpers_1 import shared_resolve_state_87928090 as _resolve_state
 
 
-def _card_by_ref(host_or_query: Any, ref: str) -> Any | None:
-    if not ref:
-        return None
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    return next(
-        (card for card in cards.values() if getattr(card, "ref", None) == ref),
-        None,
-    )
+from .p2_runtime_helpers_2 import shared_card_by_ref_fb1de3e9 as _card_by_ref
 
 
-def _card_record_for(host_or_query: Any, card: Any) -> Any | None:
-    card_db = getattr(host_or_query, "card_db", None)
-    if card_db is None:
-        return None
-    oracle_id = getattr(card, "oracle_id", None)
-    if oracle_id and hasattr(card_db, "by_oracle_id"):
-        try:
-            rec = card_db.by_oracle_id(oracle_id)
-            if rec is not None:
-                return rec
-        except Exception:
-            pass
-    name = getattr(card, "printed_name", None) or getattr(card, "name", None)
-    if not name:
-        return None
-    try:
-        return card_db.lookup(name)
-    except Exception:
-        return None
+from .p2_runtime_helpers_1 import shared_card_record_for_1d70c5ca as _card_record_for
 
 
-def _card_type_line(host_or_query: Any, card: Any) -> str:
-    if card is None:
-        return ""
-    tl = getattr(card, "type_line", None)
-    if isinstance(tl, str) and tl:
-        return tl
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        ann_tl = ann.get("type_line")
-        if isinstance(ann_tl, str) and ann_tl:
-            return ann_tl
-    rec = _card_record_for(host_or_query, card)
-    if rec is not None:
-        rec_tl = getattr(rec, "type_line", None)
-        if isinstance(rec_tl, str) and rec_tl:
-            return rec_tl
-    return ""
+from .p2_runtime_helpers_2 import shared_card_type_line_e0a3a392 as _card_type_line
 
 
-def _card_types(host_or_query: Any, card: Any) -> frozenset[str]:
-    found: set[str] = set()
-    tl = _card_type_line(host_or_query, card)
-    if tl:
-        types, _, _ = type_parts(tl)
-        found.update(t.lower() for t in types)
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        added = ann.get("added_types")
-        if isinstance(added, (list, tuple, set, frozenset)):
-            found.update(str(t).strip().lower() for t in added if str(t).strip())
-    return frozenset(found)
+from .p2_runtime_helpers_3 import shared_card_types_f2200280 as _card_types
 
 
 def _card_colors(host_or_query: Any, card: Any) -> frozenset[str]:
@@ -193,16 +139,7 @@ def _ensure_stats_list(pstate: Any, key: str) -> list[Any]:
     return bucket
 
 
-def _log_event(
-    sink: Any,
-    actor: str,
-    code: str,
-    summary: str,
-    details: Mapping[str, Any],
-) -> None:
-    log_fn = getattr(sink, "_log", None)
-    if callable(log_fn):
-        log_fn(actor, code, summary, dict(details))
+from .p2_runtime_helpers_1 import shared_log_event_01936d56 as _log_event
 
 
 def _bounce_permanents_to_owners_hands(

@@ -61,8 +61,7 @@ P2_B5_58_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-def _resolve_state(host_or_query: Any) -> Any:
-    return getattr(host_or_query, "state", host_or_query)
+from .p2_runtime_helpers_1 import shared_resolve_state_87928090 as _resolve_state
 
 
 def _current_turn_sequence(host_or_query: Any) -> int:
@@ -82,38 +81,13 @@ def _current_turn_sequence(host_or_query: Any) -> int:
     return 0
 
 
-def _card_by_ref(host_or_query: Any, ref: str) -> Any | None:
-    if not ref:
-        return None
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    return next(
-        (card for card in cards.values() if getattr(card, "ref", None) == ref),
-        None,
-    )
+from .p2_runtime_helpers_2 import shared_card_by_ref_fb1de3e9 as _card_by_ref
 
 
-def _card_by_object_id_or_ref(host_or_query: Any, ident: str) -> Any | None:
-    if not ident:
-        return None
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    if ident in cards:
-        return cards[ident]
-    return _card_by_ref(host_or_query, ident)
+from .p2_runtime_helpers_3 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
 
 
-def _card_record_for(host_or_query: Any, card: Any) -> Any | None:
-    card_db = getattr(host_or_query, "card_db", None)
-    if card_db is None:
-        return None
-    name = getattr(card, "printed_name", None) or getattr(card, "name", None)
-    if not name:
-        return None
-    try:
-        return card_db.lookup(name)
-    except Exception:
-        return None
+from .p2_runtime_helpers_1 import shared_card_record_for_371592cf as _card_record_for
 
 
 def _card_type_parts(host_or_query: Any, card: Any) -> tuple[set[str], set[str], set[str]]:
@@ -169,28 +143,10 @@ def count_controlled_equipment(host_or_query: Any, controller: str) -> int:
     )
 
 
-def _ensure_stats_list(pstate: Any, key: str) -> list[Any]:
-    stats = getattr(pstate, "stats", None)
-    if not isinstance(stats, dict):
-        stats = {}
-        setattr(pstate, "stats", stats)
-    bucket = stats.get(key)
-    if not isinstance(bucket, list):
-        bucket = []
-        stats[key] = bucket
-    return bucket
+from .p2_runtime_helpers_1 import shared_ensure_stats_list_1e099dcd as _ensure_stats_list
 
 
-def _log_event(
-    sink: Any,
-    actor: str,
-    code: str,
-    summary: str,
-    details: Mapping[str, Any],
-) -> None:
-    log_fn = getattr(sink, "_log", None)
-    if callable(log_fn):
-        log_fn(actor, code, summary, dict(details))
+from .p2_runtime_helpers_1 import shared_log_event_01936d56 as _log_event
 
 
 def _deal_damage_to_player(sink: Any, seat: str, amount: int) -> bool:

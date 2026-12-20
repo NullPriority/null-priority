@@ -61,13 +61,7 @@ from .model import (
 )
 
 
-def _host_from_context(context: Any) -> Any:
-    query = getattr(context, "query", None)
-    if query is not None:
-        host = getattr(query, "host", None)
-        if host is not None:
-            return host
-    return getattr(context, "host", None)
+from .p2_choice_helpers_1 import shared_host_from_context_29cd3880 as _host_from_context
 
 
 def _extract_single_ref(response: Mapping[str, Any], field_name: str) -> str:

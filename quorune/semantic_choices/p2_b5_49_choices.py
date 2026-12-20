@@ -42,18 +42,7 @@ from .model import (
 )
 
 
-def _extract_optional_str(response: Any, *field_names: str) -> str | None:
-    if response is None:
-        return None
-    if isinstance(response, str):
-        return response if response else None
-    if isinstance(response, Mapping):
-        for key in field_names:
-            if key in response:
-                val = response[key]
-                return str(val) if val is not None and str(val) else None
-        return None
-    raise SemanticChoiceError(f"Unsupported choice response: {type(response).__name__}")
+from .p2_choice_helpers_1 import shared_extract_optional_str_ba64c083 as _extract_optional_str
 
 
 # ---------------------------------------------------------------------------

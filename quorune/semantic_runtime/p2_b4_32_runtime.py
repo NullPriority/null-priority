@@ -84,79 +84,22 @@ P2_B4_32_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-def _resolve_state(host_or_query: Any) -> Any:
-    return getattr(host_or_query, "state", host_or_query)
+from .p2_runtime_helpers_1 import shared_resolve_state_87928090 as _resolve_state
 
 
-def _current_turn_sequence(host_or_query: Any) -> int:
-    state = _resolve_state(host_or_query)
-    for attr in ("turn_sequence", "turn_number"):
-        val = getattr(state, attr, None)
-        if isinstance(val, int) and not isinstance(val, bool):
-            return val
-    turn_history = getattr(state, "turn_history", None)
-    seq = getattr(turn_history, "turn_sequence", None)
-    if isinstance(seq, int) and not isinstance(seq, bool):
-        return seq
-    return 0
+from .p2_runtime_helpers_2 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
 
 
-def _card_by_ref(host_or_query: Any, ref: str) -> Any | None:
-    if not ref:
-        return None
-    state = _resolve_state(host_or_query)
-    return next(
-        (card for card in state.cards.values() if card.ref == ref),
-        None,
-    )
+from .p2_runtime_helpers_2 import shared_card_by_ref_ed11a9b8 as _card_by_ref
 
 
-def _card_by_object_id_or_ref(host_or_query: Any, identifier: str) -> Any | None:
-    if not identifier:
-        return None
-    state = _resolve_state(host_or_query)
-    card = state.cards.get(identifier)
-    if card is not None:
-        return card
-    return _card_by_ref(host_or_query, identifier)
+from .p2_runtime_helpers_3 import shared_card_by_object_id_or_ref_f35c3c72 as _card_by_object_id_or_ref
 
 
-def _log_event(
-    sink: Any,
-    actor: str,
-    code: str,
-    summary: str,
-    details: Mapping[str, Any],
-) -> None:
-    logger = getattr(sink, "_log", None)
-    if callable(logger):
-        logger(actor, code, summary, dict(details))
-        return
-    state = _resolve_state(sink)
-    events = getattr(state, "events", None)
-    if isinstance(events, list):
-        from ..events import Event
-
-        events.append(
-            Event(
-                code=code,
-                summary=summary,
-                details=dict(details),
-                turn_sequence=_current_turn_sequence(state),
-            )
-        )
+from .p2_runtime_helpers_3 import shared_log_event_b0ad1a91 as _log_event
 
 
-def _ensure_stats_list(player_state: Any, key: str) -> list[dict[str, Any]]:
-    stats = getattr(player_state, "stats", None)
-    if not isinstance(stats, dict):
-        stats = dict(stats or {})
-        player_state.stats = stats
-    entries = stats.get(key)
-    if not isinstance(entries, list):
-        entries = list(entries or ())
-        stats[key] = entries
-    return entries
+from .p2_runtime_helpers_1 import shared_ensure_stats_list_8efb1da7 as _ensure_stats_list
 
 
 def _draw_one_card(sink: Any, controller: str) -> str | None:

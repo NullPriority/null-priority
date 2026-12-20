@@ -145,8 +145,7 @@ def _on_battlefield(card: Any) -> bool:
     return str(getattr(card, "zone", "") or "").casefold() == "battlefield"
 
 
-def _card_controller(card: Any) -> str:
-    return str(getattr(card, "controller", "") or getattr(card, "owner", "") or "")
+from .p2_runtime_helpers_1 import shared_card_controller_0e92d43a as _card_controller
 
 
 def _card_name(card: Any) -> str:
@@ -190,16 +189,7 @@ def _card_keywords(card: Any) -> set[str]:
     return result
 
 
-def _ensure_stats_list(pstate: Any, key: str) -> list[dict[str, Any]]:
-    stats = getattr(pstate, "stats", None)
-    if not isinstance(stats, dict):
-        stats = {}
-        setattr(pstate, "stats", stats)
-    bucket = stats.get(key)
-    if not isinstance(bucket, list):
-        bucket = []
-        stats[key] = bucket
-    return bucket
+from .p2_runtime_helpers_1 import shared_ensure_stats_list_1e099dcd as _ensure_stats_list
 
 
 def _log_event(

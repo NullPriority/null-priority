@@ -92,18 +92,7 @@ def _require_resolving_item(sink: Any, stack_ref: str, actor: str, label: str) -
     return item
 
 
-def _source_ids_from_item(host: Any, item: Any) -> tuple[str, str]:
-    src_oid = str(getattr(item, "source_object_id", None) or "")
-    src_lid = str(
-        getattr(item, "source_logical_object_id", None)
-        or (item.context or {}).get("source_logical_object_id")
-        or ""
-    )
-    if src_oid and not src_lid:
-        src_card = host.state.cards.get(src_oid)
-        if src_card is not None:
-            src_lid = src_card.logical_object_id
-    return src_oid, src_lid
+from .p2_runtime_helpers_1 import shared_source_ids_from_item_272b61e2 as _source_ids_from_item
 
 
 def _is_targetable_by_host(host: Any, card: Any, actor: str) -> bool:

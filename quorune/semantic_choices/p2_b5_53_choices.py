@@ -53,45 +53,10 @@ from .model import (
 )
 
 
-def _extract_str(response: Any, *field_names: str) -> str:
-    if response is None:
-        return ""
-    if isinstance(response, str):
-        return response
-    if isinstance(response, (list, tuple)):
-        return str(response[0]) if response else ""
-    if isinstance(response, Mapping):
-        for key in field_names:
-            if key in response:
-                val = response[key]
-                if val is None:
-                    return ""
-                if isinstance(val, (list, tuple)):
-                    return str(val[0]) if val else ""
-                return str(val)
-        return ""
-    raise SemanticChoiceError(f"Unsupported choice response: {type(response).__name__}")
+from .p2_choice_helpers_1 import shared_extract_str_01e289f5 as _extract_str
 
 
-def _extract_str_tuple(response: Any, *field_names: str) -> tuple[str, ...]:
-    if response is None:
-        return ()
-    if isinstance(response, str):
-        return (response,) if response else ()
-    if isinstance(response, (list, tuple)):
-        return tuple(str(x) for x in response if x)
-    if isinstance(response, Mapping):
-        for key in field_names:
-            if key in response:
-                val = response[key]
-                if val is None:
-                    return ()
-                if isinstance(val, str):
-                    return (val,) if val else ()
-                if isinstance(val, (list, tuple)):
-                    return tuple(str(x) for x in val if x)
-        return ()
-    raise SemanticChoiceError(f"Unsupported choice response: {type(response).__name__}")
+from .p2_choice_helpers_1 import shared_extract_str_tuple_3b3656ea as _extract_str_tuple
 
 
 def _saga_targets_followup(

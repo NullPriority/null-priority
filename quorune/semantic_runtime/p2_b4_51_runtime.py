@@ -73,21 +73,10 @@ P2_B4_51_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-def _resolve_state(host_or_query: Any) -> Any:
-    return getattr(host_or_query, "state", host_or_query)
+from .p2_runtime_helpers_1 import shared_resolve_state_87928090 as _resolve_state
 
 
-def _current_turn_sequence(host_or_query: Any) -> int:
-    state = _resolve_state(host_or_query)
-    for attr in ("turn_sequence", "turn_number"):
-        val = getattr(state, attr, None)
-        if isinstance(val, int) and not isinstance(val, bool):
-            return val
-    turn_history = getattr(state, "turn_history", None)
-    seq = getattr(turn_history, "turn_sequence", None)
-    if isinstance(seq, int) and not isinstance(seq, bool):
-        return seq
-    return 0
+from .p2_runtime_helpers_2 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
 
 
 def _active_player_seat(host_or_query: Any, fallback: str = "") -> str:
@@ -117,77 +106,25 @@ def _apnap_players(host_or_query: Any, seats: list[str] | tuple[str, ...]) -> tu
     return tuple(s for s in ordered if s in seat_set)
 
 
-def _card_by_ref(host_or_query: Any, ref: str) -> Any | None:
-    if not ref:
-        return None
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    return next(
-        (card for card in cards.values() if getattr(card, "ref", None) == ref),
-        None,
-    )
+from .p2_runtime_helpers_2 import shared_card_by_ref_fb1de3e9 as _card_by_ref
 
 
-def _card_by_object_id_or_ref(host_or_query: Any, identifier: str) -> Any | None:
-    if not identifier:
-        return None
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    card = cards.get(identifier)
-    if card is not None:
-        return card
-    return _card_by_ref(host_or_query, identifier)
+from .p2_runtime_helpers_3 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
 
 
-def _on_battlefield(card: Any) -> bool:
-    return str(getattr(card, "zone", "") or "").lower() == "battlefield"
+from .p2_runtime_helpers_1 import shared_on_battlefield_b40dc9a3 as _on_battlefield
 
 
-def _card_controller(card: Any) -> str:
-    return str(getattr(card, "controller", None) or getattr(card, "owner", "") or "")
+from .p2_runtime_helpers_2 import shared_card_controller_811a1a86 as _card_controller
 
 
-def _card_owner(card: Any) -> str:
-    return str(getattr(card, "owner", None) or getattr(card, "controller", "") or "")
+from .p2_runtime_helpers_2 import shared_card_owner_fb9a405c as _card_owner
 
 
-def _lookup_card_record(host_or_query: Any, card: Any) -> Any | None:
-    db = getattr(host_or_query, "card_db", None) or getattr(host_or_query, "db", None)
-    if db is None:
-        return None
-    oracle_id = str(getattr(card, "oracle_id", "") or "")
-    name = str(getattr(card, "printed_name", "") or getattr(card, "name", "") or "")
-    for fn_name, arg in (
-        ("by_oracle_id", oracle_id),
-        ("get_by_oracle_id", oracle_id),
-        ("lookup", name),
-        ("by_name", name),
-        ("get", name),
-    ):
-        if not arg:
-            continue
-        fn = getattr(db, fn_name, None)
-        if callable(fn):
-            try:
-                rec = fn(arg)
-                if rec is not None:
-                    return rec
-            except Exception:
-                continue
-    return None
+from .p2_runtime_helpers_1 import shared_lookup_card_record_21d55f0a as _lookup_card_record
 
 
-def _ensure_stats_list(pstate: Any, key: str) -> list[dict[str, Any]]:
-    stats = getattr(pstate, "stats", None)
-    if not isinstance(stats, dict):
-        stats = {}
-        setattr(pstate, "stats", stats)
-    existing = stats.get(key)
-    if isinstance(existing, list):
-        return existing
-    created: list[dict[str, Any]] = []
-    stats[key] = created
-    return created
+from .p2_runtime_helpers_1 import shared_ensure_stats_list_e1f1ea9e as _ensure_stats_list
 
 
 def _emit_event(sink: Any, code: str, summary: str, details: dict[str, Any]) -> None:
@@ -218,21 +155,7 @@ def _emit_event(sink: Any, code: str, summary: str, details: dict[str, Any]) -> 
         events.append({"code": code, "summary": summary, "details": dict(details)})
 
 
-def _card_type_line(host_or_query: Any, card: Any) -> str:
-    anns = getattr(card, "annotations", None)
-    if isinstance(anns, Mapping):
-        copied = anns.get("copied_characteristics")
-        if isinstance(copied, Mapping) and copied.get("type_line"):
-            return str(copied["type_line"])
-        if anns.get("type_line"):
-            return str(anns["type_line"])
-    tl = getattr(card, "type_line", None)
-    if tl:
-        return str(tl)
-    rec = _lookup_card_record(host_or_query, card)
-    if rec is not None and getattr(rec, "type_line", None):
-        return str(rec.type_line)
-    return ""
+from .p2_runtime_helpers_2 import shared_card_type_line_1c3f39db as _card_type_line
 
 
 def _is_land_card(host_or_query: Any, card: Any) -> bool:

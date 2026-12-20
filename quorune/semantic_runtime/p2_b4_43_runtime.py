@@ -64,33 +64,13 @@ P2_B4_43_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-def _resolve_state(host_or_query: Any) -> Any:
-    return getattr(host_or_query, "state", host_or_query)
+from .p2_runtime_helpers_1 import shared_resolve_state_87928090 as _resolve_state
 
 
-def _current_turn_sequence(host_or_query: Any) -> int:
-    state = _resolve_state(host_or_query)
-    for attr in ("turn_sequence", "turn_number"):
-        val = getattr(state, attr, None)
-        if isinstance(val, int) and not isinstance(val, bool):
-            return val
-    turn_history = getattr(state, "turn_history", None)
-    seq = getattr(turn_history, "turn_sequence", None)
-    if isinstance(seq, int) and not isinstance(seq, bool):
-        return seq
-    return 0
+from .p2_runtime_helpers_2 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
 
 
-def _ensure_stats_list(pstate: Any, key: str) -> list[Any]:
-    stats = getattr(pstate, "stats", None)
-    if not isinstance(stats, dict):
-        stats = {}
-        setattr(pstate, "stats", stats)
-    bucket = stats.get(key)
-    if not isinstance(bucket, list):
-        bucket = []
-        stats[key] = bucket
-    return bucket
+from .p2_runtime_helpers_1 import shared_ensure_stats_list_1e099dcd as _ensure_stats_list
 
 
 def _log_event(
@@ -146,18 +126,7 @@ def resolve_whims_player_order(host_or_query: Any, controller: str) -> tuple[str
     )
 
 
-def _card_by_object_id_or_ref(host_or_query: Any, identifier: str) -> Any | None:
-    if not identifier:
-        return None
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    card = cards.get(identifier)
-    if card is not None:
-        return card
-    return next(
-        (c for c in cards.values() if getattr(c, "ref", None) == identifier),
-        None,
-    )
+from .p2_runtime_helpers_2 import shared_card_by_object_id_or_ref_8f7d3371 as _card_by_object_id_or_ref
 
 
 def battlefield_permanents_controlled_by(

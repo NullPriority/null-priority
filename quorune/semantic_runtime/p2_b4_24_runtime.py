@@ -89,38 +89,16 @@ P2_B4_24_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-def _resolve_state(host_or_query: Any) -> Any:
-    return getattr(host_or_query, "state", host_or_query)
+from .p2_runtime_helpers_1 import shared_resolve_state_87928090 as _resolve_state
 
 
-def _card_by_ref(host_or_query: Any, ref: str) -> Any | None:
-    if not ref:
-        return None
-    state = _resolve_state(host_or_query)
-    return next(
-        (card for card in state.cards.values() if card.ref == ref),
-        None,
-    )
+from .p2_runtime_helpers_2 import shared_card_by_ref_ed11a9b8 as _card_by_ref
 
 
-def _log_event(
-    sink: Any,
-    actor: str,
-    code: str,
-    summary: str,
-    details: dict[str, Any],
-) -> None:
-    logger = getattr(sink, "_log", None)
-    if callable(logger):
-        logger(actor, code, summary, details)
+from .p2_runtime_helpers_1 import shared_log_event_4de3b2dd as _log_event
 
 
-def _ensure_annotations_list(state: Any) -> list[dict[str, Any]]:
-    annotations = getattr(state, "annotations", None)
-    if not isinstance(annotations, list):
-        annotations = list(annotations or ())
-        state.annotations = annotations
-    return annotations
+from .p2_runtime_helpers_1 import shared_ensure_annotations_list_9b07a60a as _ensure_annotations_list
 
 
 def _player_stats(state: Any, seat: str) -> dict[str, Any]:
@@ -134,15 +112,10 @@ def _player_stats(state: Any, seat: str) -> dict[str, Any]:
     return stats
 
 
-def _turn_seed(state: Any) -> Any:
-    config = getattr(state, "config", None)
-    if config is not None and getattr(config, "seed", None) is not None:
-        return config.seed
-    return getattr(state, "seed", 0)
+from .p2_runtime_helpers_1 import shared_turn_seed_e8fc1f29 as _turn_seed
 
 
-def _current_turn_sequence(state: Any) -> int:
-    return int(getattr(state, "turn_sequence", 0))
+from .p2_runtime_helpers_2 import shared_current_turn_sequence_fc903167 as _current_turn_sequence
 
 
 def _active_opponents(state: Any, actor: str) -> tuple[str, ...]:

@@ -106,11 +106,7 @@ P2_B2_20_OPS = frozenset({
 # ---------------------------------------------------------------------------
 
 
-def _program_has_op(program: Any, op: str) -> bool:
-    if program is None:
-        return False
-    effects = getattr(program, "effects", ()) or ()
-    return any(isinstance(e, Mapping) and e.get("op") == op for e in effects)
+from .p2_runtime_helpers_2 import shared_program_has_op_458e1482 as _program_has_op
 
 
 def _card_has_battlefield_op(host: Any, card: Any, op: str) -> bool:

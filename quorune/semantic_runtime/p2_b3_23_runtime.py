@@ -94,55 +94,10 @@ def _strip_reminder_text(text: str) -> str:
     return _REMINDER_RE.sub("", text or "").strip()
 
 
-def _emit_event(
-    sink: Any,
-    actor: str,
-    code: str,
-    summary: str,
-    details: Mapping[str, Any],
-    *,
-    changed_objects: list[str] | tuple[str, ...] = (),
-    changed_players: list[str] | tuple[str, ...] = (),
-    visibility: str = "public",
-) -> Event:
-    state = sink.state
-    state.event_sequence = int(getattr(state, "event_sequence", 0)) + 1
-    event = Event(
-        event_id=state.event_sequence,
-        revision=int(getattr(state, "revision", 0)),
-        turn_sequence=int(getattr(state, "turn_sequence", 0)),
-        active_player=getattr(state, "active_player", None),
-        phase=str(getattr(state, "phase", "")),
-        step=str(getattr(state, "step", "")),
-        actor=actor,
-        code=code,
-        summary=summary,
-        details=dict(details),
-        visibility=visibility,
-        importance=1,
-        changed_objects=list(changed_objects),
-        changed_players=list(changed_players),
-    )
-    state.events.append(event)
-    updater = getattr(sink, "_update_yield_change_epochs", None)
-    if callable(updater):
-        updater(event)
-    return event
+from .p2_runtime_helpers_1 import shared_emit_event_404cca7f as _emit_event
 
 
-def _effective_type_line(card_db: Any, card: CardInstance) -> str:
-    ann = card.annotations if isinstance(card.annotations, Mapping) else {}
-    tl = ann.get("type_line")
-    if isinstance(tl, str) and tl.strip():
-        return tl
-    if card_db is not None:
-        try:
-            rec = card_db.lookup(card.printed_name)
-            if rec is not None and getattr(rec, "type_line", None):
-                return str(rec.type_line)
-        except Exception:
-            pass
-    return ""
+from .p2_runtime_helpers_1 import shared_effective_type_line_fc9c1fb1 as _effective_type_line
 
 
 def _build_type_line(supertypes: set[str], types: set[str], subtypes: set[str]) -> str:
@@ -153,19 +108,10 @@ def _build_type_line(supertypes: set[str], types: set[str], subtypes: set[str]) 
     return left
 
 
-def _find_card_by_object_id(state: Any, object_id: str | None) -> CardInstance | None:
-    if not object_id:
-        return None
-    return state.cards.get(object_id)
+from .p2_runtime_helpers_2 import shared_find_card_by_object_id_1ec87c90 as _find_card_by_object_id
 
 
-def _find_card_by_ref(state: Any, ref: str | None) -> CardInstance | None:
-    if not ref:
-        return None
-    for card in state.cards.values():
-        if getattr(card, "ref", None) == ref or getattr(card, "object_id", None) == ref:
-            return card
-    return None
+from .p2_runtime_helpers_1 import shared_find_card_by_ref_06f9170c as _find_card_by_ref
 
 
 def _is_on_battlefield(state: Any, card: CardInstance | None) -> bool:

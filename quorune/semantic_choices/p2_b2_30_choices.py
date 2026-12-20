@@ -45,13 +45,7 @@ def _reason(continuation: Any, default: str) -> str:
     return str(label) if isinstance(label, str) and label else default
 
 
-def _is_targetable_by(row: Any, actor: str) -> bool:
-    keywords = {str(k).casefold() for k in row.keywords}
-    if "shroud" in keywords:
-        return False
-    if "hexproof" in keywords and row.controller != actor:
-        return False
-    return True
+from .p2_choice_helpers_1 import shared_is_targetable_by_9f2f4d26 as _is_targetable_by
 
 
 def _is_creature_or_land_row(row: Any) -> bool:

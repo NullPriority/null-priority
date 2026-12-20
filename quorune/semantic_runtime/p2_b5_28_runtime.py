@@ -93,8 +93,7 @@ def build_hulks_thunderclap_behold_cost() -> Any:
 # Helpers
 # ---------------------------------------------------------------------------
 
-def _resolve_state(host_or_query: Any) -> Any:
-    return getattr(host_or_query, "state", host_or_query)
+from .p2_runtime_helpers_1 import shared_resolve_state_87928090 as _resolve_state
 
 
 def _card_type_line(card: Any, host_or_query: Any = None) -> str:

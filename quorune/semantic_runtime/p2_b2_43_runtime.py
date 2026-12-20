@@ -94,16 +94,7 @@ P2_B2_43_ORACLE_IDS: dict[str, str] = {
 # Internal helpers (aligned to real quorune.model.GameState / CardInstance)
 # ---------------------------------------------------------------------------
 
-def _card_record(card_db: Any, card: Any) -> Any | None:
-    if card_db is None:
-        return None
-    oid = getattr(card, "oracle_id", None)
-    if not oid:
-        return None
-    try:
-        return card_db.by_oracle_id(oid)
-    except Exception:
-        return None
+from .p2_runtime_helpers_1 import shared_card_record_3a375d06 as _card_record
 
 
 def _card_type_line(card: Any, card_db: Any = None) -> str:

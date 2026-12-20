@@ -63,8 +63,7 @@ P2_B4_03_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-def _resolve_state(host_or_query: Any) -> Any:
-    return getattr(host_or_query, "state", host_or_query)
+from .p2_runtime_helpers_1 import shared_resolve_state_87928090 as _resolve_state
 
 
 def _active_seats_in_apnap_order(host_or_query: Any, start_seat: str | None = None) -> tuple[str, ...]:

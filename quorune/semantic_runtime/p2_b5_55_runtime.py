@@ -65,50 +65,22 @@ P2_B5_55_OPS: frozenset[str] = frozenset(
 # Generic helpers
 # ---------------------------------------------------------------------------
 
-def _resolve_state(host_or_query: Any) -> Any:
-    return getattr(host_or_query, "state", host_or_query)
+from .p2_runtime_helpers_1 import shared_resolve_state_87928090 as _resolve_state
 
 
-def _current_turn_sequence(host_or_query: Any) -> int:
-    state = _resolve_state(host_or_query)
-    for attr in ("turn_sequence", "turn_number"):
-        val = getattr(state, attr, None)
-        if isinstance(val, int) and not isinstance(val, bool):
-            return val
-    turn_history = getattr(state, "turn_history", None)
-    seq = getattr(turn_history, "turn_sequence", None)
-    if isinstance(seq, int) and not isinstance(seq, bool):
-        return seq
-    return 0
+from .p2_runtime_helpers_2 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
 
 
-def _card_by_ref(host_or_query: Any, ref: str) -> Any | None:
-    if not ref:
-        return None
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    return next(
-        (card for card in cards.values() if getattr(card, "ref", None) == ref),
-        None,
-    )
+from .p2_runtime_helpers_2 import shared_card_by_ref_fb1de3e9 as _card_by_ref
 
 
-def _card_by_object_id_or_ref(host_or_query: Any, ident: str) -> Any | None:
-    if not ident:
-        return None
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    if ident in cards:
-        return cards[ident]
-    return _card_by_ref(host_or_query, ident)
+from .p2_runtime_helpers_3 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
 
 
-def _card_controller(card: Any) -> str:
-    return str(getattr(card, "controller", None) or getattr(card, "owner", "") or "")
+from .p2_runtime_helpers_2 import shared_card_controller_811a1a86 as _card_controller
 
 
-def _card_owner(card: Any) -> str:
-    return str(getattr(card, "owner", None) or getattr(card, "controller", "") or "")
+from .p2_runtime_helpers_2 import shared_card_owner_fb9a405c as _card_owner
 
 
 def _card_name(card: Any) -> str:
@@ -187,35 +159,7 @@ def _is_pipsqueak_card(card: Any) -> bool:
     return _card_name(card) == PIPSQUEAK_NAME
 
 
-def _log_event(
-    sink: Any,
-    actor: str,
-    code: str,
-    summary: str,
-    details: Mapping[str, Any],
-) -> None:
-    if hasattr(sink, "_log"):
-        sink._log(actor, code, summary, dict(details))
-        return
-    state = _resolve_state(sink)
-    events = getattr(state, "events", None)
-    if isinstance(events, list):
-        from ..model import Event
-
-        events.append(
-            Event(
-                event_id=len(events) + 1,
-                revision=int(getattr(state, "revision", 0) or 0),
-                turn_sequence=_current_turn_sequence(state),
-                active_player=getattr(state, "active_player", None),
-                phase=str(getattr(state, "phase", "") or ""),
-                step=str(getattr(state, "step", "") or ""),
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
+from .p2_runtime_helpers_3 import shared_log_event_69e6ee2a as _log_event
 
 
 def _move_card_to_zone(
@@ -276,34 +220,7 @@ def _move_card_to_zone(
     return True
 
 
-def _shuffle_player_library(sink: Any, seat: str) -> None:
-    if hasattr(sink, "shuffle_library"):
-        try:
-            sink.shuffle_library(seat)
-            return
-        except Exception:
-            pass
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(seat)
-    if pstate is None:
-        return
-    zones = getattr(pstate, "zones", None)
-    if not isinstance(zones, dict):
-        return
-    lib = zones.get("library")
-    if not isinstance(lib, list) or len(lib) <= 1:
-        return
-    rng = getattr(sink, "rng", None) or getattr(state, "rng", None)
-    if rng is not None and hasattr(rng, "shuffle"):
-        rng.shuffle(lib)
-    else:
-        import random
-
-        seed = getattr(state, "seed", None)
-        if seed is None:
-            seed = _current_turn_sequence(state)
-        random.Random(seed).shuffle(lib)
+from .p2_runtime_helpers_3 import shared_shuffle_player_library_a70e7f6d as _shuffle_player_library
 
 
 # ---------------------------------------------------------------------------

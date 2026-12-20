@@ -63,21 +63,10 @@ P2_B4_27_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-def _resolve_state(host_or_query: Any) -> Any:
-    return getattr(host_or_query, "state", host_or_query)
+from .p2_runtime_helpers_1 import shared_resolve_state_87928090 as _resolve_state
 
 
-def _current_turn_sequence(host_or_query: Any) -> int:
-    state = _resolve_state(host_or_query)
-    for attr in ("turn_sequence", "turn_number"):
-        val = getattr(state, attr, None)
-        if isinstance(val, int) and not isinstance(val, bool):
-            return val
-    turn_history = getattr(state, "turn_history", None)
-    seq = getattr(turn_history, "turn_sequence", None)
-    if isinstance(seq, int) and not isinstance(seq, bool):
-        return seq
-    return 0
+from .p2_runtime_helpers_2 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
 
 
 def _active_seat(state: Any, fallback: str = "") -> str:
@@ -101,33 +90,10 @@ def _ordered_seats(state: Any, fallback_actor: str = "") -> tuple[str, ...]:
     return turn_order
 
 
-def _card_by_ref(host_or_query: Any, ref: str) -> Any | None:
-    if not ref:
-        return None
-    state = _resolve_state(host_or_query)
-    return next(
-        (card for card in state.cards.values() if card.ref == ref),
-        None,
-    )
+from .p2_runtime_helpers_2 import shared_card_by_ref_ed11a9b8 as _card_by_ref
 
 
-def _card_type_line(host_or_query: Any, card: Any) -> str:
-    eff = getattr(host_or_query, "_effective_card_data", None)
-    if callable(eff):
-        data = eff(card)
-        if isinstance(data, Mapping):
-            tl = data.get("type_line")
-            if isinstance(tl, str) and tl.strip():
-                return tl
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        tl = ann.get("type_line")
-        if isinstance(tl, str) and tl.strip():
-            return tl
-    tl = getattr(card, "type_line", None)
-    if isinstance(tl, str) and tl.strip():
-        return tl
-    return ""
+from .p2_runtime_helpers_1 import shared_card_type_line_7f5749e7 as _card_type_line
 
 
 def _is_artifact(host_or_query: Any, card: Any) -> bool:
@@ -138,62 +104,22 @@ def _is_artifact(host_or_query: Any, card: Any) -> bool:
     return "artifact" in types
 
 
-def _is_creature(host_or_query: Any, card: Any) -> bool:
-    tl = _card_type_line(host_or_query, card)
-    if not tl:
-        return False
-    types, _subtypes, _supertypes = type_parts(tl)
-    return "creature" in types
+from .p2_runtime_helpers_2 import shared_is_creature_b91ed467 as _is_creature
 
 
-def _on_battlefield(card: Any) -> bool:
-    return getattr(card, "zone", None) == "battlefield"
+from .p2_runtime_helpers_2 import shared_on_battlefield_19a2d8a1 as _on_battlefield
 
 
-def _card_controller(card: Any) -> str:
-    return str(getattr(card, "controller", None) or getattr(card, "owner", None) or "")
+from .p2_runtime_helpers_2 import shared_card_controller_62e1619e as _card_controller
 
 
-def _card_owner(card: Any) -> str:
-    return str(getattr(card, "owner", None) or getattr(card, "controller", None) or "")
+from .p2_runtime_helpers_2 import shared_card_owner_2134a8d8 as _card_owner
 
 
-def _ensure_stats_list(player_state: Any, key: str) -> list[dict[str, Any]]:
-    stats = getattr(player_state, "stats", None)
-    if not isinstance(stats, dict):
-        stats = dict(stats or {})
-        player_state.stats = stats
-    entries = stats.get(key)
-    if not isinstance(entries, list):
-        entries = list(entries or ())
-        stats[key] = entries
-    return entries
+from .p2_runtime_helpers_1 import shared_ensure_stats_list_8efb1da7 as _ensure_stats_list
 
 
-def _log_event(
-    sink: Any,
-    actor: str,
-    code: str,
-    summary: str,
-    details: Mapping[str, Any],
-) -> None:
-    logger = getattr(sink, "_log", None)
-    if callable(logger):
-        logger(actor, code, summary, dict(details))
-        return
-    state = _resolve_state(sink)
-    events = getattr(state, "events", None)
-    if isinstance(events, list):
-        from ..events import Event
-
-        events.append(
-            Event(
-                code=code,
-                summary=summary,
-                details=dict(details),
-                turn_sequence=_current_turn_sequence(state),
-            )
-        )
+from .p2_runtime_helpers_3 import shared_log_event_b0ad1a91 as _log_event
 
 
 def _draw_one_card(sink: Any, controller: str) -> str | None:

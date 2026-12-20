@@ -86,68 +86,19 @@ P2_B7_13_OPS: frozenset[str] = frozenset(
 # Generic helpers
 # ---------------------------------------------------------------------------
 
-def _resolve_state(host_or_query: Any) -> Any:
-    return getattr(host_or_query, "state", host_or_query)
+from .p2_runtime_helpers_1 import shared_resolve_state_87928090 as _resolve_state
 
 
-def _current_turn_sequence(host_or_query: Any) -> int:
-    state = _resolve_state(host_or_query)
-    val = getattr(state, "turn_sequence", None)
-    if isinstance(val, int) and not isinstance(val, bool):
-        return val
-    turn_history = getattr(state, "turn_history", None)
-    seq = getattr(turn_history, "turn_sequence", None)
-    if isinstance(seq, int) and not isinstance(seq, bool):
-        return seq
-    return 0
+from .p2_runtime_helpers_2 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
 
 
-def _card_by_ref(host_or_query: Any, ref: str) -> Any | None:
-    if not ref:
-        return None
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    return next(
-        (card for card in cards.values() if getattr(card, "ref", None) == ref),
-        None,
-    )
+from .p2_runtime_helpers_2 import shared_card_by_ref_fb1de3e9 as _card_by_ref
 
 
-def _card_record_for(host_or_query: Any, card: Any) -> Any | None:
-    card_db = getattr(host_or_query, "card_db", None)
-    if card_db is None:
-        return None
-    oracle_id = getattr(card, "oracle_id", None)
-    if oracle_id and hasattr(card_db, "by_oracle_id"):
-        try:
-            rec = card_db.by_oracle_id(oracle_id)
-            if rec is not None:
-                return rec
-        except Exception:
-            pass
-    name = getattr(card, "printed_name", None) or getattr(card, "name", None)
-    if not name:
-        return None
-    try:
-        return card_db.lookup(name)
-    except Exception:
-        return None
+from .p2_runtime_helpers_1 import shared_card_record_for_1d70c5ca as _card_record_for
 
 
-def _card_type_line(host_or_query: Any, card: Any) -> str:
-    if card is None:
-        return ""
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        ann_tl = ann.get("type_line")
-        if isinstance(ann_tl, str) and ann_tl:
-            return ann_tl
-    rec = _card_record_for(host_or_query, card)
-    if rec is not None:
-        rec_tl = getattr(rec, "type_line", None)
-        if isinstance(rec_tl, str) and rec_tl:
-            return rec_tl
-    return ""
+from .p2_runtime_helpers_2 import shared_card_type_line_fc3b17f2 as _card_type_line
 
 
 def _card_types(host_or_query: Any, card: Any) -> frozenset[str]:
@@ -164,16 +115,7 @@ def _card_types(host_or_query: Any, card: Any) -> frozenset[str]:
     return frozenset(types_found)
 
 
-def _ensure_stats_list(pstate: Any, key: str) -> list[dict[str, Any]]:
-    stats = getattr(pstate, "stats", None)
-    if not isinstance(stats, dict):
-        stats = {}
-        setattr(pstate, "stats", stats)
-    entry = stats.get(key)
-    if not isinstance(entry, list):
-        entry = []
-        stats[key] = entry
-    return entry
+from .p2_runtime_helpers_1 import shared_ensure_stats_list_789c30e6 as _ensure_stats_list
 
 
 def _log_event(
@@ -208,29 +150,7 @@ def _log_event(
     )
 
 
-def _draw_one_card(sink: Any, controller: str) -> bool:
-    """Draw 1 card for ``controller``, returning True iff a card was drawn."""
-    state = _resolve_state(sink)
-    pstate = (getattr(state, "players", None) or {}).get(controller)
-    if pstate is None:
-        return False
-    library = pstate.zones.get("library")
-    if not library:
-        return False
-    top_oid = library[-1]
-    if callable(getattr(sink, "active_seats", None)):
-        from ..zone_transitions import ZoneTransitionOwner
-
-        ZoneTransitionOwner(sink).move_card(top_oid, "hand")
-    else:
-        library.pop()
-        hand = pstate.zones.setdefault("hand", [])
-        hand.append(top_oid)
-        card = (getattr(state, "cards", None) or {}).get(top_oid)
-        if card is not None:
-            card.zone = "hand"
-            card.controller = controller
-    return True
+from .p2_runtime_helpers_2 import shared_draw_one_card_dcb33937 as _draw_one_card
 
 
 def _deal_damage_to_permanent(

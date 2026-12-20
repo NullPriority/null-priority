@@ -68,74 +68,28 @@ P2_B4_16_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-def _resolve_state(host_or_query: Any) -> Any:
-    return getattr(host_or_query, "state", host_or_query)
+from .p2_runtime_helpers_1 import shared_resolve_state_87928090 as _resolve_state
 
 
-def _card_type_line(host_or_query: Any, card: Any) -> str:
-    eff = getattr(host_or_query, "_effective_card_data", None)
-    if callable(eff):
-        data = eff(card)
-        if isinstance(data, Mapping):
-            tl = data.get("type_line")
-            if isinstance(tl, str) and tl.strip():
-                return tl
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        tl = ann.get("type_line")
-        if isinstance(tl, str) and tl.strip():
-            return tl
-    tl = getattr(card, "type_line", None)
-    if isinstance(tl, str) and tl.strip():
-        return tl
-    return ""
+from .p2_runtime_helpers_1 import shared_card_type_line_7f5749e7 as _card_type_line
 
 
-def _is_creature(host_or_query: Any, card: Any) -> bool:
-    tl = _card_type_line(host_or_query, card)
-    if not tl:
-        return False
-    types, _subtypes, _supertypes = type_parts(tl)
-    return "creature" in types
+from .p2_runtime_helpers_2 import shared_is_creature_b91ed467 as _is_creature
 
 
-def _log_event(
-    sink: Any,
-    actor: str,
-    code: str,
-    summary: str,
-    details: dict[str, Any],
-) -> None:
-    logger = getattr(sink, "_log", None)
-    if callable(logger):
-        logger(actor, code, summary, details)
+from .p2_runtime_helpers_1 import shared_log_event_4de3b2dd as _log_event
 
 
-def _ensure_annotations_list(state: Any) -> list[dict[str, Any]]:
-    annotations = getattr(state, "annotations", None)
-    if not isinstance(annotations, list):
-        annotations = list(annotations or ())
-        state.annotations = annotations
-    return annotations
+from .p2_runtime_helpers_1 import shared_ensure_annotations_list_9b07a60a as _ensure_annotations_list
 
 
-def _turn_seed(state: Any) -> Any:
-    config = getattr(state, "config", None)
-    if config is not None and getattr(config, "seed", None) is not None:
-        return config.seed
-    return getattr(state, "seed", 0)
+from .p2_runtime_helpers_1 import shared_turn_seed_e8fc1f29 as _turn_seed
 
 
-def _current_turn_sequence(state: Any) -> int:
-    return int(getattr(state, "turn_sequence", 0))
+from .p2_runtime_helpers_2 import shared_current_turn_sequence_fc903167 as _current_turn_sequence
 
 
-def _logical_incarnation(card: Any) -> str:
-    lid = getattr(card, "logical_object_id", None)
-    if isinstance(lid, str) and lid:
-        return lid
-    oid = getattr(card, "object_id", None)
-    return str(oid) if oid is not None else ""
+from .p2_runtime_helpers_2 import shared_logical_incarnation_613ac2d5 as _logical_incarnation
 
 
 def roll_reckless_endeavor_dice(

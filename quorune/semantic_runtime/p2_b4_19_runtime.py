@@ -97,18 +97,10 @@ P2_B4_19_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-def _resolve_state(host_or_query: Any) -> Any:
-    return getattr(host_or_query, "state", host_or_query)
+from .p2_runtime_helpers_1 import shared_resolve_state_87928090 as _resolve_state
 
 
-def _card_by_ref(host_or_query: Any, ref: str) -> Any | None:
-    if not ref:
-        return None
-    state = _resolve_state(host_or_query)
-    return next(
-        (card for card in state.cards.values() if card.ref == ref),
-        None,
-    )
+from .p2_runtime_helpers_2 import shared_card_by_ref_ed11a9b8 as _card_by_ref
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
@@ -157,43 +149,19 @@ def _is_instant_or_sorcery(host_or_query: Any, card: Any) -> bool:
     return "instant" in types or "sorcery" in types
 
 
-def _log_event(
-    sink: Any,
-    actor: str,
-    code: str,
-    summary: str,
-    details: dict[str, Any],
-) -> None:
-    logger = getattr(sink, "_log", None)
-    if callable(logger):
-        logger(actor, code, summary, details)
+from .p2_runtime_helpers_1 import shared_log_event_4de3b2dd as _log_event
 
 
-def _ensure_annotations_list(state: Any) -> list[dict[str, Any]]:
-    annotations = getattr(state, "annotations", None)
-    if not isinstance(annotations, list):
-        annotations = list(annotations or ())
-        state.annotations = annotations
-    return annotations
+from .p2_runtime_helpers_1 import shared_ensure_annotations_list_9b07a60a as _ensure_annotations_list
 
 
-def _turn_seed(state: Any) -> Any:
-    config = getattr(state, "config", None)
-    if config is not None and getattr(config, "seed", None) is not None:
-        return config.seed
-    return getattr(state, "seed", 0)
+from .p2_runtime_helpers_1 import shared_turn_seed_e8fc1f29 as _turn_seed
 
 
-def _current_turn_sequence(state: Any) -> int:
-    return int(getattr(state, "turn_sequence", 0))
+from .p2_runtime_helpers_2 import shared_current_turn_sequence_fc903167 as _current_turn_sequence
 
 
-def _ensure_counters_dict(card: Any) -> dict[str, int]:
-    counters = getattr(card, "counters", None)
-    if not isinstance(counters, dict):
-        counters = dict(counters or {})
-        card.counters = counters
-    return counters
+from .p2_runtime_helpers_2 import shared_ensure_counters_dict_f50d16b0 as _ensure_counters_dict
 
 
 def roll_wild_endeavor_two_d4(

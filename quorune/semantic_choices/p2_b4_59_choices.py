@@ -71,11 +71,7 @@ def _resolve_source_ids(effect: Mapping[str, Any], context: Any) -> tuple[str, s
     return source_oid, source_ref
 
 
-def _resolve_actor(effect: Mapping[str, Any], context: Any) -> str:
-    actor = str(effect.get("_actor") or effect.get("player") or getattr(context, "actor", "") or "")
-    if actor == "$controller":
-        return str(getattr(context, "actor", "") or "")
-    return actor
+from .p2_choice_helpers_1 import shared_resolve_actor_d65c6cbd as _resolve_actor
 
 
 def _extract_optional_ref(response: Any, field_name: str) -> str | None:

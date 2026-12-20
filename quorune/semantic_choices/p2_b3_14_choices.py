@@ -56,12 +56,7 @@ def _extract_vote_value(response: Any) -> str:
     return val
 
 
-def _extract_selected_refs(response: Any) -> tuple[str, ...]:
-    if isinstance(response, Mapping):
-        raw = response.get("objects") or response.get("selected_refs") or ()
-    else:
-        raw = getattr(response, "selected_refs", ()) or ()
-    return tuple(str(r) for r in raw)
+from .p2_choice_helpers_1 import shared_extract_selected_refs_477bc153 as _extract_selected_refs
 
 
 @dataclass(frozen=True, slots=True)

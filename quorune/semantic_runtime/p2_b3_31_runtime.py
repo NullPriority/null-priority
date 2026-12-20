@@ -170,16 +170,7 @@ def is_vehicle_or_artifact_creature_row(row: Any) -> bool:
     return "vehicle" in s_set or ("artifact" in t_set and "creature" in t_set)
 
 
-def _find_card(host: Any, ref: str | None) -> Any | None:
-    if not ref:
-        return None
-    card = host.state.cards.get(ref)
-    if card is not None:
-        return card
-    for candidate in host.state.cards.values():
-        if candidate.ref == ref:
-            return candidate
-    return None
+from .p2_runtime_helpers_1 import shared_find_card_ac293d47 as _find_card
 
 
 def _attacking_refs(state: Any) -> set[str]:

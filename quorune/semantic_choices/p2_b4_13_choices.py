@@ -53,22 +53,7 @@ from .model import (
 )
 
 
-def _extract_selected_refs(response: Mapping[str, Any], key: str) -> tuple[str, ...]:
-    if key in response:
-        raw = response[key]
-    elif "selected" in response:
-        raw = response["selected"]
-    elif "value" in response:
-        raw = response["value"]
-    else:
-        raw = ()
-    if raw is None or raw == "":
-        return ()
-    if isinstance(raw, str):
-        return (raw,)
-    if isinstance(raw, (list, tuple)):
-        return tuple(str(v) for v in raw if v)
-    return ()
+from .p2_choice_helpers_1 import shared_extract_selected_refs_dffa2074 as _extract_selected_refs
 
 
 def _card_by_ref(context_or_query: Any, ref: str) -> Any | None:

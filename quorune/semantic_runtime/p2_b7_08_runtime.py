@@ -62,81 +62,25 @@ _END_STEP_NAMES: frozenset[str] = frozenset({"end", "end_step", "ending"})
 # Generic helpers
 # ---------------------------------------------------------------------------
 
-def _resolve_state(host_or_query: Any) -> Any:
-    return getattr(host_or_query, "state", host_or_query)
+from .p2_runtime_helpers_1 import shared_resolve_state_87928090 as _resolve_state
 
 
-def _current_turn_sequence(host_or_query: Any) -> int:
-    state = _resolve_state(host_or_query)
-    val = getattr(state, "turn_sequence", None)
-    if isinstance(val, int) and not isinstance(val, bool):
-        return val
-    return 0
+from .p2_runtime_helpers_2 import shared_current_turn_sequence_6554e55c as _current_turn_sequence
 
 
-def _ensure_stats_list(pstate: Any, key: str) -> list[dict[str, Any]]:
-    stats = getattr(pstate, "stats", None)
-    if not isinstance(stats, dict):
-        stats = {}
-        pstate.stats = stats
-    existing = stats.get(key)
-    if not isinstance(existing, list):
-        existing = []
-        stats[key] = existing
-    return existing
+from .p2_runtime_helpers_1 import shared_ensure_stats_list_f4d5c2a5 as _ensure_stats_list
 
 
-def _log_event(
-    sink: Any,
-    actor: str,
-    code: str,
-    summary: str,
-    details: Mapping[str, Any],
-) -> None:
-    logger = getattr(sink, "_log", None)
-    if callable(logger):
-        logger(actor, code, summary, dict(details))
+from .p2_runtime_helpers_1 import shared_log_event_94dfe0c7 as _log_event
 
 
-def _card_by_ref(host_or_query: Any, ref: str) -> Any | None:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    for card in cards.values():
-        if str(getattr(card, "ref", "")) == ref:
-            return card
-    return None
+from .p2_runtime_helpers_2 import shared_card_by_ref_a5850602 as _card_by_ref
 
 
-def _card_type_line(host_or_query: Any, card: Any) -> str:
-    card_db = getattr(host_or_query, "card_db", None)
-    if card_db is None:
-        engine = getattr(host_or_query, "engine", None)
-        card_db = getattr(engine, "card_db", None)
-    oracle_id = getattr(card, "oracle_id", None)
-    if card_db is not None and oracle_id:
-        lookup = getattr(card_db, "by_oracle_id", None)
-        if callable(lookup):
-            entry = lookup(str(oracle_id))
-            if entry is not None:
-                tl = getattr(entry, "type_line", None)
-                if not tl and isinstance(entry, Mapping):
-                    tl = entry.get("type_line")
-                if isinstance(tl, str) and tl:
-                    return tl
-    annotations = getattr(card, "annotations", None)
-    if isinstance(annotations, Mapping):
-        tl = annotations.get("type_line")
-        if isinstance(tl, str) and tl:
-            return tl
-    return ""
+from .p2_runtime_helpers_1 import shared_card_type_line_774c7385 as _card_type_line
 
 
-def _card_type_parts(
-    host_or_query: Any,
-    card: Any,
-) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
-    tl = _card_type_line(host_or_query, card)
-    return type_parts(tl)
+from .p2_runtime_helpers_3 import shared_card_type_parts_ab100d0e as _card_type_parts
 
 
 def _card_has_indestructible(host_or_query: Any, card: Any) -> bool:

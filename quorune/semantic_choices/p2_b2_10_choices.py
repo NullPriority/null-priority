@@ -42,13 +42,7 @@ def _has_type_row(row: Any, card_type: str) -> bool:
     return card_type.casefold() in {str(t).casefold() for t in row.types}
 
 
-def _is_targetable_by(row: Any, actor: str) -> bool:
-    keywords = {str(k).casefold() for k in row.keywords}
-    if "shroud" in keywords:
-        return False
-    if "hexproof" in keywords and row.controller != actor:
-        return False
-    return True
+from .p2_choice_helpers_1 import shared_is_targetable_by_9f2f4d26 as _is_targetable_by
 
 
 def _eligible_battlefield_targets(query: Any, actor: str, card_type: str) -> FrozenMap:

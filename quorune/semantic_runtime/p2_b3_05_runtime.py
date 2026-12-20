@@ -170,13 +170,7 @@ def greatest_historic_mana_value(host: Any, controller: str) -> int:
     return best
 
 
-def _active_opponent_order(host: Any, caster: str) -> tuple[str, ...]:
-    seats = tuple(host.state.turn_order)
-    if caster not in seats:
-        raise ValueError(f"Caster {caster!r} is not in turn order")
-    ordered = apnap_order(seats, caster)
-    active = set(host.active_seats)
-    return tuple(seat for seat in ordered if seat != caster and seat in active)
+from .p2_runtime_helpers_2 import shared_active_opponent_order_319cf913 as _active_opponent_order
 
 
 # ---------------------------------------------------------------------------

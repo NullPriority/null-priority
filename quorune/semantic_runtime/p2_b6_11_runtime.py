@@ -61,69 +61,22 @@ P2_B6_11_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-def _resolve_state(host_or_query: Any) -> Any:
-    return getattr(host_or_query, "state", host_or_query)
+from .p2_runtime_helpers_1 import shared_resolve_state_87928090 as _resolve_state
 
 
-def _card_by_ref(host_or_query: Any, ref: str) -> Any | None:
-    if not ref:
-        return None
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    return next(
-        (card for card in cards.values() if getattr(card, "ref", None) == ref),
-        None,
-    )
+from .p2_runtime_helpers_2 import shared_card_by_ref_fb1de3e9 as _card_by_ref
 
 
-def _card_by_object_id_or_ref(host_or_query: Any, ident: str) -> Any | None:
-    if not ident:
-        return None
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    if ident in cards:
-        return cards[ident]
-    return _card_by_ref(host_or_query, ident)
+from .p2_runtime_helpers_3 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
 
 
-def _card_record_for(host_or_query: Any, card: Any) -> Any | None:
-    card_db = getattr(host_or_query, "card_db", None)
-    if card_db is None:
-        return None
-    name = getattr(card, "printed_name", None) or getattr(card, "name", None)
-    if not name:
-        return None
-    try:
-        return card_db.lookup(name)
-    except Exception:
-        return None
+from .p2_runtime_helpers_1 import shared_card_record_for_371592cf as _card_record_for
 
 
-def _card_type_line(host_or_query: Any, card: Any) -> str:
-    if card is None:
-        return ""
-    tl = getattr(card, "type_line", None)
-    if isinstance(tl, str) and tl:
-        return tl
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        ann_tl = ann.get("type_line")
-        if isinstance(ann_tl, str) and ann_tl:
-            return ann_tl
-    rec = _card_record_for(host_or_query, card)
-    if rec is not None:
-        rec_tl = getattr(rec, "type_line", None)
-        if isinstance(rec_tl, str) and rec_tl:
-            return rec_tl
-    return ""
+from .p2_runtime_helpers_2 import shared_card_type_line_4b00b89e as _card_type_line
 
 
-def _card_types(host_or_query: Any, card: Any) -> frozenset[str]:
-    tl = _card_type_line(host_or_query, card)
-    if not tl:
-        return frozenset()
-    types, _, _ = type_parts(tl)
-    return frozenset(t.lower() for t in types)
+from .p2_runtime_helpers_3 import shared_card_types_2a1d806a as _card_types
 
 
 def _is_legal_battlefield_creature(host_or_query: Any, card: Any) -> bool:
@@ -207,10 +160,7 @@ def _effective_toughness(host_or_query: Any, card: Any) -> int:
     return base + plus - minus
 
 
-def _log_event(sink: Any, actor: str, code: str, summary: str, details: Mapping[str, Any]) -> None:
-    log_fn = getattr(sink, "_log", None)
-    if callable(log_fn):
-        log_fn(actor, code, summary, dict(details))
+from .p2_runtime_helpers_1 import shared_log_event_01936d56 as _log_event
 
 
 def _active_seat(state: Any) -> str:
@@ -277,31 +227,7 @@ def can_pay_generic_mana(host_or_query: Any, seat: str, amount: int) -> bool:
     return spendable_total(pool) >= amount
 
 
-def _spend_generic_mana(sink: Any, seat: str, amount: int, *, context: str) -> bool:
-    if amount <= 0:
-        return True
-    state = _resolve_state(sink)
-    player = (getattr(state, "players", None) or {}).get(seat)
-    if player is None:
-        return False
-    from ..mana_provenance import ManaProvenanceError, spend_mana
-    from ..util import normalize_mana_bundle, pay_mana_from_pool, spendable_total
-
-    pool = normalize_mana_bundle(getattr(player, "mana_pool", None) or {})
-    if spendable_total(pool) < amount:
-        return False
-    remaining, spent = pay_mana_from_pool(pool, {"GENERIC": amount})
-    try:
-        spend_mana(
-            player,
-            spent,
-            snow_payment=None,
-            restriction_allows=lambda _origin, _ctx: True,
-            spend_context=context,
-        )
-    except ManaProvenanceError:
-        player.mana_pool = remaining
-    return True
+from .p2_runtime_helpers_2 import shared_spend_generic_mana_e0f61c0e as _spend_generic_mana
 
 
 def _is_uncounterable(host_or_query: Any, item: Any) -> bool:

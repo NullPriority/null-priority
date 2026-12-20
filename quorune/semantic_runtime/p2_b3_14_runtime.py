@@ -92,16 +92,7 @@ _PERMANENT_CARD_TYPES: frozenset[str] = frozenset({
 # ---------------------------------------------------------------------------
 
 
-def _card_record(card_db: Any, card: Any) -> Any | None:
-    if card_db is None:
-        return None
-    oid = getattr(card, "oracle_id", None)
-    if not oid:
-        return None
-    try:
-        return card_db.by_oracle_id(oid)
-    except Exception:
-        return None
+from .p2_runtime_helpers_1 import shared_card_record_3a375d06 as _card_record
 
 
 def card_type_line(card: Any, card_db: Any = None) -> str:
@@ -252,11 +243,7 @@ def _elf_entered_this_turn_for(
     return False
 
 
-def _find_card_by_ref(state: Any, ref: str) -> Any | None:
-    for card in state.cards.values():
-        if getattr(card, "ref", None) == ref:
-            return card
-    return None
+from .p2_runtime_helpers_2 import shared_find_card_by_ref_0d9f2447 as _find_card_by_ref
 
 
 def _share_card_type(types_a: frozenset[str], types_b: frozenset[str]) -> bool:

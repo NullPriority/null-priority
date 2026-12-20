@@ -57,75 +57,19 @@ P2_B5_35_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-def _resolve_state(host_or_query: Any) -> Any:
-    return getattr(host_or_query, "state", host_or_query)
+from .p2_runtime_helpers_1 import shared_resolve_state_87928090 as _resolve_state
 
 
-def _current_turn_sequence(host_or_query: Any) -> int:
-    state = _resolve_state(host_or_query)
-    for attr in ("turn_sequence", "turn_number"):
-        val = getattr(state, attr, None)
-        if isinstance(val, int) and not isinstance(val, bool):
-            return val
-    turn_history = getattr(state, "turn_history", None)
-    seq = getattr(turn_history, "turn_sequence", None)
-    if isinstance(seq, int) and not isinstance(seq, bool):
-        return seq
-    return 0
+from .p2_runtime_helpers_2 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
 
 
-def _card_by_ref(host_or_query: Any, ref: str) -> Any | None:
-    if not ref:
-        return None
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    return next(
-        (card for card in cards.values() if getattr(card, "ref", None) == ref),
-        None,
-    )
+from .p2_runtime_helpers_2 import shared_card_by_ref_fb1de3e9 as _card_by_ref
 
 
-def _card_by_object_id_or_ref(host_or_query: Any, identifier: str) -> Any | None:
-    if not identifier:
-        return None
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    card = cards.get(identifier)
-    if card is not None:
-        return card
-    return _card_by_ref(host_or_query, identifier)
+from .p2_runtime_helpers_3 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
 
 
-def _effective_card_data(host_or_query: Any, card: Any) -> dict[str, Any]:
-    getter = getattr(host_or_query, "_effective_card_data", None)
-    if callable(getter):
-        data = getter(card)
-        if isinstance(data, Mapping):
-            return dict(data)
-    card_db = getattr(host_or_query, "card_db", None)
-    name = str(getattr(card, "printed_name", "") or "")
-    if card_db is not None and name:
-        try:
-            rec = card_db.lookup(name)
-        except Exception:
-            rec = None
-        if rec is not None:
-            return {
-                "name": rec.name,
-                "type_line": rec.type_line or "",
-                "power": rec.power,
-                "toughness": rec.toughness,
-                "keywords": list(getattr(rec, "keywords", ()) or ()),
-                "colors": list(getattr(rec, "colors", ()) or ()),
-            }
-    return {
-        "name": name,
-        "type_line": str(getattr(card, "type_line", "") or ""),
-        "power": getattr(card, "printed_power", None),
-        "toughness": getattr(card, "printed_toughness", None),
-        "keywords": list(getattr(card, "keywords", ()) or ()),
-        "colors": list(getattr(card, "colors", ()) or ()),
-    }
+from .p2_runtime_helpers_1 import shared_effective_card_data_0d486ff2 as _effective_card_data
 
 
 def _card_has_type(host_or_query: Any, card: Any, card_type: str) -> bool:
@@ -218,10 +162,7 @@ def _add_plus_one_counter(card: Any, count: int = 1) -> int:
     return new_val
 
 
-def _log_event(sink: Any, actor: str, code: str, summary: str, details: Mapping[str, Any]) -> None:
-    logger = getattr(sink, "_log", None)
-    if callable(logger):
-        logger(actor, code, summary, dict(details))
+from .p2_runtime_helpers_1 import shared_log_event_94dfe0c7 as _log_event
 
 
 # ---------------------------------------------------------------------------

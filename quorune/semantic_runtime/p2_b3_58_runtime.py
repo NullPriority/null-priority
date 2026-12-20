@@ -73,51 +73,13 @@ P2_B3_58_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-def _card_by_ref(host: Any, ref: str | None) -> Any | None:
-    if not ref:
-        return None
-    state = getattr(host, "state", None)
-    if state is None:
-        return None
-    return next(
-        (card for card in state.cards.values() if getattr(card, "ref", None) == ref),
-        None,
-    )
+from .p2_runtime_helpers_1 import shared_card_by_ref_ffdf602a as _card_by_ref
 
 
-def _card_type_line(host: Any, card: Any) -> str:
-    eff = getattr(host, "_effective_card_data", None)
-    if callable(eff):
-        data = eff(card)
-        if isinstance(data, Mapping):
-            tl = data.get("type_line")
-            if isinstance(tl, str) and tl.strip():
-                return tl
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        tl = ann.get("type_line")
-        if isinstance(tl, str) and tl.strip():
-            return tl
-    printed_tl = getattr(card, "type_line", None)
-    if isinstance(printed_tl, str) and printed_tl.strip():
-        return printed_tl
-    db = getattr(host, "db", None)
-    if db is not None and getattr(card, "oracle_id", None):
-        try:
-            rec = db.by_oracle_id(card.oracle_id)
-            if rec is not None and getattr(rec, "type_line", None):
-                return str(rec.type_line)
-        except Exception:
-            pass
-    return ""
+from .p2_runtime_helpers_1 import shared_card_type_line_80ceb73c as _card_type_line
 
 
-def _is_on_battlefield(card: Any) -> bool:
-    return (
-        card is not None
-        and getattr(card, "zone", None) == "battlefield"
-        and not bool(getattr(card, "phased_out", False))
-    )
+from .p2_runtime_helpers_1 import shared_is_on_battlefield_73fef024 as _is_on_battlefield
 
 
 def is_creature_card(host: Any, card: Any) -> bool:
@@ -144,19 +106,7 @@ def _live_players(host: Any) -> tuple[str, ...]:
     return tuple(live)
 
 
-def _game_seed(host: Any) -> Any:
-    config = getattr(host, "config", None)
-    if config is not None and getattr(config, "seed", None) is not None:
-        return config.seed
-    state = getattr(host, "state", None)
-    if state is not None:
-        cfg = getattr(state, "config", None)
-        if cfg is not None and getattr(cfg, "seed", None) is not None:
-            return cfg.seed
-        seed = getattr(state, "seed", None)
-        if seed is not None:
-            return seed
-    return 0
+from .p2_runtime_helpers_1 import shared_game_seed_2e1c8756 as _game_seed
 
 
 def _turn_sequence(host: Any) -> int:
@@ -164,16 +114,7 @@ def _turn_sequence(host: Any) -> int:
     return int(getattr(state, "turn_sequence", 0) or 0)
 
 
-def _emit_log(
-    sink: Any,
-    actor: str,
-    code: str,
-    summary: str,
-    details: Mapping[str, Any],
-) -> None:
-    log_fn = getattr(sink, "_log", None)
-    if callable(log_fn):
-        log_fn(actor, code, summary, dict(details))
+from .p2_runtime_helpers_1 import shared_emit_log_fbd20abb as _emit_log
 
 
 def _record_annotation(sink: Any, entry: dict[str, Any]) -> None:

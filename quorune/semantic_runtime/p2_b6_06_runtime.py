@@ -63,34 +63,13 @@ P2_B6_06_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-def _resolve_state(host_or_query: Any) -> Any:
-    return getattr(host_or_query, "state", host_or_query)
+from .p2_runtime_helpers_1 import shared_resolve_state_87928090 as _resolve_state
 
 
-def _current_turn_sequence(host_or_query: Any) -> int:
-    state = _resolve_state(host_or_query)
-    val = getattr(state, "turn_sequence", None)
-    if isinstance(val, int) and not isinstance(val, bool):
-        return val
-    turn_history = getattr(state, "turn_history", None)
-    seq = getattr(turn_history, "turn_sequence", None)
-    if isinstance(seq, int) and not isinstance(seq, bool):
-        return seq
-    return 0
+from .p2_runtime_helpers_2 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
 
 
-def _card_by_object_id_or_ref(host_or_query: Any, identifier: str) -> Any | None:
-    if not identifier:
-        return None
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    card = cards.get(identifier)
-    if card is not None:
-        return card
-    return next(
-        (c for c in cards.values() if getattr(c, "ref", None) == identifier),
-        None,
-    )
+from .p2_runtime_helpers_2 import shared_card_by_object_id_or_ref_8f7d3371 as _card_by_object_id_or_ref
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
@@ -141,8 +120,7 @@ def is_warrior_permanent(host_or_query: Any, card: Any) -> bool:
     return "warrior" in subtypes
 
 
-def _card_controller(card: Any) -> str:
-    return str(getattr(card, "controller", None) or getattr(card, "owner", None) or "")
+from .p2_runtime_helpers_2 import shared_card_controller_62e1619e as _card_controller
 
 
 def _card_power(host_or_query: Any, card: Any) -> int:

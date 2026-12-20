@@ -39,21 +39,7 @@ from .model import (
 )
 
 
-def _extract_single_ref(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, (list, tuple)) and len(response) == 1 and isinstance(response[0], str):
-        return response[0]
-    if isinstance(response, Mapping):
-        for key in (field_name, "target_ref", "selected_ref", "ref", "value", "choice"):
-            val = response.get(key)
-            if isinstance(val, str):
-                return val
-            if isinstance(val, (list, tuple)) and len(val) == 1 and isinstance(val[0], str):
-                return val[0]
-    raise SemanticChoiceError(
-        f"Expected single ref string response for '{field_name}', got {type(response).__name__}"
-    )
+from .p2_choice_helpers_1 import shared_extract_single_ref_da9b516e as _extract_single_ref
 
 
 def _extract_optional_single_ref(response: Any, field_name: str) -> str | None:

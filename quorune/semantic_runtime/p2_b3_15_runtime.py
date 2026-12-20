@@ -126,11 +126,7 @@ def is_basic_land_row(row: Any) -> bool:
 # Helpers
 # ---------------------------------------------------------------------------
 
-def _card_by_ref(sink: Any, ref: str) -> Any | None:
-    return next(
-        (card for card in sink.state.cards.values() if card.ref == ref),
-        None,
-    )
+from .p2_runtime_helpers_2 import shared_card_by_ref_21aea180 as _card_by_ref
 
 
 def _return_exiled_card_under_owner(

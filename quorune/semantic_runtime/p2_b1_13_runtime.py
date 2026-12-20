@@ -81,17 +81,7 @@ P2_B1_13_ORACLE_IDS: tuple[str, ...] = (
 # ---------------------------------------------------------------------------
 
 
-def _stack_source_ids(host: Any, item: Any) -> tuple[str | None, str | None]:
-    src_oid = item.source_object_id
-    src_lid = item.context.get("source_logical_object_id") if isinstance(item.context, Mapping) else None
-    if not src_lid and src_oid:
-        source_card = host.state.cards.get(src_oid)
-        if source_card is not None:
-            src_lid = source_card.logical_object_id
-    return (
-        src_oid if isinstance(src_oid, str) and src_oid else None,
-        src_lid if isinstance(src_lid, str) and src_lid else None,
-    )
+from .p2_runtime_helpers_1 import shared_stack_source_ids_f6bcfd86 as _stack_source_ids
 
 
 def bind_p2_b1_13_effect(host: Any, item: Any, raw_effect: Mapping[str, Any]) -> dict[str, Any] | None:

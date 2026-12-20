@@ -184,11 +184,7 @@ def distinct_exiled_mana_values(state: Any, card_db: Any, source_logical_object_
     return frozenset(mvs)
 
 
-def _find_card_by_ref(state: Any, ref: str) -> Any | None:
-    for card in state.cards.values():
-        if getattr(card, "ref", None) == ref:
-            return card
-    return None
+from .p2_runtime_helpers_2 import shared_find_card_by_ref_0d9f2447 as _find_card_by_ref
 
 
 def _emit_event(

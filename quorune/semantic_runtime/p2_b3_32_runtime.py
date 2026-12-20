@@ -70,35 +70,10 @@ P2_B3_32_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-def _card_by_ref(host: Any, ref: str) -> Any | None:
-    if not ref:
-        return None
-    return next(
-        (card for card in host.state.cards.values() if card.ref == ref),
-        None,
-    )
+from .p2_runtime_helpers_1 import shared_card_by_ref_b9c5f501 as _card_by_ref
 
 
-def _card_type_line(host: Any, card: Any) -> str:
-    eff = getattr(host, "_effective_card_data", None)
-    if callable(eff):
-        data = eff(card)
-        if isinstance(data, Mapping):
-            tl = data.get("type_line")
-            if isinstance(tl, str) and tl.strip():
-                return tl
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        tl = ann.get("type_line")
-        if isinstance(tl, str) and tl.strip():
-            return tl
-    card_db = getattr(host, "card_db", None)
-    oracle_id = getattr(card, "oracle_id", None)
-    if card_db is not None and oracle_id:
-        rec = card_db.by_oracle_id(oracle_id)
-        if rec is not None and getattr(rec, "type_line", None):
-            return str(rec.type_line)
-    return ""
+from .p2_runtime_helpers_1 import shared_card_type_line_f231ae35 as _card_type_line
 
 
 def is_creature_card(host: Any, card: Any) -> bool:
@@ -151,25 +126,7 @@ def _row_mana_value(row: Any, host: Any | None = None) -> int:
     return 0
 
 
-def _emit_event(
-    sink: Any,
-    kind: str,
-    message: str,
-    details: Mapping[str, Any],
-    *,
-    actor: str | None = None,
-    changed_players: list[str] | None = None,
-) -> None:
-    log_fn = getattr(sink, "_log", None)
-    if callable(log_fn):
-        log_fn(
-            actor,
-            kind,
-            message,
-            dict(details),
-            importance=2,
-            changed_players=changed_players or [],
-        )
+from .p2_runtime_helpers_1 import shared_emit_event_2a9fd694 as _emit_event
 
 
 def _active_apnap_seats(host: Any, actor: str) -> tuple[str, ...]:

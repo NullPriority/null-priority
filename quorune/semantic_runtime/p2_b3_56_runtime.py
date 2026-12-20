@@ -61,13 +61,7 @@ P2_B3_56_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-def _card_by_ref(sink: Any, ref: str) -> Any | None:
-    if not ref:
-        return None
-    return next(
-        (card for card in sink.state.cards.values() if card.ref == ref),
-        None,
-    )
+from .p2_runtime_helpers_1 import shared_card_by_ref_974c62ad as _card_by_ref
 
 
 def _card_on_battlefield(state: Any, card: Any) -> bool:
@@ -83,40 +77,10 @@ def _card_on_battlefield(state: Any, card: Any) -> bool:
     return getattr(card, "zone", None) == "battlefield"
 
 
-def _is_token(card: Any) -> bool:
-    if bool(getattr(card, "is_token", False)):
-        return True
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping) and bool(ann.get("is_token")):
-        return True
-    return False
+from .p2_runtime_helpers_2 import shared_is_token_a892f160 as _is_token
 
 
-def _card_type_line(host: Any, card: Any) -> str:
-    eff = getattr(host, "_effective_card_data", None)
-    if callable(eff):
-        data = eff(card)
-        if isinstance(data, Mapping):
-            tl = data.get("type_line")
-            if isinstance(tl, str) and tl.strip():
-                return tl
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        tl = ann.get("type_line")
-        if isinstance(tl, str) and tl.strip():
-            return tl
-    printed_tl = getattr(card, "type_line", None)
-    if isinstance(printed_tl, str) and printed_tl.strip():
-        return printed_tl
-    db = getattr(host, "db", None)
-    if db is not None and getattr(card, "oracle_id", None):
-        try:
-            rec = db.by_oracle_id(card.oracle_id)
-            if rec is not None and getattr(rec, "type_line", None):
-                return str(rec.type_line)
-        except Exception:
-            pass
-    return ""
+from .p2_runtime_helpers_1 import shared_card_type_line_80ceb73c as _card_type_line
 
 
 def _card_record(host: Any, card: Any) -> Any | None:
@@ -160,12 +124,7 @@ def _emit_event(
         log_fn(actor, event_code, summary, dict(details), importance=importance)
 
 
-def _ensure_annotations_list(state: Any) -> list[dict[str, Any]]:
-    anns = getattr(state, "annotations", None)
-    if not isinstance(anns, list):
-        anns = []
-        state.annotations = anns
-    return anns
+from .p2_runtime_helpers_1 import shared_ensure_annotations_list_4cc3399d as _ensure_annotations_list
 
 
 def _is_krarks_thumb(card: Any) -> bool:

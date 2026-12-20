@@ -71,13 +71,7 @@ P2_B3_46_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-def _card_by_ref(host: Any, ref: str) -> Any | None:
-    if not ref:
-        return None
-    return next(
-        (card for card in host.state.cards.values() if card.ref == ref),
-        None,
-    )
+from .p2_runtime_helpers_1 import shared_card_by_ref_b9c5f501 as _card_by_ref
 
 
 def _card_logical_id(card: Any) -> str:
@@ -297,10 +291,7 @@ def _invalidate_host_cache(host: Any) -> None:
         inv2()
 
 
-def _log_event(sink: Any, actor: str, code: str, summary: str, details: Mapping[str, Any]) -> None:
-    log_fn = getattr(sink, "_log", None)
-    if callable(log_fn):
-        log_fn(actor, code, summary, dict(details))
+from .p2_runtime_helpers_1 import shared_log_event_01936d56 as _log_event
 
 
 def _place_shield_counter(

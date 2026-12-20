@@ -248,11 +248,7 @@ def phyrexian_died_under_control_this_turn(
     return False
 
 
-def _card_by_ref(sink: Any, ref: str) -> Any | None:
-    return next(
-        (card for card in sink.state.cards.values() if card.ref == ref),
-        None,
-    )
+from .p2_runtime_helpers_2 import shared_card_by_ref_21aea180 as _card_by_ref
 
 
 def _stack_item_by_id(sink: Any, stack_id: str) -> Any | None:

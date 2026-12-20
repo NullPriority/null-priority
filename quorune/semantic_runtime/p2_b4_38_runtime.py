@@ -75,13 +75,7 @@ _PERMANENT_TYPES: frozenset[str] = frozenset(
 # Shared helpers
 # ---------------------------------------------------------------------------
 
-def _card_by_ref(host: Any, ref: str) -> Any | None:
-    if not isinstance(ref, str) or not ref:
-        return None
-    return next(
-        (card for card in host.state.cards.values() if card.ref == ref),
-        None,
-    )
+from .p2_runtime_helpers_2 import shared_card_by_ref_5158c88d as _card_by_ref
 
 
 def _card_type_line(card: Any, host: Any | None = None) -> str:

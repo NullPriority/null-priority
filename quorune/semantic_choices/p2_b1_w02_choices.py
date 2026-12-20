@@ -36,13 +36,7 @@ def _is_pirate_row(row: Any) -> bool:
     return "pirate" in {str(s).casefold() for s in row.subtypes}
 
 
-def _is_targetable_by(row: Any, actor: str) -> bool:
-    keywords = {str(k).casefold() for k in row.keywords}
-    if "shroud" in keywords:
-        return False
-    if "hexproof" in keywords and row.controller != actor:
-        return False
-    return True
+from .p2_choice_helpers_1 import shared_is_targetable_by_9f2f4d26 as _is_targetable_by
 
 
 def _eligible_havoc_eater_targets(

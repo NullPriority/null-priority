@@ -73,84 +73,25 @@ P2_B7_40_OPS: frozenset[str] = frozenset(
 # Generic helpers
 # ---------------------------------------------------------------------------
 
-def _resolve_state(host_or_query: Any) -> Any:
-    return getattr(host_or_query, "state", host_or_query)
+from .p2_runtime_helpers_1 import shared_resolve_state_87928090 as _resolve_state
 
 
-def _current_turn_sequence(host_or_query: Any) -> int:
-    state = _resolve_state(host_or_query)
-    val = getattr(state, "turn_sequence", None)
-    if isinstance(val, int) and not isinstance(val, bool):
-        return val
-    return 0
+from .p2_runtime_helpers_2 import shared_current_turn_sequence_6554e55c as _current_turn_sequence
 
 
-def _ensure_stats_list(pstate: Any, key: str) -> list[dict[str, Any]]:
-    stats = getattr(pstate, "stats", None)
-    if not isinstance(stats, dict):
-        stats = {}
-        pstate.stats = stats
-    existing = stats.get(key)
-    if not isinstance(existing, list):
-        existing = []
-        stats[key] = existing
-    return existing
+from .p2_runtime_helpers_1 import shared_ensure_stats_list_f4d5c2a5 as _ensure_stats_list
 
 
-def _log_event(
-    sink: Any,
-    actor: str,
-    code: str,
-    summary: str,
-    details: Mapping[str, Any],
-) -> None:
-    logger = getattr(sink, "_log", None)
-    if callable(logger):
-        logger(actor, code, summary, dict(details))
+from .p2_runtime_helpers_1 import shared_log_event_94dfe0c7 as _log_event
 
 
-def _card_by_ref(host_or_query: Any, ref: str) -> Any | None:
-    if not ref:
-        return None
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    if ref in cards:
-        return cards[ref]
-    for card in cards.values():
-        if str(getattr(card, "ref", "")) == ref:
-            return card
-    return None
+from .p2_runtime_helpers_2 import shared_card_by_ref_e07b1332 as _card_by_ref
 
 
-def _card_by_oid(host_or_query: Any, oid: str) -> Any | None:
-    if not oid:
-        return None
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    return cards.get(oid)
+from .p2_runtime_helpers_2 import shared_card_by_oid_687b2761 as _card_by_oid
 
 
-def _card_type_line(host_or_query: Any, card: Any) -> str:
-    if card is None:
-        return ""
-    annotations = getattr(card, "annotations", None) or {}
-    if isinstance(annotations, Mapping):
-        ann_tl = annotations.get("type_line")
-        if isinstance(ann_tl, str) and ann_tl.strip():
-            return ann_tl
-    oracle_id = getattr(card, "oracle_id", None)
-    card_db = getattr(host_or_query, "card_db", None)
-    if oracle_id and card_db is not None:
-        by_oid = getattr(card_db, "by_oracle_id", None)
-        if callable(by_oid):
-            try:
-                entry = by_oid(oracle_id)
-                tl = getattr(entry, "type_line", None)
-                if isinstance(tl, str) and tl.strip():
-                    return tl
-            except Exception:
-                pass
-    return ""
+from .p2_runtime_helpers_1 import shared_card_type_line_09ca151d as _card_type_line
 
 
 def _card_types(host_or_query: Any, card: Any) -> set[str]:
@@ -225,18 +166,7 @@ def _card_has_color(
     return want in _card_colors(host_or_query, card)
 
 
-def _resolve_x_value(effect: Mapping[str, Any], item: Any) -> int:
-    for key in ("x_value", "chosen_x", "x", "value_x"):
-        raw = effect.get(key)
-        if isinstance(raw, int) and not isinstance(raw, bool):
-            return max(0, raw)
-    context = getattr(item, "context", None)
-    if isinstance(context, Mapping):
-        for key in ("x_value", "chosen_x", "x", "value_x"):
-            raw = context.get(key)
-            if isinstance(raw, int) and not isinstance(raw, bool):
-                return max(0, raw)
-    return 0
+from .p2_runtime_helpers_1 import shared_resolve_x_value_0c7b331e as _resolve_x_value
 
 
 def _resolve_invoke_mode(effect: Mapping[str, Any], item: Any) -> str | None:

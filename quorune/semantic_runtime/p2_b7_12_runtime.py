@@ -50,49 +50,19 @@ P2_B7_12_OPS: frozenset[str] = frozenset({GRAVEN_LORE_OP, KARFELL_HARBINGER_OP})
 # Generic helpers
 # ---------------------------------------------------------------------------
 
-def _resolve_state(host_or_query: Any) -> Any:
-    return getattr(host_or_query, "state", host_or_query)
+from .p2_runtime_helpers_1 import shared_resolve_state_87928090 as _resolve_state
 
 
-def _current_turn_sequence(host_or_query: Any) -> int:
-    state = _resolve_state(host_or_query)
-    val = getattr(state, "turn_sequence", None)
-    if isinstance(val, int) and not isinstance(val, bool):
-        return val
-    return 0
+from .p2_runtime_helpers_2 import shared_current_turn_sequence_6554e55c as _current_turn_sequence
 
 
-def _ensure_stats_list(pstate: Any, key: str) -> list[dict[str, Any]]:
-    stats = getattr(pstate, "stats", None)
-    if not isinstance(stats, dict):
-        stats = {}
-        pstate.stats = stats
-    existing = stats.get(key)
-    if not isinstance(existing, list):
-        existing = []
-        stats[key] = existing
-    return existing
+from .p2_runtime_helpers_1 import shared_ensure_stats_list_f4d5c2a5 as _ensure_stats_list
 
 
-def _log_event(
-    sink: Any,
-    actor: str,
-    code: str,
-    summary: str,
-    details: Mapping[str, Any],
-) -> None:
-    logger = getattr(sink, "_log", None)
-    if callable(logger):
-        logger(actor, code, summary, dict(details))
+from .p2_runtime_helpers_1 import shared_log_event_94dfe0c7 as _log_event
 
 
-def _card_by_ref(host_or_query: Any, ref: str) -> Any | None:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    for card in cards.values():
-        if str(getattr(card, "ref", "")) == ref:
-            return card
-    return None
+from .p2_runtime_helpers_2 import shared_card_by_ref_a5850602 as _card_by_ref
 
 
 def _card_by_oid(host_or_query: Any, oid: str) -> Any | None:
@@ -101,27 +71,7 @@ def _card_by_oid(host_or_query: Any, oid: str) -> Any | None:
     return cards.get(oid)
 
 
-def _card_type_line(host_or_query: Any, card: Any) -> str:
-    if card is None:
-        return ""
-    annotations = getattr(card, "annotations", None) or {}
-    if isinstance(annotations, Mapping):
-        ann_tl = annotations.get("type_line")
-        if isinstance(ann_tl, str) and ann_tl.strip():
-            return ann_tl
-    oracle_id = getattr(card, "oracle_id", None)
-    card_db = getattr(host_or_query, "card_db", None)
-    if oracle_id and card_db is not None:
-        by_oid = getattr(card_db, "by_oracle_id", None)
-        if callable(by_oid):
-            try:
-                entry = by_oid(oracle_id)
-                tl = getattr(entry, "type_line", None)
-                if isinstance(tl, str) and tl.strip():
-                    return tl
-            except Exception:
-                pass
-    return ""
+from .p2_runtime_helpers_1 import shared_card_type_line_09ca151d as _card_type_line
 
 
 def _resolve_snow_mana_spent(effect: Mapping[str, Any], item: Any) -> int:
@@ -143,27 +93,7 @@ def _resolve_snow_mana_spent(effect: Mapping[str, Any], item: Any) -> int:
     return 0
 
 
-def _top_library_refs(host_or_query: Any, controller: str, count: int) -> tuple[str, ...]:
-    if count <= 0:
-        return ()
-    state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(controller)
-    if pstate is None:
-        return ()
-    zones = getattr(pstate, "zones", None) or {}
-    library = zones.get("library") or []
-    cards = getattr(state, "cards", None) or {}
-    take = min(count, len(library))
-    if take <= 0:
-        return ()
-    top_oids = list(reversed(library[-take:]))
-    refs: list[str] = []
-    for oid in top_oids:
-        card = cards.get(oid)
-        if card is not None:
-            refs.append(str(getattr(card, "ref", oid)))
-    return tuple(refs)
+from .p2_runtime_helpers_2 import shared_top_library_refs_d623cc8d as _top_library_refs
 
 
 def _has_summoning_sickness(host_or_query: Any, card: Any) -> bool:

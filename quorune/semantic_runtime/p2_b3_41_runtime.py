@@ -99,13 +99,7 @@ _INSTANT_OR_SORCERY_TYPES: frozenset[str] = frozenset({"instant", "sorcery"})
 # Helpers
 # ---------------------------------------------------------------------------
 
-def _card_by_ref(host: Any, ref: str) -> Any | None:
-    if not ref:
-        return None
-    return next(
-        (card for card in host.state.cards.values() if card.ref == ref),
-        None,
-    )
+from .p2_runtime_helpers_1 import shared_card_by_ref_b9c5f501 as _card_by_ref
 
 
 def _card_type_line(host: Any, card: Any) -> str:

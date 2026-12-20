@@ -74,14 +74,7 @@ def _extract_optional_ref(response: Any, *field_names: str) -> str | None:
     raise SemanticChoiceError(f"Unsupported choice response: {type(response).__name__}")
 
 
-def _extract_str_tuple(raw: Any) -> tuple[str, ...]:
-    if raw is None:
-        return ()
-    if isinstance(raw, str):
-        return (raw,) if raw else ()
-    if isinstance(raw, (list, tuple)):
-        return tuple(str(x) for x in raw if x is not None and str(x))
-    return ()
+from .p2_choice_helpers_1 import shared_extract_str_tuple_f5cc5943 as _extract_str_tuple
 
 
 def _stunning_shot_tap_stun_followup(

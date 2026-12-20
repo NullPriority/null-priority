@@ -54,35 +54,7 @@ from .model import (
 )
 
 
-def _extract_selected_refs(response: Any, field_name: str) -> tuple[str, ...]:
-    if isinstance(response, Mapping):
-        if field_name in response:
-            raw = response[field_name]
-        elif "selected_refs" in response:
-            raw = response["selected_refs"]
-        elif "refs" in response:
-            raw = response["refs"]
-        elif "target_ref" in response:
-            raw = (response["target_ref"],)
-        elif "object_ref" in response:
-            raw = (response["object_ref"],)
-        elif "selected_ref" in response:
-            raw = (response["selected_ref"],)
-        else:
-            raw = ()
-    elif isinstance(response, (list, tuple)):
-        raw = response
-    elif isinstance(response, str):
-        raw = (response,)
-    elif response is None:
-        raw = ()
-    else:
-        raise SemanticChoiceError(f"Unsupported choice response: {type(response).__name__}")
-    if isinstance(raw, str):
-        return (raw,) if raw else ()
-    if raw is None:
-        return ()
-    return tuple(str(ref) for ref in raw if ref is not None and str(ref))
+from .p2_choice_helpers_1 import shared_extract_selected_refs_895a3c83 as _extract_selected_refs
 
 
 # ---------------------------------------------------------------------------

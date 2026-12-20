@@ -54,89 +54,25 @@ P2_B7_11_OPS: frozenset[str] = frozenset(
 # Generic helpers
 # ---------------------------------------------------------------------------
 
-def _resolve_state(host_or_query: Any) -> Any:
-    return getattr(host_or_query, "state", host_or_query)
+from .p2_runtime_helpers_1 import shared_resolve_state_87928090 as _resolve_state
 
 
-def _current_turn_sequence(host_or_query: Any) -> int:
-    state = _resolve_state(host_or_query)
-    val = getattr(state, "turn_sequence", None)
-    if isinstance(val, int) and not isinstance(val, bool):
-        return val
-    turn_history = getattr(state, "turn_history", None)
-    seq = getattr(turn_history, "turn_sequence", None)
-    if isinstance(seq, int) and not isinstance(seq, bool):
-        return seq
-    return 0
+from .p2_runtime_helpers_2 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
 
 
-def _ensure_stats_list(pstate: Any, key: str) -> list[dict[str, Any]]:
-    stats = getattr(pstate, "stats", None)
-    if not isinstance(stats, dict):
-        stats = {}
-        pstate.stats = stats
-    existing = stats.get(key)
-    if not isinstance(existing, list):
-        existing = []
-        stats[key] = existing
-    return existing
+from .p2_runtime_helpers_1 import shared_ensure_stats_list_f4d5c2a5 as _ensure_stats_list
 
 
-def _log_event(
-    sink: Any,
-    actor: str,
-    code: str,
-    summary: str,
-    details: Mapping[str, Any],
-) -> None:
-    logger = getattr(sink, "_log", None)
-    if callable(logger):
-        logger(actor, code, summary, dict(details))
+from .p2_runtime_helpers_1 import shared_log_event_94dfe0c7 as _log_event
 
 
-def _card_db(host_or_query: Any) -> Any | None:
-    card_db = getattr(host_or_query, "card_db", None)
-    if card_db is None:
-        engine = getattr(host_or_query, "engine", None)
-        card_db = getattr(engine, "card_db", None)
-    return card_db
+from .p2_runtime_helpers_1 import shared_card_db_b94565c3 as _card_db
 
 
-def _card_record(host_or_query: Any, card: Any) -> Any | None:
-    db = _card_db(host_or_query)
-    if db is None:
-        return None
-    oracle_id = getattr(card, "oracle_id", None)
-    if oracle_id:
-        lookup_oid = getattr(db, "by_oracle_id", None)
-        if callable(lookup_oid):
-            try:
-                rec = lookup_oid(oracle_id)
-                if rec is not None:
-                    return rec
-            except Exception:
-                pass
-    name = getattr(card, "printed_name", None) or getattr(card, "name", None)
-    if name:
-        lookup_name = getattr(db, "lookup", None)
-        if callable(lookup_name):
-            try:
-                return lookup_name(name)
-            except Exception:
-                pass
-    return None
+from .p2_runtime_helpers_2 import shared_card_record_b23eec89 as _card_record
 
 
-def _card_type_line(host_or_query: Any, card: Any) -> str:
-    rec = _card_record(host_or_query, card)
-    if rec is not None:
-        tl = getattr(rec, "type_line", None)
-        if isinstance(tl, str) and tl:
-            return tl
-    tl = getattr(card, "type_line", None)
-    if isinstance(tl, str) and tl:
-        return tl
-    return ""
+from .p2_runtime_helpers_3 import shared_card_type_line_0bb50f46 as _card_type_line
 
 
 def _card_types(host_or_query: Any, card: Any) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
@@ -202,26 +138,7 @@ def _active_seats_in_apnap(state: Any, active_seat: str) -> tuple[str, ...]:
     return tuple(result)
 
 
-def _apply_damage_to_planeswalker(target: Any, amount: int) -> int:
-    """Remove ``amount`` loyalty counters from a planeswalker, returning removed count."""
-    if amount <= 0:
-        return 0
-    counters = getattr(target, "counters", None)
-    if isinstance(counters, dict) and "loyalty" in counters:
-        current = int(counters.get("loyalty", 0) or 0)
-        new_val = max(0, current - amount)
-        counters["loyalty"] = new_val
-        return current - new_val
-    loyalty = getattr(target, "loyalty", None)
-    if isinstance(loyalty, int) and not isinstance(loyalty, bool):
-        new_val = max(0, loyalty - amount)
-        target.loyalty = new_val
-        return loyalty - new_val
-    if counters is None:
-        counters = {}
-        setattr(target, "counters", counters)
-    counters["loyalty"] = 0
-    return amount
+from .p2_runtime_helpers_1 import shared_apply_damage_to_planeswalker_4ef69fda as _apply_damage_to_planeswalker
 
 
 def _roll_d20(sink: Any, *, source_ref: str, controller: str) -> int:

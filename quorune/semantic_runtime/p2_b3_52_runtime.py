@@ -90,54 +90,13 @@ _MANA_PAYMENT_ORDER: tuple[str, ...] = ("C", "W", "U", "B", "R", "G")
 # Helpers
 # ---------------------------------------------------------------------------
 
-def _card_by_ref(sink: Any, ref: str) -> Any | None:
-    if not ref:
-        return None
-    return next(
-        (card for card in sink.state.cards.values() if card.ref == ref),
-        None,
-    )
+from .p2_runtime_helpers_1 import shared_card_by_ref_974c62ad as _card_by_ref
 
 
-def _card_type_line(host: Any, card: Any) -> str:
-    eff = getattr(host, "_effective_card_data", None)
-    if callable(eff):
-        data = eff(card)
-        if isinstance(data, Mapping):
-            tl = data.get("type_line")
-            if isinstance(tl, str) and tl.strip():
-                return tl
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        tl = ann.get("type_line")
-        if isinstance(tl, str) and tl.strip():
-            return tl
-    printed_tl = getattr(card, "type_line", None)
-    if isinstance(printed_tl, str) and printed_tl.strip():
-        return printed_tl
-    db = getattr(host, "db", None)
-    if db is not None and getattr(card, "oracle_id", None):
-        try:
-            rec = db.by_oracle_id(card.oracle_id)
-            if rec is not None and getattr(rec, "type_line", None):
-                return str(rec.type_line)
-        except Exception:
-            pass
-    return ""
+from .p2_runtime_helpers_1 import shared_card_type_line_80ceb73c as _card_type_line
 
 
-def _is_on_battlefield(sink: Any, card: Any) -> bool:
-    if card is None:
-        return False
-    zone = getattr(card, "zone", None)
-    if zone == "battlefield":
-        return True
-    controller = getattr(card, "controller", None)
-    if controller and controller in sink.state.players:
-        bf = sink.state.players[controller].zones.get("battlefield")
-        if bf is not None and card.object_id in bf:
-            return True
-    return False
+from .p2_runtime_helpers_1 import shared_is_on_battlefield_b6fce5b8 as _is_on_battlefield
 
 
 def is_creature_card(host: Any, card: Any) -> bool:
@@ -245,39 +204,7 @@ def _move_card_to_zone(sink: Any, card: Any, to_zone: str, *, reason: str) -> No
     card.zone = to_zone
 
 
-def _emit_event(
-    sink: Any,
-    code: str,
-    summary: str,
-    details: dict[str, Any],
-    *,
-    changed_players: list[str] | tuple[str, ...] = (),
-    actor: str | None = None,
-) -> None:
-    log_fn = getattr(sink, "_log", None)
-    if callable(log_fn):
-        log_fn(
-            actor,
-            code,
-            summary,
-            dict(details),
-            importance=2,
-            changed_players=list(changed_players),
-        )
-        return
-    emit = getattr(sink, "_emit", None) or getattr(sink, "emit", None)
-    if callable(emit):
-        try:
-            emit(code, summary, details, changed_players=list(changed_players))
-            return
-        except TypeError:
-            try:
-                emit(code, summary, details)
-                return
-            except TypeError:
-                pass
-    if actor and hasattr(sink.state, "annotations") and isinstance(sink.state.annotations, list):
-        sink.state.annotations.append({"code": code, "actor": actor, **details})
+from .p2_runtime_helpers_1 import shared_emit_event_6db84374 as _emit_event
 
 
 def _player_turn_order(sink: Any, actor: str) -> list[str]:

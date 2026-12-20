@@ -79,54 +79,13 @@ CITIZEN_TOKEN_CHARACTERISTICS: dict[str, Any] = {
 # Helpers
 # ---------------------------------------------------------------------------
 
-def _card_by_ref(sink: Any, ref: str) -> Any | None:
-    if not ref:
-        return None
-    return next(
-        (card for card in sink.state.cards.values() if card.ref == ref),
-        None,
-    )
+from .p2_runtime_helpers_1 import shared_card_by_ref_974c62ad as _card_by_ref
 
 
-def _card_type_line(host: Any, card: Any) -> str:
-    eff = getattr(host, "_effective_card_data", None)
-    if callable(eff):
-        data = eff(card)
-        if isinstance(data, Mapping):
-            tl = data.get("type_line")
-            if isinstance(tl, str) and tl.strip():
-                return tl
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        tl = ann.get("type_line")
-        if isinstance(tl, str) and tl.strip():
-            return tl
-    printed_tl = getattr(card, "type_line", None)
-    if isinstance(printed_tl, str) and printed_tl.strip():
-        return printed_tl
-    db = getattr(host, "db", None)
-    if db is not None and getattr(card, "oracle_id", None):
-        try:
-            rec = db.by_oracle_id(card.oracle_id)
-            if rec is not None and getattr(rec, "type_line", None):
-                return str(rec.type_line)
-        except Exception:
-            pass
-    return ""
+from .p2_runtime_helpers_1 import shared_card_type_line_80ceb73c as _card_type_line
 
 
-def _is_on_battlefield(sink: Any, card: Any) -> bool:
-    if card is None:
-        return False
-    zone = getattr(card, "zone", None)
-    if zone == "battlefield":
-        return True
-    controller = getattr(card, "controller", None)
-    if controller and controller in sink.state.players:
-        bf = sink.state.players[controller].zones.get("battlefield")
-        if bf is not None and card.object_id in bf:
-            return True
-    return False
+from .p2_runtime_helpers_1 import shared_is_on_battlefield_b6fce5b8 as _is_on_battlefield
 
 
 def is_creature_card(host: Any, card: Any) -> bool:

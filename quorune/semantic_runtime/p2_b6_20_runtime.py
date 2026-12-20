@@ -93,20 +93,10 @@ P2_B6_20_OPS: frozenset[str] = frozenset(
 # ---------------------------------------------------------------------------
 
 
-def _resolve_state(host_or_query: Any) -> Any:
-    return getattr(host_or_query, "state", host_or_query)
+from .p2_runtime_helpers_1 import shared_resolve_state_87928090 as _resolve_state
 
 
-def _current_turn_sequence(host_or_query: Any) -> int:
-    state = _resolve_state(host_or_query)
-    val = getattr(state, "turn_sequence", None)
-    if isinstance(val, int) and not isinstance(val, bool):
-        return val
-    turn_history = getattr(state, "turn_history", None)
-    seq = getattr(turn_history, "turn_sequence", None)
-    if isinstance(seq, int) and not isinstance(seq, bool):
-        return seq
-    return 0
+from .p2_runtime_helpers_2 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
 
 
 def _active_seat(host_or_query: Any) -> str:
@@ -135,25 +125,10 @@ def _apnap_seats(host_or_query: Any, seats: list[str] | tuple[str, ...]) -> tupl
     return tuple(sorted(wanted))
 
 
-def _card_by_ref(host_or_query: Any, ref: str) -> Any | None:
-    if not ref:
-        return None
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    return next(
-        (card for card in cards.values() if getattr(card, "ref", None) == ref),
-        None,
-    )
+from .p2_runtime_helpers_2 import shared_card_by_ref_fb1de3e9 as _card_by_ref
 
 
-def _card_by_object_id_or_ref(host_or_query: Any, ident: str) -> Any | None:
-    if not ident:
-        return None
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    if ident in cards:
-        return cards[ident]
-    return _card_by_ref(host_or_query, ident)
+from .p2_runtime_helpers_3 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
 
 
 def _card_record_for(host_or_query: Any, card: Any) -> Any | None:
@@ -273,16 +248,7 @@ def _card_keywords_lower(host_or_query: Any, card: Any) -> set[str]:
     return keywords
 
 
-def _log_event(
-    sink: Any,
-    actor: str,
-    code: str,
-    summary: str,
-    details: Mapping[str, Any],
-) -> None:
-    log_fn = getattr(sink, "_log", None)
-    if callable(log_fn):
-        log_fn(actor, code, summary, dict(details))
+from .p2_runtime_helpers_1 import shared_log_event_01936d56 as _log_event
 
 
 def _ensure_player_stats(state: Any, seat: str) -> dict[str, Any] | None:
@@ -355,40 +321,7 @@ def peek_projektor_inspector_draw_result(
     return False
 
 
-def _draw_one_card(sink: Any, actor: str) -> tuple[bool, str | None]:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(actor)
-    if pstate is None:
-        return False, None
-    zones = getattr(pstate, "zones", None)
-    if not isinstance(zones, dict):
-        return False, None
-    library = zones.get("library")
-    if not isinstance(library, list) or not library:
-        return False, None
-
-    top_id = str(library[-1])
-    draw_fn = getattr(sink, "draw_cards", None)
-    if callable(draw_fn):
-        try:
-            draw_fn(actor, 1)
-            return True, top_id
-        except Exception:
-            pass
-
-    library.pop()
-    hand = zones.get("hand")
-    if not isinstance(hand, list):
-        hand = []
-        zones["hand"] = hand
-    hand.append(top_id)
-    cards = getattr(state, "cards", None) or {}
-    card = cards.get(top_id)
-    if card is not None:
-        card.zone = "hand"
-        card.controller = actor
-    return True, top_id
+from .p2_runtime_helpers_2 import shared_draw_one_card_7018ca30 as _draw_one_card
 
 
 def _move_card_to_graveyard(sink: Any, card: Any, actor: str) -> bool:

@@ -67,19 +67,7 @@ P2_B4_11_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-def _game_seed(host: Any) -> Any:
-    config = getattr(host, "config", None)
-    if config is not None and getattr(config, "seed", None) is not None:
-        return config.seed
-    state = getattr(host, "state", None)
-    if state is not None:
-        cfg = getattr(state, "config", None)
-        if cfg is not None and getattr(cfg, "seed", None) is not None:
-            return cfg.seed
-        seed = getattr(state, "seed", None)
-        if seed is not None:
-            return seed
-    return 0
+from .p2_runtime_helpers_1 import shared_game_seed_2e1c8756 as _game_seed
 
 
 def _turn_sequence(host: Any) -> int:
@@ -97,28 +85,10 @@ def _record_annotation(sink: Any, entry: dict[str, Any]) -> None:
         annotations.append(entry)
 
 
-def _emit_log(
-    sink: Any,
-    actor: str,
-    code: str,
-    summary: str,
-    details: dict[str, Any],
-) -> None:
-    log_fn = getattr(sink, "_log", None)
-    if callable(log_fn):
-        log_fn(actor, code, summary, dict(details))
+from .p2_runtime_helpers_1 import shared_emit_log_fbd20abb as _emit_log
 
 
-def _card_by_ref(host: Any, ref: str | None) -> Any | None:
-    if not ref:
-        return None
-    state = getattr(host, "state", None)
-    if state is None:
-        return None
-    return next(
-        (card for card in state.cards.values() if getattr(card, "ref", None) == ref),
-        None,
-    )
+from .p2_runtime_helpers_1 import shared_card_by_ref_ffdf602a as _card_by_ref
 
 
 def _card_type_line(host: Any, card: Any) -> str:

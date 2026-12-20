@@ -99,17 +99,7 @@ def _extract_ref_tuple(response: Any, legal_set: set[str]) -> tuple[str, ...]:
     return tuple(result)
 
 
-def _extract_mode(response: Any) -> str:
-    if isinstance(response, Mapping):
-        for key in ("mode", "selected_mode", "value"):
-            if key in response and response[key]:
-                return str(response[key])
-        return ""
-    if isinstance(response, str):
-        return response
-    if response is None:
-        return ""
-    raise SemanticChoiceError(f"Unsupported mode response: {type(response).__name__}")
+from .p2_choice_helpers_1 import shared_extract_mode_c8f0ab1d as _extract_mode
 
 
 # ---------------------------------------------------------------------------

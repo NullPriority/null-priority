@@ -84,41 +84,16 @@ P2_B4_26_OPS: frozenset[str] = frozenset(
 # Generic helpers
 # ---------------------------------------------------------------------------
 
-def _resolve_state(host_or_query: Any) -> Any:
-    return getattr(host_or_query, "state", host_or_query)
+from .p2_runtime_helpers_1 import shared_resolve_state_87928090 as _resolve_state
 
 
-def _current_turn_sequence(host_or_query: Any) -> int:
-    state = _resolve_state(host_or_query)
-    for attr in ("turn_sequence", "turn_number"):
-        val = getattr(state, attr, None)
-        if isinstance(val, int) and not isinstance(val, bool):
-            return val
-    turn_history = getattr(state, "turn_history", None)
-    seq = getattr(turn_history, "turn_sequence", None)
-    if isinstance(seq, int) and not isinstance(seq, bool):
-        return seq
-    return 0
+from .p2_runtime_helpers_2 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
 
 
-def _card_by_ref(host_or_query: Any, ref: str) -> Any | None:
-    if not ref:
-        return None
-    state = _resolve_state(host_or_query)
-    return next(
-        (card for card in state.cards.values() if card.ref == ref),
-        None,
-    )
+from .p2_runtime_helpers_2 import shared_card_by_ref_ed11a9b8 as _card_by_ref
 
 
-def _card_by_object_id_or_ref(host_or_query: Any, identifier: str) -> Any | None:
-    if not identifier:
-        return None
-    state = _resolve_state(host_or_query)
-    card = state.cards.get(identifier)
-    if card is not None:
-        return card
-    return _card_by_ref(host_or_query, identifier)
+from .p2_runtime_helpers_3 import shared_card_by_object_id_or_ref_f35c3c72 as _card_by_object_id_or_ref
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
@@ -232,12 +207,10 @@ def _is_creature_or_planeswalker(host_or_query: Any, card: Any) -> bool:
     return _is_creature(host_or_query, card) or _is_planeswalker(host_or_query, card)
 
 
-def _on_battlefield(card: Any) -> bool:
-    return getattr(card, "zone", None) == "battlefield"
+from .p2_runtime_helpers_2 import shared_on_battlefield_19a2d8a1 as _on_battlefield
 
 
-def _card_controller(card: Any) -> str:
-    return str(getattr(card, "controller", None) or getattr(card, "owner", None) or "")
+from .p2_runtime_helpers_2 import shared_card_controller_62e1619e as _card_controller
 
 
 def _ensure_annotations_list(state: Any) -> list[dict[str, Any]]:

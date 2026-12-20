@@ -79,11 +79,7 @@ P2_B3_24_OPS: frozenset[str] = frozenset(
 # Card characteristic helpers
 # ---------------------------------------------------------------------------
 
-def _card_by_ref(sink: Any, ref: str) -> Any | None:
-    return next(
-        (card for card in sink.state.cards.values() if card.ref == ref),
-        None,
-    )
+from .p2_runtime_helpers_2 import shared_card_by_ref_21aea180 as _card_by_ref
 
 
 def _record_for(card_or_row: Any, card_db: Any = None) -> Any | None:

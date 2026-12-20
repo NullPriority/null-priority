@@ -117,11 +117,7 @@ P2_B2_53_OPS: frozenset[str] = frozenset({
 # ---------------------------------------------------------------------------
 
 
-def _find_resolving_stack_item(sink: Any, stack_ref: str) -> Any | None:
-    for candidate in reversed(sink.state.stack):
-        if candidate.ref == stack_ref:
-            return candidate
-    return None
+from .p2_runtime_helpers_2 import shared_find_resolving_stack_item_350a8a8c as _find_resolving_stack_item
 
 
 def _stack_source_ids(sink: Any, item: Any) -> tuple[str | None, str | None]:

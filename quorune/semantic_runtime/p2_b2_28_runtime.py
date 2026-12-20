@@ -150,13 +150,7 @@ def _source_ids_from_item(host: Any, item: Any) -> tuple[str, str]:
     return src_oid, src_lid
 
 
-def _is_targetable_by(host: Any, card: Any, actor: str) -> bool:
-    keywords = {str(k).casefold() for k in host._combat_keywords(card)}
-    if "shroud" in keywords:
-        return False
-    if "hexproof" in keywords and card.controller != actor:
-        return False
-    return True
+from .p2_runtime_helpers_2 import shared_is_targetable_by_3d89c6d0 as _is_targetable_by
 
 
 def _active_opponents_apnap(state: Any, actor: str) -> list[str]:
