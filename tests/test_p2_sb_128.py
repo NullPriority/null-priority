@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.semantic_choices.defaults import build_default_semantic_choice_registry
+from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.p2_b4_08_choices import (
     DarkSalvationChoiceHandler,
@@ -285,7 +285,7 @@ def test_wire_spec_and_registration_p2_sb_128() -> None:
     assert DARK_SALVATION_NAME in by_name
     assert EMPTY_THE_LABORATORY_NAME in by_name
 
-    registry = build_default_semantic_choice_registry()
+    registry = default_semantic_choice_registry()
     assert registry.handler_for_operation(DARK_SALVATION_OP).capability_dependencies == (
         DARK_SALVATION_CAPABILITY,
     )
