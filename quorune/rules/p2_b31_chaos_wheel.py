@@ -14,7 +14,7 @@ Reuses existing repository owners without modifying locked engine/compiler/regis
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import random
 from typing import Any
 
@@ -44,6 +44,11 @@ from .random_selection import (
 from .temporary_self_copy import (
     TEMPORARY_SELF_COPY_CAPABILITY,
     TEMPORARY_SELF_COPY_OPERATION,
+)
+from .p2_impulse_exile import (
+    check_exile_play_timing,
+    exile_top_cards,
+    validate_free_cast_costs,
 )
 from .p2_common import (
     non_empty_str as _require_non_empty_str,
@@ -520,14 +525,17 @@ def cast_from_dance_pool(
         card = exiled_by_id[cid]
         if _is_land(card):
             return DanceCastBatchResult(False, "cannot_cast_land", (), (), all_exiled_ids, {})
-        if cid in alt_set:
-            return DanceCastBatchResult(False, "alternative_cost_forbidden", (), (), all_exiled_ids, {})
-        if _card_has_x_cost(card):
-            if x_map.get(cid, 0) != 0:
-                return DanceCastBatchResult(False, "x_must_be_zero", (), (), all_exiled_ids, {})
+        has_x = _card_has_x_cost(card)
+        ok, err = validate_free_cast_costs(
+            alternative_cost_chosen=cid in alt_set,
+            has_x_cost=has_x,
+            x_value=x_map.get(cid, 0),
+            mandatory_additional_costs_paid=cid not in mandatory_map or cid in paid_additional,
+        )
+        if not ok:
+            return DanceCastBatchResult(False, err, (), (), all_exiled_ids, {})
+        if has_x:
             x_used[cid] = 0
-        if cid in mandatory_map and cid not in paid_additional:
-            return DanceCastBatchResult(False, "mandatory_additional_cost_unpaid", (), (), all_exiled_ids, {})
 
         types = _normalized_types(card)
         is_aura = "aura" in {str(s).strip().casefold() for s in card.get("subtypes", ())}
@@ -665,15 +673,18 @@ def resolve_extract_brain(
             card = hand_by_id[caster_cast_choice]
             if _is_land(card):
                 cast_error = "cannot_cast_land"
-            elif using_alternative_cost:
-                cast_error = "alternative_cost_forbidden"
-            elif _card_has_x_cost(card) and chosen_x_for_spell != 0:
-                cast_error = "x_must_be_zero"
-            elif not mandatory_additional_cost_paid:
-                cast_error = "mandatory_additional_cost_unpaid"
             else:
-                cast_id = caster_cast_choice
-                x_forced_zero = _card_has_x_cost(card)
+                ok, err = validate_free_cast_costs(
+                    alternative_cost_chosen=using_alternative_cost,
+                    has_x_cost=_card_has_x_cost(card),
+                    x_value=chosen_x_for_spell,
+                    mandatory_additional_costs_paid=mandatory_additional_cost_paid,
+                )
+                if not ok:
+                    cast_error = err
+                else:
+                    cast_id = caster_cast_choice
+                    x_forced_zero = _card_has_x_cost(card)
 
     remaining_hand = tuple(c for c in hand_copy if str(c["id"]) != cast_id)
     return ExtractBrainResult(
@@ -935,12 +946,14 @@ def resolve_fight_rigging_combat_trigger(
                     played_as = "land"
                     remaining_lands -= 1
             else:
-                if using_alternative_cost:
-                    play_error = "alternative_cost_forbidden"
-                elif _card_has_x_cost(card) and chosen_x_for_spell != 0:
-                    play_error = "x_must_be_zero"
-                elif not mandatory_additional_cost_paid:
-                    play_error = "mandatory_additional_cost_unpaid"
+                ok, err = validate_free_cast_costs(
+                    alternative_cost_chosen=using_alternative_cost,
+                    has_x_cost=_card_has_x_cost(card),
+                    x_value=chosen_x_for_spell,
+                    mandatory_additional_costs_paid=mandatory_additional_cost_paid,
+                )
+                if not ok:
+                    play_error = err
                 else:
                     played_id = str(card["id"])
                     played_as = "spell"
@@ -1028,23 +1041,31 @@ def resolve_furious_rise_trigger(
     - Exiles only one card per resolution regardless of how many 4+ creatures exist.
     - When a new card is exiled, permission for the previous card ends.
     """
-    lib = [dict(c) for c in library]
     if not _controls_power_at_least(creatures, state.controller_seat, FURIOUS_RISE_REQUIRED_POWER):
-        return tuple(lib), state, "no_effect_condition_unmet"
-    if not lib:
+        return tuple(dict(c) for c in library), state, "no_effect_condition_unmet"
+    remaining, exiled_cards = exile_top_cards(library, 1)
+    if not exiled_cards:
         return (), state, "no_effect_empty_library"
 
-    exiled = lib.pop(0)
+    exiled = exiled_cards[0]
     exiled_id = str(exiled["id"])
     revoked = str(state.current_playable_card["id"]) if state.current_playable_card is not None else None
-    new_state = FuriousRiseState(
-        source_logical_object_id=state.source_logical_object_id,
-        controller_seat=state.controller_seat,
+    new_state = replace(
+        state,
         current_playable_card=exiled,
         exiled_history_ids=state.exiled_history_ids + (exiled_id,),
         last_revoked_card_id=revoked,
     )
-    return tuple(lib), new_state, "exiled"
+    return remaining, new_state, "exiled"
+
+
+_FURIOUS_TIMING_REASONS = {
+    "not_active_player": "illegal_land_timing",
+    "not_main_phase": "illegal_land_timing",
+    "stack_not_empty": "illegal_land_timing",
+    "no_land_plays_remaining": "no_land_plays_available",
+    "illegal_timing": "illegal_sorcery_timing",
+}
 
 
 def can_play_furious_rise_card(
@@ -1067,14 +1088,16 @@ def can_play_furious_rise_card(
     del source_on_battlefield  # Explicitly permitted even if Furious Rise left battlefield.
     if state.current_playable_card is None or str(state.current_playable_card.get("id")) != card_id:
         return False, "not_current_playable_card"
-    if _is_land(state.current_playable_card):
-        if not (is_active_player and is_main_phase and stack_is_empty):
-            return False, "illegal_land_timing"
-        if land_plays_available <= 0:
-            return False, "no_land_plays_available"
-        return True, None
-    if not is_instant_speed and not (is_active_player and is_main_phase and stack_is_empty):
-        return False, "illegal_sorcery_timing"
+    ok, reason = check_exile_play_timing(
+        is_land_card=_is_land(state.current_playable_card),
+        is_instant_speed=is_instant_speed,
+        is_active_player=is_active_player,
+        is_main_phase=is_main_phase,
+        stack_empty=stack_is_empty,
+        land_plays_remaining=land_plays_available,
+    )
+    if not ok:
+        return False, _FURIOUS_TIMING_REASONS.get(reason or "", reason)
     return True, None
 
 
@@ -1103,14 +1126,7 @@ def play_furious_rise_card(
     if not ok:
         return state, False, reason, land_plays_available
     next_lands = land_plays_available - (1 if state.current_playable_card and _is_land(state.current_playable_card) else 0)
-    next_state = FuriousRiseState(
-        source_logical_object_id=state.source_logical_object_id,
-        controller_seat=state.controller_seat,
-        current_playable_card=None,
-        exiled_history_ids=state.exiled_history_ids,
-        last_revoked_card_id=state.last_revoked_card_id,
-    )
-    return next_state, True, None, next_lands
+    return replace(state, current_playable_card=None), True, None, next_lands
 
 
 # ---------------------------------------------------------------------------
