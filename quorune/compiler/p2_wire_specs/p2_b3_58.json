@@ -1,0 +1,107 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b3-58-risky-move",
+      "card_name": "Risky Move",
+      "face_name": "Risky Move",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "At the beginning of each player's upkeep, that player gains control of this enchantment."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "upkeep",
+          "template_id": "p2-b3-58-risky-move-upkeep-v1",
+          "effects": [
+            {
+              "op": "p2_b3_58_risky_move_upkeep",
+              "p2_b3_58_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-58",
+            "cr-603-2",
+            "cr-613-1b"
+          ],
+          "capability_deps": [
+            "trigger.risky_move.upkeep_control_transfer"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via RiskyMoveUpkeepChoiceHandler and RiskyMoveUpkeepIntent: at the beginning of each player's upkeep, transfers control of Risky Move to that player and records the control-gained trigger when control changed from another player."
+        },
+        {
+          "match": {
+            "exact_material": "When you gain control of this enchantment from another player, choose a creature you control and an opponent. Flip a coin. If you lose the flip, that opponent gains control of that creature."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "control_gained",
+          "template_id": "p2-b3-58-risky-move-gain-control-v1",
+          "effects": [
+            {
+              "op": "p2_b3_58_risky_move_gain_control",
+              "p2_b3_58_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-58",
+            "cr-603-2",
+            "cr-613-1b",
+            "cr-705-2"
+          ],
+          "capability_deps": [
+            "trigger.risky_move.gain_control_coin_flip"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via RiskyMoveGainControlChoiceHandler, RiskyMoveChooseOpponentChoiceHandler, and RiskyMoveFlipIntent: on resolution chooses a creature you control (non-targeting) and an opponent, flips a coin via resolve_coin, and transfers control of that creature to the opponent if the flip is lost."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b3-58-squees-revenge",
+      "card_name": "Squee's Revenge",
+      "face_name": "Squee's Revenge",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Choose a number. Flip a coin that many times or until you lose a flip, whichever comes first. If you win all the flips, draw two cards for each flip."
+          },
+          "node_index": 0,
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b3-58-squees-revenge-v1",
+          "effects": [
+            {
+              "op": "p2_b3_58_squees_revenge",
+              "p2_b3_58_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-58",
+            "cr-107-1",
+            "cr-705-2"
+          ],
+          "capability_deps": [
+            "spell.squees_revenge.coin_flip_draw"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via SqueesRevengeChoiceHandler and SqueesRevengeIntent: chooses a non-negative integer, flips a coin via resolve_coin that many times or until losing a flip, and draws two cards for each flip if all flips are won."
+        }
+      ]
+    }
+  ]
+}
