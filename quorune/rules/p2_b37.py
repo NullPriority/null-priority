@@ -18,7 +18,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 import random
 from typing import Any
-from .p2_common import apnap_order, state_replay_hash
+from .p2_common import apnap_order, require_nonneg_int, state_replay_hash
 
 
 FAMILY_ID = "p2-b37"
@@ -221,9 +221,7 @@ def resolve_mana_charged_dragon_trigger(
     payments_in_order: list[dict[str, Any]] = []
     total_paid = 0
     for seat in order:
-        amt = payments.get(seat, 0)
-        if type(amt) is not int or isinstance(amt, bool) or amt < 0:
-            raise ValueError(f"Payment for {seat!r} must be a non-negative integer")
+        amt = require_nonneg_int(payments.get(seat, 0), f"Payment for {seat!r}")
         if available_mana is not None and amt > available_mana.get(seat, 0):
             raise ValueError(f"Payment {amt} exceeds available mana for {seat!r}")
         payments_in_order.append({"seat": seat, "mana_paid": amt})
@@ -269,8 +267,7 @@ def resolve_manaform_hellkite_trigger(
         return {"source_ref": source_ref, "triggered": False, "reason": "not_controller"}
     if _is_creature_type(spell_card):
         return {"source_ref": source_ref, "triggered": False, "reason": "creature_spell"}
-    if type(actual_mana_spent) is not int or isinstance(actual_mana_spent, bool) or actual_mana_spent < 0:
-        raise ValueError("actual_mana_spent must be a non-negative integer")
+    require_nonneg_int(actual_mana_spent, "actual_mana_spent")
     resolved_token_id = token_id or f"{source_ref}:illusion:{current_turn}:{actual_mana_spent}"
     token = {
         "token_id": resolved_token_id,
@@ -484,8 +481,7 @@ def apply_marshland_bloodcaster_on_cast(
         raise ValueError("Cannot combine Marshland Bloodcaster life payment with another alternative cost")
     if not additional_cost_paid:
         raise ValueError("Mandatory additional costs must still be paid")
-    if type(spell_mana_value) is not int or isinstance(spell_mana_value, bool) or spell_mana_value < 0:
-        raise ValueError("spell_mana_value must be a non-negative integer")
+    require_nonneg_int(spell_mana_value, "spell_mana_value")
     if spell_mana_value > current_life:
         raise ValueError("Cannot pay more life than current life total")
     return consumed, {
