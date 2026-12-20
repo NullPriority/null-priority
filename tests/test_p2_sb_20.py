@@ -33,7 +33,7 @@ from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler.program_generation import register_generated_programs
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, IdentitySnapshot, StackItem
+from quorune.model import CardInstance, GameConfig, GameState, IdentitySnapshot, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.projection import StateProjector
 from quorune.record import authoritative_state_hash
@@ -388,32 +388,38 @@ class P2Sb20CompilerBindingTests(unittest.TestCase):
                     )
 
 
+def _assert_roundtrip_hash(case: unittest.TestCase, state: GameState) -> str:
+    h_before = authoritative_state_hash(state)
+    restored = GameState.from_dict(json.loads(json.dumps(state.to_dict())))
+    h_after = authoritative_state_hash(restored)
+    case.assertEqual(len(h_before), 64)
+    case.assertEqual(h_before, h_after)
+    return h_before
+
+
 class P2Sb20KnowledgeIsPowerEngineTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.db = CardDatabase(resolve_pinned_card_db())
 
     def test_knowledge_is_power_scales_dynamically_with_draws_this_turn(self) -> None:
-        def _run(seed: int) -> str:
-            session, _ = _build_session(self.db, seed)
-            engine = session.engine
-            _add_card(engine, KNOWLEDGE_IS_POWER_ORACLE_ID, seat="A", zone="battlefield", by_oid=True, ref="kip-a")
-            bear = _add_card(engine, "Grizzly Bears", seat="A", zone="battlefield", ref="bear-a")
-            engine.state.players["A"].stats["cards_drawn_by_turn"] = {}
+        session, _ = _build_session(self.db, 2001)
+        engine = session.engine
+        _add_card(engine, KNOWLEDGE_IS_POWER_ORACLE_ID, seat="A", zone="battlefield", by_oid=True, ref="kip-a")
+        bear = _add_card(engine, "Grizzly Bears", seat="A", zone="battlefield", ref="bear-a")
+        engine.state.players["A"].stats["cards_drawn_by_turn"] = {}
 
-            self.assertEqual(engine._numeric_stat(bear.object_id, "power"), 2)
-            self.assertEqual(engine._numeric_stat(bear.object_id, "toughness"), 2)
+        self.assertEqual(engine._numeric_stat(bear.object_id, "power"), 2)
+        self.assertEqual(engine._numeric_stat(bear.object_id, "toughness"), 2)
 
-            engine.draw("A", 1, reason="test-draw-1")
-            self.assertEqual(engine._numeric_stat(bear.object_id, "power"), 3)
-            self.assertEqual(engine._numeric_stat(bear.object_id, "toughness"), 3)
+        engine.draw("A", 1, reason="test-draw-1")
+        self.assertEqual(engine._numeric_stat(bear.object_id, "power"), 3)
+        self.assertEqual(engine._numeric_stat(bear.object_id, "toughness"), 3)
 
-            engine.draw("A", 2, reason="test-draw-2")
-            self.assertEqual(engine._numeric_stat(bear.object_id, "power"), 5)
-            self.assertEqual(engine._numeric_stat(bear.object_id, "toughness"), 5)
-            return authoritative_state_hash(engine.state)
-
-        self.assertEqual(_run(2001), _run(2001))
+        engine.draw("A", 2, reason="test-draw-2")
+        self.assertEqual(engine._numeric_stat(bear.object_id, "power"), 5)
+        self.assertEqual(engine._numeric_stat(bear.object_id, "toughness"), 5)
+        _assert_roundtrip_hash(self, engine.state)
 
     def test_knowledge_is_power_ignores_opponent_draws_and_resets_next_turn(self) -> None:
         session, _ = _build_session(self.db, 2002)
@@ -467,65 +473,64 @@ class P2Sb20MissionBriefingEngineTests(unittest.TestCase):
         cls.db = CardDatabase(resolve_pinned_card_db())
 
     def test_mission_briefing_surveils_chooses_surveilled_spell_casts_and_exiles_it(self) -> None:
-        def _run(seed: int) -> str:
-            session, _ = _build_session(self.db, seed)
-            engine = session.engine
-            top_keep = _add_card(engine, "Island", seat="A", zone="library", ref="mb-top")
-            top_mill = _add_card(engine, "Shock", seat="A", zone="library", ref="mb-shock")
-            _put_top_of_library(engine, top_keep, "A")
-            _put_top_of_library(engine, top_mill, "A")
-            life_b_before = engine.state.players["B"].life
+        session, _ = _build_session(self.db, 2010)
+        engine = session.engine
+        top_keep = _add_card(engine, "Island", seat="A", zone="library", ref="mb-top")
+        top_mill = _add_card(engine, "Shock", seat="A", zone="library", ref="mb-shock")
+        _put_top_of_library(engine, top_keep, "A")
+        _put_top_of_library(engine, top_mill, "A")
+        life_b_before = engine.state.players["B"].life
 
-            _push_registered_spell(engine, MISSION_BRIEFING_ORACLE_ID, seat="A", ref="mb-spell")
-            dec = _resolve_next_or_wait_choice(session)
-            self.assertIsNotNone(dec)
-            self.assertEqual(dec.kind, "semantic.choice")
-            self.assertEqual(dec.actors, ["A"])
+        _push_registered_spell(engine, MISSION_BRIEFING_ORACLE_ID, seat="A", ref="mb-spell")
+        dec = _resolve_next_or_wait_choice(session)
+        self.assertIsNotNone(dec)
+        self.assertEqual(dec.kind, "semantic.choice")
+        self.assertEqual(dec.actors, ["A"])
 
-            # Privacy: B cannot see A's surveil choice payload.
-            self.assertIn("A", dec.payload_by_actor)
-            self.assertNotIn("B", dec.payload_by_actor)
+        # Privacy: B cannot see A's surveil choice payload.
+        self.assertIn("A", dec.payload_by_actor)
+        self.assertNotIn("B", dec.payload_by_actor)
 
-            # Surveil 2: put mb-shock into graveyard, mb-top back on top.
-            res = session.act("pilot:A", {"action_id": "choose", "cards": {"top": [top_keep.ref], "graveyard": [top_mill.ref]}})
-            self.assertTrue(res.ok, res.summary)
-            self.assertEqual(top_mill.zone, "graveyard")
-            self.assertEqual(top_keep.zone, "library")
+        # Surveil 2: put mb-shock into graveyard, mb-top back on top.
+        res = session.act("pilot:A", {"action_id": "choose", "cards": {"top": [top_keep.ref], "graveyard": [top_mill.ref]}})
+        self.assertTrue(res.ok, res.summary)
+        self.assertEqual(top_mill.zone, "graveyard")
+        self.assertEqual(top_keep.zone, "library")
 
-            # Choose the just-surveilled instant in graveyard (Mission Briefing itself is on stack).
-            dec2 = _resolve_next_or_wait_choice(session)
-            self.assertIsNotNone(dec2)
-            self.assertEqual(dec2.kind, "semantic.choice")
-            legal_refs = dec2.payload_by_actor["A"]["legal_actions"][0]["choice_schema"]["legal_refs"]
-            self.assertIn(top_mill.ref, legal_refs)
-            self.assertNotIn("mb-spell", legal_refs)
+        # Choose the just-surveilled instant in graveyard (Mission Briefing itself is on stack).
+        dec2 = _resolve_next_or_wait_choice(session)
+        self.assertIsNotNone(dec2)
+        self.assertEqual(dec2.kind, "semantic.choice")
+        legal_refs = dec2.payload_by_actor["A"]["legal_actions"][0]["choice_schema"]["legal_refs"]
+        self.assertIn(top_mill.ref, legal_refs)
+        self.assertNotIn("mb-spell", legal_refs)
 
-            res2 = session.act("pilot:A", {"action_id": "choose", "cards": [top_mill.ref]})
-            self.assertTrue(res2.ok, res2.summary)
-            _resolve_next_or_wait_choice(session)
+        res2 = session.act("pilot:A", {"action_id": "choose", "cards": [top_mill.ref]})
+        self.assertTrue(res2.ok, res2.summary)
+        _resolve_next_or_wait_choice(session)
 
-            # Permission is granted for paid cast this turn only.
-            perm = current_loyalty_graveyard_cast_permission(engine.state, "A", top_mill)
-            self.assertIsNotNone(perm)
-            self.assertFalse(perm["without_mana_cost"])
+        # Permission is granted for paid cast this turn only.
+        perm = current_loyalty_graveyard_cast_permission(engine.state, "A", top_mill)
+        self.assertIsNotNone(perm)
+        self.assertFalse(perm["without_mana_cost"])
 
-            # Add {R} mana and cast Shock from graveyard targeting B.
-            engine.state.players["A"].mana_pool["R"] = 1
-            _enter_main1_priority(session, "A")
-            offer = _find_cast_action(session, "A", top_mill.ref)
-            self.assertIsNotNone(offer)
-            cast_res = session.act("pilot:A", {"action_id": offer["id"], "pay": "auto", "targets": ["B"]})
-            self.assertTrue(cast_res.ok, cast_res.summary)
-            self.assertEqual(top_mill.zone, "stack")
-            _resolve_next_or_wait_choice(session)
-            # Shock dealt 2 damage and was exiled instead of put into graveyard.
-            self.assertEqual(engine.state.players["B"].life, life_b_before - 2)
-            self.assertEqual(top_mill.zone, "exile")
-            # New object in exile has no lingering permission (CR 400.7).
-            self.assertIsNone(current_loyalty_graveyard_cast_permission(engine.state, "A", top_mill))
-            return authoritative_state_hash(engine.state)
-
-        self.assertEqual(_run(2010), _run(2010))
+        # Add {R} mana and cast Shock from graveyard targeting B.
+        engine.state.players["A"].mana_pool["R"] = 1
+        _enter_main1_priority(session, "A")
+        offer = _find_cast_action(session, "A", top_mill.ref)
+        self.assertIsNotNone(offer)
+        cast_res = session.act("pilot:A", {"action_id": offer["id"], "pay": "auto", "targets": ["B"]})
+        self.assertTrue(cast_res.ok, cast_res.summary)
+        _resolve_next_or_wait_choice(session)
+        # Shock dealt 2 damage and was exiled instead of put into graveyard (auto-passes if no opponent responds).
+        self.assertEqual(engine.state.players["B"].life, life_b_before - 2)
+        self.assertEqual(top_mill.zone, "exile")
+        self.assertTrue(
+            any(e.code == "replacement.apply" and top_mill.ref in e.summary for e in engine.state.events)
+        )
+        # New object in exile has no lingering permission (CR 400.7).
+        self.assertIsNone(current_loyalty_graveyard_cast_permission(engine.state, "A", top_mill))
+        _assert_roundtrip_hash(self, engine.state)
 
     def test_mission_briefing_excludes_creatures_opponent_gy_and_self_and_expires_on_turn_change(self) -> None:
         session, _ = _build_session(self.db, 2011)
@@ -594,6 +599,10 @@ class P2Sb20MissionBriefingEngineTests(unittest.TestCase):
         engine._issue_priority("A")
         self.assertIsNone(_find_cast_action(session, "A", sorc.ref))
 
+        # Give B an instant response window so Divination pauses on the stack before countering.
+        _add_card(engine, "Shock", seat="B", zone="hand", ref="b-hold")
+        engine.state.players["B"].mana_pool["R"] = 1
+
         # Cast during A's main phase, then counter it -> still exiled instead of graveyard!
         _enter_main1_priority(session, "A")
         offer = _find_cast_action(session, "A", sorc.ref)
@@ -603,6 +612,9 @@ class P2Sb20MissionBriefingEngineTests(unittest.TestCase):
         self.assertEqual(sorc.zone, "stack")
         engine.move_card(sorc.object_id, "graveyard", reason="counterspell")
         self.assertEqual(sorc.zone, "exile")
+        self.assertTrue(
+            any(e.code == "replacement.apply" and sorc.ref in e.summary for e in engine.state.events)
+        )
 
 
 class P2Sb20MobVerdictEngineTests(unittest.TestCase):
@@ -611,47 +623,42 @@ class P2Sb20MobVerdictEngineTests(unittest.TestCase):
         cls.db = CardDatabase(resolve_pinned_card_db())
 
     def test_mob_verdict_four_player_secret_votes_damage_and_draw(self) -> None:
-        def _run(seed: int) -> str:
-            session, _ = _build_session(self.db, seed, seats=("A", "B", "C", "D"))
-            engine = session.engine
-            b_creat = _add_card(engine, "Craw Wurm", seat="B", zone="battlefield", ref="b-wurm")  # 6/4
-            b_creat2 = _add_card(engine, "Hill Giant", seat="B", zone="battlefield", ref="b-giant")  # 3/3
-            # Make b_creat have 5 toughness via Hill Giant vs Grizzly Bears: Craw Wurm is 6/4 so 4 dmg kills it!
-            # Use two distinct checks: Craw Wurm (4 toughness -> dies to 4 dmg), Hill Giant (3 toughness -> dies to 4 dmg).
-            c_creat = _add_card(engine, "Grizzly Bears", seat="C", zone="battlefield", ref="c-bear")  # 2/2
-            d_creat = _add_card(engine, "Grizzly Bears", seat="D", zone="battlefield", ref="d-bear")  # 2/2
-            a_hand_before = len(engine.state.players["A"].zones["hand"])
-            life_before = {seat: engine.state.players[seat].life for seat in ("A", "B", "C", "D")}
+        session, _ = _build_session(self.db, 2020, seats=("A", "B", "C", "D"))
+        engine = session.engine
+        b_creat = _add_card(engine, "Craw Wurm", seat="B", zone="battlefield", ref="b-wurm")  # 6/4
+        b_creat2 = _add_card(engine, "Hill Giant", seat="B", zone="battlefield", ref="b-giant")  # 3/3
+        c_creat = _add_card(engine, "Grizzly Bears", seat="C", zone="battlefield", ref="c-bear")  # 2/2
+        d_creat = _add_card(engine, "Grizzly Bears", seat="D", zone="battlefield", ref="d-bear")  # 2/2
+        a_hand_before = len(engine.state.players["A"].zones["hand"])
+        life_before = {seat: engine.state.players[seat].life for seat in ("A", "B", "C", "D")}
 
-            _push_registered_spell(engine, MOB_VERDICT_ORACLE_ID, seat="A", ref="mv-4p")
-            votes = [("A", "B"), ("B", "C"), ("C", "B"), ("D", "A")]
-            for voter, target in votes:
-                dec = _resolve_next_or_wait_choice(session)
-                self.assertIsNotNone(dec)
-                self.assertEqual(dec.actors, [voter])
-                res = session.act(f"pilot:{voter}", {"action_id": "choose", "voted_player": target})
-                self.assertTrue(res.ok, f"vote {voter}->{target} failed: {res.summary}")
+        _push_registered_spell(engine, MOB_VERDICT_ORACLE_ID, seat="A", ref="mv-4p")
+        votes = [("A", "B"), ("B", "C"), ("C", "B"), ("D", "A")]
+        for voter, target in votes:
+            dec = _resolve_next_or_wait_choice(session)
+            self.assertIsNotNone(dec)
+            self.assertEqual(dec.actors, [voter])
+            res = session.act(f"pilot:{voter}", {"action_id": "choose", "voted_player": target})
+            self.assertTrue(res.ok, f"vote {voter}->{target} failed: {res.summary}")
 
-            self.assertIsNone(_resolve_next_or_wait_choice(session))
-            reveal_events = [e for e in engine.state.events if e.code == MOB_VERDICT_REVEAL_EVENT]
-            self.assertEqual(len(reveal_events), 1)
-            # B received 2 votes -> 4 damage to B and each creature B controls (both 4 and 3 toughness die).
-            self.assertEqual(engine.state.players["B"].life, life_before["B"] - 4)
-            self.assertEqual(b_creat.zone, "graveyard")
-            self.assertEqual(b_creat2.zone, "graveyard")
-            # C received 1 vote -> 2 damage to C; C's 2/2 Bear dies to SBAs.
-            self.assertEqual(engine.state.players["C"].life, life_before["C"] - 2)
-            self.assertEqual(c_creat.zone, "graveyard")
-            # D received 0 votes -> untouched.
-            self.assertEqual(engine.state.players["D"].life, life_before["D"])
-            self.assertEqual(d_creat.marked_damage, 0)
-            self.assertEqual(d_creat.zone, "battlefield")
-            # A received 1 vote -> draws 1 card.
-            self.assertEqual(len(engine.state.players["A"].zones["hand"]), a_hand_before + 1)
-            self.assertEqual(engine.state.players["A"].life, life_before["A"])
-            return authoritative_state_hash(engine.state)
-
-        self.assertEqual(_run(2020), _run(2020))
+        self.assertIsNone(_resolve_next_or_wait_choice(session))
+        reveal_events = [e for e in engine.state.events if e.code == MOB_VERDICT_REVEAL_EVENT]
+        self.assertEqual(len(reveal_events), 1)
+        # B received 2 votes -> 4 damage to B and each creature B controls (both 4 and 3 toughness die).
+        self.assertEqual(engine.state.players["B"].life, life_before["B"] - 4)
+        self.assertEqual(b_creat.zone, "graveyard")
+        self.assertEqual(b_creat2.zone, "graveyard")
+        # C received 1 vote -> 2 damage to C; C's 2/2 Bear dies to SBAs.
+        self.assertEqual(engine.state.players["C"].life, life_before["C"] - 2)
+        self.assertEqual(c_creat.zone, "graveyard")
+        # D received 0 votes -> untouched.
+        self.assertEqual(engine.state.players["D"].life, life_before["D"])
+        self.assertEqual(d_creat.marked_damage, 0)
+        self.assertEqual(d_creat.zone, "battlefield")
+        # A received 1 vote -> draws 1 card.
+        self.assertEqual(len(engine.state.players["A"].zones["hand"]), a_hand_before + 1)
+        self.assertEqual(engine.state.players["A"].life, life_before["A"])
+        _assert_roundtrip_hash(self, engine.state)
 
     def test_mob_verdict_conceals_votes_until_all_players_vote(self) -> None:
         session, _ = _build_session(self.db, 2021, seats=("A", "B", "C", "D"))
