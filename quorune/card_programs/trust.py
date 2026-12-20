@@ -604,28 +604,4 @@ def compute_match_trust_closure(
         "compatible_ready": not compatibility_blockers,
     }
     result["fingerprint"] = _hash(result)
-    if cache_key is not None and _trust_cache_valid():
-        stored = _copy_json_value(result)
-        with _TRUST_CLOSURE_LOCK:
-            _TRUST_CLOSURE_CACHE[cache_key] = stored
-            _TRUST_CLOSURE_CACHE.move_to_end(cache_key)
-            while len(_TRUST_CLOSURE_CACHE) > _TRUST_CLOSURE_CACHE_MAX:
-                _TRUST_CLOSURE_CACHE.popitem(last=False)
-        _TRUST_CLOSURE_MISSES += 1
     return result
-
-
-_STOCK_TRUST_HASH = _hash
-_STOCK_TRUST_HASH_CODE = _hash.__code__
-_STOCK_TRUST_LAYER = _layer
-_STOCK_TRUST_LAYER_CODE = _layer.__code__
-_STOCK_TRUST_AMBIENT_SURFACES = _ambient_surfaces
-_STOCK_TRUST_AMBIENT_SURFACES_CODE = _ambient_surfaces.__code__
-_STOCK_TRUST_COMPATIBILITY_ROW = _compatibility_row
-_STOCK_TRUST_COMPATIBILITY_ROW_CODE = _compatibility_row.__code__
-_STOCK_TRUST_SEMANTIC_INPUTS = _semantic_ability_trust_inputs
-_STOCK_TRUST_SEMANTIC_INPUTS_CODE = _semantic_ability_trust_inputs.__code__
-_STOCK_TRUST_ABILITY_BLOCKERS = _ability_input_blockers
-_STOCK_TRUST_ABILITY_BLOCKERS_CODE = _ability_input_blockers.__code__
-_STOCK_TRUST_CATALOG_CHECK = is_structural_activated_ability_catalog_program
-_STOCK_TRUST_CATALOG_CHECK_CODE = is_structural_activated_ability_catalog_program.__code__

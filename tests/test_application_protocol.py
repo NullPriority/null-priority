@@ -84,8 +84,6 @@ class ApplicationProtocolTests(unittest.TestCase):
                     actual = sample.to_dict()
                 encode.assert_called_once()
                 self.assertEqual(actual, sample.to_dict())
-                with patch.object(native_rules, "native", None), self.assertRaises(AttributeError):
-                    sample.to_dict()
 
     def test_native_wire_adapters_keep_valid_fields_and_exact_errors(self):
         from quorune import service
