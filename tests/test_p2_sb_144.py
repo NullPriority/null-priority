@@ -132,7 +132,7 @@ def _add_card(
 
 
 def _ctx(engine: CommanderEngine, actor: str = "p1") -> SimpleNamespace:
-    return SimpleNamespace(state=engine.state, actor=actor, db=engine.db)
+    return SimpleNamespace(state=engine.state, actor=actor, db=engine.card_db)
 
 
 class TestP2Sb144(unittest.TestCase):
@@ -167,9 +167,9 @@ class TestP2Sb144(unittest.TestCase):
             self.assertIn(intent_cls, CREATION_INTENT_TYPES)
 
         loaded = load_p2_wire_spec_handlers()
-        loaded_ids = {h.handler_id for h in loaded}
-        self.assertIn("p2-b4-24-zaffai-thunder-conductor", loaded_ids)
-        self.assertIn("p2-b4-24-niko-defies-destiny", loaded_ids)
+        loaded_names = {name for h in loaded for name in h.face_names}
+        self.assertIn(ZAFFAI_NAME, loaded_names)
+        self.assertIn(NIKO_DEFIES_DESTINY_NAME, loaded_names)
 
         frag_path = (
             Path(__file__).resolve().parent.parent
