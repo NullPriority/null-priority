@@ -209,24 +209,22 @@ class TestP2Sb138WireAndRuntime(unittest.TestCase):
         choice_registry = default_semantic_choice_registry()
         handler = choice_registry.handler_for_operation(VALIANT_ENDEAVOR_OP)
 
-        # Place creatures with power 1, 2, 4, and an indestructible power 5.
+        # Place real creatures with printed power 1, 2, 4, and an indestructible 4.
         small = _place_creature_on_battlefield(
-            engine, "P1", "c-small", "ref-small", "Grizzly Bears", power=1, toughness=1
+            engine, "P1", "c-small", "ref-small", "Llanowar Elves"
         )
         med = _place_creature_on_battlefield(
-            engine, "P2", "c-med", "ref-med", "Grizzly Bears", power=2, toughness=2
+            engine, "P2", "c-med", "ref-med", "Grizzly Bears"
         )
         big = _place_creature_on_battlefield(
-            engine, "P2", "c-big", "ref-big", "Grizzly Bears", power=4, toughness=4
+            engine, "P2", "c-big", "ref-big", "Serra Angel"
         )
         indestr = _place_creature_on_battlefield(
             engine,
             "P2",
             "c-ind",
             "ref-ind",
-            "Grizzly Bears",
-            power=5,
-            toughness=5,
+            "Serra Angel",
             indestructible=True,
         )
 
