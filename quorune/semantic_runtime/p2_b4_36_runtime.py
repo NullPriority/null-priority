@@ -103,23 +103,28 @@ def _log_event(
     summary: str,
     details: Mapping[str, Any],
 ) -> None:
-    recorder = getattr(sink, "record_event", None)
-    if callable(recorder):
-        try:
-            recorder(kind, summary, actor=actor, details=dict(details))
-            return
-        except TypeError:
-            pass
+    log_fn = getattr(sink, "_log", None)
+    if callable(log_fn):
+        log_fn(actor, kind, summary, dict(details))
+        return
     state = _resolve_state(sink)
+    from ..model import Event
+
     events = getattr(state, "events", None)
     if isinstance(events, list):
         events.append(
-            {
-                "kind": kind,
-                "actor": actor,
-                "summary": summary,
-                "details": dict(details),
-            }
+            Event(
+                event_id=len(events) + 1,
+                revision=int(getattr(state, "revision", 0)),
+                turn_sequence=int(getattr(state, "turn_sequence", 0)),
+                active_player=getattr(state, "active_player", None),
+                phase=str(getattr(state, "phase", "")),
+                step=str(getattr(state, "step", "")),
+                actor=actor,
+                code=kind,
+                summary=summary,
+                details=dict(details),
+            )
         )
 
 

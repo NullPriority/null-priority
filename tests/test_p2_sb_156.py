@@ -201,7 +201,7 @@ class TestP2Sb156(unittest.TestCase):
         self.assertEqual(engine.state.players["P1"].life, start_life - 4)
         self.assertEqual(set(details["hand_refs"]), {looked[0], looked[2]})
         self.assertEqual(set(details["graveyard_refs"]), {looked[1], looked[3], looked[4]})
-        self.assertTrue(any(e.get("kind") == MOONLIGHT_BARGAIN_EVENT for e in engine.state.events))
+        self.assertTrue(any(getattr(e, "code", None) == MOONLIGHT_BARGAIN_EVENT for e in engine.state.events))
 
     def test_moonlight_bargain_low_life_auto_graveyard_p2_sb_156(self) -> None:
         engine = _make_engine()
@@ -356,7 +356,7 @@ class TestP2Sb156(unittest.TestCase):
         self.assertEqual(details["drawn_count"], 1)
         self.assertEqual(len(engine.state.players["P1"].zones["hand"]), hand_before + 1)
         self.assertEqual(len(engine.state.players["P1"].zones["library"]), lib_before - 1)
-        self.assertTrue(any(e.get("kind") == MYTH_UNBOUND_DRAW_EVENT for e in engine.state.events))
+        self.assertTrue(any(getattr(e, "code", None) == MYTH_UNBOUND_DRAW_EVENT for e in engine.state.events))
 
 
 if __name__ == "__main__":
