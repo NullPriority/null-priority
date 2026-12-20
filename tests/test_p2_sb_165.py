@@ -51,11 +51,11 @@ def _make_engine(seed: int = 165) -> CommanderEngine:
     db = CardDatabase(resolve_pinned_card_db())
     deck = DeckDefinition(
         name="Test Deck",
-        entries=[
-            DeckEntry("Island", 98, "mainboard"),
-            DeckEntry("Mountain", 1, "mainboard"),
-        ],
-        commanders=[DeckEntry("Isamaru, Hound of Konda", 1, "commander")],
+        entries=(
+            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
+            DeckEntry("Plains", 99, "mainboard"),
+        ),
+        commanders=("Isamaru, Hound of Konda",),
     )
     return CommanderEngine.create(
         db,
@@ -179,8 +179,10 @@ class TestP2Sb165(unittest.TestCase):
 
         item = StackItem(
             stack_id="1",
+            ref="stack:1",
             kind="spell",
             controller="p1",
+            label="Blatant Thievery",
             source_object_id=bt.object_id,
             card_object_id=bt.object_id,
             context={"effects": [{"op": BLATANT_THIEVERY_OP, "p2_b4_45_version": 1}]},
@@ -337,8 +339,10 @@ class TestP2Sb165(unittest.TestCase):
 
         item = StackItem(
             stack_id="2",
+            ref="stack:2",
             kind="spell",
             controller="p1",
+            label="Firemind's Foresight",
             source_object_id=ff.object_id,
             card_object_id=ff.object_id,
             context={"effects": [{"op": FIREMIND_OP, "p2_b4_45_version": 1}]},
