@@ -101,10 +101,16 @@ def _make_sink(state: SimpleNamespace) -> SimpleNamespace:
     def _log(actor: str, code: str, summary: str, details: dict) -> None:
         state.events.append(
             Event(
+                event_id=len(state.events) + 1,
+                revision=0,
+                turn_sequence=state.turn_sequence,
+                active_player=actor,
+                phase="main",
+                step="main",
+                actor=actor,
                 code=code,
                 summary=summary,
                 details=dict(details),
-                turn_sequence=state.turn_sequence,
             )
         )
 
