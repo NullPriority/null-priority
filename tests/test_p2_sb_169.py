@@ -116,7 +116,7 @@ class TestP2Sb169WireAndRegistration(unittest.TestCase):
             self.assertNotIn("oracle_text_hash", handler)
 
         registry = default_semantic_choice_registry()
-        ops = set(registry.operations())
+        ops = set(registry.operations)
         self.assertIn(CAPRICIOUS_EFREET_OP, ops)
         self.assertIn(CRUEL_ULTIMATUM_OP, ops)
         self.assertIn(CapriciousEfreetUpkeepIntent, CREATION_INTENT_TYPES)
@@ -142,7 +142,9 @@ class TestP2Sb169WireAndRegistration(unittest.TestCase):
         )
         item = StackItem(
             stack_id="1",
+            ref="stack_1",
             kind="trigger",
+            label="Capricious Efreet upkeep trigger",
             controller="p1",
             card_object_id=None,
             source_object_id="src1",
