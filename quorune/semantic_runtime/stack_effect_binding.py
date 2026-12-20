@@ -545,6 +545,11 @@ def _bind_original_occurrence_result(host, item, raw_effect):
         from .p2_b2_32_runtime import P2_B2_32_OPS, bind_p2_b2_32_effect
         if raw_effect.get("op") in P2_B2_32_OPS:
             bound = bind_p2_b2_32_effect(host, item, raw_effect)
+        from .p2_b2_35_runtime import P2_B2_35_OPS, bind_p2_b2_35_effect
+        if raw_effect.get("op") in P2_B2_35_OPS:
+            bound_b2_35 = bind_p2_b2_35_effect(host, item, raw_effect)
+            if bound_b2_35 is not None:
+                return item, bound_b2_35
     except (TypeError, ValueError, KeyError) as exc:
         raise SemanticNodeError(str(exc)) from exc
     return None
