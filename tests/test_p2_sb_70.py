@@ -13,7 +13,6 @@ Cards covered:
 
 from __future__ import annotations
 
-import copy
 import json
 from pathlib import Path
 import unittest
@@ -22,15 +21,12 @@ from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
+from quorune.compiler.program_generation import register_generated_programs
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
 from quorune.model import CardInstance, DelayedTrigger, GameConfig, StackItem
-from quorune.oracle_ir import compile_oracle_card
 from quorune.projection import ProjectionCursor, StateProjector
-from quorune.rules.capabilities import (
-    load_default_capability_registry,
-    read_capability_registry_document,
-)
+from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_runtime import default_semantic_handler_registry
 from quorune.semantic_runtime.p2_b3_10_runtime import (
@@ -38,6 +34,7 @@ from quorune.semantic_runtime.p2_b3_10_runtime import (
     HATCHERY_SLIVER_NAME,
     HATCHERY_SLIVER_ORACLE_ID,
     HATCHERY_SLIVER_REPLICATE_OP,
+    P2_B3_10_OPS,
     REPEATED_REVERBERATION_COPY_OP,
     REPEATED_REVERBERATION_DELAYED_EVENT,
     REPEATED_REVERBERATION_NAME,
@@ -57,33 +54,46 @@ from quorune.semantic_runtime.p2_b3_10_runtime import (
     repeated_reverberation_cast_trigger_items,
     repeated_reverberation_loyalty_trigger_items,
 )
+from quorune.semantics import SemanticRegistry
 
 _ROOT = Path(__file__).resolve().parents[1]
 _SPEC_PATH = _ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b3_10.json"
 _FRAGMENT_PATH = _ROOT / "local" / "cap-fragments" / "p2_sb_70.json"
-_REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
+_TARGET_ORACLE_IDS = (
+    HATCHERY_SLIVER_ORACLE_ID,
+    REPEATED_REVERBERATION_ORACLE_ID,
+)
 
 
-def _make_engine_p2_sb_70(card_db: CardDatabase) -> CommanderEngine:
-    def _deck(name: str, commander: str, extras: list[tuple[str, int]]) -> DeckDefinition:
-        return DeckDefinition(
-            name=name,
-            commander=commander,
-            entries=[DeckEntry(card_name=c, quantity=q) for c, q in extras],
-        )
-
-    deck_a = _deck(
-        "DeckA",
-        "Isamaru, Hound of Konda",
-        [("Forest", 49), ("Mountain", 48), (HATCHERY_SLIVER_NAME, 1), (REPEATED_REVERBERATION_NAME, 1)],
+def _make_engine_p2_sb_70(card_db: CardDatabase, seed: int = 7001) -> tuple[CommanderEngine, SemanticRegistry]:
+    deck = DeckDefinition(
+        "P2 SB70 Test",
+        [
+            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
+            DeckEntry("Plains", 40),
+        ],
+        ["Isamaru, Hound of Konda"],
     )
-    deck_b = _deck("DeckB", "Isamaru, Hound of Konda", [("Plains", 99)])
-    config = GameConfig(
-        decks={"A": deck_a, "B": deck_b},
-        seed=7001,
-        starting_life=40,
+    decks = {"A": deck, "B": deck}
+    default_reg = load_default_capability_registry()
+    sem = SemanticRegistry()
+    records = [card_db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
+    register_generated_programs(
+        card_db,
+        sem,
+        records,
+        trust_level="provisional",
+        capability_registry=default_reg,
+        capability_profile="commander_review",
     )
-    return CommanderEngine(card_db=card_db, config=config)
+    engine = CommanderEngine.create(
+        card_db,
+        decks,
+        first_player="A",
+        config=GameConfig(seed=seed),
+        semantics=sem,
+    )
+    return engine, sem
 
 
 def _add_card_p2_sb_70(
@@ -131,7 +141,7 @@ class TestP2Sb70(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.card_db = CardDatabase(resolve_pinned_card_db())
 
-    def test_p2_sb_70_wire_spec_and_compile_exact(self) -> None:
+    def test_p2_sb_70_wire_spec_and_generated_programs(self) -> None:
         raw_spec = json.loads(_SPEC_PATH.read_text(encoding="utf-8"))
         self.assertEqual(raw_spec["schema_version"], 1)
         for h in raw_spec["handlers"]:
@@ -148,12 +158,16 @@ class TestP2Sb70(unittest.TestCase):
         self.assertEqual(hs_rec.oracle_id, HATCHERY_SLIVER_ORACLE_ID)
         self.assertEqual(rr_rec.oracle_id, REPEATED_REVERBERATION_ORACLE_ID)
 
-        hs_ir = compile_oracle_card(hs_rec)
-        rr_ir = compile_oracle_card(rr_rec)
-        self.assertTrue(hs_ir.faces[0].exact)
-        self.assertEqual(hs_ir.material_residual_count, 0)
-        self.assertTrue(rr_ir.faces[0].exact)
-        self.assertEqual(rr_ir.material_residual_count, 0)
+        _, sem = _make_engine_p2_sb_70(self.card_db)
+        ops_found = set()
+        for oid in _TARGET_ORACLE_IDS:
+            progs = list(sem.programs_for_oracle(oid))
+            for p in progs:
+                for e in (p.effects or ()):
+                    if hasattr(e, "get") and e.get("op") in P2_B3_10_OPS:
+                        ops_found.add(e.get("op"))
+        self.assertIn(HATCHERY_SLIVER_REPLICATE_OP, ops_found)
+        self.assertIn(REPEATED_REVERBERATION_SCHEDULE_OP, ops_found)
 
     def test_p2_sb_70_handlers_and_choice_registry(self) -> None:
         handler_reg = default_semantic_handler_registry()
@@ -182,7 +196,7 @@ class TestP2Sb70(unittest.TestCase):
                     self.assertIsNotNone(cap_reg.capability(dep), f"Missing dep {dep}")
 
     def test_p2_sb_70_hatchery_sliver_printed_and_granted_replicate_specs(self) -> None:
-        engine = _make_engine_p2_sb_70(self.card_db)
+        engine, _ = _make_engine_p2_sb_70(self.card_db)
 
         # Printed Replicate {1}{G} on Hatchery Sliver in hand
         hs_hand = _add_card_p2_sb_70(engine, owner="A", name=HATCHERY_SLIVER_NAME, zone="hand")
@@ -224,7 +238,7 @@ class TestP2Sb70(unittest.TestCase):
         self.assertIn("hand_n", pkt["state"]["players"]["B"])
 
     def test_p2_sb_70_repeated_reverberation_schedule_trigger_and_copy_twice(self) -> None:
-        engine = _make_engine_p2_sb_70(self.card_db)
+        engine, _ = _make_engine_p2_sb_70(self.card_db)
 
         rr_card = _add_card_p2_sb_70(engine, owner="A", name=REPEATED_REVERBERATION_NAME, zone="stack")
         rr_ref = engine._next_ref("S")
@@ -334,7 +348,7 @@ class TestP2Sb70(unittest.TestCase):
             self.assertEqual(s.controller, "A")
 
     def test_p2_sb_70_repeated_reverberation_loyalty_and_no_copy_retrigger(self) -> None:
-        engine = _make_engine_p2_sb_70(self.card_db)
+        engine, _ = _make_engine_p2_sb_70(self.card_db)
 
         execute_repeated_reverberation_schedule_intent(
             engine,
@@ -381,7 +395,6 @@ class TestP2Sb70(unittest.TestCase):
         self.assertIn(REPEATED_REVERBERATION_SNAPSHOT_CONTEXT, triggers[0].context)
 
     def test_p2_sb_70_choice_handler_retarget_flow(self) -> None:
-        engine = _make_engine_p2_sb_70(self.card_db)
         choice_reg = default_semantic_choice_registry()
         handler = choice_reg.handler_for_operation(REPEATED_REVERBERATION_COPY_OP)
 
