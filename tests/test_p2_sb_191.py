@@ -65,6 +65,10 @@ class _FakeSink:
             turn_order=list(seats),
             turn_sequence=turn_sequence,
             turn_number=turn_sequence,
+            revision=1,
+            active_player=seats[0],
+            phase="main1",
+            step="main1",
             cards={},
             events=[],
             annotations=[],
@@ -125,11 +129,18 @@ class _FakeSink:
         return card
 
     def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
+        self.state.revision += 1
         ev = Event(
+            event_id=len(self.state.events) + 1,
+            revision=self.state.revision,
+            turn_sequence=self.state.turn_sequence,
+            active_player=self.state.active_player,
+            phase=self.state.phase,
+            step=self.state.step,
+            actor=actor,
             code=code,
             summary=summary,
             details=dict(details),
-            turn_sequence=self.state.turn_sequence,
         )
         self.state.events.append(ev)
         self.logged.append(ev)

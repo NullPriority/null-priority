@@ -469,9 +469,9 @@ def _exile_cards_for_shadow(
     zto = ZoneTransitionOwner(sink)
     if len(card_oids) > 1 and hasattr(zto, "move_cards_simultaneously"):
         zto.move_cards_simultaneously(
-            card_oids,
-            "exile",
-            exiling_controller=actor,
+            [(oid, "exile") for oid in card_oids],
+            reason="shadow_of_the_enemy_exile",
+            destination_controllers={oid: actor for oid in card_oids},
         )
     else:
         for oid in card_oids:
