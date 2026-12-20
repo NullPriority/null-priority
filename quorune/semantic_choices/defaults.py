@@ -449,6 +449,7 @@ def _selection_and_replacement_handlers():
         FathomFleetCaptainAttackChoiceHandler,
         HavocEaterEtbChoiceHandler,
     )
+    from .p2_b1_18_choices import BoltbenderRetargetChoiceHandler
     return (
         PlayerCounterAllocationHandler(),
         VoyageExileChoiceHandler(),
@@ -503,4 +504,5 @@ def _selection_and_replacement_handlers():
         MirkoEndStepReanimateChoiceHandler(),
         HavocEaterEtbChoiceHandler(),
         FathomFleetCaptainAttackChoiceHandler(),
+        BoltbenderRetargetChoiceHandler(),
     )
