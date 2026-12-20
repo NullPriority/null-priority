@@ -1,0 +1,83 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b4-56-tempt-with-reflections",
+      "card_name": "Tempt with Reflections",
+      "face_name": "Tempt with Reflections",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Tempting offer — Choose target creature you control. Create a token that's a copy of that creature. Each opponent may create a token that's a copy of that creature. For each opponent who does, create a token that's a copy of that creature."
+          },
+          "node_index": 0,
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b4-56-tempt-with-reflections-v1",
+          "effects": [
+            {
+              "op": "p2_b4_56_tempt_with_reflections",
+              "p2_b4_56_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-56",
+            "cr-101-4",
+            "cr-111-1",
+            "cr-400-7",
+            "cr-608-2b",
+            "cr-707-2"
+          ],
+          "capability_deps": [
+            "spell.tempt_with_reflections.tempting_offer_token_copy"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via TemptWithReflectionsChoiceHandler and TemptWithReflectionsIntent: validates target creature controlled by spell controller (CR 608.2b), creates a token copy for the controller, sequentially offers each active opponent in APNAP order the optional choice to create a token copy (CR 101.4), and creates one additional token copy for the controller per accepting opponent (CR 707.2)."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b4-56-widespread-panic",
+      "card_name": "Widespread Panic",
+      "face_name": "Widespread Panic",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever a spell or ability causes its controller to shuffle their library, that player puts a card from their hand on top of their library."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "library.shuffle",
+          "template_id": "p2-b4-56-widespread-panic-v1",
+          "effects": [
+            {
+              "op": "p2_b4_56_widespread_panic",
+              "p2_b4_56_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-56",
+            "cr-400-7",
+            "cr-603-2",
+            "cr-701-20"
+          ],
+          "capability_deps": [
+            "trigger.shuffle.widespread_panic_hand_to_top"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via WidespreadPanicChoiceHandler and WidespreadPanicIntent: triggers whenever a spell or ability causes its controller to shuffle their own library; resolves independently of source permanence (CR 400.7) by having that player choose a card from their hand and place it on top of their library (index -1) without leaking hidden card identity in public events."
+        }
+      ]
+    }
+  ]
+}
