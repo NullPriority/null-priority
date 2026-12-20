@@ -265,10 +265,8 @@ class P2Sb60WireAndFragmentTests(unittest.TestCase):
         self.assertIn(SIERRA_NAME, by_name)
         self.assertIn(SENTRY_BOT_NAME, by_name)
 
-        self.assertEqual(by_name[SIERRA_NAME]["oracle_id"], SIERRA_ORACLE_ID)
-        self.assertEqual(by_name[SIERRA_NAME]["oracle_text_hash"], SIERRA_ORACLE_TEXT_HASH)
-        self.assertEqual(by_name[SENTRY_BOT_NAME]["oracle_id"], SENTRY_BOT_ORACLE_ID)
-        self.assertEqual(by_name[SENTRY_BOT_NAME]["oracle_text_hash"], SENTRY_BOT_ORACLE_TEXT_HASH)
+        self.assertEqual(by_name[SIERRA_NAME]["handler_id"], "p2-b2-53-sierra-nukas-biggest-fan")
+        self.assertEqual(by_name[SENTRY_BOT_NAME]["handler_id"], "p2-b2-54-sentry-bot")
 
         db = CardDatabase(resolve_pinned_card_db())
         sierra_rec = db.by_oracle_id(SIERRA_ORACLE_ID)
