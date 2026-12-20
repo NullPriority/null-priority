@@ -195,8 +195,24 @@ def _push_resolving_item(
 
 def _make_query(engine):
     def _objects(*, zones=(), controller=None, owner=None):
+        ordered_cards = []
+        seen = set()
+        if zones:
+            for seat in engine.state.turn_order:
+                player_zones = engine.state.players[seat].zones
+                for z in zones:
+                    for oid in player_zones.get(z, ()):
+                        if oid in seen:
+                            continue
+                        card = engine.state.cards.get(oid)
+                        if card is None:
+                            continue
+                        seen.add(oid)
+                        ordered_cards.append(card)
+        else:
+            ordered_cards = list(engine.state.cards.values())
         rows = []
-        for card in engine.state.cards.values():
+        for card in ordered_cards:
             if zones and card.zone not in zones:
                 continue
             if controller is not None and card.controller != controller:
