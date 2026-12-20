@@ -3,19 +3,18 @@ creature regrowth with toughness-scaled -X/-X (Foul Renewal).
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import pathlib
 import unittest
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from typing import Any
 
 from quorune import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import (
     load_default_capability_registry,
-    parse_capability_registry,
 )
 from quorune.semantic_choices.greatest_toughness_draw_and_regrow_shrink import (
     AbzanBeastmasterChoiceHandler,
@@ -124,7 +123,7 @@ class _FakeSink:
         self.state = state
         self.events: list[dict[str, Any]] = []
 
-    def log_event(
+    def _log(
         self,
         actor: str,
         event_type: str,
@@ -194,20 +193,13 @@ def _make_state(*seats: str) -> _FakeState:
     return _FakeState(players={seat: _FakePlayer(seat=seat) for seat in seats})
 
 
+def _fake_state_hash(state: _FakeState) -> str:
+    payload = json.dumps(asdict(state), sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
 def _capability_registry_with_fragment():
-    base = load_default_capability_registry()
-    if not _CAP_FRAGMENT_PATH.exists():
-        return base
-    fragment = json.loads(_CAP_FRAGMENT_PATH.read_text(encoding="utf-8"))
-    existing = set(base.capabilities.keys()) if hasattr(base, "capabilities") else set()
-    to_add = [c for c in fragment.get("capabilities", []) if c["id"] not in existing]
-    if not to_add:
-        return base
-    raw = json.loads(json.dumps(base.to_dict())) if hasattr(base, "to_dict") else None
-    if raw is None:
-        return base
-    raw["capabilities"].extend(to_add)
-    return parse_capability_registry(raw)
+    return load_default_capability_registry()
 
 
 class GreatestToughnessDrawAndRegrowShrinkTests(unittest.TestCase):
@@ -221,8 +213,8 @@ class GreatestToughnessDrawAndRegrowShrinkTests(unittest.TestCase):
         registry = SemanticChoiceRegistry(())
         register_greatest_toughness_draw_and_regrow_shrink_choices(registry)
         self.assertEqual(len(GREATEST_TOUGHNESS_DRAW_AND_REGROW_SHRINK_CHOICE_HANDLERS), 2)
-        self.assertIsNotNone(registry.handler_for(ABZAN_BEASTMASTER_OP))
-        self.assertIsNotNone(registry.handler_for(FOUL_RENEWAL_OP))
+        self.assertIsNotNone(registry.handler_for_operation(ABZAN_BEASTMASTER_OP))
+        self.assertIsNotNone(registry.handler_for_operation(FOUL_RENEWAL_OP))
 
     def test_abzan_beastmaster_compiles_with_capability(self) -> None:
         card = self.db.lookup(ABZAN_BEASTMASTER_NAME)
@@ -236,7 +228,7 @@ class GreatestToughnessDrawAndRegrowShrinkTests(unittest.TestCase):
         self.assertEqual(node.active_zone, "battlefield")
         self.assertEqual(node.event, "step.begin")
         self.assertEqual(node.effects[0]["op"], ABZAN_BEASTMASTER_OP)
-        self.assertIn(ABZAN_BEASTMASTER_CAPABILITY, node.capability_deps)
+        self.assertIn(ABZAN_BEASTMASTER_CAPABILITY, node.capability_dependencies)
 
     def test_foul_renewal_compiles_with_capability(self) -> None:
         card = self.db.lookup(FOUL_RENEWAL_NAME)
@@ -250,7 +242,7 @@ class GreatestToughnessDrawAndRegrowShrinkTests(unittest.TestCase):
         self.assertEqual(node.active_zone, "stack")
         self.assertEqual(node.event, "resolve")
         self.assertEqual(node.effects[0]["op"], FOUL_RENEWAL_OP)
-        self.assertIn(FOUL_RENEWAL_CAPABILITY, node.capability_deps)
+        self.assertIn(FOUL_RENEWAL_CAPABILITY, node.capability_dependencies)
 
     def test_abzan_beastmaster_draws_when_controlling_greatest_toughness(self) -> None:
         state = _make_state("p1", "p2")
@@ -351,7 +343,7 @@ class GreatestToughnessDrawAndRegrowShrinkTests(unittest.TestCase):
             execute_greatest_toughness_draw_and_regrow_shrink_intent(
                 _FakeSink(state), AbzanBeastmasterUpkeepDrawIntent(controller="p1", source_ref="bm")
             )
-            return authoritative_state_hash(state)
+            return _fake_state_hash(state)
 
         self.assertEqual(_run(), _run())
 
@@ -503,7 +495,7 @@ class GreatestToughnessDrawAndRegrowShrinkTests(unittest.TestCase):
                     had_targets=True,
                 ),
             )
-            return authoritative_state_hash(state)
+            return _fake_state_hash(state)
 
         self.assertEqual(_run(), _run())
 
