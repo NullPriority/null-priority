@@ -23,6 +23,7 @@ import unittest
 
 from quorune.carddb import CardRecord
 from quorune.continuous_effect_state import expire_end_of_turn_continuous_effects
+from quorune.control_effects import synchronize_control_effects
 from quorune.engine import CommanderEngine
 from quorune.model import (
     CONTROL_HISTORY_VERSION,
@@ -416,6 +417,7 @@ class P2Sb52EngineTests(unittest.TestCase):
         self.assertEqual(engine.state.combat.attackers[wall.object_id], "B")
 
         expire_end_of_turn_continuous_effects(engine.state)
+        synchronize_control_effects(engine, reason="temporary control effect ended")
         self.assertEqual(engine.state.cards[wall.object_id].controller, "B")
 
     def test_shuttle_steal_does_not_declare_attacker_p2_sb_52(self) -> None:
