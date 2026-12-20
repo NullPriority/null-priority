@@ -111,6 +111,23 @@ def ensure_master_formed_anew_copy_program(semantics: Any) -> str:
         closure["trusted"] = True
         closure["blockers"] = []
         text = "You may have The Master enter as a copy of a creature card in exile with a takeover counter on it."
+        sibling = next(
+            (
+                p for p in semantics.programs_for_oracle(MASTER_FORMED_ORACLE_ID)
+                if p.key != MASTER_FORMED_COPY_KEY and isinstance(p.provenance, Mapping)
+            ),
+            None,
+        )
+        oracle_hash = (
+            sibling.provenance["source_oracle_hash"]
+            if sibling is not None and sibling.provenance.get("source_oracle_hash")
+            else _sha256_text(text)
+        )
+        rulings_hash = (
+            sibling.provenance["source_rulings_hash"]
+            if sibling is not None and sibling.provenance.get("source_rulings_hash")
+            else _sha256_text("CR 614.1c; CR 707.5; Scryfall 2023-10-13.")
+        )
         semantics.put(
             SemanticProgram(
                 key=MASTER_FORMED_COPY_KEY,
@@ -123,8 +140,8 @@ def ensure_master_formed_anew_copy_program(semantics: Any) -> str:
                 active_zone="battlefield",
                 event="continuous",
                 provenance={
-                    "source_oracle_hash": _sha256_text(text),
-                    "source_rulings_hash": _sha256_text("CR 614.1c; CR 707.5; Scryfall 2023-10-13."),
+                    "source_oracle_hash": oracle_hash,
+                    "source_rulings_hash": rulings_hash,
                     "authored_by": "p2-b2-18",
                     "review_status": "tested",
                 },
