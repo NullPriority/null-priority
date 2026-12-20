@@ -21,11 +21,7 @@ from random import Random
 from typing import Any
 
 from ..characteristic_evaluation import type_parts
-from ..effect_runtime.objects_stack_and_tokens import _record_and_dispatch_investigate
-from ..fixed_token_production import clue_token_effect
 from ..model import CardInstance, Event, StackItem
-from ..token_creation import create_tokens
-from ..zone_transitions import ZoneTransitionOwner
 from .context import SemanticNodeError
 
 # ---------------------------------------------------------------------------
@@ -494,6 +490,11 @@ def _execute_declaration_in_stone_intent(
     exiled_object_ids: list[str] = []
     exiled_refs: list[str] = []
     nontoken_exiled_count = 0
+
+    from ..effect_runtime.objects_stack_and_tokens import _record_and_dispatch_investigate
+    from ..fixed_token_production import clue_token_effect
+    from ..token_creation import create_tokens
+    from ..zone_transitions import ZoneTransitionOwner
 
     zone_owner = ZoneTransitionOwner(sink)
     for creature in to_exile:
