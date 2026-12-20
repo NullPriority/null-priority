@@ -31,7 +31,8 @@ from tests.common import resolve_pinned_card_db
 from quorune.carddb import CardDatabase
 from quorune.compiler.program_generation import register_generated_programs
 from quorune.deck import DeckDefinition, DeckEntry
-from quorune.model import CardInstance, StackItem
+from quorune.engine import CommanderEngine
+from quorune.model import CardInstance, GameConfig, StackItem
 from quorune.projection import ProjectionCursor, StateProjector
 from quorune.rules.capabilities import (
     CapabilityRegistry,
@@ -110,14 +111,15 @@ def _build_session(db: CardDatabase, seed: int = 6601) -> CommanderSession:
         capability_registry=trusted_reg,
         capability_profile="commander_review",
     )
-    return CommanderSession.new_game(
+    config = GameConfig(seed=seed)
+    engine = CommanderEngine.create(
         db,
         decks,
-        seed=seed,
+        first_player="A",
+        config=config,
         semantics=sem,
-        capability_registry=trusted_reg,
-        capability_profile="commander_review",
     )
+    return CommanderSession._from_opening(db, decks, engine)
 
 
 def _place_on_battlefield(
