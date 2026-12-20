@@ -240,6 +240,7 @@ def _make_synthetic_card(
         released_at="2023-10-13",
         legalities={"commander": "legal"},
         faces=(),
+        raw={},
     )
 
 
@@ -340,7 +341,7 @@ class P2Sb56MetadataAndFragmentTests(unittest.TestCase):
         node = matched[0]
         self.assertEqual(node.kind, "spell_ability")
         self.assertEqual(node.effects[0]["op"], PRISONERS_DILEMMA_OP)
-        self.assertIn("casting.flashback.fixed_mana", node.capability_deps)
+        self.assertIn("casting.flashback.fixed_mana", node.capability_closure)
 
     def test_the_five_doctors_compiles_with_spec_p2_sb_56(self) -> None:
         rec = self.db.by_oracle_id(THE_FIVE_DOCTORS_ORACLE_ID)
@@ -355,7 +356,7 @@ class P2Sb56MetadataAndFragmentTests(unittest.TestCase):
         node = matched[0]
         self.assertEqual(node.kind, "spell_ability")
         self.assertEqual(node.effects[0]["op"], THE_FIVE_DOCTORS_OP)
-        self.assertIn("casting.kicker.fixed_mana", node.capability_deps)
+        self.assertIn("casting.kicker.fixed_mana", node.capability_closure)
 
     def test_choice_handlers_registered_p2_sb_56(self) -> None:
         reg = default_semantic_choice_registry()

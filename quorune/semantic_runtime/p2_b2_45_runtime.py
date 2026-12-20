@@ -107,9 +107,9 @@ def is_doctor_card_instance(sink: Any, card: Any) -> bool:
 
 
 def _active_opponent_order(host: Any, caster: str) -> tuple[str, ...]:
-    seats = tuple(host.state.seat_order)
+    seats = tuple(host.state.turn_order)
     if caster not in seats:
-        raise SemanticNodeError(f"Caster {caster!r} is not in seat order")
+        raise SemanticNodeError(f"Caster {caster!r} is not in turn order")
     ordered = apnap_order(seats, caster)
     active = set(host.active_seats)
     return tuple(seat for seat in ordered if seat != caster and seat in active)
