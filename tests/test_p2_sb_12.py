@@ -136,6 +136,12 @@ def _build_session(
     target_keys: set[str] = set()
     for oid in _TARGET_ORACLE_IDS:
         for prog in list(sem.programs_for_oracle(oid)):
+            tests = prog.tests or ("tests.test_p2_sb_12",)
+            provenance = dict(prog.provenance or {})
+            provenance.setdefault("source_oracle_hash", "test")
+            provenance.setdefault("source_rulings_hash", "test")
+            provenance.setdefault("authored_by", "p2-sb-12")
+            provenance.setdefault("review_status", "tested")
             if prog.capability_closure is not None:
                 closure = dict(prog.capability_closure)
                 closure["trusted"] = True
@@ -144,6 +150,8 @@ def _build_session(
                     prog,
                     trust_level="trusted",
                     requires_arbiter=False,
+                    tests=tests,
+                    provenance=provenance,
                     capability_closure=closure,
                 )
             else:
@@ -151,6 +159,8 @@ def _build_session(
                     prog,
                     trust_level="trusted",
                     requires_arbiter=False,
+                    tests=tests,
+                    provenance=provenance,
                 )
             sem.put(updated)
             target_keys.add(prog.key)
