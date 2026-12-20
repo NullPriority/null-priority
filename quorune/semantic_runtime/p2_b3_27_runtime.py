@@ -196,11 +196,13 @@ def _emit_event(
     message: str,
     details: Mapping[str, Any],
     *,
+    actor: str | None = None,
     changed_players: list[str] | None = None,
 ) -> None:
-    emit = getattr(sink, "emit", None)
-    if callable(emit):
-        emit(
+    log_fn = getattr(sink, "_log", None)
+    if callable(log_fn):
+        log_fn(
+            actor,
             kind,
             message,
             dict(details),
@@ -210,13 +212,18 @@ def _emit_event(
 
 
 def _library_top_cards(sink: Any, player: str, count: int) -> list[Any]:
-    lib = [
-        card
-        for card in sink.state.cards.values()
-        if card.owner == player and card.zone == "library"
-    ]
-    lib.sort(key=lambda c: int(getattr(c, "position", 0)), reverse=True)
-    return lib[: max(0, count)]
+    if count <= 0:
+        return []
+    player_obj = sink.state.players.get(player)
+    if player_obj is not None and isinstance(getattr(player_obj, "zones", None), Mapping):
+        zone_ids = list(player_obj.zones.get("library") or ())
+        top_ids = list(reversed(zone_ids[-count:]))
+        return [
+            sink.state.cards[oid]
+            for oid in top_ids
+            if oid in sink.state.cards
+        ]
+    return []
 
 
 # ---------------------------------------------------------------------------
@@ -311,6 +318,7 @@ def _execute_enter_the_god_eternals(
                 "token_created": False,
             },
             changed_players=[intent.actor],
+            actor=intent.actor,
         )
         return {
             "fizzled": True,
@@ -403,6 +411,7 @@ def _execute_enter_the_god_eternals(
             "amass_count": intent.amass_count,
         },
         changed_players=changed,
+        actor=intent.actor,
     )
     return {
         "fizzled": False,

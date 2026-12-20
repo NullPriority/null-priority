@@ -125,17 +125,16 @@ def _add_card(
     owner: str,
     controller: str | None = None,
     zone: str = "battlefield",
-    position: int = 0,
     annotations: dict | None = None,
 ) -> CardInstance:
     card = CardInstance(
+        object_id=ref,
         ref=ref,
         oracle_id=oracle_id,
         printed_name=printed_name,
         owner=owner,
         controller=controller or owner,
         zone=zone,
-        position=position,
         annotations=dict(annotations or {}),
     )
     engine.state.cards[card.object_id] = card
@@ -263,9 +262,10 @@ class P2Sb87EnterTheGodEternalsTests(unittest.TestCase):
         item = StackItem(
             ref="stack-etge-1",
             stack_id="stack-etge-1",
+            kind="spell",
             label=ENTER_THE_GOD_ETERNALS_NAME,
             controller="A",
-            targets=(target.ref, "B"),
+            targets=[target.ref, "B"],
         )
         bound = bind_p2_b3_27_effect(
             engine,
@@ -302,7 +302,7 @@ class P2Sb87EnterTheGodEternalsTests(unittest.TestCase):
         army = next(c for c in engine.state.cards.values() if c.ref == result["army_ref"])
         self.assertEqual(army.controller, "A")
         self.assertEqual(army.counters.get("+1/+1"), 4)
-        self.assertTrue(any(e.kind == ENTER_THE_GOD_ETERNALS_EVENT for e in engine.state.events))
+        self.assertTrue(any(e.code == ENTER_THE_GOD_ETERNALS_EVENT for e in engine.state.events))
 
     def test_enter_the_god_eternals_fizzles_when_all_targets_illegal_p2_sb_87(self) -> None:
         engine = _build_engine(self.db, seats=("A", "B"), seed=8711)
@@ -393,6 +393,7 @@ class P2Sb87ExplosionOfRichesTests(unittest.TestCase):
         item = StackItem(
             ref="stack-eor-1",
             stack_id="stack-eor-1",
+            kind="spell",
             label=EXPLOSION_OF_RICHES_NAME,
             controller="A",
         )
@@ -468,12 +469,14 @@ class P2Sb87ExplosionOfRichesTests(unittest.TestCase):
         item1 = StackItem(
             ref="stack-eor-trig",
             stack_id="stack-eor-trig",
+            kind="trigger",
             label=EXPLOSION_OF_RICHES_NAME,
             controller="A",
         )
         item2 = StackItem(
             ref="stack-eor-trig",
             stack_id="stack-eor-trig",
+            kind="trigger",
             label=EXPLOSION_OF_RICHES_NAME,
             controller="A",
         )
