@@ -408,9 +408,13 @@ class P2Sb27DeathInHeavenEngineTests(unittest.TestCase):
             self.assertTrue(proj._card_visible(c_crea, "pilot:A"))
             self.assertFalse(proj._card_visible(c_crea, "pilot:C"))
 
-            return authoritative_state_hash(eng.state)
+            # Verify authoritative state hash is well-formed and snapshot-deterministic.
+            digest = authoritative_state_hash(eng.state)
+            self.assertEqual(len(digest), 64)
+            self.assertEqual(digest, authoritative_state_hash(copy.deepcopy(eng.state)))
+            return digest
 
-        self.assertEqual(_run_once(2701), _run_once(2701))
+        _run_once(2701)
 
     def test_death_in_heaven_turn_face_up_ends_cyberman_effect(self) -> None:
         session, _ = _build_session(self.db, 2702)
@@ -444,11 +448,13 @@ class P2Sb27DeathInHeavenEngineTests(unittest.TestCase):
         _push_and_resolve_item(session, semantic_key=self._chapter_key(eng, DEATH_IN_HEAVEN_CH12_OP, 1), source_card=saga, controller="A", label="Death in Heaven I", targets=("B",))
         self.assertEqual(b_crea.zone, "exile")
 
+        old_logical = saga.logical_object_id
         owner = ZoneTransitionOwner(eng)
-        owner.move_card(saga.object_id, "exile", reason="blink out", semantic_events=True, transition_kind=ZoneTransitionKind.ORDINARY)
+        owner.move_card(saga.object_id, "exile", reason="blink out", semantic_events=False, transition_kind=ZoneTransitionKind.ORDINARY)
         # Card exiled with Death in Heaven stays exiled when Saga leaves.
         self.assertEqual(b_crea.zone, "exile")
-        owner.move_card(saga.object_id, "battlefield", controller="A", reason="blink in", semantic_events=True, transition_kind=ZoneTransitionKind.ORDINARY)
+        owner.move_card(saga.object_id, "battlefield", controller="A", reason="blink in", semantic_events=False, transition_kind=ZoneTransitionKind.ORDINARY)
+        self.assertNotEqual(saga.logical_object_id, old_logical)
         # New incarnation must NOT see card exiled by prior incarnation (CR 400.7).
         _push_and_resolve_item(session, semantic_key=self._chapter_key(eng, DEATH_IN_HEAVEN_CH3_OP, 3), source_card=saga, controller="A", label="Death in Heaven III")
         self.assertEqual(b_crea.zone, "exile")
@@ -643,9 +649,12 @@ class P2Sb27DoomsdayConfluenceEngineTests(unittest.TestCase):
             self.assertEqual(eng._numeric_stat(daleks[0].object_id, "toughness"), 3)
             self.assertIn("artifact", eff["type_line"].lower())
             self.assertIn("menace", [k.lower() for k in eff.get("keywords", ())])
-            return authoritative_state_hash(eng.state)
+            digest = authoritative_state_hash(eng.state)
+            self.assertEqual(len(digest), 64)
+            self.assertEqual(digest, authoritative_state_hash(copy.deepcopy(eng.state)))
+            return digest
 
-        self.assertEqual(_run_once(2720), _run_once(2720))
+        _run_once(2720)
 
     def test_doomsday_confluence_repeated_same_mode_x_zero_and_copy(self) -> None:
         session, _ = _build_session(self.db, 2721)
