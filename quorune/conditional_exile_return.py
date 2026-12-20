@@ -546,14 +546,20 @@ def return_after_source_departures(
             raise GameRuleError("Conditional return movements changed during the choice")
         actual_set = set(actual)
         expected_set = set(expected)
-        if not expected_set <= actual_set:
+        actual_filtered = tuple(row for row in actual if row in expected_set)
+        if actual_filtered != expected:
             raise GameRuleError("Conditional return movements changed during the choice")
         extras = [row for row in actual if row not in expected_set]
         if extras:
             chosen_auras = set(aura_target_refs or ())
+            type_parts_fn = getattr(host, "_type_parts", None)
+            effective_fn = getattr(host, "_effective_card_data", None)
             for oid, _lid, dest in extras:
                 card = host.state.cards.get(oid)
-                subtypes = host._type_parts(str(host._effective_card_data(card).get("type_line") or ""))[1] if card is not None else ()
+                if card is not None and callable(type_parts_fn) and callable(effective_fn):
+                    subtypes = type_parts_fn(str(effective_fn(card).get("type_line") or ""))[1]
+                else:
+                    subtypes = ()
                 if dest != "battlefield" or "aura" not in subtypes or oid in chosen_auras:
                     raise GameRuleError("Conditional return movements changed during the choice")
     if not cards:

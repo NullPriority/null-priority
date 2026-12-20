@@ -137,7 +137,9 @@ class PlanarRepair(unittest.TestCase):
         seats = tuple(Seat(z.owner) for z in plan.command)
         def open_deck():
             return PlanarSetup.open_communal(seats, cards(40), plan.die, self.state)
+        saved_clock = self.state.timestamp_sequence
         table = open_deck()
+        self.state.timestamp_sequence = saved_clock
         self.assertEqual(table, open_deck())
         self.assertNotIn("hidden-", repr(table))
         self.turn(self.b)

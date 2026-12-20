@@ -5966,7 +5966,7 @@ class CommanderEngine(
         active = self.state.active_player
         sides = self._combat_sides()
         sides.validate_declaration(decision)
-        continuation = decision.continuation or {}
+        continuation = getattr(decision, "continuation", None) or {}
         delegated_seat = continuation.get("delegated_attacker_seat")
         if delegated_seat is not None:
             from .rules.master_warcraft import attack_override_chooser
