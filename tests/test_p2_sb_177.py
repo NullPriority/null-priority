@@ -49,8 +49,11 @@ FRAGMENT_PATH = REPO_ROOT / "local" / "cap-fragments" / "p2_sb_177.json"
 def _make_deck(name: str, commander_name: str, filler_name: str = "Plains") -> DeckDefinition:
     return DeckDefinition(
         name=name,
-        entries=[DeckEntry(filler_name, 99, "mainboard")],
-        commanders=[commander_name],
+        entries=(
+            DeckEntry(commander_name, 1, "commander"),
+            DeckEntry(filler_name, 99, "mainboard"),
+        ),
+        commanders=(commander_name,),
     )
 
 
@@ -62,8 +65,8 @@ class TestP2Sb177(unittest.TestCase):
     def _new_engine(self, *, seed: int = 177) -> CommanderEngine:
         decks = {
             "p1": _make_deck("D1", "Isamaru, Hound of Konda", "Plains"),
-            "p2": _make_deck("D2", "Isamaru, Hound of Konda", "Swamp"),
-            "p3": _make_deck("D3", "Isamaru, Hound of Konda", "Forest"),
+            "p2": _make_deck("D2", "Isamaru, Hound of Konda", "Plains"),
+            "p3": _make_deck("D3", "Isamaru, Hound of Konda", "Plains"),
         }
         return CommanderEngine.create(
             self.db,
