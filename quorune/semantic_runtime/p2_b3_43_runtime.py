@@ -463,9 +463,9 @@ def execute_p2_b3_43_intent(sink: Any, intent: Any) -> tuple[str, Any]:
         sink.move_card(
             card.object_id,
             "exile",
-            owner,
+            controller=owner,
             reason="Cryptic Pursuit exile",
-            exiling_controller=intent.actor,
+            putting_player=intent.actor,
         )
         perm = _record_cryptic_pursuit_permission(
             sink.state,

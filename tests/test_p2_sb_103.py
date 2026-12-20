@@ -149,6 +149,8 @@ def _add_card(
         oracle_id=rec.oracle_id,
         printed_name=rec.name,
         owner=owner,
+        controller=owner,
+        zone=zone,
         counters=dict(counters or {}),
         face_down=face_down,
     )
@@ -218,7 +220,7 @@ class P2Sb103Tests(unittest.TestCase):
         for oid in _TARGET_ORACLE_IDS:
             rec = self.db.by_oracle_id(oid)
             self.assertIsNotNone(rec)
-            self.assertTrue(engine.semantics.has_program(oid))
+            self.assertIsNotNone(engine.semantics.card_program_for_oracle(oid))
 
     def test_contractual_safeguard_addendum_main_phase_and_spread_p2_sb_103(self) -> None:
         engine = _build_engine(self.db)
