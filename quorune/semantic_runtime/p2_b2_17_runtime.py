@@ -161,16 +161,12 @@ def _effective_name(host: Any, card: Any) -> str:
 
 
 def _is_legendary_card(host: Any, card: Any) -> bool:
-    init = getattr(card, "initial_identity", None)
-    type_line = str(getattr(init, "type_line", "") or "")
-    if not type_line:
-        data = getattr(card, "printed_data", None)
-        if isinstance(data, Mapping):
-            type_line = str(data.get("type_line") or "")
-            if not type_line:
-                faces = data.get("faces") or ()
-                if faces and isinstance(faces[0], Mapping):
-                    type_line = str(faces[0].get("type_line") or "")
+    type_line = ""
+    card_db = getattr(host, "card_db", None)
+    if card_db is not None and getattr(card, "oracle_id", None):
+        rec = card_db.by_oracle_id(card.oracle_id)
+        if rec is not None:
+            type_line = str(getattr(rec, "type_line", "") or "")
     if not type_line:
         type_line = str(host._effective_card_data(card).get("type_line") or "")
     _, _, supertypes = host._type_parts(type_line)
@@ -290,6 +286,9 @@ def bind_p2_b2_17_effect(host: Any, item: Any, raw_effect: Mapping[str, Any]) ->
     op = raw_effect.get("op")
     if op not in P2_B2_17_OPS:
         return None
+    # Continuation effects emitted by prepend_effects already carry snapshotted state.
+    if "_current_seat" in raw_effect or "_step" in raw_effect:
+        return dict(raw_effect)
     actor = item.controller
     src_oid, src_lid = _source_ids_from_item(host, item)
 
@@ -521,8 +520,9 @@ def execute_curse_of_fenric_ch2_intent(sink: Any, intent: CurseOfFenricCh2Intent
         source=source,
         targets=(card,),
         layer=Layer.TEXT,
+        sublayer="3",
         operations=(ContinuousOperation("set_name", "Fenric"),),
-        duration=ContinuousEffectDuration.UNTIL_END_OF_GAME,
+        duration=ContinuousEffectDuration.ZONE_OBJECT,
     )
     # Layer 4: Type -> Legendary Creature — Horror (CR 205.1b)
     create_resolution_continuous_effect(
@@ -530,12 +530,13 @@ def execute_curse_of_fenric_ch2_intent(sink: Any, intent: CurseOfFenricCh2Intent
         source=source,
         targets=(card,),
         layer=Layer.TYPE,
+        sublayer="4",
         operations=(
             ContinuousOperation("add_types", ("Legendary",), field="supertypes"),
             ContinuousOperation("set_types", ("Creature",), field="card_types"),
             ContinuousOperation("set_types", ("Horror",), field="subtypes"),
         ),
-        duration=ContinuousEffectDuration.UNTIL_END_OF_GAME,
+        duration=ContinuousEffectDuration.ZONE_OBJECT,
     )
     # Layer 6: Remove all abilities
     create_resolution_continuous_effect(
@@ -544,8 +545,8 @@ def execute_curse_of_fenric_ch2_intent(sink: Any, intent: CurseOfFenricCh2Intent
         targets=(card,),
         layer=Layer.ABILITY,
         sublayer="6",
-        operations=(ContinuousOperation("remove_all_abilities", True),),
-        duration=ContinuousEffectDuration.UNTIL_END_OF_GAME,
+        operations=(ContinuousOperation("remove_all_abilities"),),
+        duration=ContinuousEffectDuration.ZONE_OBJECT,
     )
     # Layer 7b: Base power/toughness 6/6
     create_resolution_continuous_effect(
@@ -555,7 +556,7 @@ def execute_curse_of_fenric_ch2_intent(sink: Any, intent: CurseOfFenricCh2Intent
         layer=Layer.POWER_TOUGHNESS,
         sublayer="7b",
         operations=(ContinuousOperation("set_power_toughness", (6, 6)),),
-        duration=ContinuousEffectDuration.UNTIL_END_OF_GAME,
+        duration=ContinuousEffectDuration.ZONE_OBJECT,
     )
     sink._log(
         intent.actor,

@@ -247,26 +247,44 @@ def _trigger_saga_chapter(engine: CommanderEngine, saga: CardInstance, chapter: 
 
 
 def _pass_priority_or_answer(session: CommanderSession, answers: list[tuple[str, dict]] | None = None) -> None:
+    from quorune.trigger_processing import begin_pending_trigger_batch
+
     engine = session.engine
     answer_idx = 0
-    for _ in range(40):
+    for _ in range(80):
+        if engine.state.pending_trigger_batches and (
+            engine.state.pending_decision is None or engine.state.pending_decision.kind == "priority"
+        ):
+            begin_pending_trigger_batch(engine)
+            if engine.state.pending_decision is None or engine.state.pending_decision.kind == "priority":
+                engine._grant_priority(engine.state.active_player)
+            continue
         dec = session.state.pending_decision
         if dec is None:
-            break
+            if not engine.state.pending_trigger_batches:
+                break
+            continue
         if dec.kind == "priority":
             if not engine.state.stack:
-                break
+                if not engine.state.pending_trigger_batches:
+                    break
+                continue
             principals = session.pending_principals()
+            if not principals:
+                engine._grant_priority(engine.state.active_player)
+                continue
             res = session.act(principals[0], {"action_id": "pass"})
-            assert res.ok, f"pass failed: {res}"
+            assert res.ok, f"pass failed for {principals[0]}: {res.summary}"
             continue
         if answers is not None and answer_idx < len(answers):
             expected_seat, payload = answers[answer_idx]
             answer_idx += 1
+            expected_principal = expected_seat if expected_seat.startswith("pilot:") else f"pilot:{expected_seat}"
             principals = session.pending_principals()
-            assert expected_seat in principals, f"expected {expected_seat} in {principals}"
-            res = session.act(expected_seat, payload)
-            assert res.ok, f"choice failed for {expected_seat}: {payload} -> {res}"
+            assert expected_principal in principals, f"expected {expected_principal} in {principals} (dec={dec.kind})"
+            action_payload = payload if "action_id" in payload else {"action_id": "choose", **payload}
+            res = session.act(expected_principal, action_payload)
+            assert res.ok, f"choice failed for {expected_principal}: {action_payload} -> {res.summary}"
             continue
         break
 
