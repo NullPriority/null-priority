@@ -279,8 +279,7 @@ class CallDamageControlChoiceHandler:
             choice=ScalarChoice(
                 field_name="modes",
                 legal_values=CALL_DAMAGE_CONTROL_MODES,
-                minimum=0,
-                maximum=CALL_DAMAGE_CONTROL_MAX_MODES,
+                optional=True,
             ),
             public_context=FrozenMap(
                 {

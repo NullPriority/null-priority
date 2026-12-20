@@ -291,8 +291,16 @@ class TestP2Sb206(unittest.TestCase):
         }
         prep = mode_handler.prepare(effect, sink)
         self.assertIsNotNone(prep.request)
-        self.assertEqual(prep.request.choice.minimum, 0)
-        self.assertEqual(prep.request.choice.maximum, 2)
+        self.assertTrue(prep.request.choice.optional)
+        self.assertEqual(
+            tuple(prep.request.choice.legal_values),
+            (
+                CALL_DAMAGE_CONTROL_MODE_ARTIFACT,
+                CALL_DAMAGE_CONTROL_MODE_CREATURE,
+                CALL_DAMAGE_CONTROL_MODE_ENCHANTMENT,
+                CALL_DAMAGE_CONTROL_MODE_LAND,
+            ),
+        )
 
         comp = mode_handler.complete(
             prep.continuation_effect,
