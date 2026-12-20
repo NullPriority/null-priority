@@ -346,3 +346,111 @@ class CompilerRegexWorkingSetTests(unittest.TestCase):
                     self.result(re.fullmatch(pat, text, re.I)),
                     self.result(cached.fullmatch(pat, text, re.I)),
                 )
+
+    def test_dead_fail_alt_simplification_preserves_exact_semantics(self):
+        cases = [
+            (r"(?:(?!)|this creature) deals \d+ damage\.", r"(?:this creature) deals \d+ damage\."),
+            (r"(?:this creature|(?!)) deals \d+ damage\.", r"(?:this creature) deals \d+ damage\."),
+            (r"(?:a|(?!)|b)", r"(?:a|b)"),
+            (r"(?:(?:(?!))|this creature)", r"(?:this creature)"),
+            (r"(?P<src>(?!)|this creature)", r"(?P<src>this creature)"),
+            (r"(?:(?!)|(?!))", r"(?:(?!))"),
+            (r"(?:(?!)|)", r"(?:)"),
+            (r"(a)?(?(1)(?!)|x)", r"(a)?(?(1)(?!)|x)"),
+            (r"(?:(?!)+|x)", r"(?:(?!)+|x)"),
+            (r"(?:[a|b]|(?!))", r"(?:[a|b])"),
+            (r"(?:a\|(?!)|b)", r"(?:a\|(?!)|b)"),
+            (r"(?i)(?:(?!)|foo)", r"(?i)(?:foo)"),
+            (r"Target (?!)\.", r"Target (?!)\."),
+        ]
+        probe_strings = [
+            "", "a", "b", "x", "foo", "FOO", "|", "this creature deals 3 damage.",
+            "Target .", "a(?!)", "a|b",
+        ]
+        for raw, expected in cases:
+            with self.subTest(raw=raw):
+                actual = cached._simplify_dead_fail_alts(raw)
+                self.assertEqual(expected, actual)
+                for text in probe_strings:
+                    for flags in (0, re.I):
+                        self.assertEqual(
+                            self.result(re.fullmatch(raw, text, flags)),
+                            self.result(re.fullmatch(actual, text, flags)),
+                        )
+
+    def test_rust_prefilter_and_batch_set_zero_false_negatives(self):
+        patterns = [
+            r"Whenever (?:this creature|it) enters, draw (?P<n>\d+) cards?\.",
+            r"(?:If|As|During) .+?\.",
+            r"silk",
+            r"\{[WUBRG]\}: Add \{C\}\.",
+            r"a{2,4}b",
+            r"(?i)alpha",
+            r"(?x) a l p h a",
+            r"Target (?!)\.",
+        ]
+        texts = [
+            "",
+            "Whenever this creature enters, draw 2 cards.",
+            "whenever it enters, draw 1 card.",
+            "If you do, draw.",
+            "During your turn.",
+            "silk",
+            "SILK",
+            "\u017filk",
+            "s\u0130l\u212a",
+            "s\u0131lk",
+            "{W}: Add {C}.",
+            "aab",
+            "aaaab",
+            "alpha",
+            "ALPHA",
+            "Target .",
+            "Creature \u2014 Human",
+        ]
+        pf_set = cached.RegexPrefilterSet(patterns, True)
+        for text in texts:
+            cands = set(pf_set.candidates(text))
+            for idx, pat in enumerate(patterns):
+                if re.fullmatch(pat, text, re.I) is not None:
+                    self.assertIn(idx, cands, (pat, text))
+                pf = cached.RegexPrefilter(pat, True)
+                if re.fullmatch(pat, text, re.I) is not None:
+                    self.assertTrue(pf.may_match(text), (pat, text))
+
+        # ActiveRefPrefilter handles Unicode special folds and ASCII fast-rejects safely.
+        apf = cached.ActiveRefPrefilter(
+            r"(?:Ant-Man, Scott Lang|Ant-Man|this creature) deals \d+ damage\.",
+            r"(?:this creature) deals \d+ damage\.",
+            ["ant-man, scott lang", "ant-man"],
+            True,
+        )
+        self.assertEqual(0, apf.classify("Draw a card."))
+        self.assertEqual(1, apf.classify("this creature deals 3 damage."))
+        self.assertEqual(2, apf.classify("Ant-Man deals 3 damage."))
+        self.assertEqual(0, apf.classify("Other creature deals 3 damage."))
+        self.assertEqual(3, apf.classify("Ant-Man deals 3 damage\u017f"))
+        self.assertEqual(3, apf.classify("Ant-Man deals 3 damage\u212a"))
+        self.assertEqual(3, apf.classify("Ant-Man deals 3 damage\u0130"))
+        self.assertEqual(3, apf.classify("Ant-Man deals 3 damage\u0131"))
+
+    def test_unicode_fold_edge_cases_match_stdlib(self):
+        from quorune.rules.source_references import SourceReferenceSpec
+
+        with cached.source_reference_cache_scope():
+            pat_s = SourceReferenceSpec("Silk").regex_pattern
+            expr = rf"(?P<source>(?:{pat_s}|this creature)) deals (?P<n>\d+) damage\."
+            for text in (
+                "\u017filk deals 2 damage.",
+                "s\u0130l\u212a deals 3 damage.",
+                "s\u0131lk deals 4 damage.",
+                "Silk deals 5 damage.",
+                "this creature deals 1 damage.",
+                "Other deals 1 damage.",
+                "Silk deals 1 damage\u2014extra",
+            ):
+                with self.subTest(text=text):
+                    self.assertEqual(
+                        self.result(re.fullmatch(expr, text, re.I)),
+                        self.result(cached.fullmatch(expr, text, re.I)),
+                    )
