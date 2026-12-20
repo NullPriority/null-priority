@@ -128,17 +128,21 @@ def _card_type_line_and_parts(
         if isinstance(ann, Mapping):
             type_line = str(ann.get("type_line") or "")
     if type_line:
-        supertypes, types, subtypes = type_parts(type_line)
-        return frozenset(supertypes), frozenset(types), frozenset(subtypes)
+        types, subtypes, supertypes = type_parts(type_line)
+        return (
+            frozenset(str(x).casefold() for x in supertypes),
+            frozenset(str(x).casefold() for x in types),
+            frozenset(str(x).casefold() for x in subtypes),
+        )
     ann = getattr(card, "annotations", None)
     if isinstance(ann, Mapping):
         types_raw = ann.get("types") or ()
         subtypes_raw = ann.get("subtypes") or ()
         supertypes_raw = ann.get("supertypes") or ()
         return (
-            frozenset(str(x) for x in supertypes_raw),
-            frozenset(str(x) for x in types_raw),
-            frozenset(str(x) for x in subtypes_raw),
+            frozenset(str(x).casefold() for x in supertypes_raw),
+            frozenset(str(x).casefold() for x in types_raw),
+            frozenset(str(x).casefold() for x in subtypes_raw),
         )
     return frozenset(), frozenset(), frozenset()
 
@@ -147,14 +151,14 @@ def is_creature_on_battlefield(host_or_query: Any, card: Any) -> bool:
     if card is None or str(getattr(card, "zone", "") or "") != "battlefield":
         return False
     _supertypes, types, _subtypes = _card_type_line_and_parts(host_or_query, card)
-    return "Creature" in types
+    return "creature" in types
 
 
 def is_eldrazi(host_or_query: Any, card: Any) -> bool:
     if card is None:
         return False
     _supertypes, _types, subtypes = _card_type_line_and_parts(host_or_query, card)
-    return "Eldrazi" in subtypes
+    return "eldrazi" in subtypes
 
 
 def is_non_eldrazi_creature_controlled_by(
@@ -203,12 +207,12 @@ def is_graveyard_card_owned_by(card: Any, owner: str) -> bool:
 
 def is_instant_card(host_or_query: Any, card: Any) -> bool:
     _supertypes, types, _subtypes = _card_type_line_and_parts(host_or_query, card)
-    return "Instant" in types
+    return "instant" in types
 
 
 def is_sorcery_card(host_or_query: Any, card: Any) -> bool:
     _supertypes, types, _subtypes = _card_type_line_and_parts(host_or_query, card)
-    return "Sorcery" in types
+    return "sorcery" in types
 
 
 def legal_graveyard_instant_refs(host_or_query: Any, owner: str) -> tuple[str, ...]:
