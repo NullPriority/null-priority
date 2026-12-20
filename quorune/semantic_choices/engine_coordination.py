@@ -423,6 +423,20 @@ class SemanticChoiceCoordinationMixin:
                 effective = read_library_choice_facts(self, card, _LIBRARY_CHOICE_FIELDS)
             else:
                 effective = self._effective_card_data(card)
+                if (
+                    choice_effect.get("op") == "surveil"
+                    and card.zone == "battlefield"
+                    and card.controller == actor
+                    and not card.phased_out
+                ):
+                    from ..semantic_runtime.p2_b1_13_runtime import surveil_grant_keywords_for_card
+
+                    extra_surveil = surveil_grant_keywords_for_card(self, card, effective)
+                    if extra_surveil:
+                        effective = {
+                            **dict(effective),
+                            "keywords": [*list(effective.get("keywords") or ()), *extra_surveil],
+                        }
             types, subtypes, supertypes = self._type_parts(
                 str(effective.get("type_line") or "")
             )

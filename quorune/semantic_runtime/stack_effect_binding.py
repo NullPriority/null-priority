@@ -307,6 +307,10 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             return item, bind_motherlode_reflexive_resolve(host, item, raw_effect)
         if raw_effect.get("op") == ADMIRAL_BRASS_OP:
             return item, bind_admiral_brass_reanimate(host, item, raw_effect)
+        from .p2_b1_13_runtime import bind_p2_b1_13_effect
+        bound_b1_13 = bind_p2_b1_13_effect(host, item, raw_effect)
+        if bound_b1_13 is not None:
+            return item, bound_b1_13
     except (TypeError, ValueError, KeyError) as exc:
         raise SemanticNodeError(str(exc)) from exc
     return None
