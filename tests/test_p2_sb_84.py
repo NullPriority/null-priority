@@ -102,7 +102,8 @@ def _build_engine(
     return CommanderEngine.create(
         db,
         decks,
-        GameConfig(seed=seed),
+        first_player=seats[0],
+        config=GameConfig(seed=seed),
     )
 
 
