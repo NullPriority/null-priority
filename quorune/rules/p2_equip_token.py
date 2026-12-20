@@ -27,6 +27,7 @@ from .attachment_actions import (
     FixedEquipAbilitySpec,
     fixed_equip_ability_spec,
 )
+from .p2_common import normalize_tokens
 
 FAMILY_ID = "p2-equip-token"
 
@@ -429,8 +430,7 @@ def evaluate_blue_mages_cane_attack(
         }
     if target_zone != "graveyard" or target_owner != defending_player:
         return {"legal": False, "reason": "not_in_defending_players_graveyard"}
-    lower_types = {t.casefold() for t in target_types}
-    if not lower_types.intersection({"instant", "sorcery"}):
+    if not (normalize_tokens(target_types) & {"instant", "sorcery"}):
         return {"legal": False, "reason": "target_not_instant_or_sorcery"}
     if not accept_cast_copy:
         return {

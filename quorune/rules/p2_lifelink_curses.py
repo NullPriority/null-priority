@@ -19,6 +19,8 @@ from dataclasses import dataclass, field
 import re
 from typing import Any
 
+from .p2_common import normalize_tokens, require_nonneg_int as _require_nonneg_int
+
 
 FAMILY_ID = "p2-lifelink-crs"
 FAMILY_CARDS: tuple[str, ...] = (
@@ -52,19 +54,9 @@ _MANA_SYMBOL_RE = re.compile(r"\{([^}]+)\}")
 # ---------------------------------------------------------------------------
 
 
-def _require_nonneg_int(value: Any, name: str) -> int:
-    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
-        raise ValueError(f"{name} must be a non-negative integer, got {value!r}")
-    return value
-
-
-def _normalize_types(types: Iterable[str]) -> frozenset[str]:
-    return frozenset(str(t).strip().casefold() for t in types if str(t).strip())
-
-
 def is_noncreature_spell(type_line_types: Iterable[str]) -> bool:
     """Return True if a spell does not have the creature card type."""
-    return "creature" not in _normalize_types(type_line_types)
+    return "creature" not in normalize_tokens(type_line_types)
 
 
 def committed_spell_mana_value(mana_value: Any) -> int:
@@ -260,7 +252,7 @@ def should_trigger_glass_cast_heart(
     for perm in attacking_permanents:
         if perm.get("controller") != source_controller:
             continue
-        subtypes = _normalize_types(perm.get("subtypes", ()))
+        subtypes = normalize_tokens(perm.get("subtypes", ()))
         if "vampire" in subtypes:
             return True
     return False
@@ -270,8 +262,8 @@ def is_blood_artifact_token(permanent: Mapping[str, Any]) -> bool:
     """True for any artifact token with subtype Blood, even with extra subtypes."""
     if not permanent.get("is_token", False):
         return False
-    types = _normalize_types(permanent.get("types", ()))
-    subtypes = _normalize_types(permanent.get("subtypes", ()))
+    types = normalize_tokens(permanent.get("types", ()))
+    subtypes = normalize_tokens(permanent.get("subtypes", ()))
     return "artifact" in types and "blood" in subtypes
 
 
@@ -346,7 +338,7 @@ class GraveyardCard:
 
     @property
     def is_creature(self) -> bool:
-        return "creature" in _normalize_types(self.types)
+        return "creature" in normalize_tokens(self.types)
 
     @property
     def mana_value(self) -> int:
@@ -417,7 +409,7 @@ class DiscardedCard:
 
     @property
     def is_creature(self) -> bool:
-        return "creature" in _normalize_types(self.types)
+        return "creature" in normalize_tokens(self.types)
 
 
 @dataclass(frozen=True, slots=True)
@@ -584,7 +576,7 @@ def archnemesis_reattach_candidates(
 
 def is_legal_become_the_pilot_target(*, card_types: Iterable[str], is_commander: bool) -> bool:
     """Become the Pilot has ``Enchant noncommander creature``."""
-    return "creature" in _normalize_types(card_types) and not bool(is_commander)
+    return "creature" in normalize_tokens(card_types) and not bool(is_commander)
 
 
 def become_the_pilot_static_effects(

@@ -24,6 +24,7 @@ from .attack_reselection import (
     EFFECT as PORTAL_MAGE_EFFECT,
     TARGET as PORTAL_MAGE_TARGET,
 )
+from .p2_common import require_nonneg_int
 
 FAMILY_ID = "p2-flash-trick"
 
@@ -461,8 +462,7 @@ class PlayerColorProtectionGrant:
     def __post_init__(self) -> None:
         canonical = normalize_protection_color(self.color)
         object.__setattr__(self, "color", canonical)
-        if type(self.granted_turn) is not int or self.granted_turn < 0:
-            raise ValueError("granted_turn must be a non-negative integer")
+        require_nonneg_int(self.granted_turn, "granted_turn")
         if self.duration != "until_end_of_turn":
             raise ValueError("Seht's Tiger protection must last until_end_of_turn")
         object.__setattr__(
