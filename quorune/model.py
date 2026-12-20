@@ -776,6 +776,16 @@ class PlayerState:
             payload["dungeon_journey"] = self.dungeon_journey.to_dict()
         return payload
 
+    def __deepcopy__(self, memo: dict[int, Any]) -> "PlayerState":
+        cls = type(self)
+        if cls is not PlayerState:
+            return _deepcopy_dataclass_slots(self, memo, _PLAYER_SLOT_NAMES)
+        copied = object.__new__(cls)
+        memo[id(self)] = copied
+        for name in _PLAYER_SLOT_NAMES:
+            setattr(copied, name, _deepcopy_model_value(getattr(self, name), memo))
+        return copied
+
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "PlayerState":
         payload = dict(data)
@@ -1082,6 +1092,9 @@ class CombatState:
             detached_blocker_ids=None if self.detached_blocker_ids is None else [],
         )
 
+    def __deepcopy__(self, memo: dict[int, Any]) -> "CombatState":
+        return _deepcopy_dataclass_slots(self, memo, _COMBAT_STATE_SLOT_NAMES)
+
     def to_dict(self) -> dict[str, Any]:
         payload = asdict(self)
         if not self.last_attacks:
@@ -1141,6 +1154,9 @@ class DecisionGroup:
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
 
+    def __deepcopy__(self, memo: dict[int, Any]) -> "DecisionGroup":
+        return _deepcopy_dataclass_slots(self, memo, _DECISION_GROUP_SLOT_NAMES)
+
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "DecisionGroup":
         return cls(**data)
@@ -1159,6 +1175,9 @@ class Capability:
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
+
+    def __deepcopy__(self, memo: dict[int, Any]) -> "Capability":
+        return _deepcopy_dataclass_slots(self, memo, _CAPABILITY_SLOT_NAMES)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "Capability":
@@ -1355,6 +1374,9 @@ class GameConfig:
                 if value is not None or (name not in _CONFIG_VERSION_ERRORS and name not in
                                          {"giant_order", "giant_teams", "vanguard_modifiers", "archenemy_seat",
                                           "multiplayer"})} | self.multiplayer_fields()
+
+    def __deepcopy__(self, memo: dict[int, Any]) -> "GameConfig":
+        return _deepcopy_dataclass_slots(self, memo, _GAME_CONFIG_SLOT_NAMES)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "GameConfig":
@@ -2565,3 +2587,72 @@ class MarkerPlan:
         if turn.priority is not None and not self._eligible(turn, turn.priority):
             turn.priority = None
         return item
+
+
+_MODEL_ATOM_TYPES = (str, int, float, bool, bytes, type(None))
+_MODEL_KEEP_ALIVE = copy._keep_alive
+_MODEL_DEEPCOPY = copy.deepcopy
+
+
+def _deepcopy_model_value(value: Any, memo: dict[int, Any]) -> Any:
+    kind = type(value)
+    if kind in _MODEL_ATOM_TYPES:
+        return value
+    obj_id = id(value)
+    existing = memo.get(obj_id)
+    if existing is not None:
+        return existing
+    if kind is dict:
+        out: dict[Any, Any] = {}
+        memo[obj_id] = out
+        _MODEL_KEEP_ALIVE(value, memo)
+        for k, v in value.items():
+            out[k if type(k) in _MODEL_ATOM_TYPES else _deepcopy_model_value(k, memo)] = (
+                v if type(v) in _MODEL_ATOM_TYPES else _deepcopy_model_value(v, memo)
+            )
+        return out
+    if kind is list:
+        out_list: list[Any] = []
+        memo[obj_id] = out_list
+        _MODEL_KEEP_ALIVE(value, memo)
+        append = out_list.append
+        for item in value:
+            append(item if type(item) in _MODEL_ATOM_TYPES else _deepcopy_model_value(item, memo))
+        return out_list
+    if kind is tuple:
+        if not value:
+            return value
+        copied = tuple(
+            item if type(item) in _MODEL_ATOM_TYPES else _deepcopy_model_value(item, memo)
+            for item in value
+        )
+        memo[obj_id] = copied
+        _MODEL_KEEP_ALIVE(value, memo)
+        return copied
+    if kind is YieldPolicy:
+        return _deepcopy_dataclass_slots(value, memo, _YIELD_POLICY_SLOT_NAMES)
+    return _MODEL_DEEPCOPY(value, memo)
+
+
+def _deepcopy_dataclass_slots(obj: Any, memo: dict[int, Any], slot_names: tuple[str, ...]) -> Any:
+    cls = type(obj)
+    copied = object.__new__(cls)
+    memo[id(obj)] = copied
+    _MODEL_KEEP_ALIVE(obj, memo)
+    for name in slot_names:
+        setattr(copied, name, _deepcopy_model_value(getattr(obj, name), memo))
+    if cls.__bases__ != (object,) or hasattr(obj, "__dict__"):
+        for item in fields(cls):
+            if item.name not in slot_names:
+                setattr(copied, item.name, _MODEL_DEEPCOPY(getattr(obj, item.name), memo))
+        if hasattr(obj, "__dict__"):
+            copied.__dict__.update(_MODEL_DEEPCOPY(obj.__dict__, memo))
+    return copied
+
+
+_PLAYER_SLOT_NAMES = tuple(item.name for item in fields(PlayerState))
+_COMBAT_STATE_SLOT_NAMES = tuple(item.name for item in fields(CombatState))
+_DECISION_GROUP_SLOT_NAMES = tuple(item.name for item in fields(DecisionGroup))
+_CAPABILITY_SLOT_NAMES = tuple(item.name for item in fields(Capability))
+_GAME_CONFIG_SLOT_NAMES = tuple(item.name for item in fields(GameConfig))
+_YIELD_POLICY_SLOT_NAMES = tuple(item.name for item in fields(YieldPolicy))

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator, Mapping
+from copy import deepcopy
 import hashlib
 from typing import Any
 
@@ -40,6 +41,11 @@ class FrozenMap(Mapping[str, Any]):
         if isinstance(other, Mapping):
             return dict(self.items()) == dict(other.items())
         return False
+
+    def __deepcopy__(self, memo: dict[int, Any]) -> FrozenMap:
+        if type(self) is FrozenMap:
+            return self
+        return type(self)(deepcopy(dict(self._lookup), memo))
 
 
 _FREEZE_TYPES = (FrozenMap, Mapping, ImmutableValueError)
