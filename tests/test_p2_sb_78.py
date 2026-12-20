@@ -62,7 +62,6 @@ def _make_engine(
     for seat in seats:
         player = engine.state.players[seat]
         player.life = 40
-        player.zones["hand"].clear()
     return engine
 
 
