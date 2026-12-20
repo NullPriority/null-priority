@@ -1,0 +1,98 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "upkeep-life-lost-token-first-response",
+      "card_name": "First Response",
+      "face_name": "First Response",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "At the beginning of each upkeep, if you lost life last turn, create a 1/1 white Soldier creature token."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "upkeep_start",
+          "template_id": "first-response-upkeep-life-lost-token-v1",
+          "effects": [
+            {
+              "op": "first_response_upkeep_life_lost_token",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "upkeep-trigger",
+            "intervening-if",
+            "life-loss-last-turn",
+            "create-token",
+            "summoning-sickness",
+            "cr-111-1",
+            "cr-111-2",
+            "cr-119-3",
+            "cr-120-3",
+            "cr-302-6",
+            "cr-503-1",
+            "cr-603-2",
+            "cr-603-4"
+          ],
+          "capability_deps": [
+            "trigger.upkeep.if_lost_life_last_turn_soldier_token"
+          ],
+          "lowerable": true,
+          "reason": "Wired via FirstResponseChoiceHandler: at the beginning of each upkeep, if you lost life during the previous turn (including damage, regardless of net life gain or whether First Response was on the battlefield last turn), create exactly one 1/1 white Soldier creature token with summoning sickness."
+        }
+      ]
+    },
+    {
+      "handler_id": "color-anthem-sanctified-charge",
+      "card_name": "Sanctified Charge",
+      "face_name": "Sanctified Charge",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Creatures you control get +2/+1 until end of turn. White creatures you control also gain first strike until end of turn."
+          },
+          "node_index": 0,
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "sanctified-charge-color-anthem-v1",
+          "effects": [
+            {
+              "op": "sanctified_charge_color_anthem",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "anthem-eot",
+            "color-conditional-keyword-grant",
+            "first-strike",
+            "lock-in-at-resolution",
+            "cr-105-1",
+            "cr-514-2",
+            "cr-608-2c",
+            "cr-611-2c",
+            "cr-613-1f",
+            "cr-613-4c",
+            "cr-702-7a",
+            "cr-702-7b"
+          ],
+          "capability_deps": [
+            "spell.creatures_pump_white_first_strike_eot"
+          ],
+          "lowerable": true,
+          "reason": "Wired via SanctifiedChargeChoiceHandler: locks in all creatures you control on the battlefield at resolution, giving them +2/+1 until end of turn and granting first strike until end of turn to those that are white at resolution."
+        }
+      ]
+    }
+  ]
+}
