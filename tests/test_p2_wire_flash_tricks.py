@@ -147,7 +147,16 @@ def _make_registry_without(tmpdir: Path, removed_cap: str) -> CapabilityRegistry
                     "blockers": [],
                 }
             )
-    base["capabilities"] = [c for c in base["capabilities"] if c["id"] != removed_cap]
+    to_remove = {removed_cap}
+    queue = [removed_cap]
+    while queue:
+        cur = queue.pop()
+        for entry in base["capabilities"]:
+            entry_id = entry["id"]
+            if entry_id not in to_remove and cur in entry.get("dependencies", ()):
+                to_remove.add(entry_id)
+                queue.append(entry_id)
+    base["capabilities"] = [c for c in base["capabilities"] if c["id"] not in to_remove]
     registry = CapabilityRegistry(base)
     default_fp = load_default_capability_registry().evidence_fingerprint
     if default_fp is not None:

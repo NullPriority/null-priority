@@ -76,7 +76,7 @@ class Batch11Wave3Tests(InheritedNativeFixture, unittest.TestCase):
             ("Dwindle", 3, "attachment.reference.current_or_lki"),
             ("Essence Flare", 3, "counter.producer.fixed_attached_effect"),
             ("Dystopia", 2, "choice.affected_player.fixed_sacrifice"),
-            ("Gleam of Resistance", 2, "resolution.effect_sequence.fixed_clauses"),
+            ("Gleam of Resistance", 2, "continuous.resolution.controller_creature_stats_then_untap"),
             ("Flying Crane Technique", 1, "resolution.effect_sequence.fixed_clauses"),
             ("Gideon, Martial Paragon", 3, "resolution.effect_sequence.fixed_clauses"),
         )

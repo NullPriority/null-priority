@@ -138,12 +138,38 @@ def _registry_with_fragment_caps() -> CapabilityRegistry:
     return registry
 
 
+def _strip_with_dependents(
+    caps: list[dict],
+    target_ids: set[str],
+) -> list[dict]:
+    to_remove = set(target_ids)
+    queue = list(target_ids)
+    while queue:
+        current = queue.pop()
+        for entry in caps:
+            entry_id = entry["id"]
+            if entry_id not in to_remove and current in entry.get("dependencies", ()):
+                to_remove.add(entry_id)
+                queue.append(entry_id)
+    return [entry for entry in caps if entry["id"] not in to_remove]
+
+
+def _registry_without_caps(cap_ids: tuple[str, ...] | list[str] | set[str]) -> CapabilityRegistry:
+    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
+    raw["capabilities"] = _strip_with_dependents(list(raw["capabilities"]), set(cap_ids))
+    registry = CapabilityRegistry(raw, _owns_document=True)
+    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
+    return registry
+
+
 class P2WireSA40CompilerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.db = CardDatabase(_PINNED_DB)
         cls.reg_with_caps = _registry_with_fragment_caps()
-        cls.reg_without_caps = load_default_capability_registry()
+        cls.reg_without_caps = _registry_without_caps(
+            tuple(cap_id for _card, cap_id, _deps in _WIRED_CAP_SPECS)
+        )
 
     def test_p2_wire_sa_40_handlers_discovered(self) -> None:
         handlers = [h for h in discover_p2_face_handlers(refresh=True) if h.source == "p2_wire_sa_40"]
@@ -235,7 +261,7 @@ class P2WireSA40CompilerTests(unittest.TestCase):
 
     def test_p2_wire_sa_40_untrusted_cap_fails_closed(self) -> None:
         raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-        caps = list(raw["capabilities"])
+        caps = _strip_with_dependents(list(raw["capabilities"]), {SHELLSHOCK_CAPABILITY})
         caps.append(
             {
                 "id": SHELLSHOCK_CAPABILITY,
