@@ -1,0 +1,88 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b5-48-earth-rumble",
+      "card_name": "Earth Rumble",
+      "face_name": "Earth Rumble",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Earthbend 2. When you do, up to one target creature you control fights target creature an opponent controls."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b5-48-earth-rumble-v1",
+          "effects": [
+            {
+              "op": "p2_b5_48_earth_rumble",
+              "p2_b5_48_version": 1,
+              "player": "$controller",
+              "earthbend_amount": 2
+            }
+          ],
+          "mechanics": [
+            "p2-b5-48",
+            "cr-122-1a",
+            "cr-400-7",
+            "cr-603-12",
+            "cr-701-14",
+            "cr-701-66a"
+          ],
+          "capability_deps": [
+            "spell.earth_rumble.earthbend_2_reflexive_fight"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via EarthRumbleChoiceHandler and EarthRumbleIntent: earthbends 2 on a target land you control (becomes a 0/0 creature with haste that is still a land, puts two +1/+1 counters on it, and registers a CR 400.7 delayed return-tapped trigger when it dies or is exiled); when you do, up to one target creature you control fights target creature an opponent controls."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b5-48-jet-rebel-leader",
+      "card_name": "Jet, Rebel Leader",
+      "face_name": "Jet, Rebel Leader",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever Jet attacks, look at the top five cards of your library. You may put a creature card with mana value 3 or less from among them onto the battlefield tapped and attacking. Put the rest on the bottom of your library in a random order."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "attacks",
+          "template_id": "p2-b5-48-jet-rebel-leader-v1",
+          "effects": [
+            {
+              "op": "p2_b5_48_jet_rebel_leader",
+              "p2_b5_48_version": 1,
+              "player": "$controller",
+              "look_count": 5,
+              "max_mana_value": 3
+            }
+          ],
+          "mechanics": [
+            "p2-b5-48",
+            "cr-401-3",
+            "cr-508-2",
+            "cr-508-4",
+            "cr-603-2",
+            "cr-701-16"
+          ],
+          "capability_deps": [
+            "trigger.attacks.jet_look_5_put_creature_mv3_attacking"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via JetRebelLeaderChoiceHandler and JetRebelLeaderIntent: whenever Jet attacks, looks at the top five cards of your library, optionally puts a creature card with mana value 3 or less onto the battlefield tapped and attacking, and puts the rest on the bottom of your library in a random order."
+        }
+      ]
+    }
+  ]
+}
