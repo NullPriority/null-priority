@@ -43,13 +43,13 @@
       "handler_id": "p2-b4-16-revivify",
       "card_name": "Revivify",
       "face_name": "Revivify",
-      "expected_node_count": 1,
+      "expected_node_count": 3,
       "require_siblings_exact": false,
       "require_all_specs_matched": true,
       "nodes": [
         {
           "match": {
-            "exact_material": "Roll a d20 and add the number of creature cards in your graveyard that were put there from the battlefield this turn.\n1—14 | Return all creature cards in your graveyard that were put there from the battlefield this turn to your hand.\n15+ | Return those cards from your graveyard to the battlefield."
+            "exact_material": "Roll a d20 and add the number of creature cards in your graveyard that were put there from the battlefield this turn."
           },
           "node_index": 0,
           "kind": "spell_ability",
@@ -74,6 +74,50 @@
           ],
           "lowerable": true,
           "reason": "Stage B runtime wired via RevivifyChoiceHandler and RevivifyIntent: rolls a deterministic d20 via plan_fixed_die_roll, adds the count of creature cards in controller's graveyard put there from the battlefield this turn via turn_history, and returns those cards to hand on 1-14 or to the battlefield on 15+."
+        },
+        {
+          "match": {
+            "exact_material": "1—14 | Return all creature cards in your graveyard that were put there from the battlefield this turn to your hand."
+          },
+          "node_index": 1,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b4-16-revivify-row-1-14-v1",
+          "effects": [],
+          "mechanics": [
+            "p2-b4-16",
+            "cr-400-7",
+            "cr-608-2",
+            "cr-706-2"
+          ],
+          "capability_deps": [
+            "spell.revivify.roll_d20_return_creatures_died_this_turn"
+          ],
+          "lowerable": true,
+          "reason": "Result row 1-14 handled by RevivifyIntent (p2_b4_16_revivify)."
+        },
+        {
+          "match": {
+            "exact_material": "15+ | Return those cards from your graveyard to the battlefield."
+          },
+          "node_index": 2,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b4-16-revivify-row-15-plus-v1",
+          "effects": [],
+          "mechanics": [
+            "p2-b4-16",
+            "cr-400-7",
+            "cr-608-2",
+            "cr-706-2"
+          ],
+          "capability_deps": [
+            "spell.revivify.roll_d20_return_creatures_died_this_turn"
+          ],
+          "lowerable": true,
+          "reason": "Result row 15+ handled by RevivifyIntent (p2_b4_16_revivify)."
         }
       ]
     }

@@ -490,10 +490,9 @@ def _execute_revivify(
         owner = ZoneTransitionOwner(sink)
         if destination == "battlefield":
             dest_controllers = {str(card.object_id): intent.actor for card in eligible_cards}
-            oids = tuple(card.object_id for card in eligible_cards)
+            changes = [(card.object_id, "battlefield") for card in eligible_cards]
             moved = owner.move_cards_simultaneously(
-                oids,
-                "battlefield",
+                changes,
                 destination_controllers=dest_controllers,
                 reason=REVIVIFY_NAME,
             )
