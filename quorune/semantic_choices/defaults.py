@@ -504,6 +504,7 @@ def _selection_and_replacement_handlers():
     )
     from .p2_b2_14_choices import P2_B2_14_CHOICE_HANDLERS
     from .p2_b2_18_choices import P2_B2_18_CHOICE_HANDLERS
+    from .p2_b2_22_choices import P2_B2_22_CHOICE_HANDLERS
     from .p2_b2_13_choices import (
         EnsnaredMaraCastChoiceHandler,
         EnsnaredMaraVillainousChoiceHandler,
@@ -613,4 +614,5 @@ def _selection_and_replacement_handlers():
         GreatIntelligenceDiscardChoiceHandler(),
         GreatIntelligenceHandCastChoiceHandler(),
         HuntedByTheFamilyChoiceHandler(),
+        *P2_B2_22_CHOICE_HANDLERS,
     )
