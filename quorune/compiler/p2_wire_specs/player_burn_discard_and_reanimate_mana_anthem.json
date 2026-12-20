@@ -1,0 +1,92 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "player-burn-discard-blightning",
+      "card_name": "Blightning",
+      "face_name": "Blightning",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Blightning deals 3 damage to target player or planeswalker. That player or that planeswalker's controller discards two cards."
+          },
+          "node_index": 0,
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "blightning-damage-and-discard-two-v1",
+          "effects": [
+            {
+              "op": "blightning_damage_and_discard_two",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "targeted-player-or-planeswalker",
+            "direct-damage",
+            "discard-two-cards",
+            "cr-115-1a",
+            "cr-120-3a",
+            "cr-120-3c",
+            "cr-608-2b-illegal-targets",
+            "cr-701-8a-discard"
+          ],
+          "capability_deps": [
+            "spell.targeted_player_or_planeswalker_damage_discard_two"
+          ],
+          "lowerable": true,
+          "reason": "Wired via BlightningChoiceHandler: deals 3 damage to target player or planeswalker, then that player or planeswalker's controller discards two cards even if some or all damage is prevented or redirected (Ruling 2008-10-01)."
+        }
+      ]
+    },
+    {
+      "handler_id": "reanimate-mana-anthem-torrent-of-souls",
+      "card_name": "Torrent of Souls",
+      "face_name": "Torrent of Souls",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Return up to one target creature card from your graveyard to the battlefield if {B} was spent to cast this spell. Creatures target player controls get +2/+0 and gain haste until end of turn if {R} was spent to cast this spell."
+          },
+          "node_index": 0,
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "torrent-of-souls-mana-spent-reanimate-anthem-v1",
+          "effects": [
+            {
+              "op": "torrent_of_souls_mana_spent_reanimate_anthem",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "mana-spent-color-check",
+            "reanimate-creature-card",
+            "targeted-player-creature-anthem",
+            "grant-haste-eot",
+            "cr-107-4e",
+            "cr-514-2-cleanup-eot",
+            "cr-608-2b-illegal-targets",
+            "cr-611-2c-locked-object-set",
+            "cr-613-1f-ability-grant",
+            "cr-613-4c-pt-modify",
+            "cr-707-2-copy-no-mana-spent"
+          ],
+          "capability_deps": [
+            "spell.mana_spent_reanimate_creature_and_grant_power_haste"
+          ],
+          "lowerable": true,
+          "reason": "Wired via TorrentOfSoulsChoiceHandler: checks total mana colors spent (copies have none, multiple mana of a color do not multiply) to return up to one target creature card from graveyard to battlefield if {B} was spent and give target player's creatures +2/+0 and haste until end of turn if {R} was spent (Rulings 2016-06-08)."
+        }
+      ]
+    }
+  ]
+}
