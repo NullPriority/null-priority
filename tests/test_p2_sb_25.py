@@ -710,7 +710,7 @@ class P2Sb25CrisisOfConscienceEngineTests(unittest.TestCase):
         session, _ = _build_session(self.db, 2522)
         engine = session.engine
         _push_crisis_spell(engine, "A")
-        with self.assertRaises(AssertionError):
+        with self.assertRaisesRegex(AssertionError, r"choice .* failed"):
             _resolve_stack_with_choices(
                 session,
                 lambda dec, p, s: {"action_id": "choose", "mode": "bogus_mode"},

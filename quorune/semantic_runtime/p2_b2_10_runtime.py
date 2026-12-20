@@ -411,16 +411,32 @@ def execute_xolatoyac_end_step_untap_intent(
 # ---------------------------------------------------------------------------
 
 
-def _blink_ch3_program() -> Any:
+def _existing_blink_hashes(semantics: Any) -> tuple[str | None, str | None]:
+    for prog in semantics.programs_for_oracle(BLINK_ORACLE_ID):
+        if prog.key in {BLINK_CH3_SEMANTIC_KEY, BLINK_CH4_SEMANTIC_KEY}:
+            continue
+        prov = prog.provenance or {}
+        oh = prov.get("source_oracle_hash")
+        rh = prov.get("source_rulings_hash")
+        if oh or rh:
+            return (str(oh) if oh else None, str(rh) if rh else None)
+    return None, None
+
+
+def _blink_ch3_program(
+    *,
+    source_oracle_hash: str | None = None,
+    source_rulings_hash: str | None = None,
+) -> Any:
     from ..rules.capabilities import load_default_capability_registry
     from ..semantics import SemanticProgram
 
     caps = BLINK_CH13_RUNTIME_DEPS
     closure = load_default_capability_registry().closure(caps, profile="commander_review").to_dict()
-    oracle_hash = hashlib.sha256(
+    oracle_hash = source_oracle_hash or hashlib.sha256(
         b"I, III \xe2\x80\x94 Choose target creature. Its owner shuffles it into their library, then investigates."
     ).hexdigest()
-    rulings_hash = hashlib.sha256(
+    rulings_hash = source_rulings_hash or hashlib.sha256(
         b"2023-10-13: Out-of-order chapters supported; first ability triggers on I and III."
     ).hexdigest()
     return SemanticProgram(
@@ -448,17 +464,21 @@ def _blink_ch3_program() -> Any:
     )
 
 
-def _blink_ch4_program() -> Any:
+def _blink_ch4_program(
+    *,
+    source_oracle_hash: str | None = None,
+    source_rulings_hash: str | None = None,
+) -> Any:
     from ..rules.capabilities import load_default_capability_registry
     from ..semantics import SemanticProgram
 
     caps = BLINK_CH24_RUNTIME_DEPS
     closure = load_default_capability_registry().closure(caps, profile="commander_review").to_dict()
-    oracle_hash = hashlib.sha256(
+    oracle_hash = source_oracle_hash or hashlib.sha256(
         b"II, IV \xe2\x80\x94 Create a 2/2 black Alien Angel artifact creature token with first strike, vigilance, "
         b"and \"Whenever an opponent casts a creature spell, this token isn't a creature until end of turn.\""
     ).hexdigest()
-    rulings_hash = hashlib.sha256(
+    rulings_hash = source_rulings_hash or hashlib.sha256(
         b"2023-10-13: Out-of-order chapters supported; last ability triggers on II and IV."
     ).hexdigest()
     return SemanticProgram(
@@ -530,11 +550,41 @@ def _blink_angel_trigger_program() -> Any:
 
 
 def ensure_blink_programs(semantics: Any) -> tuple[str, str, str]:
-    """Idempotently register Blink's chapters III & IV and the Alien Angel token trigger."""
-    if semantics.get(BLINK_CH3_SEMANTIC_KEY) is None:
-        semantics.put(_blink_ch3_program())
-    if semantics.get(BLINK_CH4_SEMANTIC_KEY) is None:
-        semantics.put(_blink_ch4_program())
+    """Idempotently register Blink's chapters III & IV and the Alien Angel token trigger.
+
+    Copies ``source_oracle_hash`` and ``source_rulings_hash`` from the compiled
+    Blink chapter I/II programs so ``card_programs_from_semantic_programs`` sees
+    one consistent provenance group for ``BLINK_ORACLE_ID``.
+    """
+    oracle_hash, rulings_hash = _existing_blink_hashes(semantics)
+    existing_ch3 = semantics.get(BLINK_CH3_SEMANTIC_KEY)
+    if existing_ch3 is None or (
+        oracle_hash is not None
+        and existing_ch3.provenance.get("source_oracle_hash") != oracle_hash
+    ) or (
+        rulings_hash is not None
+        and existing_ch3.provenance.get("source_rulings_hash") != rulings_hash
+    ):
+        semantics.put(
+            _blink_ch3_program(
+                source_oracle_hash=oracle_hash,
+                source_rulings_hash=rulings_hash,
+            )
+        )
+    existing_ch4 = semantics.get(BLINK_CH4_SEMANTIC_KEY)
+    if existing_ch4 is None or (
+        oracle_hash is not None
+        and existing_ch4.provenance.get("source_oracle_hash") != oracle_hash
+    ) or (
+        rulings_hash is not None
+        and existing_ch4.provenance.get("source_rulings_hash") != rulings_hash
+    ):
+        semantics.put(
+            _blink_ch4_program(
+                source_oracle_hash=oracle_hash,
+                source_rulings_hash=rulings_hash,
+            )
+        )
     if semantics.get(BLINK_ANGEL_TRIGGER_SEMANTIC_KEY) is None:
         semantics.put(_blink_angel_trigger_program())
     return (BLINK_CH3_SEMANTIC_KEY, BLINK_CH4_SEMANTIC_KEY, BLINK_ANGEL_TRIGGER_SEMANTIC_KEY)
@@ -865,7 +915,7 @@ def _crisis_spell_program() -> Any:
         oracle_id=CRISIS_ORACLE_ID,
         ability_id="front:n1:modal",
         active_zone="stack",
-        event="spell.resolve",
+        event="resolve",
         event_condition=None,
         provenance={
             "source_oracle_hash": oracle_hash,
