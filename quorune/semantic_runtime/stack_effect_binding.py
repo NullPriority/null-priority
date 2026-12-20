@@ -1032,6 +1032,11 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b5_03 = bind_p2_b5_03_effect(host, item, raw_effect)
             if bound_b5_03 is not None:
                 return item, bound_b5_03
+        from .p2_b5_18_runtime import P2_B5_18_OPS, bind_p2_b5_18_effect
+        if raw_effect.get("op") in P2_B5_18_OPS:
+            bound_b5_18 = bind_p2_b5_18_effect(host, item, raw_effect)
+            if bound_b5_18 is not None:
+                return item, bound_b5_18
         from .p2_b5_02_runtime import P2_B5_02_OPS, bind_p2_b5_02_effect
         if raw_effect.get("op") in P2_B5_02_OPS:
             bound_b5_02 = bind_p2_b5_02_effect(host, item, raw_effect)
