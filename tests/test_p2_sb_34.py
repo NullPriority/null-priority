@@ -82,7 +82,6 @@ def _dummy_card_record(
     return CardRecord(
         oracle_id=oracle_id,
         name=name,
-        normalized_name=name.casefold(),
         mana_cost=mana_cost,
         mana_value=2.0,
         type_line=type_line,
@@ -99,6 +98,7 @@ def _dummy_card_record(
         released_at="2023-10-13",
         legalities={"commander": "legal"},
         faces=(),
+        raw={},
     )
 
 
@@ -111,7 +111,18 @@ def _make_engine(db: CardDatabase, *, seat_count: int = 4) -> CommanderEngine:
     )
     decks = {seat: deck for seat in seats}
     config = GameConfig(seed=34019)
-    return CommanderEngine.create(db, decks, first_player=seats[0], config=config)
+    engine = CommanderEngine.create(db, decks, first_player=seats[0], config=config)
+    engine._p2_sb34_synth = {}  # type: ignore[attr-defined]
+    orig_card_record = engine.card_record
+
+    def _card_record(card):
+        oid = getattr(card, "oracle_id", None) if not isinstance(card, str) else card
+        if oid in engine._p2_sb34_synth:  # type: ignore[attr-defined]
+            return engine._p2_sb34_synth[oid]  # type: ignore[attr-defined]
+        return orig_card_record(card)
+
+    engine.card_record = _card_record  # type: ignore[method-assign]
+    return engine
 
 
 def _spawn_permanent(
@@ -125,25 +136,45 @@ def _spawn_permanent(
     toughness_override: str | None = None,
     keywords_override: tuple[str, ...] | None = None,
 ) -> CardInstance:
+    eff_record = record
+    if (
+        power_override is not None
+        or toughness_override is not None
+        or keywords_override is not None
+        or record.oracle_id.startswith("test-")
+    ):
+        eff_record = CardRecord(
+            oracle_id=record.oracle_id,
+            name=record.name,
+            mana_cost=record.mana_cost,
+            mana_value=record.mana_value,
+            type_line=record.type_line,
+            oracle_text=record.oracle_text,
+            power=power_override if power_override is not None else record.power,
+            toughness=toughness_override if toughness_override is not None else record.toughness,
+            loyalty=record.loyalty,
+            defense=record.defense,
+            colors=record.colors,
+            color_identity=record.color_identity,
+            keywords=keywords_override if keywords_override is not None else record.keywords,
+            produced_mana=record.produced_mana,
+            layout=record.layout,
+            released_at=record.released_at,
+            legalities=record.legalities,
+            faces=record.faces,
+            raw=record.raw,
+        )
+        engine._p2_sb34_synth[eff_record.oracle_id] = eff_record  # type: ignore[attr-defined]
     object_id = f"obj:{ref}"
     card = CardInstance(
         object_id=object_id,
-        logical_object_id=f"log:{ref}",
         ref=ref,
-        oracle_id=record.oracle_id,
-        name=record.name,
+        oracle_id=eff_record.oracle_id,
+        printed_name=eff_record.name,
         owner=controller,
         controller=controller,
         zone=zone,
         zone_timestamp=len(engine.state.cards) + 1,
-        type_line=record.type_line,
-        mana_cost=record.mana_cost,
-        mana_value=record.mana_value,
-        oracle_text=record.oracle_text,
-        power=power_override if power_override is not None else record.power,
-        toughness=toughness_override if toughness_override is not None else record.toughness,
-        colors=list(record.colors),
-        keywords=list(keywords_override if keywords_override is not None else record.keywords),
     )
     engine.state.cards[object_id] = card
     engine.state.players[controller].zones[zone].append(object_id)
@@ -163,11 +194,12 @@ def _push_resolving_stack_item(
     if extra_context:
         ctx.update(extra_context)
     item = StackItem(
+        stack_id=f"stack:{ref}",
         ref=ref,
-        object_id=f"stack:{ref}",
+        kind="ability",
         controller=controller,
+        label=source_card.printed_name,
         source_object_id=source_card.object_id,
-        source_ref=source_card.ref,
         targets=list(targets),
         context=ctx,
     )
@@ -182,17 +214,22 @@ def _make_handler_context(
     item: StackItem,
     source_card: CardInstance | None,
 ) -> ReadOnlyHandlerContext:
+    src_obj_id = source_card.object_id if source_card is not None else None
+    src_logical_id = source_card.logical_object_id if source_card is not None else None
     src_ctx = SemanticSourceContext(
-        card_ref=source_card.ref if source_card is not None else MESMERIST_NAME,
-        object_id=item.source_object_id,
         stack_ref=item.ref,
-        controller=actor,
+        object_id=src_obj_id,
+        logical_object_id=src_logical_id,
+        card_ref=source_card.ref if source_card is not None else MESMERIST_NAME,
     )
-    return ReadOnlyHandlerContext(
+    seats = tuple(engine.state.players.keys())
+    return ReadOnlyHandlerContext.from_sequences(
         actor=actor,
-        query=engine,
-        source=src_ctx,
         default_reason="p2-sb-34-test",
+        seats=seats,
+        active_seats=seats,
+        apnap_order=seats,
+        source=src_ctx,
     )
 
 

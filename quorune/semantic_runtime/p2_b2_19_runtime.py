@@ -78,7 +78,7 @@ def _effective_types(engine: Any, card: Any) -> set[str]:
         type_line = str(effective.get("type_line") or "")
     except Exception:
         type_line = str(getattr(card, "type_line", "") or "")
-    supertypes, card_types, subtypes = engine._type_parts(type_line)
+    card_types, _subtypes, _supertypes = engine._type_parts(type_line)
     return {t.casefold() for t in card_types}
 
 
@@ -457,15 +457,15 @@ def execute_mesmerist_skulk_damage_intent(
                 sink,
                 (
                     CounterPlacementRequest(
-                        subject=src_card.ref,
-                        object_id=src_card.object_id,
+                        subject_kind="permanent",
+                        subject_id=src_card.object_id,
                         counter_name="+1/+1",
                         amount=intent.counters,
-                        source=intent.source_ref,
-                        controller=intent.actor,
-                        reason=intent.reason or "The Master, Mesmerist skulk combat damage trigger",
+                        placing_player=intent.actor,
+                        source_ref=intent.source_ref,
                     ),
                 ),
+                reason=intent.reason or "The Master, Mesmerist skulk combat damage trigger",
             )
             if results:
                 counters_added = max(0, results[0].after - results[0].before)
