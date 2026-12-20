@@ -886,7 +886,7 @@ class TargetSelectionOwnerMixin:
     @staticmethod
     def _simple_controller_pair_feasible(plan, candidates, snapshot):
         if (
-            _quorune_rules_native is None or type(plan) is not TargetPlan or type(candidates) is not dict
+            type(plan) is not TargetPlan or type(candidates) is not dict
             or len(plan.groups) != 2 or plan.shared_permanent_type_pair is not None
             or len(plan.same_player_groups) != 1
             or not all(type(group) is TargetGroup and group.min_targets == 1 and not (
@@ -927,7 +927,7 @@ class TargetSelectionOwnerMixin:
     @staticmethod
     def _native_target_assignment(plan, candidates):
         if (
-            _quorune_rules_native is not None and type(plan) is TargetPlan and plan.globally_distinct is True
+            type(plan) is TargetPlan and plan.globally_distinct is True
             and type(candidates) is dict and not plan.same_player_groups and plan.shared_permanent_type_pair is None
             and len(plan.groups) > 1
             and all(type(group) is TargetGroup and not (
@@ -1075,8 +1075,7 @@ class TargetSelectionOwnerMixin:
 
     def _mode_feasibility_batch(self, options):
         read = getattr(self._target_plan_feasible, "__func__", None)
-        if (len(options) < 2 or read is not TargetSelectionOwnerMixin._target_plan_feasible
-                or _quorune_rules_native is None):
+        if len(options) < 2 or read is not TargetSelectionOwnerMixin._target_plan_feasible:
             return (None,) * len(options)
         inputs = tuple(self._native_target_assignment(plan, candidates) for _, plan, candidates in options)
         if any(row is not None for row in inputs):

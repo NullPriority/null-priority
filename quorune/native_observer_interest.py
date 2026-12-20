@@ -273,7 +273,7 @@ def can_skip_plain_live_observer(host, source, event):
 
     if not _uses_stock_live_observer_host(host):
         return False
-    if (native is None or type(source) is not CardInstance
+    if (type(source) is not CardInstance
             or CardInstance.__getattribute__ is not object.__getattribute__):
         return False
     if not _plain_tap_battlefield_source(source) or host.state.continuous_effects:
@@ -306,7 +306,7 @@ def can_skip_plain_live_observer(host, source, event):
 
 def can_skip_state_observer(host, source):
     """Prove that a plain battlefield object cannot observe this state event."""
-    if (native is None or type(source) is not CardInstance or type(host.semantics) is not SemanticRegistry
+    if (type(source) is not CardInstance or type(host.semantics) is not SemanticRegistry
             or source.zone != "battlefield" or source.object_kind != "card" or source.temporary_keywords
             or source.face_down or source.phased_out or source.active_face is not None
             or source.shared_type_doors is not None or source.permanent_composition is not None

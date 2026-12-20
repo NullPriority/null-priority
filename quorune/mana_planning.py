@@ -90,7 +90,7 @@ def available_mode_payments(mode, pool, allows):
     price = mode.price
     available = spendable_mana_pool(pool, restriction_allows=allows, spend_context=price.spend_context)
     if (
-        _quorune_rules_native is not None and _quorune_rules_native.MANA_SEARCH_COLORS == MANA_COLORS
+        _quorune_rules_native.MANA_SEARCH_COLORS == MANA_COLORS
         and type(price) is ManaModePrice and price.spending_policy is None
         and type(price.option) is ActivationManaCostOption and price.option.snow_payment == 0
     ):
@@ -185,7 +185,7 @@ def prepare_fixed_mana_quote(sources):
 
 def _prepare_ordered_fixed_mana(groups, pool, demand, *, life_budget=None, life_debits=None):
     native = _quorune_rules_native
-    if (native is None or native.MANA_SEARCH_COLORS != MANA_COLORS
+    if (native.MANA_SEARCH_COLORS != MANA_COLORS
             or type(pool) is not PlanningManaPool or mana_provenance_lots(pool)):
         return None
     available = pool.mana_pool

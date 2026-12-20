@@ -107,10 +107,7 @@ def compiled_activated_abilities(
     programs = host.semantics.programs_for_oracle(record.oracle_id, event="activate")
     if (type(programs) is list or type(programs) is tuple) and not programs:
         return ()
-    collect = getattr(native, "collect_compiled_activated_abilities", None)
-    if collect is None:
-        raise RuntimeError("Build the native rules extension to read compiled activated abilities")
-    return collect(
+    return native.collect_compiled_activated_abilities(
         programs, expected_face, face_ids, host, card, _lower_current_activation, _SORT_KEYS,
         room_program_face_is_active if doors is not None else None,
     )

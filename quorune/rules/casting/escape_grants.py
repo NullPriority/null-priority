@@ -28,7 +28,7 @@ def _escape_scope_matches(host, card, descriptor):
     from ...object_predicate import ObjectQuerySpec
 
     physical = host.state.cards.get(card.object_id)
-    if physical is None or native is None:
+    if physical is None:
         return False
     types, _, _ = host._type_parts(str(read_characteristic_field(host, physical, "type_line") or ""))
     query = ObjectQuerySpec(zones=("graveyard",), types_all=(descriptor["required_card_type"],))
