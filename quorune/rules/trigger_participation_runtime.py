@@ -63,4 +63,8 @@ def typed_trigger_participations(host,*,source,controller,event,context,sources=
     result.extend(panoptic_projektor_trigger_participations(host,source=source,controller=controller,event=event,
         candidates=candidates,source_characteristics=source_characteristics,active_zone=active_zone,
         prevention_only=prevention_only))
+    from ..semantic_runtime.p2_b2_25_runtime import wayta_damage_trigger_participations
+    result.extend(wayta_damage_trigger_participations(host,source=source,controller=controller,event=event,
+        context=context,candidates=candidates,source_characteristics=source_characteristics,active_zone=active_zone,
+        prevention_only=prevention_only))
     return tuple(sorted(result,key=lambda value:value.fingerprint)),prevented

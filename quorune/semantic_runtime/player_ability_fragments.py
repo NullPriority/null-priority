@@ -16,6 +16,7 @@ def designation_handlers():
         ObscuringAetherCostReductionStaticHandler,
         PanopticProjektorMultiplierStaticHandler,
     )
+    from .p2_b2_25_runtime import WaytaDamageTriggerMultiplierStaticHandler
     return (
         StartEnginesHandler(),
         AscendStaticHandler(),
@@ -23,4 +24,5 @@ def designation_handlers():
         StoryDwarfMultiplierHandler(),
         ObscuringAetherCostReductionStaticHandler(),
         PanopticProjektorMultiplierStaticHandler(),
+        WaytaDamageTriggerMultiplierStaticHandler(),
     )
