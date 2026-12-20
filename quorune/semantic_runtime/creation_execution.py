@@ -8,14 +8,17 @@ from .context import SemanticNodeError
 from .token_creation_intent import DistributedTokenCreationIntent
 from .command_object_execution import COMMAND_OBJECT_INTENT_TYPES,execute_command_object_intent
 from .p2_b1_w06_runtime import P2_B1_W06_INTENT_TYPES, execute_p2_b1_w06_intent
+from .p2_b1_w02_runtime import P2_B1_W02_INTENT_TYPES, execute_p2_b1_w02_intent
 
 
-CREATION_INTENT_TYPES = (*COMMAND_OBJECT_INTENT_TYPES, *P2_B1_W06_INTENT_TYPES, IncubateIntent, DistributedTokenCreationIntent)
+CREATION_INTENT_TYPES = (*COMMAND_OBJECT_INTENT_TYPES, *P2_B1_W06_INTENT_TYPES, *P2_B1_W02_INTENT_TYPES, IncubateIntent, DistributedTokenCreationIntent)
 
 
 def execute_creation_intent(sink,intent):
     if isinstance(intent, P2_B1_W06_INTENT_TYPES):
         return execute_p2_b1_w06_intent(sink, intent)
+    if isinstance(intent, P2_B1_W02_INTENT_TYPES):
+        return execute_p2_b1_w02_intent(sink, intent)
     if isinstance(intent,IncubateIntent):
         from ..incubate_execution import execute_incubate_intent
         return intent.controller,execute_incubate_intent(sink,intent)

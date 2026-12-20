@@ -24,14 +24,30 @@ CAP_ZARA_RENEGADE_RECRUITER = "trigger.attack.zara_defending_hand_sneak_attack"
 CAP_DAVROS_DALEK_CREATOR = "trigger.end_step.davros_dalek_villainous_choice"
 
 __all__ = [
+    "BREECHES_EXILE_PLAY_INCARNATION_FIELD",
+    "BREECHES_IMPULSE_HANDLER_ID",
+    "BREECHES_IMPULSE_OP",
+    "BREECHES_RUNTIME_DEPS",
     "CAP_BREECHES_PIRATE_IMPULSE",
     "CAP_DAVROS_DALEK_CREATOR",
     "CAP_FATHOM_FLEET_CAPTAIN",
     "CAP_HAVOC_EATER",
     "CAP_TESAK_DOG_UNLEASH",
     "CAP_ZARA_RENEGADE_RECRUITER",
+    "FATHOM_CAPTAIN_ATTACK_HANDLER_ID",
+    "FATHOM_CAPTAIN_ATTACK_OP",
+    "FATHOM_CAPTAIN_RUNTIME_DEPS",
+    "FATHOM_CAPTAIN_TOKEN_HANDLER_ID",
+    "FATHOM_CAPTAIN_TOKEN_OP",
+    "HAVOC_EATER_ETB_HANDLER_ID",
+    "HAVOC_EATER_ETB_OP",
+    "HAVOC_EATER_RUNTIME_DEPS",
+    "bind_breeches_pirate_impulse",
+    "bind_fathom_fleet_captain_attack",
+    "bind_havoc_eater_etb",
     "breeches_can_play_exiled",
     "breeches_damage_event_triggers",
+    "controls_another_nontoken_pirate_on_engine",
     "davros_qualifying_opponents",
     "fathom_fleet_captain_intervening_if",
     "fathom_fleet_captain_should_trigger",
@@ -637,3 +653,128 @@ def resolve_davros_end_step(
         "opponent_discards": opponent_discards,
         "resolution_log": tuple(resolution_log),
     }
+
+
+# ---------------------------------------------------------------------------
+# Stage B Real Runtime Wiring constants & occurrence binders (p2-sb-05)
+# ---------------------------------------------------------------------------
+
+HAVOC_EATER_ETB_OP = "p2_b1_w02_havoc_eater_etb"
+HAVOC_EATER_ETB_HANDLER_ID = "choice.p2-b1-w02.havoc-eater-etb.v1"
+HAVOC_EATER_RUNTIME_DEPS: tuple[str, ...] = (
+    "combat.goad.fixed_instruction",
+    "counter.producer.fixed_permanent_set_effect",
+    "trigger.event.normalized_zone_change",
+    "trigger.placement.apnap",
+)
+
+FATHOM_CAPTAIN_ATTACK_OP = "p2_b1_w02_fathom_fleet_captain_attack"
+FATHOM_CAPTAIN_ATTACK_HANDLER_ID = "choice.p2-b1-w02.fathom-fleet-captain-attack.v1"
+FATHOM_CAPTAIN_TOKEN_OP = "p2_b1_w02_fathom_fleet_captain_token"
+FATHOM_CAPTAIN_TOKEN_HANDLER_ID = "token.p2-b1-w02.fathom-fleet-captain-token.v1"
+FATHOM_CAPTAIN_RUNTIME_DEPS: tuple[str, ...] = (
+    "combat.block.menace",
+    "trigger.event.normalized_self_attack",
+    "trigger.placement.apnap",
+)
+
+BREECHES_IMPULSE_OP = "p2_b1_w02_breeches_pirate_impulse"
+BREECHES_IMPULSE_HANDLER_ID = "trigger.p2-b1-w02.breeches-pirate-impulse.v1"
+BREECHES_EXILE_PLAY_INCARNATION_FIELD = "p2_b1_w02_breeches_exile_play_incarnation"
+BREECHES_RUNTIME_DEPS: tuple[str, ...] = (
+    "trigger.event.normalized_public_action",
+    "trigger.placement.apnap",
+)
+
+
+def controls_another_nontoken_pirate_on_engine(host: Any, source: Any, controller: str | None = None) -> bool:
+    """Check CR 603.4 intervening-if for Fathom Fleet Captain on a live engine."""
+    ctrl = controller if isinstance(controller, str) and controller else getattr(source, "controller", None)
+    if not isinstance(ctrl, str) or not ctrl:
+        return False
+    source_object_id = getattr(source, "object_id", None)
+    for card in host.state.cards.values():
+        if card.zone != "battlefield" or card.phased_out:
+            continue
+        if card.controller != ctrl:
+            continue
+        if source_object_id is not None and card.object_id == source_object_id:
+            continue
+        if getattr(card, "is_token", False):
+            continue
+        data = host._effective_card_data(card)
+        _types, subtypes, _supertypes = host._type_parts(str(data.get("type_line") or ""))
+        if "pirate" in {str(s).casefold() for s in subtypes}:
+            return True
+    return False
+
+
+def bind_havoc_eater_etb(host: Any, item: Any, raw_effect: Mapping[str, Any]) -> dict[str, Any]:
+    """Bind Havoc Eater's ETB trigger to its controller, source identity, and opponents."""
+    from ..team import TeamLedger
+
+    if item.kind != "triggered_ability" or item.context.get("currently_resolving") is not True:
+        raise ValueError("Havoc Eater ETB trigger requires a resolving triggered ability")
+    ledger = TeamLedger.read(host.state)
+    opponents = [
+        seat for seat in host.apnap_order() if seat != item.controller and ledger.are_opponents(item.controller, seat)
+    ]
+    source_card = host.state.cards.get(item.source_object_id or "")
+    source_ref = source_card.ref if source_card is not None else item.context.get("source")
+    source_logical = (
+        item.context.get("source_logical_object_id")
+        or (source_card.logical_object_id if source_card is not None else None)
+    )
+    bound = dict(raw_effect)
+    bound.update(
+        {
+            "op": HAVOC_EATER_ETB_OP,
+            "p2_b1_w02_version": 1,
+            "player": item.controller,
+            "source_ref": source_ref,
+            "source_object_id": item.source_object_id,
+            "source_logical_object_id": source_logical,
+            "opponents": opponents,
+        }
+    )
+    return bound
+
+
+def bind_fathom_fleet_captain_attack(host: Any, item: Any, raw_effect: Mapping[str, Any]) -> dict[str, Any]:
+    """Bind Fathom Fleet Captain's attack trigger to its source identity and {2} payment."""
+    if item.kind != "triggered_ability" or item.context.get("currently_resolving") is not True:
+        raise ValueError("Fathom Fleet Captain attack trigger requires a resolving triggered ability")
+    source_card = host.state.cards.get(item.source_object_id or "")
+    source_ref = source_card.ref if source_card is not None else item.context.get("source")
+    bound = dict(raw_effect)
+    bound.update(
+        {
+            "op": FATHOM_CAPTAIN_ATTACK_OP,
+            "p2_b1_w02_version": 1,
+            "player": item.controller,
+            "source_ref": source_ref,
+            "source_object_id": item.source_object_id,
+            "cost": {"GENERIC": 2},
+        }
+    )
+    return bound
+
+
+def bind_breeches_pirate_impulse(host: Any, item: Any, raw_effect: Mapping[str, Any]) -> dict[str, Any]:
+    """Bind Breeches's Pirate damage-batch trigger to the distinct damaged opponents."""
+    del host
+    if item.kind != "triggered_ability" or item.context.get("currently_resolving") is not True:
+        raise ValueError("Breeches impulse trigger requires a resolving triggered ability")
+    damaged = item.context.get("damaged_opponents")
+    if not isinstance(damaged, (list, tuple)) or any(not isinstance(seat, str) or not seat for seat in damaged):
+        raise ValueError("Breeches impulse trigger requires damaged_opponents list")
+    bound = dict(raw_effect)
+    bound.update(
+        {
+            "op": BREECHES_IMPULSE_OP,
+            "p2_b1_w02_version": 1,
+            "player": item.controller,
+            "damaged_opponents": list(dict.fromkeys(damaged)),
+        }
+    )
+    return bound

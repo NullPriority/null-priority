@@ -253,6 +253,20 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             return item, bind_yao_guai_etb_destroy(host, item, raw_effect)
         if raw_effect.get("op") == MIRKO_END_STEP_OP:
             return item, bind_mirko_end_step_reanimate(host, item, raw_effect)
+        from ..rules.p2_b1_w02 import (
+            BREECHES_IMPULSE_OP,
+            FATHOM_CAPTAIN_ATTACK_OP,
+            HAVOC_EATER_ETB_OP,
+            bind_breeches_pirate_impulse,
+            bind_fathom_fleet_captain_attack,
+            bind_havoc_eater_etb,
+        )
+        if raw_effect.get("op") == HAVOC_EATER_ETB_OP:
+            return item, bind_havoc_eater_etb(host, item, raw_effect)
+        if raw_effect.get("op") == FATHOM_CAPTAIN_ATTACK_OP:
+            return item, bind_fathom_fleet_captain_attack(host, item, raw_effect)
+        if raw_effect.get("op") == BREECHES_IMPULSE_OP:
+            return item, bind_breeches_pirate_impulse(host, item, raw_effect)
     except (TypeError, ValueError, KeyError) as exc:
         raise SemanticNodeError(str(exc)) from exc
     return None

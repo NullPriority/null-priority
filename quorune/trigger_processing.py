@@ -1098,8 +1098,13 @@ def _watched_combat_draw_triggers(host, events):
 
 def additional_damage_batch_triggers(host, events):
     from .initiative_runtime import initiative_combat_triggers
+    from .semantic_runtime.p2_b1_w02_runtime import collect_breeches_damage_batch_triggers
 
-    return (*initiative_combat_triggers(host, events), *_watched_combat_draw_triggers(host, events))
+    return (
+        *initiative_combat_triggers(host, events),
+        *_watched_combat_draw_triggers(host, events),
+        *collect_breeches_damage_batch_triggers(host, events),
+    )
 
 
 def collect_received_damage_watch_items(host, context):
