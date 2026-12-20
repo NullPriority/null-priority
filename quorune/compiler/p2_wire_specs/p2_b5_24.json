@@ -1,0 +1,83 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b5-24-thwip",
+      "card_name": "Thwip!",
+      "face_name": "Thwip!",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Target creature gets +2/+2 and gains flying until end of turn. If it's a Spider, you gain 2 life."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b5-24-thwip-v1",
+          "effects": [
+            {
+              "op": "p2_b5_24_thwip",
+              "p2_b5_24_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-24",
+            "cr-608-2c",
+            "cr-613-1f",
+            "cr-613-4c",
+            "cr-119-3"
+          ],
+          "capability_deps": [
+            "spell.thwip.pump_flying_spider_gain_life"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ThwipChoiceHandler and ThwipIntent: chooses target creature on the battlefield, gives it +2/+2 and flying until end of turn (CR 613.4c/613.1f), and if it is a Spider its spell's controller gains 2 life."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b5-24-timeline-inquiry",
+      "card_name": "Timeline Inquiry",
+      "face_name": "Timeline Inquiry",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Teamwork 2\nDraw three cards. Then discard a card unless this spell was cast using teamwork."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b5-24-timeline-inquiry-v1",
+          "effects": [
+            {
+              "op": "p2_b5_24_timeline_inquiry",
+              "p2_b5_24_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-24",
+            "cr-121-1",
+            "cr-601-2b",
+            "cr-601-2h",
+            "cr-701-9"
+          ],
+          "capability_deps": [
+            "spell.timeline_inquiry.teamwork_draw_three_or_discard"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via TimelineInquiryChoiceHandler, TimelineInquiryIntent, TimelineInquiryDiscardChoiceHandler, and TimelineInquiryDiscardIntent: validates Teamwork 2 declaration via TeamworkDeclaration (tapping creatures with total power >= 2), draws three cards, and prompts to discard one card unless cast using teamwork."
+        }
+      ]
+    }
+  ]
+}
