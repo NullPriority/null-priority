@@ -82,11 +82,36 @@ def _make_fake_host(
         stack=[],
         priority_player="P1",
     )
+    ref_counter = {"n": 0}
+
+    def _next_ref(prefix: str) -> str:
+        ref_counter["n"] += 1
+        return f"{prefix}{ref_counter['n']}"
+
+    def _stable_runtime_id(kind: str, ref: str) -> str:
+        return f"{kind}:{ref}"
+
+    def _log(actor: str, code: str, summary: str, details: dict, *, importance: int = 0) -> None:
+        state.event_sequence += 1
+        state.events.append(
+            SimpleNamespace(
+                event_id=state.event_sequence,
+                actor=actor,
+                code=code,
+                summary=summary,
+                details=dict(details),
+                importance=importance,
+            )
+        )
+
     return SimpleNamespace(
         state=state,
         card_db=card_db,
         active_seats=tuple(player_objs.keys()),
         query=SimpleNamespace(active_seats=tuple(player_objs.keys())),
+        _next_ref=_next_ref,
+        _stable_runtime_id=_stable_runtime_id,
+        _log=_log,
     )
 
 

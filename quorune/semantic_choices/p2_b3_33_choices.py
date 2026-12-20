@@ -142,7 +142,7 @@ class CryptekTargetChoiceHandler:
                     target_object_id = eligible_oids[idx]
 
         if not selected_ref and not target_object_id:
-            return SemanticChoiceCompletion(intents=(), events=())
+            return SemanticChoiceCompletion(intents=())
 
         intent = CryptekRegisterDelayedReturnIntent(
             actor=controller,
@@ -152,7 +152,7 @@ class CryptekTargetChoiceHandler:
             source_object_id=continuation_effect.get("source_object_id"),
             source_ref=continuation_effect.get("source_ref"),
         )
-        return SemanticChoiceCompletion(intents=(intent,), events=())
+        return SemanticChoiceCompletion(intents=(intent,))
 
 
 @dataclass(frozen=True, slots=True)
@@ -256,7 +256,7 @@ class EpistolaryLibrarianCastChoiceHandler:
                 source_object_id=continuation_effect.get("source_object_id"),
                 source_ref=continuation_effect.get("source_ref"),
             )
-            return SemanticChoiceCompletion(intents=(intent,), events=())
+            return SemanticChoiceCompletion(intents=(intent,))
 
         card_ref = str(selected)
         if card_ref not in eligible_refs:
@@ -275,7 +275,7 @@ class EpistolaryLibrarianCastChoiceHandler:
             source_object_id=continuation_effect.get("source_object_id"),
             source_ref=continuation_effect.get("source_ref"),
         )
-        return SemanticChoiceCompletion(intents=(intent,), events=())
+        return SemanticChoiceCompletion(intents=(intent,))
 
 
 P2_B3_33_CHOICE_HANDLERS: tuple[Any, ...] = (
