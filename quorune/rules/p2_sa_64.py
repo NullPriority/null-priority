@@ -23,6 +23,9 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from .p2_common import normalize_tokens
+from .p2_sa_col_4_common import STANDARD_CARD_TYPES as TARMOGOYF_CARD_TYPES
+
 # Capability IDs
 CAP_DARK_DEPTHS_REMOVE_COUNTER = "activation.source_counter_removal.dark_depths_ice_counter"
 CAP_DARK_DEPTHS_STATE_TRIGGER = "trigger.state.dark_depths_marit_lage"
@@ -80,11 +83,6 @@ FILIGREE_RACER_JUMP_START_DEPS = (
     "trigger.event.normalized_public_action",
     "trigger.placement.apnap",
 )
-
-TARMOGOYF_CARD_TYPES = frozenset(
-    {"artifact", "battle", "creature", "enchantment", "instant", "kindred", "land", "planeswalker", "sorcery"}
-)
-
 
 # ---------------------------------------------------------------------------
 # 1. Dark Depths
@@ -251,7 +249,7 @@ def resolve_disa_combat_damage_tokens(
 ) -> tuple[TarmogoyfTokenSpec, ...]:
     """Create one Tarmogoyf token per distinct player dealt combat damage."""
     unique_players = tuple(dict.fromkeys(p for p in damaged_players if p))
-    type_count = len({t.strip().casefold() for t in graveyard_card_types} & TARMOGOYF_CARD_TYPES)
+    type_count = len(normalize_tokens(graveyard_card_types) & TARMOGOYF_CARD_TYPES)
     return tuple(
         TarmogoyfTokenSpec(
             controller=controller,
@@ -275,7 +273,7 @@ def magmarch_can_trigger(
     other_opponents_legal_targets: Sequence[Mapping[str, Any]],
 ) -> bool:
     """Check whether Exterminator Magmarch triggers on a cast instant or sorcery."""
-    types_norm = {t.strip().casefold() for t in spell_types}
+    types_norm = normalize_tokens(spell_types)
     if not (types_norm & {"instant", "sorcery"}):
         return False
     if not targets:
@@ -287,12 +285,12 @@ def magmarch_can_trigger(
     target_owner = first.get("controller")
     if target_owner == controller or not target_owner:
         return False
-    target_types = {t.strip().casefold() for t in first.get("types", ())}
+    target_types = normalize_tokens(first.get("types", ()))
     if "land" in target_types:
         return False
     return any(
         cand.get("controller") not in {controller, target_owner}
-        and "land" not in {t.strip().casefold() for t in cand.get("types", ())}
+        and "land" not in normalize_tokens(cand.get("types", ()))
         for cand in other_opponents_legal_targets
     )
 
@@ -315,7 +313,7 @@ def resolve_magmarch_spell_copy(
         cand
         for cand in other_opponents_legal_targets
         if cand.get("controller") not in {controller, original_target_controller}
-        and "land" not in {t.strip().casefold() for t in cand.get("types", ())}
+        and "land" not in normalize_tokens(cand.get("types", ()))
         and cand.get("object_id")
     ]
     if not legal:
@@ -359,7 +357,7 @@ def resolve_filigree_racer_attack_jump_start(
     """Resolve Filigree Racer's attack reflexive trigger to grant jump-start."""
     if not pay_energy or energy_available < 2:
         return None
-    types_norm = {t.strip().casefold() for t in target_types}
+    types_norm = normalize_tokens(target_types)
     if (
         not target_card_id
         or target_zone != "graveyard"
@@ -382,7 +380,7 @@ def jump_start_cast_requirements(
     has_alternative_cost: bool,
 ) -> dict[str, Any]:
     """Return timing, additional cost, and leave-stack exile rules for jump-start."""
-    types_norm = {t.strip().casefold() for t in card_types}
+    types_norm = normalize_tokens(card_types)
     timing = "instant" if "instant" in types_norm else "sorcery"
     return {
         "requires_discard_as_additional_cost": True,
