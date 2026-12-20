@@ -1,0 +1,83 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b5-49-lost-days",
+      "card_name": "Lost Days",
+      "face_name": "Lost Days",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "The owner of target creature or enchantment puts it into their library second from the top or on the bottom. You create a Clue token."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b5-49-lost-days-v1",
+          "effects": [
+            {
+              "op": "p2_b5_49_lost_days",
+              "p2_b5_49_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-49",
+            "cr-111-10f",
+            "cr-115-1",
+            "cr-401-2",
+            "cr-401-3",
+            "cr-608-2b"
+          ],
+          "capability_deps": [
+            "spell.lost_days.tuck_second_or_bottom_and_clue"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via LostDaysChoiceHandler and LostDaysIntent: owner puts target creature or enchantment into their library second from the top or on the bottom, then controller creates a Clue token."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b5-49-match-the-odds",
+      "card_name": "Match the Odds",
+      "face_name": "Match the Odds",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Create a 1/1 white Ally creature token. Put a +1/+1 counter on it for each creature your opponents control."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b5-49-match-the-odds-v1",
+          "effects": [
+            {
+              "op": "p2_b5_49_match_the_odds",
+              "p2_b5_49_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-49",
+            "cr-111-2",
+            "cr-122-1a",
+            "cr-608-2b"
+          ],
+          "capability_deps": [
+            "spell.match_the_odds.ally_token_scaled_counters"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via MatchTheOddsChoiceHandler and MatchTheOddsIntent: create a 1/1 white Ally creature token and put a +1/+1 counter on it for each creature opponents control."
+        }
+      ]
+    }
+  ]
+}
