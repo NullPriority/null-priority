@@ -69,6 +69,7 @@ class _FakeCard:
     tapped: bool = False
     annotations: dict[str, Any] = field(default_factory=dict)
     logical_object_id: str = ""
+    zone_change_counter: int = 0
 
     def __post_init__(self) -> None:
         if not self.logical_object_id:
@@ -103,7 +104,10 @@ class _FakeState:
         self.continuous_effects: list[Any] = []
         self.stats: dict[str, Any] = {}
         self.turn_number: int = 3
+        self.turn_sequence: int = 3
         self.next_effect_seq: int = 1
+        self.next_timestamp: int = 1
+        self.timestamp_sequence: int = 0
 
     def record_event(self, kind: str, *, actor: str = "", summary: str = "", data: Any = None) -> None:
         self.events.append({"kind": kind, "actor": actor, "summary": summary, "data": data})
@@ -113,6 +117,15 @@ class _FakeSink:
     def __init__(self, seats: tuple[str, ...] = ("P1", "P2", "P3")) -> None:
         self.state = _FakeState(seats=seats)
         self.damage_log: list[dict[str, Any]] = []
+
+    def _next_zone_timestamp(self) -> int:
+        self.state.timestamp_sequence += 1
+        return self.state.timestamp_sequence
+
+    def allocate_timestamp(self) -> int:
+        ts = self.state.next_timestamp
+        self.state.next_timestamp += 1
+        return ts
 
     def add_card(self, card: _FakeCard) -> _FakeCard:
         self.state.cards[card.object_id] = card
