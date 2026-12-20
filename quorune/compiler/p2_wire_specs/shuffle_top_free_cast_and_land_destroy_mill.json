@@ -1,0 +1,94 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "shuffle-top-free-cast-unexpected-results",
+      "card_name": "Unexpected Results",
+      "face_name": "Unexpected Results",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Shuffle your library, then reveal the top card. If it's a nonland card, you may cast it without paying its mana cost. If it's a land card, you may put it onto the battlefield and return Unexpected Results to its owner's hand."
+          },
+          "node_index": 0,
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "unexpected-results-shuffle-reveal-cast-or-land-return-v1",
+          "effects": [
+            {
+              "op": "unexpected_results_shuffle_reveal_cast_or_land_return",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "shuffle-library",
+            "reveal-top-card",
+            "cast-without-paying-mana-cost",
+            "put-land-onto-battlefield",
+            "return-self-to-hand",
+            "cr-107-3b",
+            "cr-118-9a",
+            "cr-118-9d",
+            "cr-608-2g",
+            "cr-608-2n",
+            "cr-701-16",
+            "cr-701-20"
+          ],
+          "capability_deps": [
+            "spell.shuffle_reveal_top_free_cast_or_land_return_self"
+          ],
+          "lowerable": true,
+          "reason": "Wired via UnexpectedResultsChoiceHandler: shuffles library, reveals top card; nonland may be cast without paying mana cost (X=0, ignores type timing, no alternative costs, additional costs allowed); land may be put onto battlefield to return Unexpected Results directly from stack to owner's hand without touching graveyard."
+        }
+      ]
+    },
+    {
+      "handler_id": "land-destroy-mill-destroy-the-evidence",
+      "card_name": "Destroy the Evidence",
+      "face_name": "Destroy the Evidence",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Destroy target land. Its controller reveals cards from the top of their library until they reveal a land card, then puts those cards into their graveyard."
+          },
+          "node_index": 0,
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "destroy-the-evidence-destroy-land-mill-to-land-v1",
+          "effects": [
+            {
+              "op": "destroy_the_evidence_destroy_land_mill_to_land",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "destroy-target-land",
+            "reveal-until-land",
+            "mill-revealed-cards",
+            "cr-115-1a",
+            "cr-608-2b",
+            "cr-608-2h",
+            "cr-701-7",
+            "cr-701-13",
+            "cr-701-16"
+          ],
+          "capability_deps": [
+            "spell.destroy_target_land_controller_mills_until_land"
+          ],
+          "lowerable": true,
+          "reason": "Wired via DestroyTheEvidenceChoiceHandler: destroys target land and its controller reveals cards from top of library until revealing a land card (or emptying library if none) and puts all revealed cards into their graveyard; fizzles without milling if target becomes illegal."
+        }
+      ]
+    }
+  ]
+}
