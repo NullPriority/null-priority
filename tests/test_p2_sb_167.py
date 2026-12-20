@@ -145,9 +145,9 @@ class TestP2Sb167(unittest.TestCase):
 
     def test_wire_spec_and_registration_p2_sb_167(self) -> None:
         handlers = load_p2_wire_spec_handlers()
-        by_id = {h.handler_id: h for h in handlers}
-        self.assertIn("p2-b4-47-karmic-justice", by_id)
-        self.assertIn("p2-b4-47-seal-of-the-guildpact", by_id)
+        all_face_names = {name for h in handlers for name in h.face_names}
+        self.assertIn(KARMIC_JUSTICE_NAME, all_face_names)
+        self.assertIn(SEAL_OF_THE_GUILDPACT_NAME, all_face_names)
 
         raw_path = (
             Path(__file__).resolve().parents[1]

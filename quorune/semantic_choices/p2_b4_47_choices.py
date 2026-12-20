@@ -306,19 +306,8 @@ class KarmicJusticeChoiceHandler:
             turn_sequence=turn_seq,
         )
         return SemanticChoiceCompletion(
-            continuation_effect=FrozenMap(
-                {
-                    "op": KARMIC_JUSTICE_OP,
-                    "p2_b4_47_version": 1,
-                    "_actor": actor,
-                    "_source_ref": source_ref,
-                    "_source_object_id": source_oid,
-                    "opponent_seat": opponent_seat,
-                    "destroyed_ref": destroyed_ref,
-                    "target_ref": target_ref,
-                }
-            ),
             intents=(intent,),
+            prepend_effects=(),
         )
 
 
@@ -453,17 +442,8 @@ class SealOfTheGuildpactChooseColorsChoiceHandler:
             turn_sequence=turn_seq,
         )
         return SemanticChoiceCompletion(
-            continuation_effect=FrozenMap(
-                {
-                    "op": SEAL_CHOOSE_COLORS_OP,
-                    "p2_b4_47_version": 1,
-                    "_actor": actor,
-                    "_source_ref": source_ref,
-                    "_source_object_id": source_oid,
-                    "chosen_colors": list(colors),
-                }
-            ),
             intents=(intent,),
+            prepend_effects=(),
         )
 
 
