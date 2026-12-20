@@ -198,6 +198,15 @@ def _card_type_parts(
         return frozenset(), frozenset(), frozenset()
     type_line = _card_type_line(host_or_query, card)
     if not type_line:
+        eff = getattr(host_or_query, "_effective_card_data", None)
+        if callable(eff):
+            try:
+                eff_data = eff(card)
+                if isinstance(eff_data, Mapping):
+                    type_line = str(eff_data.get("type_line") or "")
+            except Exception:
+                pass
+    if not type_line:
         rec = _card_record_for(host_or_query, card)
         type_line = str(getattr(rec, "type_line", "") or "") if rec is not None else ""
     if not type_line:
@@ -347,6 +356,19 @@ def _effective_pt(host_or_query: Any, card: Any) -> tuple[int, int]:
             base_p = _parse_optional_int(ann.get("power"))
         if base_t is None and "toughness" in ann:
             base_t = _parse_optional_int(ann.get("toughness"))
+
+    if base_p is None or base_t is None:
+        eff = getattr(host_or_query, "_effective_card_data", None)
+        if callable(eff):
+            try:
+                eff_data = eff(card)
+                if isinstance(eff_data, Mapping):
+                    if base_p is None:
+                        base_p = _parse_optional_int(eff_data.get("power"))
+                    if base_t is None:
+                        base_t = _parse_optional_int(eff_data.get("toughness"))
+            except Exception:
+                pass
 
     rec = _card_record_for(host_or_query, card)
     if base_p is None and rec is not None:

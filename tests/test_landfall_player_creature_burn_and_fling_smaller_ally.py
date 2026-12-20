@@ -106,10 +106,19 @@ class _StubStackItem:
     mana_spent_counts: Any = None
 
 
+class _StubCardDb:
+    def __init__(self, records: dict[str, _StubRecord]) -> None:
+        self._records = records
+
+    def lookup(self, name: str) -> _StubRecord | None:
+        return self._records.get(name)
+
+
 class _StubHost:
     def __init__(self, state: _StubState, records: dict[str, _StubRecord]) -> None:
         self.state = state
         self._records = records
+        self.card_db = _StubCardDb(records)
         self.logs: list[dict[str, Any]] = []
 
     def _effective_card_data(self, card: _StubCard) -> dict[str, Any]:
