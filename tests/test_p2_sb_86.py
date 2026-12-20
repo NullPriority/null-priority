@@ -128,7 +128,7 @@ def _make_stack_item(
 
 
 def _effective_pt(engine: CommanderEngine, card: CardInstance) -> tuple[int, int]:
-    result = engine._public_object_query_result(card)
+    result = engine._public_object_query_result(card, _maximum_layer=None)
     return int(result.effective_power), int(result.effective_toughness)
 
 
