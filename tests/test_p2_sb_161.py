@@ -12,11 +12,11 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
-from quorune.carddb import CardDatabase, resolve_pinned_card_db
-from quorune.config import GameConfig
+from quorune.carddb import CardDatabase
+from quorune.compiler.p2_face_registry import discover_p2_face_handlers
 from quorune.deck import DeckDefinition, DeckEntry
-from quorune.game import CommanderEngine
-from quorune.model import CardInstance, StackItem
+from quorune.engine import CommanderEngine
+from quorune.model import CardInstance, GameConfig, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.p2_b4_41_choices import (
@@ -46,7 +46,6 @@ from quorune.semantic_runtime.p2_b4_41_runtime import (
     OATH_OF_DRUIDS_ORACLE_ID,
     P2_B4_41_INTENT_TYPES,
     GwafaHazidBribeIntent,
-    GwafaHazidRestrictionIntent,
     OathOfDruidsIntent,
     bind_p2_b4_41_effect,
     can_declare_as_attacker,
@@ -59,34 +58,50 @@ from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurre
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b4_41.json"
+PINNED_DB_PATH = (
+    r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3"
+)
 
 FOREST_NAME = "Forest"
+FOREST_ORACLE_ID = "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6"
 ISLAND_NAME = "Island"
+ISLAND_ORACLE_ID = "b2c6aa39-2d2a-459c-a555-fb48ba993373"
 GRIZZLY_BEARS_NAME = "Grizzly Bears"
+GRIZZLY_BEARS_ORACLE_ID = "14c8f55d-d177-4c25-a931-ebeb9e6062a0"
+
+_CARD_IDS = {
+    FOREST_NAME: FOREST_ORACLE_ID,
+    ISLAND_NAME: ISLAND_ORACLE_ID,
+    GRIZZLY_BEARS_NAME: GRIZZLY_BEARS_ORACLE_ID,
+    GWAFA_HAZID_NAME: GWAFA_HAZID_ORACLE_ID,
+    OATH_OF_DRUIDS_NAME: OATH_OF_DRUIDS_ORACLE_ID,
+}
 
 
-def _make_engine(seed: int = 161) -> CommanderEngine:
-    db = CardDatabase(resolve_pinned_card_db())
+def _make_engine(seed: int = 161) -> tuple[CommanderEngine, CardDatabase]:
+    db = CardDatabase(PINNED_DB_PATH)
     deck_a = DeckDefinition(
-        name="Deck A",
-        entries=[DeckEntry(FOREST_NAME, 20, "mainboard"), DeckEntry(ISLAND_NAME, 20, "mainboard")],
-        commanders=[DeckEntry(GWAFA_HAZID_NAME, 1, "commander")],
+        name="DeckA",
+        entries=[DeckEntry(ISLAND_NAME, 99, "mainboard"), DeckEntry(GWAFA_HAZID_NAME, 1, "commander")],
+        commanders=[GWAFA_HAZID_NAME],
     )
     deck_b = DeckDefinition(
-        name="Deck B",
-        entries=[DeckEntry(FOREST_NAME, 40, "mainboard")],
-        commanders=[DeckEntry(GRIZZLY_BEARS_NAME, 1, "commander")],
+        name="DeckB",
+        entries=[DeckEntry(ISLAND_NAME, 99, "mainboard"), DeckEntry(GWAFA_HAZID_NAME, 1, "commander")],
+        commanders=[GWAFA_HAZID_NAME],
     )
-    return CommanderEngine.create(
+    engine = CommanderEngine.create(
         db,
         {"p1": deck_a, "p2": deck_b},
         first_player="p1",
         config=GameConfig(seed=seed),
     )
+    return engine, db
 
 
 def _add_card(
     engine: CommanderEngine,
+    db: CardDatabase,
     *,
     object_id: str,
     name: str,
@@ -94,8 +109,7 @@ def _add_card(
     owner: str,
     controller: str | None = None,
 ) -> CardInstance:
-    rec = engine.db.get(name)
-    assert rec is not None, f"Card not found in pinned DB: {name}"
+    rec = db.by_oracle_id(_CARD_IDS[name])
     ctrl = controller or owner
     card = CardInstance(
         object_id=object_id,
@@ -122,6 +136,16 @@ def _context(engine: CommanderEngine, actor: str) -> SimpleNamespace:
     )
 
 
+def _has_event(engine: CommanderEngine, kind: str) -> bool:
+    for ev in engine.state.events:
+        ev_kind = getattr(ev, "kind", None)
+        if ev_kind is None and isinstance(ev, dict):
+            ev_kind = ev.get("kind")
+        if ev_kind == kind:
+            return True
+    return False
+
+
 class TestP2Sb161(unittest.TestCase):
     def test_wire_spec_and_registration_p2_sb_161(self) -> None:
         raw = json.loads(SPEC_PATH.read_text(encoding="utf-8"))
@@ -138,18 +162,24 @@ class TestP2Sb161(unittest.TestCase):
                 self.assertTrue(node["lowerable"], card_name)
                 self.assertTrue(node["capability_deps"], card_name)
 
+        discovered = {h.card_name for h in discover_p2_face_handlers()}
+        self.assertIn(GWAFA_HAZID_NAME, discovered)
+        self.assertIn(OATH_OF_DRUIDS_NAME, discovered)
+
         registry = default_semantic_choice_registry()
         for op in (GWAFA_BRIBE_OP, GWAFA_RESTRICTION_OP, OATH_OF_DRUIDS_OP):
-            self.assertIsNotNone(registry.handler_for(op))
+            self.assertIsNotNone(registry.handler_for_operation(op))
 
         for intent_cls in P2_B4_41_INTENT_TYPES:
             self.assertIn(intent_cls, CREATION_INTENT_TYPES)
 
-        engine = _make_engine()
-        gwafa = _add_card(engine, object_id="g1", name=GWAFA_HAZID_NAME, zone="battlefield", owner="p1")
+        engine, db = _make_engine()
+        gwafa = _add_card(engine, db, object_id="g1", name=GWAFA_HAZID_NAME, zone="battlefield", owner="p1")
         self.assertEqual(gwafa.oracle_id, GWAFA_HAZID_ORACLE_ID)
         item = StackItem(
-            stack_id="1",
+            ref="stack_gwafa_1",
+            stack_id="stack_id_gwafa_1",
+            label="Gwafa Hazid bribe",
             kind="ability",
             controller="p1",
             source_object_id=gwafa.object_id,
@@ -164,10 +194,10 @@ class TestP2Sb161(unittest.TestCase):
         self.assertEqual(bound_via_hook["op"], GWAFA_BRIBE_OP)
 
     def test_gwafa_hazid_bribe_adds_counter_and_controller_draws_p2_sb_161(self) -> None:
-        engine = _make_engine()
-        gwafa = _add_card(engine, object_id="gwafa1", name=GWAFA_HAZID_NAME, zone="battlefield", owner="p1")
-        own_bear = _add_card(engine, object_id="p1_bear", name=GRIZZLY_BEARS_NAME, zone="battlefield", owner="p1")
-        opp_bear = _add_card(engine, object_id="p2_bear", name=GRIZZLY_BEARS_NAME, zone="battlefield", owner="p2")
+        engine, db = _make_engine()
+        gwafa = _add_card(engine, db, object_id="gwafa1", name=GWAFA_HAZID_NAME, zone="battlefield", owner="p1")
+        own_bear = _add_card(engine, db, object_id="p1_bear", name=GRIZZLY_BEARS_NAME, zone="battlefield", owner="p1")
+        opp_bear = _add_card(engine, db, object_id="p2_bear", name=GRIZZLY_BEARS_NAME, zone="battlefield", owner="p2")
 
         legal = gwafa_hazid_legal_target_refs(engine, "p1")
         self.assertIn(opp_bear.ref, legal)
@@ -197,11 +227,11 @@ class TestP2Sb161(unittest.TestCase):
         self.assertEqual(opp_bear.counters.get(BRIBERY_COUNTER_KIND), 1)
         self.assertEqual(len(engine.state.players["p2"].zones.get("hand", [])), p2_hand_before + 1)
         self.assertEqual(details["target_controller"], "p2")
-        self.assertTrue(any(ev.kind == GWAFA_BRIBE_EVENT for ev in engine.state.events))
+        self.assertTrue(_has_event(engine, GWAFA_BRIBE_EVENT))
 
     def test_gwafa_hazid_bribe_fizzles_on_illegal_resolution_and_no_targets_p2_sb_161(self) -> None:
-        engine = _make_engine()
-        gwafa = _add_card(engine, object_id="gwafa1", name=GWAFA_HAZID_NAME, zone="battlefield", owner="p1")
+        engine, db = _make_engine()
+        gwafa = _add_card(engine, db, object_id="gwafa1", name=GWAFA_HAZID_NAME, zone="battlefield", owner="p1")
         handler = GwafaHazidBribeChoiceHandler()
         ctx = _context(engine, "p1")
 
@@ -220,11 +250,12 @@ class TestP2Sb161(unittest.TestCase):
         self.assertIsNone(prep_empty.request)
         self.assertEqual(len(prep_empty.preparation_intents), 1)
         execute_creation_intent(engine, prep_empty.preparation_intents[0])
-        self.assertTrue(any(ev.kind == GWAFA_BRIBE_FIZZLE_EVENT for ev in engine.state.events))
+        self.assertTrue(_has_event(engine, GWAFA_BRIBE_FIZZLE_EVENT))
 
         # Target changes controller to match Gwafa's controller before resolution -> fizzles
         opp_bear = _add_card(
             engine,
+            db,
             object_id="p2_bear",
             name=GRIZZLY_BEARS_NAME,
             zone="battlefield",
@@ -245,9 +276,9 @@ class TestP2Sb161(unittest.TestCase):
         self.assertEqual(len(engine.state.players["p1"].zones.get("hand", [])), p1_hand_before)
 
     def test_gwafa_hazid_static_restriction_and_reentry_p2_sb_161(self) -> None:
-        engine = _make_engine()
-        gwafa = _add_card(engine, object_id="gwafa1", name=GWAFA_HAZID_NAME, zone="battlefield", owner="p1")
-        opp_bear = _add_card(engine, object_id="p2_bear", name=GRIZZLY_BEARS_NAME, zone="battlefield", owner="p2")
+        engine, db = _make_engine()
+        gwafa = _add_card(engine, db, object_id="gwafa1", name=GWAFA_HAZID_NAME, zone="battlefield", owner="p1")
+        opp_bear = _add_card(engine, db, object_id="p2_bear", name=GRIZZLY_BEARS_NAME, zone="battlefield", owner="p2")
 
         # Without bribery counter, can attack and block
         self.assertTrue(can_declare_as_attacker(engine, opp_bear))
@@ -276,7 +307,7 @@ class TestP2Sb161(unittest.TestCase):
         records = engine.state.players["p1"].stats.get(GWAFA_RESTRICTION_STATS_KEY, [])
         self.assertTrue(records)
         self.assertIn(opp_bear.ref, records[-1]["affected_refs"])
-        self.assertTrue(any(ev.kind == GWAFA_RESTRICTION_EVENT for ev in engine.state.events))
+        self.assertTrue(_has_event(engine, GWAFA_RESTRICTION_EVENT))
 
         # Ruling 39124: Gwafa leaves battlefield -> counter stays, creature can attack/block again
         engine.move_card(gwafa.object_id, "graveyard")
@@ -286,31 +317,31 @@ class TestP2Sb161(unittest.TestCase):
         self.assertTrue(can_declare_as_blocker(engine, opp_bear))
 
         # Another Gwafa enters -> existing bribery counter restricts creature again
-        _add_card(engine, object_id="gwafa2", name=GWAFA_HAZID_NAME, zone="battlefield", owner="p2")
+        _add_card(engine, db, object_id="gwafa2", name=GWAFA_HAZID_NAME, zone="battlefield", owner="p2")
         self.assertTrue(gwafa_hazid_active_on_battlefield(engine))
         self.assertFalse(can_declare_as_attacker(engine, opp_bear))
         self.assertFalse(can_declare_as_blocker(engine, opp_bear))
 
     def test_oath_of_druids_reveal_creature_and_bin_rest_p2_sb_161(self) -> None:
-        engine = _make_engine()
-        oath = _add_card(engine, object_id="oath1", name=OATH_OF_DRUIDS_NAME, zone="battlefield", owner="p1")
+        engine, db = _make_engine()
+        oath = _add_card(engine, db, object_id="oath1", name=OATH_OF_DRUIDS_NAME, zone="battlefield", owner="p1")
         self.assertEqual(oath.oracle_id, OATH_OF_DRUIDS_ORACLE_ID)
 
         # Equal creatures -> no legal targets
         self.assertEqual(oath_of_druids_legal_targets(engine, "p1"), ())
 
         # p2 controls 1 creature, p1 controls 0 -> p2 is legal target for p1
-        _add_card(engine, object_id="p2_bear", name=GRIZZLY_BEARS_NAME, zone="battlefield", owner="p2")
+        _add_card(engine, db, object_id="p2_bear", name=GRIZZLY_BEARS_NAME, zone="battlefield", owner="p2")
         self.assertEqual(oath_of_druids_legal_targets(engine, "p1"), ("p2",))
         self.assertEqual(oath_of_druids_legal_targets(engine, "p2"), ())
 
-        # Stage top of p1's library (library[-1] is top): Forest, Forest, Grizzly Bears
+        # Stage top of p1's library (library[-1] is top): Forest, Island, Grizzly Bears
         engine.state.players["p1"].zones["library"].clear()
         engine.state.players["p1"].zones["graveyard"].clear()
-        bottom_land = _add_card(engine, object_id="lib_bot", name=FOREST_NAME, zone="library", owner="p1")
-        creature = _add_card(engine, object_id="lib_cr", name=GRIZZLY_BEARS_NAME, zone="library", owner="p1")
-        top_land2 = _add_card(engine, object_id="lib_t2", name=ISLAND_NAME, zone="library", owner="p1")
-        top_land1 = _add_card(engine, object_id="lib_t1", name=FOREST_NAME, zone="library", owner="p1")
+        bottom_land = _add_card(engine, db, object_id="lib_bot", name=FOREST_NAME, zone="library", owner="p1")
+        creature = _add_card(engine, db, object_id="lib_cr", name=GRIZZLY_BEARS_NAME, zone="library", owner="p1")
+        top_land2 = _add_card(engine, db, object_id="lib_t2", name=ISLAND_NAME, zone="library", owner="p1")
+        top_land1 = _add_card(engine, db, object_id="lib_t1", name=FOREST_NAME, zone="library", owner="p1")
 
         handler = OathOfDruidsChoiceHandler()
         ctx = _context(engine, "p1")
@@ -343,16 +374,16 @@ class TestP2Sb161(unittest.TestCase):
         self.assertEqual(bottom_land.zone, "library")
         self.assertEqual(details["creature_ref"], creature.ref)
         self.assertEqual(details["graveyard_refs"], [top_land1.ref, top_land2.ref])
-        self.assertTrue(any(ev.kind == OATH_OF_DRUIDS_EVENT for ev in engine.state.events))
+        self.assertTrue(_has_event(engine, OATH_OF_DRUIDS_EVENT))
 
     def test_oath_of_druids_decline_and_fizzle_and_no_creature_p2_sb_161(self) -> None:
-        engine = _make_engine()
-        oath = _add_card(engine, object_id="oath1", name=OATH_OF_DRUIDS_NAME, zone="battlefield", owner="p1")
-        _add_card(engine, object_id="p2_bear", name=GRIZZLY_BEARS_NAME, zone="battlefield", owner="p2")
+        engine, db = _make_engine()
+        oath = _add_card(engine, db, object_id="oath1", name=OATH_OF_DRUIDS_NAME, zone="battlefield", owner="p1")
+        _add_card(engine, db, object_id="p2_bear", name=GRIZZLY_BEARS_NAME, zone="battlefield", owner="p2")
 
         engine.state.players["p1"].zones["library"].clear()
-        l1 = _add_card(engine, object_id="lib_l1", name=FOREST_NAME, zone="library", owner="p1")
-        l2 = _add_card(engine, object_id="lib_l2", name=ISLAND_NAME, zone="library", owner="p1")
+        l1 = _add_card(engine, db, object_id="lib_l1", name=FOREST_NAME, zone="library", owner="p1")
+        l2 = _add_card(engine, db, object_id="lib_l2", name=ISLAND_NAME, zone="library", owner="p1")
 
         # Decline leaves library untouched
         decline_intent = OathOfDruidsIntent(
@@ -367,7 +398,7 @@ class TestP2Sb161(unittest.TestCase):
         execute_creation_intent(engine, decline_intent)
         self.assertEqual(l1.zone, "library")
         self.assertEqual(l2.zone, "library")
-        self.assertTrue(any(ev.kind == OATH_OF_DRUIDS_DECLINE_EVENT for ev in engine.state.events))
+        self.assertTrue(_has_event(engine, OATH_OF_DRUIDS_DECLINE_EVENT))
 
         # No creature in library -> all revealed cards go to graveyard
         reveal_intent = OathOfDruidsIntent(
@@ -385,10 +416,10 @@ class TestP2Sb161(unittest.TestCase):
         self.assertEqual(l2.zone, "graveyard")
 
         # Ruling 65552: if p1 now controls >= creatures than p2 on resolution, trigger fizzles
-        _add_card(engine, object_id="p1_bear", name=GRIZZLY_BEARS_NAME, zone="battlefield", owner="p1")
+        _add_card(engine, db, object_id="p1_bear", name=GRIZZLY_BEARS_NAME, zone="battlefield", owner="p1")
         _actor, fizzle_details = execute_creation_intent(engine, reveal_intent)
         self.assertEqual(fizzle_details["reason"], "target_illegal_on_resolution")
-        self.assertTrue(any(ev.kind == OATH_OF_DRUIDS_FIZZLE_EVENT for ev in engine.state.events))
+        self.assertTrue(_has_event(engine, OATH_OF_DRUIDS_FIZZLE_EVENT))
 
 
 if __name__ == "__main__":
