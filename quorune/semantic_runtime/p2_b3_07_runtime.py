@@ -349,7 +349,16 @@ def queue_gylwain_etb_triggers(
                 "effects": [{"op": GYLWAIN_ETB_OP, "p2_b3_07_version": 1}],
             },
         )
-        create_pending_trigger_batch(engine.state, (item,))
+        batch_ref = f"TB-{len(engine.state.pending_trigger_batches) + 1}-{item.ref}"
+        batch = create_pending_trigger_batch(
+            batch_id=f"trigger-batch:{batch_ref}",
+            ref=batch_ref,
+            items=(item.to_dict(),),
+            apnap_order=tuple(engine.apnap_order()),
+            turn_sequence=engine.state.turn_sequence,
+            priority_epoch=engine.state.priority_epoch,
+        )
+        engine.state.pending_trigger_batches.append(batch)
         enqueued.append(stack_id)
     return enqueued
 
