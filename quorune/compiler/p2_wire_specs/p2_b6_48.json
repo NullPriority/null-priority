@@ -1,0 +1,85 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b6-48-goblin-psychopath",
+      "card_name": "Goblin Psychopath",
+      "face_name": "Goblin Psychopath",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever this creature attacks or blocks, flip a coin. If you lose the flip, the next time it would deal combat damage this turn, it deals that damage to you instead."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.attacks_or_blocks",
+          "template_id": "p2-b6-48-goblin-psychopath-v1",
+          "effects": [
+            {
+              "op": "p2_b6_48_goblin_psychopath",
+              "p2_b6_48_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-48",
+            "cr-400-7",
+            "cr-508-1",
+            "cr-509-1",
+            "cr-603-1",
+            "cr-614-1a",
+            "cr-705-1"
+          ],
+          "capability_deps": [
+            "trigger.goblin_psychopath.attack_block_coin_flip_redirect"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via GoblinPsychopathCoinFlipHandler: flips a coin whenever Goblin Psychopath attacks or blocks; on a lost flip, registers a CR 614.1a one-shot replacement shield scoped to this object instance and turn (CR 400.7) that redirects its next combat damage event this turn to its controller."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b6-48-interpret-the-signs",
+      "card_name": "Interpret the Signs",
+      "face_name": "Interpret the Signs",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Scry 3, then reveal the top card of your library. Draw cards equal to that card's mana value."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b6-48-interpret-the-signs-v1",
+          "effects": [
+            {
+              "op": "p2_b6_48_interpret_the_signs",
+              "p2_b6_48_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-48",
+            "cr-121-1",
+            "cr-202-3",
+            "cr-608-2",
+            "cr-701-18"
+          ],
+          "capability_deps": [
+            "spell.interpret_the_signs.scry_three_reveal_draw_mv"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via InterpretTheSignsChoiceHandler: scries up to 3 cards from the top of controller's library (choosing cards to put on the bottom and keeping the rest on top in order), reveals the new top card, computes its mana value (CR 202.3), and draws that many cards."
+        }
+      ]
+    }
+  ]
+}
