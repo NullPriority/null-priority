@@ -104,11 +104,12 @@
           ],
           "capability_deps": [
             "trigger.etb.destroy_artifacts_enchantments_total_mv_x",
+            "permanent.destroy.effect",
             "trigger.event.normalized_zone_change",
             "trigger.placement.apnap"
           ],
-          "lowerable": false,
-          "reason": "Rampaging Yao Guai requires variable multi-target artifact/enchantment selection constrained by total mana value <= cast X."
+          "lowerable": true,
+          "reason": "Stage B runtime wired via YaoGuaiEtbDestroyChoiceHandler; awaiting trust-prom promotion of trigger.etb.destroy_artifacts_enchantments_total_mv_x."
         }
       ]
     },
@@ -160,10 +161,11 @@
           "capability_deps": [
             "trigger.end_step.optional_reanimate_power_lt_source_finality",
             "counter.rule.finality",
+            "zone.reanimate.entry_counters",
             "trigger.placement.apnap"
           ],
-          "lowerable": false,
-          "reason": "Mirko, Obsessive Theorist requires optional end-step graveyard creature targeting with power strictly less than Mirko's power and battlefield entry with a finality counter."
+          "lowerable": true,
+          "reason": "Stage B runtime wired via MirkoEndStepReanimateChoiceHandler; awaiting trust-prom promotion of trigger.end_step.optional_reanimate_power_lt_source_finality."
         }
       ]
     },
@@ -284,9 +286,18 @@
           "active_zone": "battlefield",
           "event": "creature.blocks",
           "event_condition": {
-            "field": "blocker",
-            "op": "eq",
-            "value": "$source.ref"
+            "all": [
+              {
+                "field": "card",
+                "op": "eq",
+                "value": "$source.ref"
+              },
+              {
+                "field": "blocked_attacker",
+                "op": "truthy",
+                "value": true
+              }
+            ]
           },
           "template_id": "p2-b1-w06-brimaz-block-cat-soldier-token-v1",
           "effects": [
@@ -317,10 +328,11 @@
           ],
           "capability_deps": [
             "trigger.block.create_blocking_cat_soldier_token",
+            "token.creation.fixed_definition",
             "trigger.placement.apnap"
           ],
-          "lowerable": false,
-          "reason": "Brimaz, King of Oreskos requires a per-blocked-creature trigger creating a 1/1 white Cat Soldier token with vigilance entering combat blocking that specific attacker."
+          "lowerable": true,
+          "reason": "Stage B runtime wired via BrimazBlockTokenHandler and commit_engine_put_blocking; awaiting trust-prom promotion of trigger.block.create_blocking_cat_soldier_token."
         }
       ]
     }

@@ -98,7 +98,7 @@ class P2B1W06CompilerTests(unittest.TestCase):
         self.assertEqual(ir.faces[0].nodes[1].template_id, "dynamic-self-entry-counter-v1")
         node = ir.faces[0].nodes[2]
         self.assertEqual(node.template_id, YAO_GUAI_TEMPLATE_ID)
-        self.assertFalse(node.lowerable)
+        self.assertTrue(node.lowerable)
         self.assertFalse(node.exact)
         self.assertTrue(node.residual_ids)
 
@@ -113,7 +113,7 @@ class P2B1W06CompilerTests(unittest.TestCase):
         self.assertEqual(ir.faces[0].nodes[1].template_id, "fixed-library-action-trigger-v1")
         node = ir.faces[0].nodes[2]
         self.assertEqual(node.template_id, MIRKO_TEMPLATE_ID)
-        self.assertFalse(node.lowerable)
+        self.assertTrue(node.lowerable)
         self.assertFalse(node.exact)
         self.assertTrue(node.residual_ids)
 
@@ -144,7 +144,7 @@ class P2B1W06CompilerTests(unittest.TestCase):
         self.assertTrue(attack_node.lowerable)
         block_node = ir.faces[0].nodes[2]
         self.assertEqual(block_node.template_id, BRIMAZ_BLOCK_TEMPLATE_ID)
-        self.assertFalse(block_node.lowerable)
+        self.assertTrue(block_node.lowerable)
         self.assertFalse(block_node.exact)
         self.assertTrue(block_node.residual_ids)
 

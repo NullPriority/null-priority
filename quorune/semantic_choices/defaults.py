@@ -439,6 +439,10 @@ def default_semantic_choice_registry() -> SemanticChoiceRegistry:
 
 
 def _selection_and_replacement_handlers():
+    from .p2_b1_w06_choices import (
+        MirkoEndStepReanimateChoiceHandler,
+        YaoGuaiEtbDestroyChoiceHandler,
+    )
     return (
         PlayerCounterAllocationHandler(),
         VoyageExileChoiceHandler(),
@@ -489,4 +493,6 @@ def _selection_and_replacement_handlers():
         CaitSithLuckySlotsPumpHandler(),
         MysteriousStrangerExileHandler(),
         MysteriousStrangerCopyOfferHandler(),
+        YaoGuaiEtbDestroyChoiceHandler(),
+        MirkoEndStepReanimateChoiceHandler(),
     )

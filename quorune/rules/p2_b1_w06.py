@@ -382,18 +382,155 @@ def resolve_brimaz_block_trigger(
     return result
 
 
+# ---------------------------------------------------------------------------
+# Stage B Real Runtime Wiring constants & occurrence binders
+# ---------------------------------------------------------------------------
+
+BRIMAZ_BLOCK_OP = "p2_b1_w06_brimaz_block_cat_soldier_token"
+BRIMAZ_BLOCK_HANDLER_ID = "trigger.p2-b1-w06.brimaz-block-cat-soldier-token.v1"
+BRIMAZ_RUNTIME_DEPS: tuple[str, ...] = (
+    "token.creation.fixed_definition",
+    "trigger.placement.apnap",
+)
+
+YAO_GUAI_ETB_OP = "p2_b1_w06_yao_guai_etb_destroy_total_mv_x"
+YAO_GUAI_ETB_HANDLER_ID = "choice.p2-b1-w06.yao-guai-etb-destroy-total-mv-x.v1"
+YAO_GUAI_RUNTIME_DEPS: tuple[str, ...] = (
+    "permanent.destroy.effect",
+    "trigger.event.normalized_zone_change",
+    "trigger.placement.apnap",
+)
+
+MIRKO_END_STEP_OP = "p2_b1_w06_mirko_end_step_reanimate_finality"
+MIRKO_END_STEP_HANDLER_ID = "choice.p2-b1-w06.mirko-end-step-reanimate-finality.v1"
+MIRKO_LKI_POWER_CONTEXT = "p2_b1_w06_mirko_lki_power"
+MIRKO_RUNTIME_DEPS: tuple[str, ...] = (
+    "counter.rule.finality",
+    "zone.reanimate.entry_counters",
+    "trigger.placement.apnap",
+)
+
+
+def _live_or_captured_source_power(host: Any, item: Any) -> int | None:
+    """Read Mirko's effective battlefield power, falling back to LKI (CR 608.2h)."""
+    source_id = item.source_object_id or ""
+    source = host.state.cards.get(source_id)
+    expected_logical = item.context.get("source_logical_object_id")
+    if (
+        source is not None
+        and source.zone == "battlefield"
+        and not source.phased_out
+        and (expected_logical is None or source.logical_object_id == expected_logical)
+    ):
+        power = host._numeric_stat(source.object_id, "power")
+        if type(power) is int:
+            return power
+    captured = item.context.get(MIRKO_LKI_POWER_CONTEXT)
+    if type(captured) is int:
+        return captured
+    return None
+
+
+def capture_mirko_lki_power(host: Any, source: Any, program: Any, source_characteristics: Any = None) -> dict[str, Any]:
+    """Capture Mirko's power snapshot when the end-step trigger is created."""
+    if not any(
+        isinstance(effect, Mapping) and effect.get("op") == MIRKO_END_STEP_OP
+        for effect in program.effects
+    ):
+        return {}
+    power: int | None = None
+    if source is not None and source.zone == "battlefield" and not source.phased_out:
+        raw = host._numeric_stat(source.object_id, "power")
+        if type(raw) is int:
+            power = raw
+    if power is None and isinstance(source_characteristics, Mapping):
+        raw_char = source_characteristics.get("power")
+        if type(raw_char) is int:
+            power = raw_char
+        elif isinstance(raw_char, str):
+            try:
+                power = int(raw_char)
+            except ValueError:
+                power = None
+    return {MIRKO_LKI_POWER_CONTEXT: power} if type(power) is int else {}
+
+
+def bind_brimaz_block_token(host: Any, item: Any, raw_effect: Mapping[str, Any]) -> dict[str, Any]:
+    """Bind Brimaz's resolving block trigger to the specific blocked attacker."""
+    del host
+    if item.kind != "triggered_ability" or item.context.get("currently_resolving") is not True:
+        raise ValueError("Brimaz block token requires a resolving triggered ability")
+    if item.context.get("event") != "creature.blocks":
+        raise ValueError("Brimaz block token requires a creature.blocks occurrence")
+    blocked_attacker = item.context.get("blocked_attacker")
+    if blocked_attacker is not None and (not isinstance(blocked_attacker, str) or not blocked_attacker.strip()):
+        raise ValueError("Brimaz blocked_attacker reference is malformed")
+    bound = dict(raw_effect)
+    bound["_blocked_attacker_ref"] = blocked_attacker.strip() if isinstance(blocked_attacker, str) else None
+    bound["_controller"] = item.controller
+    return bound
+
+
+def bind_yao_guai_etb_destroy(host: Any, item: Any, raw_effect: Mapping[str, Any]) -> dict[str, Any]:
+    """Bind Rampaging Yao Guai's ETB destroy trigger to its sealed cast X value."""
+    from ..ravenous_model import ENTRY_X_FIELD, EntryXInformation
+
+    del host
+    if item.kind != "triggered_ability" or item.context.get("currently_resolving") is not True:
+        raise ValueError("Rampaging Yao Guai ETB trigger requires a resolving triggered ability")
+    raw_entry_x = item.context.get(ENTRY_X_FIELD)
+    if raw_entry_x is not None:
+        info = EntryXInformation.from_dict(raw_entry_x)
+        if item.source_object_id is not None and info.object_id != item.source_object_id:
+            raise ValueError("Rampaging Yao Guai entry X identity mismatch")
+        cast_x = info.amount
+    else:
+        cast_x = 0
+    return {
+        "op": YAO_GUAI_ETB_OP,
+        "p2_b1_w06_version": 1,
+        "player": item.controller,
+        "cast_x": cast_x,
+        "target_types": list(raw_effect.get("target_types") or ("artifact", "enchantment")),
+    }
+
+
+def bind_mirko_end_step_reanimate(host: Any, item: Any, raw_effect: Mapping[str, Any]) -> dict[str, Any]:
+    """Bind Mirko's end-step reanimate trigger to Mirko's live or last-known power."""
+    if item.kind != "triggered_ability" or item.context.get("currently_resolving") is not True:
+        raise ValueError("Mirko end-step trigger requires a resolving triggered ability")
+    mirko_power = _live_or_captured_source_power(host, item)
+    if mirko_power is None:
+        raise ValueError("Mirko end-step trigger requires Mirko's current or last-known power")
+    return {
+        "op": MIRKO_END_STEP_OP,
+        "p2_b1_w06_version": 1,
+        "player": item.controller,
+        "mirko_power": mirko_power,
+        "optional": bool(raw_effect.get("optional", True)),
+        "counter": str(raw_effect.get("counter") or "finality"),
+    }
+
+
 __all__ = [
     "BRIMAZ_BLOCK_CAPABILITY",
+    "BRIMAZ_BLOCK_HANDLER_ID",
+    "BRIMAZ_BLOCK_OP",
     "BRIMAZ_BLOCK_TEMPLATE_ID",
     "BRIMAZ_NAME",
     "BRIMAZ_ORACLE_ID",
+    "BRIMAZ_RUNTIME_DEPS",
     "MARCUS_CAPABILITY",
     "MARCUS_NAME",
     "MARCUS_ORACLE_ID",
     "MARCUS_TEMPLATE_ID",
     "MIRKO_CAPABILITY",
+    "MIRKO_END_STEP_HANDLER_ID",
+    "MIRKO_END_STEP_OP",
+    "MIRKO_LKI_POWER_CONTEXT",
     "MIRKO_NAME",
     "MIRKO_ORACLE_ID",
+    "MIRKO_RUNTIME_DEPS",
     "MIRKO_TEMPLATE_ID",
     "NELLY_ATTACK_CAPABILITY",
     "NELLY_ATTACK_TEMPLATE_ID",
@@ -404,10 +541,17 @@ __all__ = [
     "P2_B1_W06_CAPABILITIES",
     "P2_B1_W06_ORACLE_IDS",
     "YAO_GUAI_CAPABILITY",
+    "YAO_GUAI_ETB_HANDLER_ID",
+    "YAO_GUAI_ETB_OP",
     "YAO_GUAI_NAME",
     "YAO_GUAI_ORACLE_ID",
+    "YAO_GUAI_RUNTIME_DEPS",
     "YAO_GUAI_TEMPLATE_ID",
     "apply_finality_counter_replacement",
+    "bind_brimaz_block_token",
+    "bind_mirko_end_step_reanimate",
+    "bind_yao_guai_etb_destroy",
+    "capture_mirko_lki_power",
     "permanent_mana_value",
     "resolve_brimaz_block_trigger",
     "resolve_marcus_combat_damage_trigger",
