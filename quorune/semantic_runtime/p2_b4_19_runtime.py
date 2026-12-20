@@ -595,8 +595,9 @@ def _execute_wild_endeavor(
             continue
         sink.move_card(
             card.object_id,
-            to_zone="battlefield",
+            "battlefield",
             controller=actor,
+            tapped=True,
             reason=WILD_ENDEAVOR_NAME,
         )
         moved_card = state.cards.get(card.object_id)
