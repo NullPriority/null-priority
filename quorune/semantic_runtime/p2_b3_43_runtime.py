@@ -222,7 +222,6 @@ def _record_cryptic_pursuit_permission(
     turn_seq = _turn_sequence(state)
     active_player = str(getattr(state, "active_player", "") or "")
     entry = {
-        "kind": "cryptic_pursuit_exile_cast",
         "controller": controller,
         "owner": owner,
         "card_object_id": card.object_id,
