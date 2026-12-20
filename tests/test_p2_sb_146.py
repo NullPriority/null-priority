@@ -120,10 +120,16 @@ class _MiniHost:
     ) -> None:
         self.events.append(
             Event(
+                event_id=len(self.events) + 1,
+                revision=len(self.events) + 1,
+                turn_sequence=self.turn_sequence,
+                active_player=actor,
+                phase="main",
+                step="main_1",
+                actor=actor,
                 code=code,
                 summary=summary,
                 details=dict(details),
-                turn_sequence=self.turn_sequence,
             )
         )
 
