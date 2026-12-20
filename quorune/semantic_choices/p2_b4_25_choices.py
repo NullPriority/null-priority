@@ -120,17 +120,24 @@ class TromokratisConditionalHexproofChoiceHandler:
         source_ref = str(effect.get("_source_ref") or "")
         return SemanticChoicePreparation(
             request=None,
+            continuation_effect=FrozenMap(
+                {
+                    "op": TROMOKRATIS_HEXPROOF_OP,
+                    "p2_b4_25_version": 1,
+                    "_actor": actor,
+                    "_source_ref": source_ref,
+                }
+            ),
+            preparation_intents=(
+                TromokratisConditionalHexproofIntent(
+                    actor=actor,
+                    source_ref=source_ref,
+                ),
+            ),
             auto_continue=AutoContinue(
                 reason=f"{TROMOKRATIS_NAME}: evaluate conditional hexproof",
                 prepend_effects=(),
-                intents=(
-                    TromokratisConditionalHexproofIntent(
-                        actor=actor,
-                        source_ref=source_ref,
-                    ),
-                ),
             ),
-            continuation_effect=None,
         )
 
     def complete(
@@ -204,19 +211,28 @@ class TromokratisAllBlockRestrictionChoiceHandler:
         )
         return SemanticChoicePreparation(
             request=None,
+            continuation_effect=FrozenMap(
+                {
+                    "op": TROMOKRATIS_ALL_BLOCK_OP,
+                    "p2_b4_25_version": 1,
+                    "_actor": actor,
+                    "_source_ref": source_ref,
+                    "defending_player": defending_player,
+                    "assigned_blocker_refs": assigned,
+                }
+            ),
+            preparation_intents=(
+                TromokratisAllBlockRestrictionIntent(
+                    actor=actor,
+                    source_ref=source_ref,
+                    defending_player=defending_player,
+                    assigned_blocker_refs=assigned,
+                ),
+            ),
             auto_continue=AutoContinue(
                 reason=f"{TROMOKRATIS_NAME}: evaluate all-block restriction",
                 prepend_effects=(),
-                intents=(
-                    TromokratisAllBlockRestrictionIntent(
-                        actor=actor,
-                        source_ref=source_ref,
-                        defending_player=defending_player,
-                        assigned_blocker_refs=assigned,
-                    ),
-                ),
             ),
-            continuation_effect=None,
         )
 
     def complete(
@@ -307,39 +323,57 @@ class OpenIntoWonderChoiceHandler:
         if x_value == 0:
             return SemanticChoicePreparation(
                 request=None,
+                continuation_effect=FrozenMap(
+                    {
+                        "op": OPEN_INTO_WONDER_OP,
+                        "p2_b4_25_version": 1,
+                        "_actor": actor,
+                        "_source_ref": source_ref,
+                        "x_value": 0,
+                        "target_refs": (),
+                    }
+                ),
+                preparation_intents=(
+                    OpenIntoWonderIntent(
+                        actor=actor,
+                        source_ref=source_ref,
+                        x_value=0,
+                        target_refs=(),
+                        turn_sequence=turn_seq,
+                    ),
+                ),
                 auto_continue=AutoContinue(
                     reason=f"{OPEN_INTO_WONDER_NAME}: X is 0 (no targets)",
                     prepend_effects=(),
-                    intents=(
-                        OpenIntoWonderIntent(
-                            actor=actor,
-                            source_ref=source_ref,
-                            x_value=0,
-                            target_refs=(),
-                            turn_sequence=turn_seq,
-                        ),
-                    ),
                 ),
-                continuation_effect=None,
             )
 
         if preset_targets:
             return SemanticChoicePreparation(
                 request=None,
+                continuation_effect=FrozenMap(
+                    {
+                        "op": OPEN_INTO_WONDER_OP,
+                        "p2_b4_25_version": 1,
+                        "_actor": actor,
+                        "_source_ref": source_ref,
+                        "x_value": x_value,
+                        "target_refs": preset_targets[:x_value],
+                    }
+                ),
+                preparation_intents=(
+                    OpenIntoWonderIntent(
+                        actor=actor,
+                        source_ref=source_ref,
+                        x_value=x_value,
+                        target_refs=preset_targets[:x_value],
+                        turn_sequence=turn_seq,
+                    ),
+                ),
                 auto_continue=AutoContinue(
                     reason=f"{OPEN_INTO_WONDER_NAME}: targets pre-selected on cast",
                     prepend_effects=(),
-                    intents=(
-                        OpenIntoWonderIntent(
-                            actor=actor,
-                            source_ref=source_ref,
-                            x_value=x_value,
-                            target_refs=preset_targets[:x_value],
-                            turn_sequence=turn_seq,
-                        ),
-                    ),
                 ),
-                continuation_effect=None,
             )
 
         candidates = legal_battlefield_creatures(context)
@@ -347,35 +381,44 @@ class OpenIntoWonderChoiceHandler:
         if not candidate_refs:
             return SemanticChoicePreparation(
                 request=None,
+                continuation_effect=FrozenMap(
+                    {
+                        "op": OPEN_INTO_WONDER_OP,
+                        "p2_b4_25_version": 1,
+                        "_actor": actor,
+                        "_source_ref": source_ref,
+                        "x_value": x_value,
+                        "target_refs": (),
+                    }
+                ),
+                preparation_intents=(
+                    OpenIntoWonderIntent(
+                        actor=actor,
+                        source_ref=source_ref,
+                        x_value=x_value,
+                        target_refs=(),
+                        turn_sequence=turn_seq,
+                    ),
+                ),
                 auto_continue=AutoContinue(
                     reason=f"{OPEN_INTO_WONDER_NAME}: no legal creature targets",
                     prepend_effects=(),
-                    intents=(
-                        OpenIntoWonderIntent(
-                            actor=actor,
-                            source_ref=source_ref,
-                            x_value=x_value,
-                            target_refs=(),
-                            turn_sequence=turn_seq,
-                        ),
-                    ),
                 ),
-                continuation_effect=None,
             )
 
         max_select = min(x_value, len(candidate_refs))
         choice = ObjectChoice(
-            choice_id=f"{self.handler_id}:{source_ref}:targets",
-            label=f"Choose {max_select} target creature(s) for {OPEN_INTO_WONDER_NAME}",
-            candidate_refs=candidate_refs,
-            min_count=max_select,
-            max_count=max_select,
+            field_name="target_refs",
+            legal_refs=candidate_refs,
+            zones=("battlefield",),
+            minimum=max_select,
+            maximum=max_select,
+            distinct=True,
         )
         request = SemanticChoiceRequest(
-            handler_id=self.handler_id,
-            actor=actor,
-            choices=(choice,),
-            payload=FrozenMap(
+            prompt=f"Choose {max_select} target creature(s) for {OPEN_INTO_WONDER_NAME}",
+            choice=choice,
+            public_context=FrozenMap(
                 {
                     "card_name": OPEN_INTO_WONDER_NAME,
                     "source_ref": source_ref,
@@ -387,7 +430,6 @@ class OpenIntoWonderChoiceHandler:
         )
         return SemanticChoicePreparation(
             request=request,
-            auto_continue=None,
             continuation_effect=FrozenMap(
                 {
                     "op": OPEN_INTO_WONDER_OP,
@@ -397,6 +439,7 @@ class OpenIntoWonderChoiceHandler:
                     "x_value": x_value,
                 }
             ),
+            auto_continue=None,
         )
 
     def complete(

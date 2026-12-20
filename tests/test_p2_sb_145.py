@@ -260,7 +260,7 @@ class TestP2Sb145(unittest.TestCase):
         )
         self.assertIsNone(prep.request)
         self.assertIsNotNone(prep.auto_continue)
-        intent = prep.auto_continue.intents[0]
+        intent = prep.preparation_intents[0]
         self.assertIsInstance(intent, TromokratisConditionalHexproofIntent)
         actor, details = execute_creation_intent(engine, intent)
         self.assertEqual(actor, "p1")
@@ -332,7 +332,7 @@ class TestP2Sb145(unittest.TestCase):
             },
             engine,
         )
-        intent = prep.auto_continue.intents[0]
+        intent = prep.preparation_intents[0]
         self.assertIsInstance(intent, TromokratisAllBlockRestrictionIntent)
         _actor, details = execute_p2_b4_25_intent(engine, intent)
         self.assertFalse(details["is_legal_block"])
@@ -378,7 +378,7 @@ class TestP2Sb145(unittest.TestCase):
         )
         self.assertIsNone(prep_zero.request)
         self.assertIsNotNone(prep_zero.auto_continue)
-        self.assertEqual(prep_zero.auto_continue.intents[0].target_refs, ())
+        self.assertEqual(prep_zero.preparation_intents[0].target_refs, ())
 
         # X = 2 prompts ObjectChoice for 2 target creatures.
         prep = handler.prepare(
@@ -392,11 +392,10 @@ class TestP2Sb145(unittest.TestCase):
             engine,
         )
         self.assertIsNotNone(prep.request)
-        self.assertEqual(len(prep.request.choices), 1)
-        choice = prep.request.choices[0]
+        choice = prep.request.choice
         self.assertIsInstance(choice, ObjectChoice)
-        self.assertEqual(choice.min_count, 2)
-        self.assertEqual(choice.max_count, 2)
+        self.assertEqual(choice.minimum, 2)
+        self.assertEqual(choice.maximum, 2)
 
         completion = handler.complete(
             prep.continuation_effect,
