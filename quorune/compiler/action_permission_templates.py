@@ -3,6 +3,7 @@ from __future__ import annotations
 """Closed Oracle grammar for controller-wide static action permissions."""
 
 from . import regex_working_set as re
+from .descriptor_template_common import descriptor_envelope
 from dataclasses import replace
 from typing import Any, Mapping
 
@@ -142,12 +143,7 @@ def _descriptor(
     handler_id: str,
     permission: ActionPermissionKind,
 ) -> dict[str, Any]:
-    return {
-        "handler_id": handler_id,
-        "schema_version": 1,
-        "event": ACTION_PERMISSION_EVENT,
-        "permission": permission.value,
-    }
+    return descriptor_envelope(handler_id, ACTION_PERMISSION_EVENT, permission=permission.value)
 
 
 def _query(**kwargs: Any) -> dict[str, Any]:
@@ -247,13 +243,10 @@ def _library_visibility_descriptor(
     visibility: LibraryTopVisibility,
     scope: ActionPermissionScope,
 ) -> dict[str, Any]:
-    return {
-        "handler_id": LIBRARY_TOP_VISIBILITY_HANDLER_ID,
-        "schema_version": 1,
-        "event": ACTION_PERMISSION_EVENT,
-        "visibility": visibility.value,
-        "scope": scope.value,
-    }
+    return descriptor_envelope(
+        LIBRARY_TOP_VISIBILITY_HANDLER_ID, ACTION_PERMISSION_EVENT,
+        visibility=visibility.value, scope=scope.value,
+    )
 
 
 def _library_action_descriptor(
@@ -261,13 +254,10 @@ def _library_action_descriptor(
     land_queries: tuple[dict[str, Any], ...] = (),
     spell_queries: tuple[dict[str, Any], ...] = (),
 ) -> dict[str, Any]:
-    return {
-        "handler_id": LIBRARY_TOP_ACTION_HANDLER_ID,
-        "schema_version": 1,
-        "event": ACTION_PERMISSION_EVENT,
-        "land_queries": list(land_queries),
-        "spell_queries": list(spell_queries),
-    }
+    return descriptor_envelope(
+        LIBRARY_TOP_ACTION_HANDLER_ID, ACTION_PERMISSION_EVENT,
+        land_queries=list(land_queries), spell_queries=list(spell_queries),
+    )
 
 
 def opening_hand_battlefield_permission_handler(text: str, *, source_name: str | None = None):
@@ -321,8 +311,7 @@ def _static_hand_visibility_handler(normalized: str) -> ActionPermissionHandlerT
               'your opponents play with their hands revealed': 'source_opponents'}
     scope=scopes.get(' '.join(normalized.casefold().split()).removesuffix('.'))
     if scope is None:return None
-    return ('public-hand-visibility-v1',{'handler_id':HAND_VISIBILITY_HANDLER,
-        'schema_version':1,'event':ACTION_PERMISSION_EVENT,'scope':scope},HAND_VISIBILITY_CAPABILITY)
+    return ('public-hand-visibility-v1',descriptor_envelope(HAND_VISIBILITY_HANDLER,ACTION_PERMISSION_EVENT,scope=scope),HAND_VISIBILITY_CAPABILITY)
 
 
 def _tap_mana_production_handler(normalized: str) -> ActionPermissionHandlerTemplate | None:
@@ -484,24 +473,20 @@ def static_action_permission_handler(
     if land_match is not None:
         return (
             "additional-land-plays-v1",
-            {
-                "handler_id": ADDITIONAL_LAND_PLAY_HANDLER_ID,
-                "schema_version": 1,
-                "event": ACTION_PERMISSION_EVENT,
-                "amount": 1 if land_match.group("count").casefold() == "an" else 2,
-            },
+            descriptor_envelope(
+                ADDITIONAL_LAND_PLAY_HANDLER_ID, ACTION_PERMISSION_EVENT,
+                amount=1 if land_match.group("count").casefold() == "an" else 2,
+            ),
             "land.play.additional.static",
         )
     shared_land_match = _SHARED_ADDITIONAL_LAND_PLAYS.fullmatch(normalized)
     if shared_land_match is not None:
         return (
             "shared-additional-land-plays-v1",
-            {
-                "handler_id": SHARED_ADDITIONAL_LAND_PLAY_HANDLER_ID,
-                "schema_version": 1,
-                "event": ACTION_PERMISSION_EVENT,
-                "amount": 1 if shared_land_match.group("count").casefold() == "an" else 2,
-            },
+            descriptor_envelope(
+                SHARED_ADDITIONAL_LAND_PLAY_HANDLER_ID, ACTION_PERMISSION_EVENT,
+                amount=1 if shared_land_match.group("count").casefold() == "an" else 2,
+            ),
             SHARED_ADDITIONAL_LAND_PLAY_CAPABILITY,
         )
     if _LOOK_AND_PLAY_LIBRARY_TOP.fullmatch(normalized) is not None:

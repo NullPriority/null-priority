@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from . import regex_working_set as re
+from .descriptor_template_common import descriptor_envelope
 from typing import Any, Mapping
 
 
@@ -109,11 +110,11 @@ def _descriptor(
 ) -> Mapping[str, Any]:
     multiplier = 2 if quantity.casefold() == "twice that many" else 1
     additional = {"twice that many": 0, "that many plus one": 1, "that many minus one": -1}[quantity.casefold()]
-    return {
-        "handler_id": _HANDLER_ID,
-        "schema_version": 2,
-        "event": "counter.place",
-        "condition": {
+    return descriptor_envelope(
+        _HANDLER_ID,
+        "counter.place",
+        schema_version=2,
+        condition={
             "effect_scope": effect_scope,
             "placing_player_relation": placing_player_relation,
             "target_controller_relation": target.target_controller_relation,
@@ -124,11 +125,11 @@ def _descriptor(
             "target_types_all": list(target.target_types_all),
             "target_types_any": list(target.target_types_any),
         },
-        "modification": {
+        modification={
             "multiplier": multiplier,
             "additional": additional,
         },
-    }
+    )
 
 
 def static_counter_quantity_replacement_handler(
@@ -188,7 +189,7 @@ def static_counter_quantity_replacement_handler(
 
         return (
             "static-mixed-controlled-counter-recipients-plus-one-v1",
-            {"handler_id": MIXED_CONTROLLED_COUNTER_RECIPIENT_HANDLER_ID, "schema_version": 1, "event": "counter.place"},
+            descriptor_envelope(MIXED_CONTROLLED_COUNTER_RECIPIENT_HANDLER_ID, "counter.place"),
             MIXED_CONTROLLED_COUNTER_RECIPIENT_CAPABILITY,
         )
     if normalized == (
@@ -209,7 +210,7 @@ def static_counter_quantity_replacement_handler(
 
         return (
             "static-opponent-counter-halving-v1",
-            {"handler_id": OPPONENT_COUNTER_HALVING_HANDLER_ID, "schema_version": 1, "event": "counter.place"},
+            descriptor_envelope(OPPONENT_COUNTER_HALVING_HANDLER_ID, "counter.place"),
             _CAPABILITY,
         )
     match = _DIRECT.fullmatch(text)

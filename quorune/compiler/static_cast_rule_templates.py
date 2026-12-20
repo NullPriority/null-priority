@@ -3,6 +3,7 @@ from __future__ import annotations
 """Closed Oracle grammar for battlefield-static casting rules."""
 
 from . import regex_working_set as re
+from .descriptor_template_common import descriptor_envelope
 from typing import Any, Mapping
 
 from ..creature_subtypes import canonical_creature_subtype
@@ -201,24 +202,23 @@ def _descriptor(
     affects_abilities: bool = False,
     required_enchant_spec: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    return {
-        "handler_id": handler_id,
-        "schema_version": 1,
-        "event": STATIC_CAST_RULE_EVENT,
-        "kind": kind.value,
-        "player_scope": scope.value,
-        "spell_queries": list(queries),
-        "condition": condition.value,
-        "origin_zones": list(origin_zones),
-        "maximum_per_turn": maximum_per_turn,
-        "chosen_name": chosen_name,
-        "affects_abilities": affects_abilities,
-        "required_enchant_spec": (
+    return descriptor_envelope(
+        handler_id,
+        STATIC_CAST_RULE_EVENT,
+        kind=kind.value,
+        player_scope=scope.value,
+        spell_queries=list(queries),
+        condition=condition.value,
+        origin_zones=list(origin_zones),
+        maximum_per_turn=maximum_per_turn,
+        chosen_name=chosen_name,
+        affects_abilities=affects_abilities,
+        required_enchant_spec=(
             dict(required_enchant_spec)
             if required_enchant_spec is not None
             else None
         ),
-    }
+    )
 
 
 def _without_exact_reminder(text: str) -> str:
