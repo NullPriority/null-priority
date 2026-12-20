@@ -211,37 +211,12 @@ def _attach_card(
     return card
 
 
-def _make_synthetic_card(
-    *,
-    oracle_id: str,
-    name: str,
-    type_line: str,
-    mana_cost: str = "{1}{U}",
-    power: str | None = "2",
-    toughness: str | None = "2",
-    oracle_text: str = "",
-) -> CardRecord:
-    return CardRecord(
-        oracle_id=oracle_id,
-        name=name,
-        mana_cost=mana_cost,
-        mana_value=2.0,
-        type_line=type_line,
-        oracle_text=oracle_text,
-        power=power,
-        toughness=toughness,
-        loyalty=None,
-        defense=None,
-        colors=("U",),
-        color_identity=("U",),
-        keywords=(),
-        produced_mana=(),
-        layout="normal",
-        released_at="2023-10-13",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
-    )
+_REAL_DOCTOR_ORACLE_IDS: tuple[str, ...] = (
+    "699610c9-c991-4faf-b712-d015ef0799ad",  # Doc Samson, Super Psychiatrist
+    "b04cb333-ca7a-464f-a084-03cf8f468baf",  # Phlox, Unorthodox Doctor
+    "5611b70d-f8d1-4a8f-b9a2-a356264a7c46",  # The First Doctor
+)
+_REAL_DECOY_ORACLE_ID = "9e4fa592-71f8-4c71-8c91-78e6326cd736"  # Doctor Doom (non-Doctor)
 
 
 def _find_program_key(engine: CommanderEngine, oracle_id: str, op: str) -> str:
@@ -507,21 +482,14 @@ class P2Sb56TheFiveDoctorsTests(unittest.TestCase):
         spell_card = _attach_card(engine, spell_rec, "A", "stack")
 
         doctors: list[CardInstance] = []
-        for idx in range(3):
-            doc_rec = _make_synthetic_card(
-                oracle_id=f"00000000-0000-0000-0000-00000000d00{idx}",
-                name=f"Test Doctor #{idx + 1}",
-                type_line="Legendary Creature — Time Lord Doctor",
-            )
+        for idx, doc_oid in enumerate(_REAL_DOCTOR_ORACLE_IDS):
+            doc_rec = self.db.by_oracle_id(doc_oid)
+            self.assertTrue(is_doctor_card_row(doc_rec))
             zone = "graveyard" if idx == 2 else "library"
             doctors.append(_attach_card(engine, doc_rec, "A", zone))
 
-        # Ruling 69546 decoy: has "Doctor" in name but NOT Doctor subtype
-        decoy_rec = _make_synthetic_card(
-            oracle_id="00000000-0000-0000-0000-00000000de01",
-            name="Doctor's Assistant",
-            type_line="Creature — Human",
-        )
+        # Ruling 69546 decoy: real card with "Doctor" in name but NOT Doctor subtype
+        decoy_rec = self.db.by_oracle_id(_REAL_DECOY_ORACLE_ID)
         decoy = _attach_card(engine, decoy_rec, "A", "library")
         self.assertFalse(is_doctor_card_row(decoy_rec))
 
