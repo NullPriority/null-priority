@@ -480,7 +480,8 @@ def execute_horus_heresy_ch1_intent(sink: Any, intent: HorusHeresyChapter1Intent
         )
         return {"gained": ()}
 
-    from ..continuous_effect_commit import commit_continuous_effect
+    from ..continuous_effect_state import commit_continuous_effect
+    from ..control_effects import source_continuity_snapshot
     from ..continuous_effects import (
         ContinuousEffect,
         ContinuousEffectDuration,
@@ -489,7 +490,6 @@ def execute_horus_heresy_ch1_intent(sink: Any, intent: HorusHeresyChapter1Intent
         ContinuousOperation,
         Layer,
         ObjectQuerySpec,
-        source_continuity_snapshot,
     )
 
     source_identity = ContinuousObjectIdentity(

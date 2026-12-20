@@ -180,18 +180,19 @@ class TestHorusHeresyP2Sb96(unittest.TestCase):
     ) -> CardInstance:
         ref = engine._next_ref("OBJ")
         oid = f"oid-{ref}"
+        rec = engine.card_db.lookup(name)
         card = CardInstance(
             object_id=oid,
             ref=ref,
-            oracle_id=f"test-{name.lower().replace(' ', '-')}",
-            printed_name=name,
+            oracle_id=rec.oracle_id,
+            printed_name=rec.name,
             owner=owner,
             controller=controller or owner,
             zone="battlefield",
             annotations={
-                "name": name,
-                "type_line": type_line,
-                "colors": list(colors),
+                "name": rec.name,
+                "type_line": type_line or rec.type_line,
+                "colors": list(colors) if colors else list(rec.colors),
                 "power": power,
                 "toughness": toughness,
             },
@@ -246,7 +247,7 @@ class TestHorusHeresyP2Sb96(unittest.TestCase):
         engine = self._make_engine()
         saga = self._spawn_permanent(engine, "P1", HORUS_HERESY_NAME, "Enchantment — Saga")
         target = self._spawn_permanent(engine, "P2", "Grizzly Bears", "Creature — Bear")
-        legend = self._spawn_permanent(engine, "P2", "Thalia", "Legendary Creature — Human")
+        legend = self._spawn_permanent(engine, "P2", "Thalia, Guardian of Thraben", "Legendary Creature — Human Soldier")
         intent = HorusHeresyChapter1Intent(
             actor="P1",
             source_object_id=saga.object_id,
@@ -263,12 +264,12 @@ class TestHorusHeresyP2Sb96(unittest.TestCase):
     def test_ch2_draws_for_unowned_creatures_only_p2_sb_96(self):
         engine = self._make_engine()
         # 1 owned creature (does NOT count)
-        self._spawn_permanent(engine, "P1", "Own Bear", "Creature — Bear", controller="P1")
+        self._spawn_permanent(engine, "P1", "Elvish Mystic", "Creature — Elf Druid", controller="P1")
         # 2 unowned creatures controlled by P1 (count)
-        self._spawn_permanent(engine, "P2", "Stolen Bear 1", "Creature — Bear", controller="P1")
-        self._spawn_permanent(engine, "P2", "Stolen Bear 2", "Creature — Bear", controller="P1")
+        self._spawn_permanent(engine, "P2", "Grizzly Bears", "Creature — Bear", controller="P1")
+        self._spawn_permanent(engine, "P2", "Runeclaw Bear", "Creature — Bear", controller="P1")
         # 1 unowned noncreature artifact controlled by P1 (does NOT count)
-        self._spawn_permanent(engine, "P2", "Stolen Rock", "Artifact", controller="P1")
+        self._spawn_permanent(engine, "P2", "Sol Ring", "Artifact", controller="P1")
         self.assertEqual(count_unowned_creatures(engine, "P1"), 2)
 
         hand_before = len(engine.state.players["P1"].zones["hand"])
