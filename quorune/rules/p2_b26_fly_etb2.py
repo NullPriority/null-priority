@@ -28,17 +28,17 @@ from ..bloodthirst import (
 )
 from ..turn_history import opponent_was_dealt_damage_this_turn
 from .die_roll_occurrence import FixedDieRollOccurrence, plan_fixed_die_roll
-from .p2_flyers_a import (
-    COMBAT_CALLIGRAPHER_TOKEN_DEFINITION,
-    apnap_order,
-    state_replay_hash,
-)
+from .p2_flyers_a import COMBAT_CALLIGRAPHER_TOKEN_DEFINITION
 from .temporary_ability_grant import (
     BACKUP_CAPABILITY,
     BACKUP_CONTEXT,
     BACKUP_COVERAGE,
 )
-from .p2_common import PERMANENT_TYPES as PERMANENT_CARD_TYPES
+from .p2_common import (
+    PERMANENT_TYPES as PERMANENT_CARD_TYPES,
+    apnap_order,
+    state_replay_hash,
+)
 
 FAMILY_ID = "p2-b26-fly-etb2"
 

@@ -25,7 +25,7 @@ No locked engine/compiler/registry files are modified by this module.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 import re
 from typing import Any
 from .p2_common import state_replay_hash

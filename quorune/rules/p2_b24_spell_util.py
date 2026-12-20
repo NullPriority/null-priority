@@ -20,7 +20,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 import random
 from typing import Any
-from .p2_common import apnap_order, state_replay_hash
+from .p2_common import apnap_order, non_empty_str, require_nonneg_int, state_replay_hash
 
 
 FAMILY_ID = "p2-b24-spell-util"
@@ -71,8 +71,7 @@ def fresh_meat_beast_count(
     even if controlled by another player. Excludes non-creatures, other
     players' graveyards, and moves from zones other than the battlefield.
     """
-    if type(caster_seat) is not str or not caster_seat:
-        raise ValueError("caster_seat must be a non-empty string")
+    non_empty_str(caster_seat, "caster_seat", strip=False)
     count = 0
     for event in died_events:
         if not event.get("is_creature", False):
@@ -248,8 +247,7 @@ def resolve_unexpectedly_absent(
     - X = 0 puts the permanent on top (index 0).
     - If fewer than X cards are in the owner's library, puts it on the bottom.
     """
-    if isinstance(x_value, bool) or not isinstance(x_value, int) or x_value < 0:
-        raise ValueError("x_value must be a non-negative integer")
+    require_nonneg_int(x_value, "x_value")
     ok, reason = is_legal_unexpectedly_absent_target(permanent, caster_seat=caster_seat)
     new_libraries = {
         seat: tuple(dict(card) for card in cards)
@@ -426,8 +424,7 @@ def resolve_animists_awakening(
     - Putting the rest on the bottom in a random order is NOT a shuffle event.
     - Spell itself on the stack does not count toward spell mastery.
     """
-    if isinstance(x_value, bool) or not isinstance(x_value, int) or x_value < 0:
-        raise ValueError("x_value must be a non-negative integer")
+    require_nonneg_int(x_value, "x_value")
     mastery = is_spell_mastery_active(graveyard_cards, stack_card_id=stack_card_id)
     lib_list = [dict(c) for c in library]
     take = min(x_value, len(lib_list))
