@@ -84,6 +84,7 @@ ELEVENTH_HOUR_CH3_RUNTIME_DEPS: tuple[str, ...] = (
     "trigger.placement.apnap",
 )
 ELEVENTH_HOUR_HUMAN_COST_PROGRAM_KEY = f"{ELEVENTH_HOUR_ORACLE_ID}:static:human-doctor-cost-reduction-v1"
+ELEVENTH_HOUR_HUMAN_TOKEN_FACE_ID = "eleventh-hour-human-token"
 
 P2_B2_28_OPS: frozenset[str] = frozenset({
     HEAVEN_SENT_CH3_OP,
@@ -287,7 +288,7 @@ def ensure_eleventh_hour_cost_program(semantics: Any, card_db: Any) -> str:
             "source_rulings_hash": rulings_hash,
             "authored_by": "p2-b2-28",
             "review_status": "approved",
-            "face_id": "front",
+            "face_id": ELEVENTH_HOUR_HUMAN_TOKEN_FACE_ID,
         },
     )
     semantics.put(program)
@@ -601,14 +602,17 @@ def execute_eleventh_hour_ch2_intent(sink: Any, intent: EleventhHourCh2Intent) -
             copy_overrides = token.annotations.get("copy_overrides")
             if isinstance(copy_overrides, dict):
                 copy_overrides["copiable_oracle_id"] = ELEVENTH_HOUR_ORACLE_ID
+                copy_overrides["_copiable_face_id"] = ELEVENTH_HOUR_HUMAN_TOKEN_FACE_ID
             else:
                 token.annotations["copy_overrides"] = {
                     **copy.deepcopy(human_chars),
                     "name": token.printed_name,
                     "copiable_oracle_id": ELEVENTH_HOUR_ORACLE_ID,
+                    "_copiable_face_id": ELEVENTH_HOUR_HUMAN_TOKEN_FACE_ID,
                 }
-            # Refresh face cache / ensure program_matches_face sees front face
-            token.annotations.setdefault("face_name", ELEVENTH_HOUR_NAME)
+            # Pin face_id so only this Human token (and copies of it) receives the Doctor cost reduction,
+            # never The Eleventh Hour Saga permanent itself.
+            token.annotations.setdefault("face_name", ELEVENTH_HOUR_HUMAN_TOKEN_FACE_ID)
     return {
         "food_refs": tuple(food_refs),
         "human_refs": tuple(human_refs),
