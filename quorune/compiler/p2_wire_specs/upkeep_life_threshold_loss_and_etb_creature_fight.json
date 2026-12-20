@@ -1,0 +1,93 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "upkeep-life-gate-vampire-lacerator",
+      "card_name": "Vampire Lacerator",
+      "face_name": "Vampire Lacerator",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "At the beginning of your upkeep, you lose 1 life unless an opponent has 10 or less life."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "upkeep_start",
+          "template_id": "vampire-lacerator-upkeep-life-loss-v1",
+          "effects": [
+            {
+              "op": "vampire_lacerator_upkeep_life_loss",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "upkeep-trigger",
+            "life-loss",
+            "opponent-life-threshold",
+            "resolution-time-check",
+            "cr-119-3",
+            "cr-503-1",
+            "cr-603-2",
+            "cr-608-2h"
+          ],
+          "capability_deps": [
+            "trigger.upkeep.lose_life_unless_opponent_ten_or_less"
+          ],
+          "lowerable": true,
+          "reason": "Wired via VampireLaceratorChoiceHandler: triggers unconditionally at the beginning of your upkeep; checks only at resolution whether any active opponent has 10 or less life, and if none do, you lose 1 life."
+        }
+      ]
+    },
+    {
+      "handler_id": "etb-creature-fight-gruul-ragebeast",
+      "card_name": "Gruul Ragebeast",
+      "face_name": "Gruul Ragebeast",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Whenever this creature or another creature you control enters, that creature fights target creature an opponent controls."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature_enter_battlefield",
+          "template_id": "gruul-ragebeast-etb-fight-v1",
+          "effects": [
+            {
+              "op": "gruul_ragebeast_etb_fight",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "etb-trigger",
+            "mandatory-target",
+            "fight",
+            "noncombat-damage",
+            "cr-115-1d",
+            "cr-120-3",
+            "cr-603-2",
+            "cr-603-3b",
+            "cr-603-3d",
+            "cr-608-2b",
+            "cr-701-14a",
+            "cr-701-14b"
+          ],
+          "capability_deps": [
+            "trigger.etb_creature_fight_target_opponent_creature"
+          ],
+          "lowerable": true,
+          "reason": "Wired via GruulRagebeastChoiceHandler: non-optional trigger when it or another creature you control enters; removed from stack if no opponent controls a legal creature; if target is illegal or either creature leaves battlefield before resolution, no damage is dealt."
+        }
+      ]
+    }
+  ]
+}
