@@ -72,10 +72,10 @@ def _make_deck(name: str, commander: str, filler: str = "Island") -> DeckDefinit
 
 
 def _create_engine(db: CardDatabase) -> CommanderEngine:
-    decks = [
-        _make_deck("P1", PARNESSE_NAME, "Island"),
-        _make_deck("P2", "Isamaru, Hound of Konda", "Plains"),
-    ]
+    decks = {
+        "p1": _make_deck("P1", PARNESSE_NAME, "Island"),
+        "p2": _make_deck("P2", "Isamaru, Hound of Konda", "Plains"),
+    }
     return CommanderEngine.create(
         db,
         decks,
@@ -151,9 +151,11 @@ class TestP2Sb109WireAndRegistry(unittest.TestCase):
             self.assertNotIn("oracle_text_hash", handler_doc)
 
         handlers = load_p2_wire_spec_handlers()
-        handler_ids = {h.handler_id for h in handlers}
-        self.assertIn("p2-b3-49-obscura-charm", handler_ids)
-        self.assertIn("p2-b3-49-parnesse-the-subtle-brush", handler_ids)
+        face_names: set[str] = set()
+        for h in handlers:
+            face_names.update(h.face_names)
+        self.assertIn(OBSCURA_CHARM_NAME, face_names)
+        self.assertIn(PARNESSE_NAME, face_names)
 
     def test_choice_registry_has_all_ops_p2_sb_109(self) -> None:
         registry = default_semantic_choice_registry()
