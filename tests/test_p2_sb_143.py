@@ -426,7 +426,7 @@ class TestP2Sb143WillowduskEssenceSeer(unittest.TestCase):
         # Case 2: mismatched TurnHistory turn_sequence is ignored -> 0 counters
         engine.state.turn_history = TurnHistory(
             schema_version=1,
-            turn_sequence=engine.state.turn_sequence - 1,
+            turn_sequence=engine.state.turn_sequence + 1,
             events=[
                 TurnHistoryEvent(
                     kind="player_lost_life",
