@@ -662,6 +662,7 @@ class DonatelloScienceLessonChoiceHandler:
             choice=ObjectChoice(
                 field_name="creature_refs",
                 legal_refs=creatures,
+                zones=("battlefield",),
                 minimum=0,
                 maximum=min(DONATELLO_MAX_CREATURES, len(creatures)),
             ),
