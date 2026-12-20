@@ -1337,6 +1337,12 @@ def _continuous_component_source_context(
     resolved_quantity = experience_characteristics_mod.experience_static_quantity(
         state, source, descriptor, resolved_quantity,
     )
+    if descriptor.get("handler_id") == "p2.b2.05.knowledge-is-power-anthem.v1":
+        from ..semantic_runtime.p2_b2_05_runtime import knowledge_is_power_static_quantity
+
+        resolved_quantity = knowledge_is_power_static_quantity(
+            state, source, descriptor, resolved_quantity,
+        )
     return ContinuousEffectSourceContext(
         cipher_encoded_object=_cipher_encoded_object(state, source, descriptor),
         enchanted_player=current_attached_player_seat(source,state.players, cards=state.cards),
