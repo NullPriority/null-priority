@@ -28,8 +28,6 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-import hashlib
-import random
 from typing import Any
 
 from ..loyalty_usage import (
@@ -39,6 +37,13 @@ from ..loyalty_usage import (
     loyalty_usage_after_payment,
 )
 from .p2_common import normalize_tokens, split_type_line
+from .p2_library_ops import (
+    peek_top_card,
+    peek_top_cards,
+    project_private_card_set,
+    sha256_seeded_rng,
+    shuffle_in_place_seeded,
+)
 
 FAMILY_ID = "p2-pw-loyalty"
 SCHEMA_VERSION = 1
@@ -346,14 +351,12 @@ def _move_card_zone(host: Any, card: Any, destination: str, *, controller: str |
 
 def _deterministic_shuffle(state: Any, seat: str, seed: int = 0) -> tuple[str, ...]:
     """Shuffle ``seat``'s library deterministically (top = end of list, bottom = index 0)."""
-    player = state.players[seat]
-    lib = player.zones["library"]
-    digest = hashlib.sha256(
-        f"p2-pw-loyalty|{seed}|{state.turn_sequence}|{seat}|{','.join(lib)}".encode("utf-8")
-    ).digest()
-    rng = random.Random(int.from_bytes(digest[:8], "big"))
-    rng.shuffle(lib)
-    return tuple(lib)
+    lib = state.players[seat].zones["library"]
+    return shuffle_in_place_seeded(
+        lib,
+        seed_material=f"p2-pw-loyalty|{seed}|{state.turn_sequence}|{seat}|{','.join(lib)}",
+        digest_bytes=8,
+    )
 
 
 def _live_players(state: Any) -> tuple[str, ...]:
@@ -444,27 +447,6 @@ def _make_turn_entry(*, turn_id: str, player: str, source: str, created_sequence
 
 def _sort_deterministic(cards: Iterable[Any]) -> tuple[Any, ...]:
     return tuple(sorted(cards, key=lambda c: (c.zone_timestamp, c.object_id)))
-
-
-def project_private_card_set(
-    cards: Sequence[Any],
-    *,
-    viewer_seat: str,
-    controller: str,
-    revealed: bool = False,
-) -> dict[str, Any]:
-    """Privacy-safe projection helper for hidden/revealed card sets."""
-    if revealed or viewer_seat == controller:
-        return {
-            "visible": True,
-            "count": len(cards),
-            "refs": tuple(card.ref for card in cards),
-        }
-    return {
-        "visible": False,
-        "count": len(cards),
-        "refs": (),
-    }
 
 
 # ---------------------------------------------------------------------------
@@ -709,7 +691,7 @@ def start_jace_pile_split(
     if type(count) is not int or count < 0:
         raise LoyaltyResolutionError("Reveal count must be a non-negative integer")
     lib = state.players[controller].zones["library"]
-    top_ids = list(reversed(lib[-count:])) if count > 0 and lib else []
+    top_ids = peek_top_cards(lib, count, top_at_end=True)
     revealed_refs = tuple(state.cards[oid].ref for oid in top_ids)
     session_id = _next_state_seq(state, "jace-piles")
     stage = "complete" if not revealed_refs else "divide"
@@ -1211,10 +1193,10 @@ def inspect_nissa_top_card(
     else:
         loyalty_used = lki_loyalty if type(lki_loyalty) is int and lki_loyalty >= 0 else 0
 
-    lib = state.players[controller].zones["library"]
-    if not lib:
+    top_id = peek_top_card(state.players[controller].zones["library"], top_at_end=True)
+    if top_id is None:
         return NissaLookSession(controller=controller, top_ref=None, loyalty_used=loyalty_used, eligible=False)
-    top_card = state.cards[lib[-1]]
+    top_card = state.cards[top_id]
     eligible = nissa_zero_eligible(_card_types(host, top_card), _card_mana_value(host, top_card), loyalty_used)
     return NissaLookSession(
         controller=controller,
@@ -1255,10 +1237,10 @@ def resolve_nissa_zero(
         return False
     if session.top_ref is None or not session.eligible:
         raise LoyaltyResolutionError("Top card is not eligible to be put onto the battlefield")
-    lib = host.state.players[session.controller].zones["library"]
-    if not lib or host.state.cards[lib[-1]].ref != session.top_ref:
+    top_id = peek_top_card(host.state.players[session.controller].zones["library"], top_at_end=True)
+    if top_id is None or host.state.cards[top_id].ref != session.top_ref:
         raise LoyaltyResolutionError("Looked-at card is no longer on top of library")
-    top_card = host.state.cards[lib[-1]]
+    top_card = host.state.cards[top_id]
     _move_card_zone(host, top_card, "battlefield", controller=session.controller)
     return True
 
@@ -1403,8 +1385,7 @@ class UncalledCoinFlipBatch:
 def flip_uncalled_coins(seed: int, *, count: int = 5) -> UncalledCoinFlipBatch:
     if type(count) is not int or count < 0:
         raise LoyaltyResolutionError("Coin flip count must be a non-negative integer")
-    digest = hashlib.sha256(f"p2-ral-coins|{seed}|{count}".encode("utf-8")).digest()
-    rng = random.Random(int.from_bytes(digest[:8], "big"))
+    rng = sha256_seeded_rng(f"p2-ral-coins|{seed}|{count}", digest_bytes=8)
     results = tuple(bool(rng.getrandbits(1)) for _ in range(count))
     return UncalledCoinFlipBatch(seed=seed, results=results, heads=sum(results))
 

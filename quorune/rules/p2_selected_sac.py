@@ -13,7 +13,6 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-import hashlib
 import random
 import re
 from typing import Any
@@ -22,6 +21,7 @@ from ..errors import GameRuleError
 from ..sacrifice_prohibition_model import sacrifice_is_prohibited
 from ..zone_trigger_events import ZoneTransitionKind
 from .exile_piles import EXILE_PILE_TAG_ANNOTATION, ExileProvenanceKind
+from .p2_library_ops import move_to_bottom_in_place, peek_top_cards, sha256_seeded_rng
 from .source_references import SourceReferenceSpec
 
 
@@ -427,12 +427,10 @@ def _discard_card(host, object_id: str, actor: str, *, reason: str):
 def _deterministic_rng(host, *, namespace: str, salt: str = "", seed: int | None = None) -> random.Random:
     if seed is not None:
         return random.Random(seed)
-    digest = hashlib.sha256(
-        f"{namespace}|{getattr(host.state, 'seed', 0)}|{getattr(host.state, 'turn_number', 0)}|{salt}".encode(
-            "utf-8"
-        )
-    ).hexdigest()
-    return random.Random(int(digest[:16], 16))
+    return sha256_seeded_rng(
+        f"{namespace}|{getattr(host.state, 'seed', 0)}|{getattr(host.state, 'turn_number', 0)}|{salt}",
+        digest_bytes=8,
+    )
 
 
 def _ensure_counters(card) -> dict[str, int]:
@@ -515,7 +513,7 @@ def apply_audacious_reshapers_activation(
     library: list[str] = host.state.players[actor].zones["library"]
     revealed_ids: list[str] = []
     found = None
-    for object_id in reversed(list(library)):
+    for object_id in peek_top_cards(library, len(library), top_at_end=True):
         card = host.state.cards.get(object_id)
         if card is None:
             continue
@@ -540,11 +538,8 @@ def apply_audacious_reshapers_activation(
     if rest_ids:
         rng = _deterministic_rng(host, namespace="audacious-reshapers", salt=f"{source_ref}|{revealed_count}", seed=seed)
         rng.shuffle(rest_ids)
-        for oid in rest_ids:
-            if oid in library:
-                library.remove(oid)
         # Index 0 is the bottom of the library in CommanderEngine.
-        library[0:0] = rest_ids
+        move_to_bottom_in_place(library, rest_ids, top_at_end=True)
 
     if revealed_count > 0:
         host.apply_effect(
