@@ -157,7 +157,7 @@ class TestP2Sb159(unittest.TestCase):
         self.assertIn(MagusOfTheAbyssUpkeepIntent, CREATION_INTENT_TYPES)
 
         reg = default_semantic_choice_registry()
-        ops = set(reg.operations())
+        ops = set(reg.operations)
         self.assertIn(LEONIN_ARBITER_OP, ops)
         self.assertIn(MAGUS_OF_THE_ABYSS_OP, ops)
         self.assertIsNotNone(reg.handler_for_operation(LEONIN_ARBITER_OP))
@@ -167,12 +167,20 @@ class TestP2Sb159(unittest.TestCase):
         db = CardDatabase(resolve_pinned_card_db())
         deck_a = DeckDefinition(
             name="A",
-            entries=[DeckEntry("Plains", 98, "mainboard"), DeckEntry(LEONIN_ARBITER_NAME, 1, "mainboard")],
+            entries=[
+                DeckEntry("Plains", 98, "mainboard"),
+                DeckEntry(LEONIN_ARBITER_NAME, 1, "mainboard"),
+                DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
+            ],
             commanders=["Isamaru, Hound of Konda"],
         )
         deck_b = DeckDefinition(
             name="B",
-            entries=[DeckEntry("Swamp", 98, "mainboard"), DeckEntry(MAGUS_OF_THE_ABYSS_NAME, 1, "mainboard")],
+            entries=[
+                DeckEntry("Swamp", 98, "mainboard"),
+                DeckEntry(MAGUS_OF_THE_ABYSS_NAME, 1, "mainboard"),
+                DeckEntry("Marrow-Gnawer", 1, "commander"),
+            ],
             commanders=["Marrow-Gnawer"],
         )
         engine = CommanderEngine.create(
