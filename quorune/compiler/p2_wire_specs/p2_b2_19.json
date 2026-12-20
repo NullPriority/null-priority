@@ -1,0 +1,102 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b2-19-the-master-mesmerist",
+      "card_name": "The Master, Mesmerist",
+      "face_name": "The Master, Mesmerist",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "{T}: Target creature an opponent controls with power less than or equal to The Master's power gains skulk until end of turn. Goad it."
+          },
+          "node_index": 0,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "preserve_fields": [
+            "cost",
+            "event",
+            "mechanics"
+          ],
+          "target_schema": {
+            "zones": [
+              "battlefield"
+            ],
+            "categories": [
+              "permanent"
+            ],
+            "types_all": [
+              "creature"
+            ],
+            "controller": "opponent",
+            "count": 1
+          },
+          "template_id": "p2-b2-19-mesmerist-grant-skulk-goad-v1",
+          "effects": [
+            {
+              "op": "p2_b2_19_mesmerist_grant_skulk_and_goad",
+              "p2_b2_19_version": 1
+            }
+          ],
+          "mechanics": [
+            "cr-602-2-activated-abilities",
+            "cr-608-2b-illegal-targets",
+            "cr-613-1f-ability-grant",
+            "cr-701-38-goad",
+            "cr-702-118-skulk",
+            "p2-b2-19"
+          ],
+          "capability_deps": [
+            "activation.mesmerist.grant_skulk_and_goad",
+            "combat.block.skulk",
+            "combat.goad.fixed_instruction",
+            "permanent.tap.effect",
+            "target.revalidate_resolution"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via MesmeristGrantSkulkAndGoadHandler with power<=source revalidation (CR 608.2b), temporary Skulk grant (CR 613.1f), and Goad designation (CR 701.38)."
+        },
+        {
+          "match": {
+            "startswith": "Whenever a creature with skulk deals combat damage to one of your opponents, put a +1/+1 counter on The Master and draw a card."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "damage.dealt",
+          "event_condition": {
+            "combat_only": true,
+            "recipient": "opponent",
+            "source_is_creature": true,
+            "source_has_keyword": "Skulk"
+          },
+          "template_id": "p2-b2-19-mesmerist-skulk-damage-counter-draw-v1",
+          "effects": [
+            {
+              "op": "p2_b2_19_mesmerist_skulk_damage_counter_draw",
+              "p2_b2_19_version": 1,
+              "counters": 1,
+              "draw": 1
+            }
+          ],
+          "mechanics": [
+            "cr-510-combat-damage-step",
+            "cr-603-handling-triggered-abilities",
+            "cr-702-118-skulk",
+            "p2-b2-19"
+          ],
+          "capability_deps": [
+            "trigger.combat_damage.skulk_creature_opponent_counter_draw",
+            "trigger.event.normalized_damage",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via MesmeristSkulkDamageHandler placing a +1/+1 counter on The Master (if still on battlefield) and drawing a card."
+        }
+      ]
+    }
+  ]
+}
