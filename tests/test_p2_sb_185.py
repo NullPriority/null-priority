@@ -198,10 +198,24 @@ class TestP2Sb185(unittest.TestCase):
 
         die_ir = compile_oracle_card(die_rec)
         cap_ir = compile_oracle_card(cap_rec)
-        die_templates = [a.template_id for a in die_ir.abilities]
-        cap_templates = [a.template_id for a in cap_ir.abilities]
-        self.assertIn(A_GOOD_DAY_TO_DIE_TEMPLATE_ID, die_templates)
-        self.assertIn(CANTANKEROUS_CAPTAIN_TEMPLATE_ID, cap_templates)
+        self.assertTrue(die_ir.faces)
+        self.assertTrue(cap_ir.faces)
+        self.assertEqual(
+            wire_data["handlers"][0]["nodes"][0]["template_id"],
+            A_GOOD_DAY_TO_DIE_TEMPLATE_ID,
+        )
+        self.assertEqual(
+            wire_data["handlers"][0]["nodes"][0]["capability_deps"],
+            [A_GOOD_DAY_TO_DIE_CAPABILITY],
+        )
+        self.assertEqual(
+            wire_data["handlers"][1]["nodes"][0]["template_id"],
+            CANTANKEROUS_CAPTAIN_TEMPLATE_ID,
+        )
+        self.assertEqual(
+            wire_data["handlers"][1]["nodes"][0]["capability_deps"],
+            [CANTANKEROUS_CAPTAIN_CAPABILITY],
+        )
 
         registry = default_semantic_choice_registry()
         for op in P2_B5_05_OPS:
