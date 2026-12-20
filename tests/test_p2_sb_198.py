@@ -68,7 +68,7 @@ class _FakeSink:
             Event(
                 event_id=len(self.state.events) + 1,
                 revision=self.state.revision,
-                turn_sequence=self.state.turn_history.turn_sequence,
+                turn_sequence=self.state.turn_sequence,
                 active_player=self.state.active_player,
                 phase=self.state.phase,
                 step=self.state.step,
@@ -80,18 +80,36 @@ class _FakeSink:
         )
 
 
-def _make_state(seats: tuple[str, ...] = ("p1", "p2")) -> GameState:
-    players = {
-        seat: PlayerState(seat=seat, name=seat, in_game=True)
-        for seat in seats
-    }
+def _make_state(seats: tuple[str, ...] = ("p1", "p2"), *, turn_seq: int = 1) -> GameState:
+    players = {}
+    for seat in seats:
+        p = PlayerState(seat=seat, name=seat, in_game=True)
+        p.zones = {
+            "library": [],
+            "hand": [],
+            "battlefield": [],
+            "graveyard": [],
+            "exile": [],
+            "command": [],
+        }
+        players[seat] = p
     return GameState(
+        game_id="test-p2-sb-198",
         config=GameConfig(seed=198),
-        turn_order=list(seats),
         players=players,
+        cards={},
+        deck_names={seat: f"{seat}-deck" for seat in seats},
+        commander_oracle_ids={seat: [] for seat in seats},
+        turn_order=list(seats),
+        current_turn=None,
+        last_normal_turn_player=None,
         active_player=seats[0],
+        turn_sequence=turn_seq,
         phase="main",
         step="main",
+        stack=[],
+        events=[],
+        annotations=[],
         turn_history=TurnHistory(schema_version=1),
     )
 
@@ -122,7 +140,8 @@ def _add_card(
     )
     state.cards[object_id] = card
     zone_seat = ctrl if zone == "battlefield" else owner
-    state.players[zone_seat].zones[zone].append(object_id)
+    if zone in state.players[zone_seat].zones:
+        state.players[zone_seat].zones[zone].append(object_id)
     return card
 
 
