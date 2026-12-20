@@ -385,7 +385,10 @@ def _execute_planar_chaos_cast(sink: Any, intent: PlanarChaosCastIntent) -> tupl
         else:
             sink.state.stack.remove(stack_item)
             card_ref = getattr(stack_item, "card_ref", None) or getattr(stack_item, "source_ref", None)
-            card_obj_id = getattr(stack_item, "object_id", None) or getattr(stack_item, "source_object_id", None)
+            card_obj_id = (
+                getattr(stack_item, "card_object_id", None)
+                or getattr(stack_item, "source_object_id", None)
+            )
             card = None
             if card_obj_id and card_obj_id in sink.state.cards:
                 card = sink.state.cards[card_obj_id]

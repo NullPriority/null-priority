@@ -18,6 +18,7 @@ from __future__ import annotations
 import copy
 import json
 from pathlib import Path
+from types import SimpleNamespace
 import unittest
 
 from tests.common import resolve_pinned_card_db
@@ -36,6 +37,7 @@ from quorune.semantic_choices.model import (
     AutoContinue,
     ObjectChoice,
     SemanticChoiceError,
+    SemanticChoicePreparation,
 )
 from quorune.semantic_runtime.p2_b3_57_runtime import (
     MOGG_ASSASSIN_CAPABILITY,
@@ -170,7 +172,7 @@ class TestP2Sb117(unittest.TestCase):
             PLANAR_CHAOS_UPKEEP_CAPABILITY,
             PLANAR_CHAOS_CAST_CAPABILITY,
         ):
-            self.assertTrue(trusted_reg.is_trusted(cap_id))
+            self.assertEqual(trusted_reg.capability(cap_id)["status"], "trusted")
 
         for oid in _TARGET_ORACLE_IDS:
             rec = self.db.by_oracle_id(oid)
@@ -215,24 +217,34 @@ class TestP2Sb117(unittest.TestCase):
         }
 
         # Step 1: Controller A chooses opponent's creature
-        req1 = handler.prepare(base_effect, engine)
-        self.assertIsInstance(req1.choice, ObjectChoice)
-        self.assertEqual(req1.actor, "A")
-        self.assertEqual(req1.choice.legal_refs, (opp_creature.ref,))
+        prep1 = handler.prepare(base_effect, engine)
+        self.assertIsNotNone(prep1.request)
+        self.assertIsInstance(prep1.request.choice, ObjectChoice)
+        self.assertEqual(prep1.request.public_context["actor"], "A")
+        self.assertEqual(prep1.request.choice.legal_refs, (opp_creature.ref,))
 
-        comp1 = handler.complete(req1, {"controller_target_ref": [opp_creature.ref]}, engine)
+        comp1 = handler.complete(
+            SimpleNamespace(effect=prep1.continuation_effect),
+            {"controller_target_ref": [opp_creature.ref]},
+            engine,
+        )
         self.assertEqual(len(comp1.prepend_effects), 1)
         self.assertEqual(comp1.intents, ())
 
         # Step 2: Opponent B chooses any creature on battlefield
-        req2 = handler.prepare(comp1.prepend_effects[0], engine)
-        self.assertIsInstance(req2.choice, ObjectChoice)
-        self.assertEqual(req2.actor, "B")
-        self.assertIn(my_creature.ref, req2.choice.legal_refs)
-        self.assertIn(opp_creature.ref, req2.choice.legal_refs)
-        self.assertIn(mogg.ref, req2.choice.legal_refs)
+        prep2 = handler.prepare(comp1.prepend_effects[0], engine)
+        self.assertIsNotNone(prep2.request)
+        self.assertIsInstance(prep2.request.choice, ObjectChoice)
+        self.assertEqual(prep2.request.public_context["actor"], "B")
+        self.assertIn(my_creature.ref, prep2.request.choice.legal_refs)
+        self.assertIn(opp_creature.ref, prep2.request.choice.legal_refs)
+        self.assertIn(mogg.ref, prep2.request.choice.legal_refs)
 
-        comp2 = handler.complete(req2, {"opponent_target_ref": [my_creature.ref]}, engine)
+        comp2 = handler.complete(
+            SimpleNamespace(effect=prep2.continuation_effect),
+            {"opponent_target_ref": [my_creature.ref]},
+            engine,
+        )
         self.assertEqual(len(comp2.intents), 1)
         intent_win = comp2.intents[0]
         self.assertIsInstance(intent_win, MoggAssassinIntent)
@@ -287,7 +299,9 @@ class TestP2Sb117(unittest.TestCase):
             {"op": MOGG_ASSASSIN_OP, "p2_b3_57_version": 1, "_actor": "A", "_source_ref": mogg.ref},
             engine,
         )
-        self.assertIsInstance(prep, AutoContinue)
+        self.assertIsInstance(prep, SemanticChoicePreparation)
+        self.assertIsNone(prep.request)
+        self.assertIsInstance(prep.auto_continue, AutoContinue)
         self.assertEqual(prep.preparation_intents, ())
 
         # Both targets illegal -> fizzles, no flip
@@ -355,7 +369,9 @@ class TestP2Sb117(unittest.TestCase):
             },
             engine,
         )
-        self.assertIsInstance(prep, AutoContinue)
+        self.assertIsInstance(prep, SemanticChoicePreparation)
+        self.assertIsNone(prep.request)
+        self.assertIsInstance(prep.auto_continue, AutoContinue)
         self.assertIsInstance(prep.preparation_intents[0], PlanarChaosUpkeepIntent)
 
         _, res_win = execute_p2_b3_57_intent(engine, prep.preparation_intents[0])
@@ -402,8 +418,8 @@ class TestP2Sb117(unittest.TestCase):
             label="Opponent Spell Win",
             kind="spell",
             controller="B",
+            card_object_id=spell_card_win.object_id,
             source_object_id=spell_card_win.object_id,
-            source_ref=spell_card_win.ref,
         )
         engine.state.stack.append(stk_win)
 
@@ -458,8 +474,8 @@ class TestP2Sb117(unittest.TestCase):
             label="Uncounterable Spell",
             kind="spell",
             controller="B",
+            card_object_id=spell_card_cbc.object_id,
             source_object_id=spell_card_cbc.object_id,
-            source_ref=spell_card_cbc.ref,
             context={"cant_be_countered": True},
         )
         engine.state.stack.append(stk_cbc)
@@ -496,7 +512,6 @@ class TestP2Sb117(unittest.TestCase):
             kind="triggered_ability",
             controller="A",
             source_object_id=pc.object_id,
-            source_ref=pc.ref,
             context={"caster": "B", "spell_stack_ref": "stk_spell_99"},
         )
         bound = bind_p2_b3_57_effect(
