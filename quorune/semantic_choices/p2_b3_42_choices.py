@@ -284,9 +284,9 @@ class ChangeOfPlansChoiceHandler:
                                     reason=CHANGE_OF_PLANS_NAME,
                                 ),
                             ),
-                            prepend_effects=(next_effect,),
                             auto_continue=AutoContinue(
-                                reason=f"{CHANGE_OF_PLANS_NAME}: draw a card for {ref} conniving."
+                                reason=f"{CHANGE_OF_PLANS_NAME}: draw a card for {ref} conniving.",
+                                prepend_effects=(FrozenMap(next_effect),),
                             ),
                         )
                     idx += 1
@@ -317,9 +317,9 @@ class ChangeOfPlansChoiceHandler:
                     return SemanticChoicePreparation(
                         request=None,
                         continuation_effect=FrozenMap(next_effect),
-                        prepend_effects=(next_effect,),
                         auto_continue=AutoContinue(
-                            reason=f"{CHANGE_OF_PLANS_NAME}: no card in hand to discard for {current_ref}."
+                            reason=f"{CHANGE_OF_PLANS_NAME}: no card in hand to discard for {current_ref}.",
+                            prepend_effects=(FrozenMap(next_effect),),
                         ),
                     )
                 continuation = FrozenMap(
@@ -455,7 +455,7 @@ class ChangeOfPlansChoiceHandler:
                         reason=CHANGE_OF_PLANS_NAME,
                     ),
                 ),
-                prepend_effects=(next_effect,),
+                prepend_effects=(FrozenMap(next_effect),),
             )
 
         if phase == "phase_out":

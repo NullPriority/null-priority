@@ -253,8 +253,8 @@ def _run_effects_queue(
                 results.append(detail)
         if prep.request is None:
             assert isinstance(prep.auto_continue, AutoContinue)
-            if prep.prepend_effects:
-                queue = [dict(e) for e in prep.prepend_effects] + queue
+            if prep.auto_continue.prepend_effects:
+                queue = [dict(e) for e in prep.auto_continue.prepend_effects] + queue
             continue
         requests.append(prep.request)
         reply = next(resp_iter)
@@ -478,7 +478,7 @@ class TestP2Sb102(unittest.TestCase):
         self.assertEqual(len(requests), 3)
         self.assertEqual(requests[0].choice.visibility, "actor_private")
         self.assertEqual(requests[1].choice.visibility, "actor_private")
-        self.assertEqual(requests[2].choice.name, "phase_out")
+        self.assertEqual(requests[2].choice.field_name, "phase_out")
         self.assertEqual(requests[2].choice.minimum, 0)
         self.assertEqual(requests[2].choice.maximum, 2)
         self.assertTrue(requests[2].choice.optional)
