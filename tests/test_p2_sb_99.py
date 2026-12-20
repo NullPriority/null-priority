@@ -244,8 +244,7 @@ class TestManaCannonsP2Sb99(unittest.TestCase):
         )
 
         # Bind effect from 3-color spell
-        item = StackItem(ref="S1", stack_id="S1", label=MANA_CANNONS_NAME, kind="trigger")
-        item.controller = "P1"
+        item = StackItem(ref="S1", stack_id="S1", label=MANA_CANNONS_NAME, kind="trigger", controller="P1")
         bound = bind_p2_b3_39_effect(
             self.engine,
             item,
@@ -382,8 +381,7 @@ class TestArchpriestOfIonaP2Sb99(unittest.TestCase):
 
         # Without full party: intervening-if fails and auto-continues
         self.engine.state.active_player = "P1"
-        item = StackItem(ref="S2", stack_id="S2", label=ARCHPRIEST_NAME, kind="trigger")
-        item.controller = "P1"
+        item = StackItem(ref="S2", stack_id="S2", label=ARCHPRIEST_NAME, kind="trigger", controller="P1")
         bound_no_party = bind_p2_b3_39_effect(
             self.engine,
             item,
