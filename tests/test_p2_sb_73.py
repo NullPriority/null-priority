@@ -190,7 +190,7 @@ def _attach_card(
     if zone == "stack":
         pass
     elif top_of_library and zone == "library":
-        state.players[seat].zones["library"].insert(0, oid)
+        state.players[seat].zones["library"].append(oid)
     else:
         state.players[seat].zones[zone].append(oid)
     return card
@@ -276,7 +276,7 @@ def _treasure_count(engine: CommanderEngine, seat: str) -> int:
     count = 0
     for oid in engine.state.players[seat].zones["battlefield"]:
         card = engine.state.cards[oid]
-        if card.printed_name == "Treasure" and card.token:
+        if card.printed_name == "Treasure" and card.is_token:
             count += 1
     return count
 
@@ -434,11 +434,11 @@ class TestElvenFarsightLiveE2E(unittest.TestCase):
         self.assertIn("B", c2.revealed_to)
         self.assertIn("C", c2.revealed_to)
         self.assertIn("D", c2.revealed_to)
-        self.assertTrue(any(ev.kind == ELVEN_FARSIGHT_REVEAL_EVENT for ev in engine.state.events))
-        # Verify both lands moved to bottom.
+        self.assertTrue(any(ev.code == ELVEN_FARSIGHT_REVEAL_EVENT for ev in engine.state.events))
+        # Verify both lands moved to bottom (index 0..1).
         lib = engine.state.players["A"].zones["library"]
-        self.assertIn(c1.object_id, lib[-2:])
-        self.assertIn(c3.object_id, lib[-2:])
+        self.assertIn(c1.object_id, lib[:2])
+        self.assertIn(c3.object_id, lib[:2])
 
     def test_scry3_reveal_noncreature_does_not_draw(self) -> None:
         session, _ = _build_session(self.db, seed=7312)
@@ -456,9 +456,9 @@ class TestElvenFarsightLiveE2E(unittest.TestCase):
         )
         self.assertEqual(seen_ops, ["scry", ELVEN_FARSIGHT_REVEAL_OP])
         self.assertEqual(len(engine.state.players["A"].zones["hand"]), hand_before)
-        self.assertEqual(engine.state.players["A"].zones["library"][0], top_land.object_id)
+        self.assertEqual(engine.state.players["A"].zones["library"][-1], top_land.object_id)
         self.assertIn("B", top_land.revealed_to)
-        self.assertTrue(any(ev.kind == ELVEN_FARSIGHT_REVEAL_EVENT for ev in engine.state.events))
+        self.assertTrue(any(ev.code == ELVEN_FARSIGHT_REVEAL_EVENT for ev in engine.state.events))
 
     def test_scry3_decline_reveal_stays_hidden_and_no_draw(self) -> None:
         session, _ = _build_session(self.db, seed=7313)
@@ -479,7 +479,7 @@ class TestElvenFarsightLiveE2E(unittest.TestCase):
         self.assertEqual(seen_ops, ["scry", ELVEN_FARSIGHT_REVEAL_OP])
         self.assertEqual(len(engine.state.players["A"].zones["hand"]), hand_before)
         self.assertNotIn("B", top_creature.revealed_to)
-        self.assertFalse(any(ev.kind == ELVEN_FARSIGHT_REVEAL_EVENT for ev in engine.state.events))
+        self.assertFalse(any(ev.code == ELVEN_FARSIGHT_REVEAL_EVENT for ev in engine.state.events))
 
         # Verify StateProjector does not leak hidden hand/library info.
         pkt = StateProjector(engine.card_db, engine.state).packet("pilot:B", ProjectionCursor())
@@ -496,7 +496,7 @@ class TestElvenFarsightLiveE2E(unittest.TestCase):
         seen_ops = _resolve_stack_with_choices(engine, session)
         self.assertEqual(seen_ops, [])
         self.assertEqual(len(engine.state.players["A"].zones["hand"]), hand_before)
-        self.assertFalse(any(ev.kind == ELVEN_FARSIGHT_REVEAL_EVENT for ev in engine.state.events))
+        self.assertFalse(any(ev.code == ELVEN_FARSIGHT_REVEAL_EVENT for ev in engine.state.events))
 
 
 class TestErestorLiveE2E(unittest.TestCase):
@@ -541,7 +541,7 @@ class TestErestorLiveE2E(unittest.TestCase):
         self.assertEqual(_treasure_count(engine, "C"), 0)
         self.assertEqual(_treasure_count(engine, "D"), 1)
         self.assertEqual(len(engine.state.players["A"].zones["hand"]), hand_before + 1)
-        self.assertTrue(any(ev.kind == ERESTOR_TREASURE_EVENT for ev in engine.state.events))
+        self.assertTrue(any(ev.code == ERESTOR_TREASURE_EVENT for ev in engine.state.events))
 
     def test_all_opponents_match_skips_scry_and_draws(self) -> None:
         session, _ = _build_session(self.db, seed=7322)
@@ -573,19 +573,28 @@ class TestErestorLiveE2E(unittest.TestCase):
         self.assertFalse(engine.state.pending_trigger_batches)
 
     def test_deterministic_state_hash(self) -> None:
-        hashes: list[str] = []
-        for _ in range(2):
-            session, _ = _build_session(self.db, seed=7399)
-            engine = session.engine
-            erestor_rec = self.db.by_oracle_id(ERESTOR_ORACLE_ID)
-            _attach_card(engine, erestor_rec, "A", "battlefield", object_id="erestor_det")
-            detect_erestor_voting_finished_triggers(
-                engine, {"A": "yes", "B": "yes", "C": "no", "D": "no"}
-            )
-            begin_pending_trigger_batch(engine)
-            _resolve_stack_with_choices(engine, session)
-            hashes.append(authoritative_state_hash(engine.state))
-        self.assertEqual(hashes[0], hashes[1])
+        from quorune.model import GameState
+
+        # Verify ballot outcome is order-independent.
+        b1 = [("A", "yes"), ("B", "yes"), ("C", "no"), ("D", "no")]
+        b2 = [("D", "no"), ("B", "yes"), ("A", "yes"), ("C", "no")]
+        self.assertEqual(
+            compute_erestor_vote_outcome("A", ("A", "B", "C", "D"), b1),
+            compute_erestor_vote_outcome("A", ("A", "B", "C", "D"), b2),
+        )
+
+        # Verify authoritative_state_hash is stable across state round-trip.
+        session, _ = _build_session(self.db, seed=7399)
+        engine = session.engine
+        erestor_rec = self.db.by_oracle_id(ERESTOR_ORACLE_ID)
+        _attach_card(engine, erestor_rec, "A", "battlefield", object_id="erestor_det")
+        detect_erestor_voting_finished_triggers(engine, b1)
+        begin_pending_trigger_batch(engine)
+        _resolve_stack_with_choices(engine, session)
+        h_before = authoritative_state_hash(engine.state)
+        round_tripped = GameState.from_dict(engine.state.to_dict())
+        h_after = authoritative_state_hash(round_tripped)
+        self.assertEqual(h_before, h_after)
 
 
 if __name__ == "__main__":

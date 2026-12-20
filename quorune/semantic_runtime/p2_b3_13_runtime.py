@@ -385,7 +385,7 @@ def execute_elven_farsight_reveal_and_draw_intent(
     if not library:
         return {"revealed": False, "is_creature": False, "drew": False}
 
-    top_id = library[0]
+    top_id = library[-1]
     top_card = sink.state.cards[top_id]
     if intent.expected_top_ref is not None and top_card.ref != intent.expected_top_ref:
         raise SemanticNodeError("Elven Farsight top card reference changed before reveal")
