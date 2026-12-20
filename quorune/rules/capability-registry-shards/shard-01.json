@@ -3,250 +3,6 @@
     {
       "applicability": {
         "exclusions": [
-          "Opposing recipients, fully prevented damage, subsequent turns and replacement incarnations"
-        ],
-        "inputs": [
-          "The original resolving spell and an announced controlled creature",
-          "The receiving creature's committed damage occurrence"
-        ],
-        "outputs": [
-          "One temporary paired ability grant and an ordinary equal number of +1/+1 counters on the same incarnation"
-        ],
-        "summary": "One targeted controlled creature gains indestructible and an original mandatory received-damage counter trigger until end of turn."
-      },
-      "blockers": [],
-      "dependencies": [
-        "continuous.ability.temporary_quoted_grant",
-        "continuous.resolution.fixed_characteristics_until_end_of_turn",
-        "target.revalidate_resolution",
-        "permanent.indestructible.ordinary"
-      ],
-      "dependency_fail_closed_rationale": "Both admission and application verify the original controlled creature grant, exact positive keyword and sealed damage child.",
-      "dependency_fail_closed_status": "passed",
-      "id": "continuous.ability.temporary_indestructible_and_received_damage_counters",
-      "implementation_components": [
-        "quorune.compiler.temporary_quoted_ability_nodes.temporary_quoted_ability_nodes",
-        "quorune.rules.temporary_ability_grant.indestructible_damage_counters_runtime_dependencies",
-        "quorune.rules.temporary_ability_grant.validate_indestructible_damage_counter_child",
-        "quorune.effect_runtime.temporary_ability_bundle"
-      ],
-      "implementation_mutation_rationale": "Removing the native paired-grant grammar restores the original spell's material residual.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_strength_of_will_prevents_lethal_destruction_and_counts_only_dealt_damage_for_this_turn"
-      ],
-      "multiplayer_tests": [
-        "test_strength_of_will_prevents_lethal_destruction_and_counts_only_dealt_damage_for_this_turn"
-      ],
-      "negative_tests": [
-        "test_strength_of_will_prevents_lethal_destruction_and_counts_only_dealt_damage_for_this_turn",
-        "test_strength_of_will_compiles_its_paired_grant_and_exact_received_damage_child"
-      ],
-      "official_rules": [
-        "120.4",
-        "400.7",
-        "603.2",
-        "608.2b",
-        "611.2a",
-        "702.12"
-      ],
-      "positive_tests": [
-        "test_strength_of_will_prevents_lethal_destruction_and_counts_only_dealt_damage_for_this_turn"
-      ],
-      "privacy_tests": [],
-      "replay_tests": [
-        "test_strength_of_will_prevents_lethal_destruction_and_counts_only_dealt_damage_for_this_turn"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "variable or restricted outputs",
-          "other activation prices",
-          "additional or replacement targets",
-          "longer duration",
-          "stale land incarnation"
-        ],
-        "inputs": [
-          "one selected modal branch",
-          "one currently legal battlefield land target",
-          "one source-spanned fixed ordinary tap mana child"
-        ],
-        "outputs": [
-          "one temporary typed layer-six grant",
-          "activation by the current recipient controller",
-          "cleanup expiry",
-          "exact replay after target selection and activation"
-        ],
-        "summary": "A nonrepeating modal branch grants one independently compiled fixed-output tap mana ability to a target land until end of turn."
-      },
-      "blockers": [],
-      "dependencies": [
-        "continuous.ability.temporary_quoted_grant",
-        "mana.activated.fixed_output",
-        "target.revalidate_resolution"
-      ],
-      "dependency_fail_closed_rationale": "The full-card binding witness withdraws the land grant dependency and checks independent runtime admission.",
-      "dependency_fail_closed_status": "passed",
-      "id": "continuous.ability.temporary_land_mana_grant",
-      "implementation_components": [
-        "quorune.compiler.temporary_quoted_ability_nodes.temporary_land_mana_mode_nodes",
-        "quorune.compiler.modal_context_nodes._context_node",
-        "quorune.rules.temporary_ability_grant._temporary_land_mana_grant_capabilities",
-        "quorune.rules.modal_node_capabilities._temporary_land_mana_mode_dependencies",
-        "quorune.effect_runtime.temporary_ability_bundle.apply_temporary_ability_bundle"
-      ],
-      "implementation_mutation_rationale": "Omission of the modal quoted child production leaves the exact original unresolved.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_actual_land_mode_uses_recipient_controller_and_expires_at_cleanup",
-        "test_actual_land_mode_is_unavailable_without_a_land_and_life_mode_still_resolves",
-        "test_actual_target_leaving_prevents_the_land_grant"
-      ],
-      "multiplayer_tests": [
-        "test_actual_land_mode_uses_recipient_controller_and_expires_at_cleanup"
-      ],
-      "negative_tests": [
-        "test_complete_original_binds_four_modes_and_the_source_spanned_mana_child",
-        "test_omitting_the_land_grant_compiler_leaves_the_original_unresolved",
-        "test_actual_land_mode_is_unavailable_without_a_land_and_life_mode_still_resolves",
-        "test_actual_target_leaving_prevents_the_land_grant"
-      ],
-      "official_rules": [
-        "514.2",
-        "603.3c",
-        "605.1a",
-        "605.3b",
-        "608.2b",
-        "611.2c",
-        "613.1f"
-      ],
-      "positive_tests": [
-        "test_complete_original_binds_four_modes_and_the_source_spanned_mana_child",
-        "test_actual_land_mode_uses_recipient_controller_and_expires_at_cleanup"
-      ],
-      "privacy_tests": [],
-      "replay_tests": [
-        "test_actual_land_mode_uses_recipient_controller_and_expires_at_cleanup",
-        "test_actual_target_leaving_prevents_the_land_grant"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "multiple or differently timed grants",
-          "open child effects",
-          "independently unsupported target or cost changes"
-        ],
-        "inputs": [
-          "one revalidated creature target",
-          "ordinary mana and tap payment",
-          "closed independently trusted triggered child"
-        ],
-        "outputs": [
-          "temporary recipient-owned triggered fragment",
-          "temporary block legality restriction"
-        ],
-        "summary": "Grant a closed player combat-damage draw trigger to one creature and prevent that creature from being blocked until end of turn."
-      },
-      "blockers": [],
-      "dependencies": [
-        "quantity_expression.source_counter_kind_count",
-        "continuous.ability.temporary_quoted_grant",
-        "continuous.resolution.declaration_rules_until_end_of_turn",
-        "combat.declaration.typed_components",
-        "target.revalidate_resolution"
-      ],
-      "dependency_fail_closed_rationale": "A focused withdrawal check removes the declared owner while preserving independent legacy routes.",
-      "dependency_fail_closed_status": "passed",
-      "id": "continuous.ability.temporary_quoted_combat_draw_unblockable",
-      "implementation_components": [
-        "quorune.compiler.temporary_quoted_ability_nodes.temporary_quoted_ability_nodes",
-        "quorune.rules.temporary_ability_grant.temporary_quoted_grant_node_capabilities",
-        "quorune.effect_runtime.temporary_ability_bundle.apply_temporary_ability_bundle",
-        "quorune.rules.temporary_declaration_restrictions.commit_temporary_declaration_restriction",
-        "quorune.rules.temporary_ability_grant.validate_temporary_combat_draw_unblockable_child"
-      ],
-      "implementation_mutation_rationale": "Omitting the paid temporary grant compiler route fails the exact combined source witness.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_paid_cross_controller_grant_draws_per_live_counter_kind_and_replays"
-      ],
-      "multiplayer_tests": [
-        "test_paid_cross_controller_grant_draws_per_live_counter_kind_and_replays"
-      ],
-      "negative_tests": [
-        "test_closed_text_rejects_changed_damage_and_counter_predicates",
-        "test_granted_creature_combat_damage_to_planeswalker_does_not_draw",
-        "test_paid_cross_controller_grant_draws_per_live_counter_kind_and_replays",
-        "test_each_new_authority_is_required_and_unrelated_effects_remain_exact"
-      ],
-      "official_rules": [
-        "115.1c",
-        "509.1b",
-        "509.1h",
-        "602.2b",
-        "603.3a",
-        "608.2b",
-        "611.2a",
-        "613.1f"
-      ],
-      "positive_tests": [
-        "test_paid_cross_controller_grant_draws_per_live_counter_kind_and_replays"
-      ],
-      "privacy_tests": [
-        "test_paid_cross_controller_grant_draws_per_live_counter_kind_and_replays"
-      ],
-      "replay_tests": [
-        "test_paid_cross_controller_grant_draws_per_live_counter_kind_and_replays"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
           "static grants",
           "multiple quoted abilities",
           "implicit outer-card references",
@@ -18322,6 +18078,69 @@
         "test_actual_uncast_copy_is_first_and_declining_an_occurrence_preserves_later_recurrence",
         "test_legacy_missing_name_history_rejects_paradigm_before_cached_trust_and_preserves_plain_spells",
         "test_snapshot_is_independent_of_departed_physical_object_and_input_mutation"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
+          "Stage B verified inputs for cost.alternative.nemesis_trap_white_attacking"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for cost.alternative.nemesis_trap_white_attacking"
+        ],
+        "summary": "Stage B verified capability cost.alternative.nemesis_trap_white_attacking (p2_sb_179)."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_179.TestP2Sb179.test_nemesis_trap_exile_token_copy_and_delayed_exile_p2_sb_179.",
+      "dependency_fail_closed_status": "passed",
+      "id": "cost.alternative.nemesis_trap_white_attacking",
+      "implementation_components": [
+        "quorune.semantic_runtime.p2_b4_59_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_179.TestP2Sb179.test_nemesis_trap_alt_cost_white_attacker_p2_sb_179.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_nemesis_trap_alt_cost_white_attacker_p2_sb_179",
+        "test_nemesis_trap_exile_token_copy_and_delayed_exile_p2_sb_179",
+        "test_nemesis_trap_fizzles_when_target_no_longer_attacking_p2_sb_179"
+      ],
+      "multiplayer_tests": [
+        "test_nemesis_trap_alt_cost_white_attacker_p2_sb_179"
+      ],
+      "negative_tests": [
+        "test_nemesis_trap_exile_token_copy_and_delayed_exile_p2_sb_179"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_nemesis_trap_alt_cost_white_attacker_p2_sb_179"
+      ],
+      "privacy_tests": [
+        "test_nemesis_trap_alt_cost_white_attacker_p2_sb_179"
+      ],
+      "replay_tests": [
+        "test_nemesis_trap_alt_cost_white_attacker_p2_sb_179"
       ],
       "required_evidence": [
         "positive",
@@ -73056,6 +72875,658 @@
       ],
       "status": "trusted",
       "supported_profiles": [
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "targeted or controller-only schedules",
+          "net loss or pooled opponent counts",
+          "previous turns and malformed or unavailable loss journals"
+        ],
+        "inputs": [
+          "normalized beginning of any end step and original trigger controller",
+          "actual current-turn loss journal by player and current opponents"
+        ],
+        "outputs": [
+          "one sealed batch of each opponent’s independently determined current-turn life loss"
+        ],
+        "summary": "At each end-step beginning an untargeted trigger uses actual current-turn life losses independently for each opponent as it resolves and hands one simultaneous batch to the canonical life owner."
+      },
+      "blockers": [],
+      "dependencies": [
+        "life.change.effect",
+        "life.loss.per_player_public_quantity",
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "The raw typed result independently requires the complete each-end-step battlefield trigger, untargeted opponent scope, current loss journal and explicit result capability.",
+      "dependency_fail_closed_status": "passed",
+      "id": "life.loss.per_opponent_actual_turn_loss",
+      "implementation_components": [
+        "quorune.compiler.per_player_query_life.each_end_step_opponent_turn_life_loss_result",
+        "quorune.rules.per_player_query_life.per_player_query_life_program_dependencies",
+        "quorune.rules.turn_life_loss_recovery.current_turn_life_loss_by_player",
+        "quorune.per_player_query_life_model.PerPlayerQueryLifeLossSpec",
+        "quorune.semantic_runtime.per_player_query_life.resolve_per_player_query_life"
+      ],
+      "implementation_mutation_rationale": "Replacing individual loss history with a summed quantity changes the separate opponent deltas and incorrectly applies loss to an opponent without any prior loss.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_actual_reflections_on_opponent_end_step_recount_each_earlier_loss"
+      ],
+      "multiplayer_tests": [
+        "test_actual_reflections_on_opponent_end_step_recount_each_earlier_loss"
+      ],
+      "negative_tests": [
+        "test_turn_life_loss_pronouns_close_only_the_untargeted_each_end_step",
+        "test_independent_current_life_loss_journal_rejects_missing_facts_and_kills_global_sum"
+      ],
+      "official_rules": [
+        "101.4",
+        "109.5",
+        "119.2",
+        "119.3",
+        "119.4",
+        "120.3a",
+        "513.1",
+        "603.2b",
+        "603.3a",
+        "608.2h"
+      ],
+      "positive_tests": [
+        "test_actual_reflections_on_opponent_end_step_recount_each_earlier_loss",
+        "test_turn_life_loss_pronouns_close_only_the_untargeted_each_end_step",
+        "test_independent_current_life_loss_journal_rejects_missing_facts_and_kills_global_sum"
+      ],
+      "privacy_tests": [
+        "test_actual_reflections_on_opponent_end_step_recount_each_earlier_loss"
+      ],
+      "replay_tests": [
+        "test_actual_reflections_on_opponent_end_step_recount_each_earlier_loss"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Planeswalkers and battles as attack destinations",
+          "Departed or removed attackers",
+          "Attack declarations by other players"
+        ],
+        "inputs": [
+          "Original controller attack declaration",
+          "Current battlefield creatures directly attacking each opponent"
+        ],
+        "outputs": [
+          "One simultaneous per-opponent life loss batch"
+        ],
+        "summary": "A controller's attack declaration causes each opponent to lose life using their own current direct-attacker count."
+      },
+      "blockers": [],
+      "dependencies": [
+        "life.loss.per_player_public_quantity",
+        "quantity_expression.live_attacking_player_count",
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "The raw wire is admitted only for the exact controller attack batch and uses the already typed current destination query.",
+      "dependency_fail_closed_status": "passed",
+      "id": "life.loss.per_opponent_current_direct_attacker",
+      "implementation_components": [
+        "quorune.rules.per_player_query_life.per_player_query_life_program_dependencies",
+        "quorune.semantic_runtime.per_player_query_life.resolve_per_player_query_life",
+        "quorune.live_battlefield_quantities.current_live_battlefield_count"
+      ],
+      "implementation_mutation_rationale": "Bypassing the existing live query changes the actual opposed life loss amounts.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_declared_attack_batch_counts_current_direct_attackers_per_opponent"
+      ],
+      "multiplayer_tests": [
+        "test_declared_attack_batch_counts_current_direct_attackers_per_opponent"
+      ],
+      "negative_tests": [
+        "test_declared_attack_batch_counts_current_direct_attackers_per_opponent",
+        "test_exact_life_loss_requires_the_original_attack_batch_and_capability"
+      ],
+      "official_rules": [
+        "119.3",
+        "508.1b",
+        "508.3b",
+        "608.2h"
+      ],
+      "positive_tests": [
+        "test_declared_attack_batch_counts_current_direct_attackers_per_opponent"
+      ],
+      "privacy_tests": [],
+      "replay_tests": [
+        "test_declared_attack_batch_counts_current_direct_attackers_per_opponent"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Hidden quantities, prices, catalogs and target descriptors",
+          "Per-player gains, damage, transfers, draws or open arithmetic",
+          "Unrepresented compound results or source frames"
+        ],
+        "inputs": [
+          "One ordinary spell, self-entry result, normalized source attack or tap-only activation",
+          "Each-player or each-opponent relation",
+          "Positive public battlefield object count and fixed coefficient",
+          "Version-two public permanent subtype with fixed empty-query loss"
+        ],
+        "outputs": [
+          "Sealed negative LifeChange tuples",
+          "Existing domain life-change transaction and source context",
+          "Historical uniform loss/gain-cost codecs unchanged"
+        ],
+        "summary": "Freeze a separate current public battlefield count for each affected player before one canonical simultaneous life-loss batch. A normalized source attack may apply one life loss to each opposing seat with an empty current public subtype query."
+      },
+      "blockers": [],
+      "dependencies": [
+        "life.change.effect",
+        "quantity_expression.public_query_effect_amount"
+      ],
+      "dependency_fail_closed_rationale": "Both full parents close normally and retain all material siblings. Raw quantity/life ownership and wrong frames reject without coverage. Genuinely verified producer/public-query/life-owner withdrawal rejects both originals while unrelated draw remains exact; producer-only withdrawal preserves fixed all-player loss.",
+      "dependency_fail_closed_status": "passed",
+      "id": "life.loss.per_player_public_quantity",
+      "implementation_components": [
+        "quorune.compiler.per_player_query_life.per_player_query_life_template",
+        "quorune.compiler.per_player_query_life.source_attack_opponent_subtype_absence_life_result",
+        "quorune.effect_runtime.fractional_life.apply_life_loss",
+        "quorune.effect_runtime.life_effects._apply_per_player_query_loss",
+        "quorune.per_player_query_life_model.BoundPerPlayerLifeLoss",
+        "quorune.per_player_query_life_model.PerPlayerQueryLifeLossSpec",
+        "quorune.per_player_query_life_model.PerPlayerQueryLifeLossSpec.life_loss_for_quantity",
+        "quorune.rules.per_player_query_life.per_player_query_life_node_capabilities",
+        "quorune.rules.per_player_query_life.per_player_query_life_program_dependencies",
+        "quorune.semantic_runtime.per_player_query_life.resolve_per_player_query_life"
+      ],
+      "implementation_mutation_rationale": "A fresh uniform caster-count substitution reaches an actual complete paid Stronghold Discipline and is killed by unequal player outcomes including zero, after positive originals pass. Independent primitive APNAP count mutation is also killed after its positive witness. The count-scaling replacement also fails the paid subtype-absence attack witness.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_actual_all_losses_precede_elimination_and_removal_of_owned_borrowed_creatures",
+        "test_actual_attack_reads_all_current_opponents_and_one_atomic_loss",
+        "test_actual_bounce_response_changes_only_the_current_controlled_creature_count",
+        "test_actual_clone_entry_uses_copy_controller_and_copied_netherborn_ability",
+        "test_actual_committed_life_batch_fault_rolls_back_every_player_then_retries",
+        "test_actual_discipline_commits_independent_current_control_counts_in_one_life_batch",
+        "test_actual_life_loss_ignores_damage_shield_which_still_prevents_a_later_bolt",
+        "test_actual_netherborn_cast_keeps_transmute_sibling_and_entry_loss_only_for_opponents",
+        "test_actual_netherborn_transmute_pays_discards_then_privately_searches_reveals_and_shuffles",
+        "test_actual_netherborn_trigger_survives_departed_source_with_locked_controller",
+        "test_actual_zero_life_counts_still_pay_full_spell_price"
+      ],
+      "multiplayer_tests": [
+        "test_actual_all_losses_precede_elimination_and_removal_of_owned_borrowed_creatures",
+        "test_actual_attack_reads_all_current_opponents_and_one_atomic_loss",
+        "test_actual_bounce_response_changes_only_the_current_controlled_creature_count",
+        "test_actual_clone_entry_uses_copy_controller_and_copied_netherborn_ability",
+        "test_actual_committed_life_batch_fault_rolls_back_every_player_then_retries",
+        "test_actual_discipline_commits_independent_current_control_counts_in_one_life_batch",
+        "test_actual_life_loss_ignores_damage_shield_which_still_prevents_a_later_bolt",
+        "test_actual_netherborn_cast_keeps_transmute_sibling_and_entry_loss_only_for_opponents",
+        "test_actual_netherborn_transmute_pays_discards_then_privately_searches_reveals_and_shuffles",
+        "test_actual_netherborn_trigger_survives_departed_source_with_locked_controller",
+        "test_actual_zero_life_counts_still_pay_full_spell_price"
+      ],
+      "negative_tests": [
+        "test_actual_attack_reads_all_current_opponents_and_one_atomic_loss",
+        "test_both_complete_originals_close_normally_with_raw_quantity_and_frame_minima",
+        "test_complete_archer_has_one_exact_attack_and_public_subtype_without_a_target",
+        "test_genuinely_verified_quantity_or_life_owner_withdrawal_preserves_unrelated_draw",
+        "test_global_hidden_declaration_and_boolean_or_unknown_versions_fail_closed",
+        "test_life_owner_rejects_wrong_controller_scope_and_inactive_recipient_before_commit",
+        "test_raw_quantity_result_and_source_frame_minima_do_not_depend_on_coverage",
+        "test_sealed_batch_rejects_gains_zero_duplicate_players_and_opponent_self",
+        "test_unknown_antecedents_private_counts_open_arithmetic_and_material_riders_stay_residual",
+        "test_verified_withdrawals_preserve_v1_when_only_source_attacks_are_removed"
+      ],
+      "official_rules": [
+        "101.4",
+        "109.5",
+        "119.3",
+        "603.2",
+        "603.3",
+        "608.2c",
+        "608.2h"
+      ],
+      "positive_tests": [
+        "test_actual_all_losses_precede_elimination_and_removal_of_owned_borrowed_creatures",
+        "test_actual_attack_reads_all_current_opponents_and_one_atomic_loss",
+        "test_actual_bounce_response_changes_only_the_current_controlled_creature_count",
+        "test_actual_clone_entry_uses_copy_controller_and_copied_netherborn_ability",
+        "test_actual_committed_life_batch_fault_rolls_back_every_player_then_retries",
+        "test_actual_discipline_commits_independent_current_control_counts_in_one_life_batch",
+        "test_actual_life_loss_ignores_damage_shield_which_still_prevents_a_later_bolt",
+        "test_actual_netherborn_cast_keeps_transmute_sibling_and_entry_loss_only_for_opponents",
+        "test_actual_netherborn_transmute_pays_discards_then_privately_searches_reveals_and_shuffles",
+        "test_actual_netherborn_trigger_survives_departed_source_with_locked_controller",
+        "test_actual_zero_life_counts_still_pay_full_spell_price",
+        "test_all_player_and_opponent_clauses_keep_existing_life_owner_and_positive_coefficient",
+        "test_both_complete_originals_close_normally_with_raw_quantity_and_frame_minima",
+        "test_closed_per_player_quantity_composition_keeps_fixed_leaf_boundary",
+        "test_complete_archer_has_one_exact_attack_and_public_subtype_without_a_target",
+        "test_explicit_producer_and_sealed_canonical_changes_round_trip_immutably",
+        "test_life_owner_prepares_one_heterogeneous_canonical_batch_and_zero_prepares_none"
+      ],
+      "privacy_tests": [
+        "test_actual_all_losses_precede_elimination_and_removal_of_owned_borrowed_creatures",
+        "test_actual_attack_reads_all_current_opponents_and_one_atomic_loss",
+        "test_actual_bounce_response_changes_only_the_current_controlled_creature_count",
+        "test_actual_clone_entry_uses_copy_controller_and_copied_netherborn_ability",
+        "test_actual_committed_life_batch_fault_rolls_back_every_player_then_retries",
+        "test_actual_discipline_commits_independent_current_control_counts_in_one_life_batch",
+        "test_actual_life_loss_ignores_damage_shield_which_still_prevents_a_later_bolt",
+        "test_actual_netherborn_cast_keeps_transmute_sibling_and_entry_loss_only_for_opponents",
+        "test_actual_netherborn_transmute_pays_discards_then_privately_searches_reveals_and_shuffles",
+        "test_actual_netherborn_trigger_survives_departed_source_with_locked_controller",
+        "test_actual_zero_life_counts_still_pay_full_spell_price"
+      ],
+      "replay_tests": [
+        "test_actual_all_losses_precede_elimination_and_removal_of_owned_borrowed_creatures",
+        "test_actual_attack_reads_all_current_opponents_and_one_atomic_loss",
+        "test_actual_bounce_response_changes_only_the_current_controlled_creature_count",
+        "test_actual_clone_entry_uses_copy_controller_and_copied_netherborn_ability",
+        "test_actual_committed_life_batch_fault_rolls_back_every_player_then_retries",
+        "test_actual_discipline_commits_independent_current_control_counts_in_one_life_batch",
+        "test_actual_life_loss_ignores_damage_shield_which_still_prevents_a_later_bolt",
+        "test_actual_netherborn_cast_keeps_transmute_sibling_and_entry_loss_only_for_opponents",
+        "test_actual_netherborn_transmute_pays_discards_then_privately_searches_reveals_and_shuffles",
+        "test_actual_netherborn_trigger_survives_departed_source_with_locked_controller",
+        "test_actual_zero_life_counts_still_pay_full_spell_price"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "An unrepresented duration or player set"
+        ],
+        "inputs": [
+          "Typed resolution of a current spell"
+        ],
+        "outputs": [
+          "A turn journal rule consumed by the existing owner"
+        ],
+        "summary": "Prohibit life loss and positive life payments for every player through cleanup."
+      },
+      "blockers": [],
+      "dependencies": [
+        "life.change.effect",
+        "damage.result.player_life"
+      ],
+      "dependency_fail_closed_rationale": "Withholding each rule leaves the complete printed spell residual.",
+      "dependency_fail_closed_status": "passed",
+      "id": "life.loss.prohibition.all_players_until_end_of_turn",
+      "implementation_components": [
+        "quorune.effect_runtime.all_player_turn_rules.apply_all_player_turn_rule",
+        "quorune.semantic_runtime.life_prohibitions.collect_life_gain_permissions"
+      ],
+      "implementation_mutation_rationale": "Omitting the exact all-player clause production prevents complete admission.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_paid_original_protects_all_players_and_existing_creatures_through_replay"
+      ],
+      "multiplayer_tests": [
+        "test_paid_original_protects_all_players_and_existing_creatures_through_replay"
+      ],
+      "negative_tests": [
+        "test_every_rule_is_required_for_complete_admission"
+      ],
+      "official_rules": [
+        "101.2",
+        "119.4b",
+        "119.7",
+        "119.8",
+        "120.3a",
+        "514.2",
+        "611.2a"
+      ],
+      "positive_tests": [
+        "test_paid_original_protects_all_players_and_existing_creatures_through_replay"
+      ],
+      "privacy_tests": [
+        "test_paid_original_protects_all_players_and_existing_creatures_through_replay"
+      ],
+      "replay_tests": [
+        "test_paid_original_protects_all_players_and_existing_creatures_through_replay"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Life gains",
+          "Other turns",
+          "Source controller’s own loss",
+          "Unaffordable requested prices"
+        ],
+        "inputs": [
+          "Positive resolved or payable opposing life loss",
+          "Current source ability and its own active turn"
+        ],
+        "outputs": [
+          "Exact doubled loss through the incumbent life owner",
+          "Original damage amount and affordability"
+        ],
+        "summary": "A current static source doubles a positive opposing life loss on its controller’s turn, including payment loss, while preserving the requested price, the original damage and any lifelink."
+      },
+      "blockers": [],
+      "dependencies": [
+        "life.change.effect",
+        "damage.result.replacement_order"
+      ],
+      "dependency_fail_closed_rationale": "Only the trusted current fixed double subset can modify the sealed cost result.",
+      "dependency_fail_closed_status": "passed",
+      "id": "life.loss.replacement.opponent_during_controller_turn",
+      "implementation_components": [
+        "quorune.compiler.life_templates.static_life_handler",
+        "quorune.semantic_runtime.life_replacements.OpponentOwnTurnLossMultiplierHandler",
+        "quorune.semantic_runtime.life_replacements.loss_multiplier_payment",
+        "quorune.life_state.prepare_life_payment",
+        "quorune.life_state.validate_life_payment"
+      ],
+      "implementation_mutation_rationale": "Substituting the original listed price for its actual replaced loss fails the canonical payoff witness.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "tests.test_opponent_life_gain_to_loss.OwnTurnOpposingLifeLossMultiplierNativeTests.test_loss_replacement_distinguishes_asked_price_and_actual_payment_loss",
+        "tests.test_opponent_life_gain_to_loss.OwnTurnOpposingLifeLossMultiplierNativeTests.test_damage_and_lifelink_keep_the_original_amount_with_doubled_life_loss"
+      ],
+      "multiplayer_tests": [
+        "tests.test_opponent_life_gain_to_loss.OwnTurnOpposingLifeLossMultiplierNativeTests.test_loss_replacement_distinguishes_asked_price_and_actual_payment_loss",
+        "tests.test_opponent_life_gain_to_loss.OwnTurnOpposingLifeLossMultiplierNativeTests.test_damage_and_lifelink_keep_the_original_amount_with_doubled_life_loss"
+      ],
+      "negative_tests": [
+        "tests.test_opponent_life_gain_to_loss.OwnTurnOpposingLifeLossMultiplierNativeTests.test_loss_replacement_distinguishes_asked_price_and_actual_payment_loss"
+      ],
+      "official_rules": [
+        "118.11",
+        "119.2",
+        "119.3",
+        "119.4",
+        "120.4c",
+        "614.1",
+        "616.1"
+      ],
+      "positive_tests": [
+        "tests.test_opponent_life_gain_to_loss.OwnTurnOpposingLifeLossMultiplierNativeTests.test_loss_replacement_distinguishes_asked_price_and_actual_payment_loss",
+        "tests.test_opponent_life_gain_to_loss.OwnTurnOpposingLifeLossMultiplierNativeTests.test_damage_and_lifelink_keep_the_original_amount_with_doubled_life_loss"
+      ],
+      "privacy_tests": [],
+      "replay_tests": [
+        "tests.test_opponent_life_gain_to_loss.OwnTurnOpposingLifeLossMultiplierNativeTests.test_loss_replacement_distinguishes_asked_price_and_actual_payment_loss",
+        "tests.test_opponent_life_gain_to_loss.OwnTurnOpposingLifeLossMultiplierNativeTests.test_damage_and_lifelink_keep_the_original_amount_with_doubled_life_loss"
+      ],
+      "required_evidence": [
+        "interaction",
+        "multiplayer",
+        "negative",
+        "positive",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Other third recipients/rounding, mixed or hidden producer frames",
+          "Unrepresented sibling effects and shared-team formats",
+          "Reinterpreting existing half/cost/discard/sacrifice/mill values"
+        ],
+        "inputs": [
+          "Separate version-one third quantity/divisor three",
+          "Complete all-active-player rounded-up loss result",
+          "Current authoritative life at instruction time; separately owned trigger/cast authority"
+        ],
+        "outputs": [
+          "Independent nonnegative per-player third amounts",
+          "One canonical life-change batch with existing rollback/replacement/event authority"
+        ],
+        "summary": "Closed upward-rounded third of each active player current life, committed through the existing simultaneous life owner."
+      },
+      "blockers": [],
+      "dependencies": [
+        "life.change.effect"
+      ],
+      "dependency_fail_closed_rationale": "Complete original closes normally. Stripping third, life or normalized-zone declarations independently rejects binding. Raw hidden/mixed/scope/frame changes reject without coverage. Genuine separately evidence-verified third withdrawal blocks the full original and preserves old Fraying half sequence.",
+      "dependency_fail_closed_status": "passed",
+      "id": "life.loss.third_current_player",
+      "implementation_components": [
+        "quorune.third_quantity_model.ThirdQuantitySpec",
+        "quorune.compiler.third_life_templates.third_life_effect_template",
+        "quorune.rules.third_life_shapes.third_life_node_capabilities",
+        "quorune.rules.third_life_shapes.third_life_program_dependencies",
+        "quorune.effect_runtime.fractional_life.apply_fractional_life_loss",
+        "quorune.rules.special_node_shapes.special_result_trigger_runtime_dependencies"
+      ],
+      "implementation_mutation_rationale": "After positive actual3BBcast and independent four-player third losses/privacy/exactreplay pass, fresh half-divisor substitution reaches native arithmetic and is killed by exact life assertions. Independent exact-Fraction arithmetic sweep and positive-before-unit mutation also pass.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_actual_all_one_life_players_lose_simultaneously_and_game_ends_as_draw",
+        "test_actual_copied_trigger_recomputes_each_new_life_total_and_eliminates_only_zero_player",
+        "test_actual_countered_etb_keeps_printed_keywords_and_paid_cast_without_life_loss",
+        "test_actual_life_gain_response_changes_only_that_players_resolution_amount",
+        "test_actual_post_batch_fault_restores_all_four_lives_events_and_pending_trigger_then_retries",
+        "test_actual_printed_five_mana_cast_and_four_independent_third_life_losses_replay_privately",
+        "test_actual_source_bounce_does_not_remove_its_independent_life_loss_trigger"
+      ],
+      "multiplayer_tests": [
+        "test_actual_all_one_life_players_lose_simultaneously_and_game_ends_as_draw",
+        "test_actual_copied_trigger_recomputes_each_new_life_total_and_eliminates_only_zero_player",
+        "test_actual_countered_etb_keeps_printed_keywords_and_paid_cast_without_life_loss",
+        "test_actual_life_gain_response_changes_only_that_players_resolution_amount",
+        "test_actual_post_batch_fault_restores_all_four_lives_events_and_pending_trigger_then_retries",
+        "test_actual_printed_five_mana_cast_and_four_independent_third_life_losses_replay_privately",
+        "test_actual_source_bounce_does_not_remove_its_independent_life_loss_trigger",
+        "test_third_runtime_passes_each_current_life_amount_to_one_canonical_loss_batch"
+      ],
+      "negative_tests": [
+        "test_complete_original_normally_binds_both_keywords_and_independent_etb_owner",
+        "test_existing_half_v1_meaning_and_strict_divisor_are_unchanged",
+        "test_full_source_keeps_material_siblings_and_missing_authority_never_becomes_exact",
+        "test_genuinely_verified_third_owner_withdrawal_blocks_full_original_preserving_existing_half",
+        "test_raw_result_and_node_proof_require_exact_scope_value_and_mechanic",
+        "test_raw_runtime_frame_infers_authority_without_coverage_and_rejects_hidden_or_mixed_values",
+        "test_unknown_fields_kind_versions_and_divisors_fail_closed"
+      ],
+      "official_rules": [
+        "107.1a",
+        "107.1b",
+        "119.3",
+        "603.2",
+        "608.2c",
+        "608.2h"
+      ],
+      "positive_tests": [
+        "test_actual_all_one_life_players_lose_simultaneously_and_game_ends_as_draw",
+        "test_actual_copied_trigger_recomputes_each_new_life_total_and_eliminates_only_zero_player",
+        "test_actual_countered_etb_keeps_printed_keywords_and_paid_cast_without_life_loss",
+        "test_actual_life_gain_response_changes_only_that_players_resolution_amount",
+        "test_actual_post_batch_fault_restores_all_four_lives_events_and_pending_trigger_then_retries",
+        "test_actual_printed_five_mana_cast_and_four_independent_third_life_losses_replay_privately",
+        "test_actual_source_bounce_does_not_remove_its_independent_life_loss_trigger",
+        "test_bounded_integer_domain_agrees_with_independent_exact_fraction_rounding",
+        "test_complete_all_player_clause_uses_typed_value_and_rejects_nearest_unowned_grammar",
+        "test_complete_original_normally_binds_both_keywords_and_independent_etb_owner",
+        "test_triggered_third_declares_its_actual_fixed_event_owner_beside_zone_transport",
+        "test_versioned_third_roundtrip_is_immutable_and_uses_pinned_rounding_example"
+      ],
+      "privacy_tests": [
+        "test_actual_copied_trigger_recomputes_each_new_life_total_and_eliminates_only_zero_player",
+        "test_actual_countered_etb_keeps_printed_keywords_and_paid_cast_without_life_loss",
+        "test_actual_life_gain_response_changes_only_that_players_resolution_amount",
+        "test_actual_post_batch_fault_restores_all_four_lives_events_and_pending_trigger_then_retries",
+        "test_actual_printed_five_mana_cast_and_four_independent_third_life_losses_replay_privately",
+        "test_actual_source_bounce_does_not_remove_its_independent_life_loss_trigger"
+      ],
+      "replay_tests": [
+        "test_actual_all_one_life_players_lose_simultaneously_and_game_ends_as_draw",
+        "test_actual_copied_trigger_recomputes_each_new_life_total_and_eliminates_only_zero_player",
+        "test_actual_countered_etb_keeps_printed_keywords_and_paid_cast_without_life_loss",
+        "test_actual_life_gain_response_changes_only_that_players_resolution_amount",
+        "test_actual_post_batch_fault_restores_all_four_lives_events_and_pending_trigger_then_retries",
+        "test_actual_printed_five_mana_cast_and_four_independent_third_life_losses_replay_privately",
+        "test_actual_source_bounce_does_not_remove_its_independent_life_loss_trigger"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Life total differences, another player, stale history and unchosen mode"
+        ],
+        "inputs": [
+          "Chosen mode and legal player",
+          "Committed current-turn life events"
+        ],
+        "outputs": [
+          "One actual per-player life result"
+        ],
+        "summary": "Repeat the targeted opponent actual life lost or the controller actual life gained this turn according to the chosen end-step mode."
+      },
+      "blockers": [],
+      "dependencies": [
+        "condition.history.fixed_public_query",
+        "life.change.effect",
+        "trigger.placement.apnap",
+        "target.revalidate_resolution"
+      ],
+      "dependency_fail_closed_rationale": "Independent runtime binding rejected the original ability after this capability was withheld on each pinned catalog.",
+      "dependency_fail_closed_status": "passed",
+      "id": "life.result.target_or_controller_actual_turn_change",
+      "implementation_components": [
+        "quorune.rules.player_turn_life_repeat"
+      ],
+      "implementation_mutation_rationale": "The original-card witness test_c284_original_and_native_mode_mutation detected the substituted native rule behavior.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_c284_original_and_native_mode_mutation",
+        "test_c284_selected_mode_repeats_only_affected_player_actual_life",
+        "test_c284_native_history_reduction_is_player_specific_and_fail_closed"
+      ],
+      "multiplayer_tests": [
+        "test_c284_original_and_native_mode_mutation",
+        "test_c284_selected_mode_repeats_only_affected_player_actual_life",
+        "test_c284_native_history_reduction_is_player_specific_and_fail_closed"
+      ],
+      "negative_tests": [
+        "test_c284_original_and_native_mode_mutation",
+        "test_c284_selected_mode_repeats_only_affected_player_actual_life",
+        "test_c284_native_history_reduction_is_player_specific_and_fail_closed"
+      ],
+      "official_rules": [
+        "119.3",
+        "603.2",
+        "608.2b",
+        "608.2h"
+      ],
+      "positive_tests": [
+        "test_c284_original_and_native_mode_mutation",
+        "test_c284_selected_mode_repeats_only_affected_player_actual_life",
+        "test_c284_native_history_reduction_is_player_specific_and_fail_closed"
+      ],
+      "privacy_tests": [
+        "test_c284_original_and_native_mode_mutation",
+        "test_c284_selected_mode_repeats_only_affected_player_actual_life",
+        "test_c284_native_history_reduction_is_player_specific_and_fail_closed"
+      ],
+      "replay_tests": [
+        "test_c284_original_and_native_mode_mutation",
+        "test_c284_selected_mode_repeats_only_affected_player_actual_life",
+        "test_c284_native_history_reduction_is_player_specific_and_fail_closed"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
         "commander_review"
       ],
       "version": 1

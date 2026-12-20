@@ -2226,6 +2226,192 @@
     {
       "applicability": {
         "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
+          "Stage B verified inputs for activated.magus_of_the_arena.tap_and_fight"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for activated.magus_of_the_arena.tap_and_fight"
+        ],
+        "summary": "Stage B verified capability activated.magus_of_the_arena.tap_and_fight (p2_sb_171)."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_171.TestP2Sb171.test_magus_of_the_arena_two_step_choice_and_fight_p2_sb_171.",
+      "dependency_fail_closed_status": "passed",
+      "id": "activated.magus_of_the_arena.tap_and_fight",
+      "implementation_components": [
+        "quorune.semantic_runtime.p2_b4_51_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_171.TestP2Sb171.test_magus_of_the_arena_partial_tap_and_fizzle_p2_sb_171.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_magus_of_the_arena_partial_tap_and_fizzle_p2_sb_171",
+        "test_magus_of_the_arena_two_step_choice_and_fight_p2_sb_171"
+      ],
+      "multiplayer_tests": [
+        "test_magus_of_the_arena_partial_tap_and_fizzle_p2_sb_171"
+      ],
+      "negative_tests": [
+        "test_magus_of_the_arena_two_step_choice_and_fight_p2_sb_171"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_magus_of_the_arena_partial_tap_and_fizzle_p2_sb_171"
+      ],
+      "privacy_tests": [
+        "test_magus_of_the_arena_partial_tap_and_fizzle_p2_sb_171"
+      ],
+      "replay_tests": [
+        "test_magus_of_the_arena_partial_tap_and_fizzle_p2_sb_171"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
+          "Stage B verified inputs for activated.marath_remove_x_counters_modal"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for activated.marath_remove_x_counters_modal"
+        ],
+        "summary": "Stage B verified capability activated.marath_remove_x_counters_modal (p2_sb_172)."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_172.TestP2Sb172.test_marath_activated_damage_and_token_p2_sb_172.",
+      "dependency_fail_closed_status": "passed",
+      "id": "activated.marath_remove_x_counters_modal",
+      "implementation_components": [
+        "quorune.semantic_runtime.p2_b4_52_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_172.TestP2Sb172.test_marath_activated_counters_and_x_zero_rejected_p2_sb_172.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_marath_activated_counters_and_x_zero_rejected_p2_sb_172",
+        "test_marath_activated_damage_and_token_p2_sb_172",
+        "test_marath_etb_counters_mana_spent_p2_sb_172"
+      ],
+      "multiplayer_tests": [
+        "test_marath_activated_counters_and_x_zero_rejected_p2_sb_172"
+      ],
+      "negative_tests": [
+        "test_marath_activated_damage_and_token_p2_sb_172"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_marath_activated_counters_and_x_zero_rejected_p2_sb_172"
+      ],
+      "privacy_tests": [
+        "test_marath_activated_counters_and_x_zero_rejected_p2_sb_172"
+      ],
+      "replay_tests": [
+        "test_marath_activated_counters_and_x_zero_rejected_p2_sb_172"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
+          "Stage B verified inputs for activated.mayael_top_five_creature_power5"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for activated.mayael_top_five_creature_power5"
+        ],
+        "summary": "Stage B verified capability activated.mayael_top_five_creature_power5 (p2_sb_172)."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_172.TestP2Sb172.test_mayael_top_five_put_creature_and_bottom_order_p2_sb_172.",
+      "dependency_fail_closed_status": "passed",
+      "id": "activated.mayael_top_five_creature_power5",
+      "implementation_components": [
+        "quorune.semantic_runtime.p2_b4_52_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_172.TestP2Sb172.test_mayael_top_five_put_creature_and_bottom_order_p2_sb_172.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_mayael_top_five_put_creature_and_bottom_order_p2_sb_172"
+      ],
+      "multiplayer_tests": [
+        "test_mayael_top_five_put_creature_and_bottom_order_p2_sb_172"
+      ],
+      "negative_tests": [
+        "test_mayael_top_five_put_creature_and_bottom_order_p2_sb_172"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_mayael_top_five_put_creature_and_bottom_order_p2_sb_172"
+      ],
+      "privacy_tests": [
+        "test_mayael_top_five_put_creature_and_bottom_order_p2_sb_172"
+      ],
+      "replay_tests": [
+        "test_mayael_top_five_put_creature_and_bottom_order_p2_sb_172"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
         ],
         "inputs": [
@@ -71419,6 +71605,250 @@
         "positive",
         "negative",
         "interaction",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Opposing recipients, fully prevented damage, subsequent turns and replacement incarnations"
+        ],
+        "inputs": [
+          "The original resolving spell and an announced controlled creature",
+          "The receiving creature's committed damage occurrence"
+        ],
+        "outputs": [
+          "One temporary paired ability grant and an ordinary equal number of +1/+1 counters on the same incarnation"
+        ],
+        "summary": "One targeted controlled creature gains indestructible and an original mandatory received-damage counter trigger until end of turn."
+      },
+      "blockers": [],
+      "dependencies": [
+        "continuous.ability.temporary_quoted_grant",
+        "continuous.resolution.fixed_characteristics_until_end_of_turn",
+        "target.revalidate_resolution",
+        "permanent.indestructible.ordinary"
+      ],
+      "dependency_fail_closed_rationale": "Both admission and application verify the original controlled creature grant, exact positive keyword and sealed damage child.",
+      "dependency_fail_closed_status": "passed",
+      "id": "continuous.ability.temporary_indestructible_and_received_damage_counters",
+      "implementation_components": [
+        "quorune.compiler.temporary_quoted_ability_nodes.temporary_quoted_ability_nodes",
+        "quorune.rules.temporary_ability_grant.indestructible_damage_counters_runtime_dependencies",
+        "quorune.rules.temporary_ability_grant.validate_indestructible_damage_counter_child",
+        "quorune.effect_runtime.temporary_ability_bundle"
+      ],
+      "implementation_mutation_rationale": "Removing the native paired-grant grammar restores the original spell's material residual.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_strength_of_will_prevents_lethal_destruction_and_counts_only_dealt_damage_for_this_turn"
+      ],
+      "multiplayer_tests": [
+        "test_strength_of_will_prevents_lethal_destruction_and_counts_only_dealt_damage_for_this_turn"
+      ],
+      "negative_tests": [
+        "test_strength_of_will_prevents_lethal_destruction_and_counts_only_dealt_damage_for_this_turn",
+        "test_strength_of_will_compiles_its_paired_grant_and_exact_received_damage_child"
+      ],
+      "official_rules": [
+        "120.4",
+        "400.7",
+        "603.2",
+        "608.2b",
+        "611.2a",
+        "702.12"
+      ],
+      "positive_tests": [
+        "test_strength_of_will_prevents_lethal_destruction_and_counts_only_dealt_damage_for_this_turn"
+      ],
+      "privacy_tests": [],
+      "replay_tests": [
+        "test_strength_of_will_prevents_lethal_destruction_and_counts_only_dealt_damage_for_this_turn"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "variable or restricted outputs",
+          "other activation prices",
+          "additional or replacement targets",
+          "longer duration",
+          "stale land incarnation"
+        ],
+        "inputs": [
+          "one selected modal branch",
+          "one currently legal battlefield land target",
+          "one source-spanned fixed ordinary tap mana child"
+        ],
+        "outputs": [
+          "one temporary typed layer-six grant",
+          "activation by the current recipient controller",
+          "cleanup expiry",
+          "exact replay after target selection and activation"
+        ],
+        "summary": "A nonrepeating modal branch grants one independently compiled fixed-output tap mana ability to a target land until end of turn."
+      },
+      "blockers": [],
+      "dependencies": [
+        "continuous.ability.temporary_quoted_grant",
+        "mana.activated.fixed_output",
+        "target.revalidate_resolution"
+      ],
+      "dependency_fail_closed_rationale": "The full-card binding witness withdraws the land grant dependency and checks independent runtime admission.",
+      "dependency_fail_closed_status": "passed",
+      "id": "continuous.ability.temporary_land_mana_grant",
+      "implementation_components": [
+        "quorune.compiler.temporary_quoted_ability_nodes.temporary_land_mana_mode_nodes",
+        "quorune.compiler.modal_context_nodes._context_node",
+        "quorune.rules.temporary_ability_grant._temporary_land_mana_grant_capabilities",
+        "quorune.rules.modal_node_capabilities._temporary_land_mana_mode_dependencies",
+        "quorune.effect_runtime.temporary_ability_bundle.apply_temporary_ability_bundle"
+      ],
+      "implementation_mutation_rationale": "Omission of the modal quoted child production leaves the exact original unresolved.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_actual_land_mode_uses_recipient_controller_and_expires_at_cleanup",
+        "test_actual_land_mode_is_unavailable_without_a_land_and_life_mode_still_resolves",
+        "test_actual_target_leaving_prevents_the_land_grant"
+      ],
+      "multiplayer_tests": [
+        "test_actual_land_mode_uses_recipient_controller_and_expires_at_cleanup"
+      ],
+      "negative_tests": [
+        "test_complete_original_binds_four_modes_and_the_source_spanned_mana_child",
+        "test_omitting_the_land_grant_compiler_leaves_the_original_unresolved",
+        "test_actual_land_mode_is_unavailable_without_a_land_and_life_mode_still_resolves",
+        "test_actual_target_leaving_prevents_the_land_grant"
+      ],
+      "official_rules": [
+        "514.2",
+        "603.3c",
+        "605.1a",
+        "605.3b",
+        "608.2b",
+        "611.2c",
+        "613.1f"
+      ],
+      "positive_tests": [
+        "test_complete_original_binds_four_modes_and_the_source_spanned_mana_child",
+        "test_actual_land_mode_uses_recipient_controller_and_expires_at_cleanup"
+      ],
+      "privacy_tests": [],
+      "replay_tests": [
+        "test_actual_land_mode_uses_recipient_controller_and_expires_at_cleanup",
+        "test_actual_target_leaving_prevents_the_land_grant"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "multiple or differently timed grants",
+          "open child effects",
+          "independently unsupported target or cost changes"
+        ],
+        "inputs": [
+          "one revalidated creature target",
+          "ordinary mana and tap payment",
+          "closed independently trusted triggered child"
+        ],
+        "outputs": [
+          "temporary recipient-owned triggered fragment",
+          "temporary block legality restriction"
+        ],
+        "summary": "Grant a closed player combat-damage draw trigger to one creature and prevent that creature from being blocked until end of turn."
+      },
+      "blockers": [],
+      "dependencies": [
+        "quantity_expression.source_counter_kind_count",
+        "continuous.ability.temporary_quoted_grant",
+        "continuous.resolution.declaration_rules_until_end_of_turn",
+        "combat.declaration.typed_components",
+        "target.revalidate_resolution"
+      ],
+      "dependency_fail_closed_rationale": "A focused withdrawal check removes the declared owner while preserving independent legacy routes.",
+      "dependency_fail_closed_status": "passed",
+      "id": "continuous.ability.temporary_quoted_combat_draw_unblockable",
+      "implementation_components": [
+        "quorune.compiler.temporary_quoted_ability_nodes.temporary_quoted_ability_nodes",
+        "quorune.rules.temporary_ability_grant.temporary_quoted_grant_node_capabilities",
+        "quorune.effect_runtime.temporary_ability_bundle.apply_temporary_ability_bundle",
+        "quorune.rules.temporary_declaration_restrictions.commit_temporary_declaration_restriction",
+        "quorune.rules.temporary_ability_grant.validate_temporary_combat_draw_unblockable_child"
+      ],
+      "implementation_mutation_rationale": "Omitting the paid temporary grant compiler route fails the exact combined source witness.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_paid_cross_controller_grant_draws_per_live_counter_kind_and_replays"
+      ],
+      "multiplayer_tests": [
+        "test_paid_cross_controller_grant_draws_per_live_counter_kind_and_replays"
+      ],
+      "negative_tests": [
+        "test_closed_text_rejects_changed_damage_and_counter_predicates",
+        "test_granted_creature_combat_damage_to_planeswalker_does_not_draw",
+        "test_paid_cross_controller_grant_draws_per_live_counter_kind_and_replays",
+        "test_each_new_authority_is_required_and_unrelated_effects_remain_exact"
+      ],
+      "official_rules": [
+        "115.1c",
+        "509.1b",
+        "509.1h",
+        "602.2b",
+        "603.3a",
+        "608.2b",
+        "611.2a",
+        "613.1f"
+      ],
+      "positive_tests": [
+        "test_paid_cross_controller_grant_draws_per_live_counter_kind_and_replays"
+      ],
+      "privacy_tests": [
+        "test_paid_cross_controller_grant_draws_per_live_counter_kind_and_replays"
+      ],
+      "replay_tests": [
+        "test_paid_cross_controller_grant_draws_per_live_counter_kind_and_replays"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
         "replay"
       ],
       "status": "trusted",

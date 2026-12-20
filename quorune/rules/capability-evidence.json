@@ -1,38 +1,38 @@
 {
-  "declaration_count": 79566,
+  "declaration_count": 79777,
   "document": {
-    "declaration_source_fingerprint": "1656ca9f274a356e6162f672e9d3289e35ac1d6500ae6d47e224b5a72f4de6b1",
-    "fingerprint": "b04fa2d5ebc75344a34e465bb6e77e2c822ecb2ac48c4956bee42fc9d48ba8fb",
-    "registry_fingerprint": "13a9ef7d3695c1f4e5ed622edbc30a3fe268f41d770fa5b8b0011a0104555861",
+    "declaration_source_fingerprint": "8913ed31e01f6b2d99631c711f70f93493ccc361df0d1a272583f0f7084c40ed",
+    "fingerprint": "ff8c33e2046778bf05d7e8b48bade4d5221524b6921c4694ac030c9dedc938f2",
+    "registry_fingerprint": "0fe1ee05a2786df38845b342c424e1d6a0843b2d02c6ce58570c61468059d16f",
     "schema_version": 1
   },
   "format": "sharded-v1",
   "shard_count": 5,
   "shards": [
     {
-      "count": 15914,
+      "count": 15956,
       "path": "capability-evidence-shards/shard-00.json",
-      "sha256": "cd9a1e7ade3e575718328092c52065443a10715946f5a87c7787701b8e0130d4"
+      "sha256": "8cefcfb066993e5cedf4652e020fe71e3ae3355c586227b90da02a11c0a85a43"
     },
     {
-      "count": 15913,
+      "count": 15956,
       "path": "capability-evidence-shards/shard-01.json",
-      "sha256": "755b11cb0e81ae69e7f99b3a9524e255f30713499961493777c621150d70fca7"
+      "sha256": "b3899838988cd2203065e6caad7c41dceb7c17f56a91edad0eb36cb67041416c"
     },
     {
-      "count": 15913,
+      "count": 15955,
       "path": "capability-evidence-shards/shard-02.json",
-      "sha256": "db78982e3734effee1506633e217a2193e06938dfa5d94455b12ab5b8ec981e9"
+      "sha256": "5cd7355f6a14cf81b0ecb42596f6ae4483a34cf38eb1d5ade2260c3f74709ded"
     },
     {
-      "count": 15913,
+      "count": 15955,
       "path": "capability-evidence-shards/shard-03.json",
-      "sha256": "86f552debec57fb296c5b35902d5d2337db654d6c1fd1005263e0ed99f8a2c7a"
+      "sha256": "8c599cdc6390e4d9150d266247cc8c233eb9db78439be0fe3abe7f4f5ff50541"
     },
     {
-      "count": 15913,
+      "count": 15955,
       "path": "capability-evidence-shards/shard-04.json",
-      "sha256": "3160b91f04e850a48ca3259a0a890bfc48374cc78e6ca1eefac3ead7cfaae775"
+      "sha256": "2a52bc2919349d40d2c3933b5de01f31a33dc8fb0c78000d8f5b57315ff7fd3f"
     }
   ]
 }
