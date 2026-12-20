@@ -103,6 +103,7 @@ def _make_state(cards: list[CardInstance], *, p1_library: list[str] = ()) -> Gam
         game_id="test-p2-sb-226",
         config=GameConfig(seed=42),
         players={"p1": p1, "p2": p2},
+        turn_order=["p1", "p2"],
         cards=cards_map,
         deck_names={"p1": "d1", "p2": "d2"},
         commander_oracle_ids={"p1": [], "p2": []},
