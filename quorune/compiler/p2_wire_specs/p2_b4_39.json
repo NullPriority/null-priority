@@ -1,0 +1,82 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b4-39-leonin-arbiter",
+      "card_name": "Leonin Arbiter",
+      "face_name": "Leonin Arbiter",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Players can't search libraries. Any player may pay {2} for that player to ignore this effect until end of turn."
+          },
+          "node_index": 0,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "action.permission",
+          "template_id": "p2-b4-39-leonin-arbiter-search-lock-v1",
+          "effects": [
+            {
+              "op": "p2_b4_39_leonin_arbiter_ignore",
+              "p2_b4_39_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-39",
+            "cr-116-2",
+            "cr-400-7",
+            "cr-701-19"
+          ],
+          "capability_deps": [
+            "static.leonin_arbiter.search_prohibition_pay_ignore"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via LeoninArbiterIgnoreChoiceHandler and LeoninArbiterIgnoreIntent: static prohibition preventing players from searching libraries while Leonin Arbiter is on the battlefield, paired with the CR 116.2 special action allowing any player to pay {2} (without using the stack) to ignore that specific Leonin Arbiter object (CR 400.7) until end of turn. Multiple Leonin Arbiters each require a separate {2} payment."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b4-39-magus-of-the-abyss",
+      "card_name": "Magus of the Abyss",
+      "face_name": "Magus of the Abyss",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "At the beginning of each player's upkeep, destroy target nonartifact creature that player controls of their choice. It can't be regenerated."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "step.upkeep.begin",
+          "template_id": "p2-b4-39-magus-of-the-abyss-upkeep-v1",
+          "effects": [
+            {
+              "op": "p2_b4_39_magus_of_the_abyss_upkeep",
+              "p2_b4_39_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-39",
+            "cr-115-1d",
+            "cr-503-1",
+            "cr-603-2",
+            "cr-701-7"
+          ],
+          "capability_deps": [
+            "trigger.upkeep.magus_of_the_abyss_destroy_nonartifact"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via MagusOfTheAbyssUpkeepChoiceHandler and MagusOfTheAbyssUpkeepIntent: at the beginning of each player's upkeep, Magus's controller controls the triggered ability while the active player chooses target nonartifact creature they control; hexproof relative to Magus's controller and shroud prevent targeting, indestructible creatures can be targeted without being destroyed, and the destruction cannot be regenerated."
+        }
+      ]
+    }
+  ]
+}
