@@ -22,12 +22,7 @@ import unittest
 from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
-from quorune.characteristic_evaluation import (
-    effective_keywords,
-    effective_power,
-    effective_toughness,
-    type_parts,
-)
+from quorune.characteristic_evaluation import type_parts
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
@@ -218,13 +213,13 @@ class TestP2Sb123(unittest.TestCase):
             self.assertTrue(tok.is_token)
             self.assertEqual(tok.controller, "p1")
             self.assertEqual(tok.zone, "battlefield")
-            self.assertEqual(effective_power(engine, tok), 1)
-            self.assertEqual(effective_toughness(engine, tok), 1)
             eff_data = engine._effective_card_data(tok)
+            self.assertEqual(int(eff_data["power"]), 1)
+            self.assertEqual(int(eff_data["toughness"]), 1)
             types, subtypes, _ = type_parts(eff_data.get("type_line", ""))
             self.assertIn("creature", types)
             self.assertIn("spirit", subtypes)
-            kws = {k.lower() for k in effective_keywords(engine, tok)}
+            kws = {k.lower() for k in (eff_data.get("keywords") or ())}
             self.assertIn("flying", kws)
 
         # Revealed cards remain on top of libraries.
