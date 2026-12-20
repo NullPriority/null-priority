@@ -180,8 +180,9 @@ def _attach_card(
     *,
     ref: str | None = None,
 ) -> CardInstance:
-    object_id = uuid.uuid4().hex
-    card_ref = ref or f"{seat}-{record.name.lower().replace(' ', '-').replace(',', '')}-{object_id[:6]}"
+    card_seq = engine._next_ref("TC")
+    card_ref = ref or f"{seat}-{record.name.lower().replace(' ', '-').replace(',', '')}-{card_seq}"
+    object_id = engine._stable_runtime_id("p2_sb20_card", card_ref)
     is_public = zone in {"battlefield", "graveyard", "exile", "command", "stack"}
     card = CardInstance(
         initial_identity=IdentitySnapshot.capture(record),
@@ -257,7 +258,8 @@ def _enter_main1_priority(session: CommanderSession, seat: str = "A") -> None:
     engine.state.active_player = seat
     engine.state.phase = "precombat_main"
     engine.state.step = "main"
-    engine._grant_priority(seat)
+    engine.state.pending_decision = None
+    engine._issue_priority(seat)
 
 
 def _resolve_next_or_wait_choice(session: CommanderSession, *, max_steps: int = 40):
@@ -508,8 +510,8 @@ class P2Sb20MissionBriefingEngineTests(unittest.TestCase):
             self.assertFalse(perm["without_mana_cost"])
 
             # Add {R} mana and cast Shock from graveyard targeting B.
-            _enter_main1_priority(session, "A")
             engine.state.players["A"].mana_pool["R"] = 1
+            _enter_main1_priority(session, "A")
             offer = _find_cast_action(session, "A", top_mill.ref)
             self.assertIsNotNone(offer)
             cast_res = session.act("pilot:A", {"action_id": offer["id"], "pay": "auto", "targets": ["B"]})
@@ -587,14 +589,13 @@ class P2Sb20MissionBriefingEngineTests(unittest.TestCase):
         }
         engine.state.players["A"].mana_pool["U"] = 3
         # During B's turn, A cannot cast the sorcery.
-        _enter_main1_priority(session, "A")
-        saved_active = engine.state.active_player
-        engine.state.active_player = "B"
+        _enter_main1_priority(session, "B")
+        engine.state.pending_decision = None
+        engine._issue_priority("A")
         self.assertIsNone(_find_cast_action(session, "A", sorc.ref))
-        engine.state.active_player = saved_active
-        engine._grant_priority("A")
 
         # Cast during A's main phase, then counter it -> still exiled instead of graveyard!
+        _enter_main1_priority(session, "A")
         offer = _find_cast_action(session, "A", sorc.ref)
         self.assertIsNotNone(offer)
         cast_res = session.act("pilot:A", {"action_id": offer["id"], "pay": "auto"})

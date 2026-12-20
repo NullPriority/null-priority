@@ -258,6 +258,26 @@ def bind_p2_b2_05_effect(
             raise ValueError("Mob Verdict damage_per_vote must be a positive integer")
         if type(draw_per_vote) is not int or draw_per_vote < 1:
             raise ValueError("Mob Verdict draw_per_vote must be a positive integer")
+        if "_caster" in raw_effect:
+            if raw_effect.get("_caster") != item.controller:
+                raise ValueError("Mob Verdict continuation caster must match stack controller")
+            player = raw_effect.get("player")
+            if type(player) is not str or player not in host.state.players or not host.state.players[player].in_game:
+                raise ValueError("Mob Verdict round responder must be an active player")
+            order = raw_effect.get("_order")
+            votes = raw_effect.get("_votes")
+            if not isinstance(order, (list, tuple)) or not isinstance(votes, (list, tuple)):
+                raise ValueError("Mob Verdict continuation order/votes are malformed")
+            return {
+                "op": MOB_VERDICT_OP,
+                "p2_b2_05_version": 1,
+                "player": player,
+                "damage_per_vote": damage_per_vote,
+                "draw_per_vote": draw_per_vote,
+                "_caster": item.controller,
+                "_order": tuple(order),
+                "_votes": tuple(tuple(row) for row in votes),
+            }
         return {
             "op": MOB_VERDICT_OP,
             "p2_b2_05_version": 1,
