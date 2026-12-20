@@ -1,0 +1,171 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b2-07-unexplained-absence",
+      "card_name": "Unexplained Absence",
+      "face_name": "Unexplained Absence",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "For each player, exile up to one target nonland permanent that player controls. For each permanent exiled this way, its controller cloaks the top card of their library."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b2-07-unexplained-absence-exile-cloak-v1",
+          "effects": [
+            {
+              "op": "p2_b2_07_unexplained_absence_exile_cloak",
+              "p2_b2_07_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b2-07",
+            "cr-701-58-cloak",
+            "cr-708-face-down",
+            "cr-101-4-apnap"
+          ],
+          "capability_deps": [
+            "spell.resolve.for_each_player_exile_nonland_cloak",
+            "keyword_action.cloak.library"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via UnexplainedAbsenceChoiceHandler and UnexplainedAbsenceExileCloakIntent; awaiting trust-prom promotion of spell.resolve.for_each_player_exile_nonland_cloak."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b2-07-whispering-snitch",
+      "card_name": "Whispering Snitch",
+      "face_name": "Whispering Snitch",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever you surveil for the first time each turn, this creature deals 1 damage to each opponent and you gain 1 life."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "player.surveilled",
+          "event_condition": {
+            "all": [
+              {
+                "field": "player",
+                "op": "eq",
+                "value": "$source.controller"
+              },
+              {
+                "field": "first_this_turn",
+                "op": "truthy",
+                "value": true
+              }
+            ]
+          },
+          "template_id": "p2-b2-07-whispering-snitch-first-surveil-drain-v1",
+          "effects": [
+            {
+              "op": "p2_b2_07_whispering_snitch_first_surveil_drain",
+              "p2_b2_07_version": 1,
+              "damage": 1,
+              "life": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b2-07",
+            "cr-701-25-surveil",
+            "cr-603-handling-triggered-abilities",
+            "cr-119-life"
+          ],
+          "capability_deps": [
+            "trigger.surveil.first_each_turn_drain_opponents",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via WhisperingSnitchSurveilHandler and first_this_turn surveil tracking; awaiting trust-prom promotion of trigger.surveil.first_each_turn_drain_opponents."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b2-07-nacatl-war-pride",
+      "card_name": "Nacatl War-Pride",
+      "face_name": "Nacatl War-Pride",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "This creature must be blocked by exactly one creature if able."
+          },
+          "node_index": 0,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "continuous",
+          "template_id": "p2-b2-07-nacatl-must-be-blocked-by-one-v1",
+          "effects": [
+            {
+              "op": "p2_b2_07_nacatl_must_be_blocked_by_one",
+              "p2_b2_07_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b2-07",
+            "cr-509-1c-blocking-requirements"
+          ],
+          "capability_deps": [
+            "combat.requirement.must_be_blocked_by_exactly_one",
+            "combat.declaration.typed_components"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via DeclarationRequirement(option_used_once) and nacatl_exact_one_blocker_requirement; awaiting trust-prom promotion of combat.requirement.must_be_blocked_by_exactly_one."
+        },
+        {
+          "match": {
+            "exact_material": "Whenever this creature attacks, create X tokens that are copies of it and that are tapped and attacking, where X is the number of creatures defending player controls. Exile the tokens at the beginning of the next end step."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.attacks",
+          "event_condition": {
+            "field": "card",
+            "op": "eq",
+            "value": "$source.ref"
+          },
+          "template_id": "p2-b2-07-nacatl-attack-copies-exile-end-step-v1",
+          "effects": [
+            {
+              "op": "p2_b2_07_nacatl_attack_copies",
+              "p2_b2_07_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b2-07",
+            "cr-508-4-entering-attacking",
+            "cr-707-copy-effects",
+            "cr-603-7-delayed-triggers",
+            "cr-608-2h-last-known-information"
+          ],
+          "capability_deps": [
+            "trigger.attack.create_copy_per_defender_creature_exile_end_step",
+            "token.creation.fixed_copy",
+            "token.creation.fixed_definition_cleanup",
+            "trigger.event.normalized_self_attack",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via NacatlWarPrideAttackChoiceHandler, NacatlWarPrideAttackIntent, and schedule_created_token_cleanup; awaiting trust-prom promotion of trigger.attack.create_copy_per_defender_creature_exile_end_step."
+        }
+      ]
+    }
+  ]
+}

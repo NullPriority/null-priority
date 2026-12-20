@@ -498,6 +498,10 @@ def _selection_and_replacement_handlers():
     from .p2_b2_23_choices import CharnelSerenadeReanimateChoiceHandler
     from .p2_b2_10_choices import P2_B2_10_CHOICE_HANDLERS
     from .p2_b2_12_choices import DoomsdayConfluenceChoiceHandler
+    from .p2_b2_07_choices import (
+        NacatlWarPrideAttackChoiceHandler,
+        UnexplainedAbsenceChoiceHandler,
+    )
     return (
         Vault112Chapter3ChoiceHandler(),
         Vault11SecretVoteChoiceHandler(),
@@ -560,6 +564,8 @@ def _selection_and_replacement_handlers():
         MysteriousStrangerCopyOfferHandler(),
         YaoGuaiEtbDestroyChoiceHandler(),
         MirkoEndStepReanimateChoiceHandler(),
+        UnexplainedAbsenceChoiceHandler(),
+        NacatlWarPrideAttackChoiceHandler(),
         HavocEaterEtbChoiceHandler(),
         FathomFleetCaptainAttackChoiceHandler(),
         BoltbenderRetargetChoiceHandler(),

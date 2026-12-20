@@ -297,6 +297,9 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             return item, bind_mr_house_roll_dice(host, item, raw_effect)
         if raw_effect.get("op") == TAGGERDY_BATTALION_OP:
             return item, bind_taggerdy_battalion(host, item, raw_effect)
+        from .p2_b2_07_runtime import NACATL_ATTACK_OP, bind_nacatl_attack_copies
+        if raw_effect.get("op") == NACATL_ATTACK_OP:
+            return item, bind_nacatl_attack_copies(host, item, raw_effect)
         from ..rules.p2_b1_w02 import (
             BREECHES_IMPULSE_OP,
             FATHOM_CAPTAIN_ATTACK_OP,
