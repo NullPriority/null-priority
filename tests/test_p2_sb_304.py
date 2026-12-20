@@ -78,7 +78,7 @@ def _make_host(
     for pstate in players.values():
         pstate.life = 40
         pstate.zones.setdefault("stack", [])
-    config = GameConfig(player_count=len(seats))
+    config = GameConfig()
     state = GameState(
         game_id="test-p2-sb-304",
         config=config,
