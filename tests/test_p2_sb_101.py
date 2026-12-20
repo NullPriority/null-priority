@@ -147,8 +147,9 @@ def _add_card(
     )
     card.annotations = {"type_line": rec.type_line}
     engine.state.cards[oid] = card
-    zone_list = engine.state.players[card.owner if zone != "battlefield" else card.controller].zones[zone]
-    zone_list.append(oid)
+    if zone != "stack":
+        zone_list = engine.state.players[card.owner if zone != "battlefield" else card.controller].zones[zone]
+        zone_list.append(oid)
     return card
 
 
@@ -240,7 +241,7 @@ class P2Sb101WireSpecTests(unittest.TestCase):
 
         reg = default_semantic_choice_registry()
         for op in P2_B3_41_OPS:
-            self.assertTrue(reg.has_handler(op) if hasattr(reg, "has_handler") else op in reg.handlers)
+            self.assertIsNotNone(reg.handler_for_operation(op))
 
 
 class P2Sb101JourneyToTheLostCityTests(unittest.TestCase):

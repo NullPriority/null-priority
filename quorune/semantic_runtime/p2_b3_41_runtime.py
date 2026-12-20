@@ -266,7 +266,6 @@ def _execute_journey_to_the_lost_city(
             card.object_id,
             "exile",
             reason=intent.reason,
-            exiling_controller=intent.actor,
         )
         if not isinstance(card.annotations, dict):
             card.annotations = {}
@@ -746,7 +745,6 @@ def _execute_psionic_ritual_resolve(
         target_card.object_id,
         "exile",
         reason=intent.reason,
-        exiling_controller=intent.actor,
     )
     copy_stack_ref: str | None = None
     if intent.cast_copy:
@@ -861,7 +859,6 @@ def _execute_psionic_ritual_exile_self(
             card.object_id,
             "exile",
             reason=intent.reason,
-            exiling_controller=intent.actor,
         )
         item.context["p2_b3_41_exiled_self"] = True
         item.context["destination_override"] = "exile"
