@@ -1,0 +1,84 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b4-45-blatant-thievery",
+      "card_name": "Blatant Thievery",
+      "face_name": "Blatant Thievery",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "For each opponent, gain control of target permanent that player controls."
+          },
+          "node_index": 0,
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "spell.resolve",
+          "template_id": "p2-b4-45-blatant-thievery-steal-v1",
+          "effects": [
+            {
+              "op": "p2_b4_45_blatant_thievery",
+              "p2_b4_45_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-45",
+            "cr-115-1",
+            "cr-400-7",
+            "cr-608-2b",
+            "cr-611-2a",
+            "cr-613-1b"
+          ],
+          "capability_deps": [
+            "spell.blatant_thievery.gain_control_per_opponent"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via BlatantThieveryChoiceHandler and BlatantThieveryIntent: for each opponent in APNAP order, targets a legal permanent that opponent controls (respecting shroud/hexproof/protection) and indefinitely gains control of it (Layer 2, CR 611.2a / 613.1b) with partial resolution if some targets become illegal (CR 608.2b) and CR 400.7-aware riders on PlayerState.stats."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b4-45-fireminds-foresight",
+      "card_name": "Firemind's Foresight",
+      "face_name": "Firemind's Foresight",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Search your library for an instant card with mana value 3, reveal it, and put it into your hand. Then repeat this process for instant cards with mana values 2 and 1. Then shuffle."
+          },
+          "node_index": 0,
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "spell.resolve",
+          "template_id": "p2-b4-45-fireminds-foresight-tutor-v1",
+          "effects": [
+            {
+              "op": "p2_b4_45_fireminds_foresight",
+              "p2_b4_45_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-45",
+            "cr-400-7",
+            "cr-701-19",
+            "cr-701-19b",
+            "cr-701-20"
+          ],
+          "capability_deps": [
+            "spell.fireminds_foresight.tutor_instants_3_2_1_shuffle"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via FiremindsForesightChoiceHandler and FiremindsForesightIntent: searches controller's library sequentially for up to one instant card each with mana values 3, 2, and 1 (fail-to-find legal per CR 701.19b), reveals and puts each found card into controller's hand via ZoneTransitionOwner.move_card, and always shuffles the library afterward (CR 701.20)."
+        }
+      ]
+    }
+  ]
+}
