@@ -203,18 +203,40 @@ def _add_card(
     return _attach_card(engine, rec, seat, zone, ref=ref)
 
 
-def _resolve_all_stack(session: CommanderSession, *, max_steps: int = 40) -> None:
+def _flush_triggers(session: CommanderSession, *, max_steps: int = 16) -> None:
     from quorune.trigger_processing import begin_pending_trigger_batch
 
     engine = session.engine
     for _ in range(max_steps):
-        if engine.state.pending_trigger_batches and (
-            engine.state.pending_decision is None or engine.state.pending_decision.kind == "priority"
+        dec = session.state.pending_decision
+        if dec is not None and dec.kind == "trigger.order":
+            actor = dec.actors[0]
+            ids = [row["id"] for row in dec.payload_by_actor[actor]["triggers"]]
+            res = session.act(f"pilot:{actor}", {"action_id": "order", "triggers": ids})
+            if not res.ok:
+                raise AssertionError(f"trigger.order failed for {actor}: {res.summary}")
+            continue
+        if not engine.state.pending_trigger_batches:
+            return
+        if dec is not None and dec.kind == "priority":
+            engine.permissions.invalidate_current()
+        elif dec is not None:
+            return
+        begin_pending_trigger_batch(engine)
+
+
+def _choice_legal_refs(dec, actor: str) -> set[str]:
+    return set(dec.payload_by_actor[actor]["legal_actions"][0]["choice_schema"]["legal_refs"])
+
+
+def _resolve_all_stack(session: CommanderSession, *, max_steps: int = 40) -> None:
+    engine = session.engine
+    for _ in range(max_steps):
+        if engine.state.pending_trigger_batches or (
+            session.state.pending_decision is not None
+            and session.state.pending_decision.kind == "trigger.order"
         ):
-            begin_pending_trigger_batch(engine)
-            if engine.state.pending_decision is not None and engine.state.pending_decision.kind != "priority":
-                return
-            engine._grant_priority(engine.state.active_player)
+            _flush_triggers(session)
         dec = session.state.pending_decision
         if dec is not None and dec.kind != "priority":
             return
@@ -321,20 +343,16 @@ class TestMrHousePresidentAndCEO(unittest.TestCase):
         engine = session.engine
         _add_card(engine, MR_HOUSE_ORACLE_ID, seat="A", zone="battlefield", by_oid=True, ref="mr-house-a")
 
-        from quorune.trigger_processing import begin_pending_trigger_batch
-
         # 1-3 -> no trigger.
         publish_roll_event(engine, _make_numeric_roll("A", "k1", 6, (1, 2, 3)))
-        if engine.state.pending_trigger_batches:
-            begin_pending_trigger_batch(engine)
+        _flush_triggers(session)
         self.assertEqual(len(engine.state.stack), 0)
         self.assertEqual(len(_tokens_named(engine, "A", "Robot")), 0)
         self.assertEqual(len(_tokens_named(engine, "A", "Treasure")), 0)
 
         # 4-5 -> 1 Robot per die, 0 Treasure.
         publish_roll_event(engine, _make_numeric_roll("A", "k2", 6, (4,)))
-        if engine.state.pending_trigger_batches:
-            begin_pending_trigger_batch(engine)
+        _flush_triggers(session)
         self.assertEqual(len(engine.state.stack), 1)
         _resolve_all_stack(session)
         robots = _tokens_named(engine, "A", "Robot")
@@ -348,24 +366,20 @@ class TestMrHousePresidentAndCEO(unittest.TestCase):
 
         # Multi-die [2, 5, 6] -> 2 separate triggers on the stack (5 => Robot; 6 => Robot + Treasure).
         publish_roll_event(engine, _make_numeric_roll("A", "k3", 6, (2, 5, 6)))
-        if engine.state.pending_trigger_batches:
-            begin_pending_trigger_batch(engine)
+        _flush_triggers(session)
         self.assertEqual(len(engine.state.stack), 2)
         _resolve_all_stack(session)
         self.assertEqual(len(_tokens_named(engine, "A", "Robot")), 3)
         self.assertEqual(len(_tokens_named(engine, "A", "Treasure")), 1)
 
     def test_non_d6_roll_triggers_and_planar_roll_ignored(self) -> None:
-        from quorune.trigger_processing import begin_pending_trigger_batch
-
         session, _ = _build_session(self.db, seed=1602)
         engine = session.engine
         _add_card(engine, MR_HOUSE_ORACLE_ID, seat="A", zone="battlefield", by_oid=True, ref="mr-house-a")
 
         # Scryfall 2024-03-08: rolling a d20 resulting in 18 triggers Mr. House (Robot + Treasure).
         publish_roll_event(engine, _make_numeric_roll("A", "d20-roll", 20, (18,)))
-        if engine.state.pending_trigger_batches:
-            begin_pending_trigger_batch(engine)
+        _flush_triggers(session)
         self.assertEqual(len(engine.state.stack), 1)
         _resolve_all_stack(session)
         self.assertEqual(len(_tokens_named(engine, "A", "Robot")), 1)
@@ -373,14 +387,12 @@ class TestMrHousePresidentAndCEO(unittest.TestCase):
 
         # CR 901.9d: PlanarRoll has no numeric result and must NOT trigger Mr. House.
         publish_roll_event(engine, PlanarRoll("A", "chaos"))
-        if engine.state.pending_trigger_batches:
-            begin_pending_trigger_batch(engine)
+        _flush_triggers(session)
         self.assertEqual(len(engine.state.stack), 0)
 
         # Opponent's roll does NOT trigger A's Mr. House.
         publish_roll_event(engine, _make_numeric_roll("B", "opp-roll", 6, (6,)))
-        if engine.state.pending_trigger_batches:
-            begin_pending_trigger_batch(engine)
+        _flush_triggers(session)
         self.assertEqual(len(engine.state.stack), 0)
 
     def test_count_consumed_treasure_mana_helper(self) -> None:
@@ -418,7 +430,7 @@ class TestMrHousePresidentAndCEO(unittest.TestCase):
             engine._grant_priority(engine.state.active_player)
             _resolve_all_stack(session)
             rolls = [
-                int(e.payload["result"])
+                int(e.details["result"])
                 for e in engine.state.events
                 if e.code == "die.roll"
             ]
@@ -443,9 +455,9 @@ class TestPaladinElizabethTaggerdy(unittest.TestCase):
     def _setup_battalion_combat(self, session: CommanderSession, *, third_attacker: bool = True):
         from quorune.combat_relationship_state import (
             AttackDeclarationAssignment,
-            CombatPhaseState,
             commit_attack_declaration,
         )
+        from quorune.model import CombatState
 
         engine = session.engine
         tag = _add_card(engine, TAGGERDY_ORACLE_ID, seat="A", zone="battlefield", by_oid=True, ref="tag-a")
@@ -453,7 +465,7 @@ class TestPaladinElizabethTaggerdy(unittest.TestCase):
         c2 = _add_card(engine, "Isamaru, Hound of Konda", seat="A", zone="battlefield", ref="dog-a")
         engine.state.phase = "combat"
         engine.state.step = "declare_attackers"
-        engine.state.combat = CombatPhaseState()
+        engine.state.combat = CombatState()
         assignments = [
             AttackDeclarationAssignment(attacker_object_id=tag.object_id, target="B", target_kind="player", defending_player="B"),
             AttackDeclarationAssignment(attacker_object_id=c1.object_id, target="C", target_kind="player", defending_player="C"),
@@ -503,7 +515,7 @@ class TestPaladinElizabethTaggerdy(unittest.TestCase):
         dec = session.state.pending_decision
         self.assertIsNotNone(dec)
         self.assertEqual(dec.kind, "semantic.choice")
-        legal_refs = set(dec.payload["choice_schema"]["legal_refs"])
+        legal_refs = _choice_legal_refs(dec, "A")
         self.assertIn(eligible_drawn.ref, legal_refs)
 
         # Opponent B must NOT see A's private hand card via StateProjector.
@@ -524,7 +536,11 @@ class TestPaladinElizabethTaggerdy(unittest.TestCase):
         self.assertEqual(eligible_drawn.zone, "battlefield")
         self.assertTrue(eligible_drawn.tapped)
         self.assertIn(eligible_drawn.object_id, engine.state.combat.attackers)
-        self.assertEqual(engine.state.combat.attackers[eligible_drawn.object_id].defending_player, "C")
+        self.assertEqual(engine.state.combat.attackers[eligible_drawn.object_id], "C")
+        self.assertEqual(
+            engine.state.combat.attack_target_context[eligible_drawn.object_id]["defending_player"],
+            "C",
+        )
 
     def test_battalion_lki_power_when_taggerdy_leaves_battlefield(self) -> None:
         session, _ = _build_session(self.db, seed=1611)
@@ -538,14 +554,11 @@ class TestPaladinElizabethTaggerdy(unittest.TestCase):
         too_big = _add_card(engine, "Colossal Dreadmaw", seat="A", zone="hand", ref="dreadmaw-a")  # MV 6
         just_right = _add_card(engine, "Hill Giant", seat="A", zone="hand", ref="giant-a")  # MV 4 (<= 5, > 3)
 
-        from quorune.trigger_processing import begin_pending_trigger_batch
-
         engine._dispatch_semantic_event(
             "creature.attacks",
             {"player": "A", "card": tag.ref, "attacker_count": 3},
         )
-        if engine.state.pending_trigger_batches:
-            begin_pending_trigger_batch(engine)
+        _flush_triggers(session)
         self.assertEqual(len(engine.state.stack), 1)
         self.assertEqual(engine.state.stack[-1].context.get(TAGGERDY_LKI_POWER_CONTEXT), 5)
 
@@ -557,7 +570,7 @@ class TestPaladinElizabethTaggerdy(unittest.TestCase):
         _resolve_all_stack(session)
         dec = session.state.pending_decision
         self.assertIsNotNone(dec)
-        legal_refs = set(dec.payload["choice_schema"]["legal_refs"])
+        legal_refs = _choice_legal_refs(dec, "A")
         self.assertIn(just_right.ref, legal_refs)
         self.assertNotIn(too_big.ref, legal_refs)
 
