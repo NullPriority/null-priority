@@ -101,9 +101,10 @@ def _add_card(
         controller=ctrl,
     )
     engine.state.cards[object_id] = card
-    zone_list = engine.state.players[owner if zone in ("hand", "library", "graveyard", "exile") else ctrl].zones[zone]
-    if object_id not in zone_list:
-        zone_list.append(object_id)
+    if zone != "stack":
+        zone_list = engine.state.players[owner if zone in ("hand", "library", "graveyard", "exile") else ctrl].zones[zone]
+        if object_id not in zone_list:
+            zone_list.append(object_id)
     return card
 
 
