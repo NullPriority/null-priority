@@ -3125,6 +3125,9 @@ class LoopShortcut:
             exact_ballot = (exact_ballot or interval or proposal.interval_requested
                             or (selected_step is not None and intervention is None)
                             or (data.get("hold_after") is True and intervention is None)
+                            or (data.get("hold_after") is True and intervention is not None
+                                and intervention.source_ref is not None
+                                and not any(card.ref == intervention.source_ref for card in session.state.cards.values()))
                             or (intervention is not None and intervention.action_id is not None))
             deferred = False
             if (isinstance(proposal.pattern, (_MillCycle, _DrawCycle, _KnownTopTurnCycle))
