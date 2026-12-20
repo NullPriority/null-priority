@@ -49,19 +49,20 @@ def _make_engine(seed: int = 184) -> CommanderEngine:
     db = CardDatabase(resolve_pinned_card_db())
     deck_a = DeckDefinition(
         name="Alpha",
-        entries=[
-            DeckEntry(name="Sol Ring", qty=1, section="commander"),
-            DeckEntry(name="Forest", qty=3, section="mainboard"),
-        ],
-        commanders=["Sol Ring"],
+        entries=(
+            DeckEntry(name="Arahbo, Roar of the World", quantity=1, board="commander"),
+            DeckEntry(name="Forest", quantity=50, board="mainboard"),
+            DeckEntry(name="Plains", quantity=49, board="mainboard"),
+        ),
+        commanders=("Arahbo, Roar of the World",),
     )
     deck_b = DeckDefinition(
         name="Beta",
-        entries=[
-            DeckEntry(name="Sol Ring", qty=1, section="commander"),
-            DeckEntry(name="Plains", qty=3, section="mainboard"),
-        ],
-        commanders=["Sol Ring"],
+        entries=(
+            DeckEntry(name="Talrand, Sky Summoner", quantity=1, board="commander"),
+            DeckEntry(name="Island", quantity=99, board="mainboard"),
+        ),
+        commanders=("Talrand, Sky Summoner",),
     )
     return CommanderEngine.create(
         db,
