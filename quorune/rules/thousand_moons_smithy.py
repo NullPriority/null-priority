@@ -335,8 +335,8 @@ def compile_barracks_back_face(
         event_condition={
             "all": [
                 {"field": "controller", "op": "eq", "value": "$source.controller"},
-                {"field": "types", "op": "intersects", "value": ["artifact", "creature"]},
-                {"field": "spent_mana_sources", "op": "contains", "value": "$source"},
+                {"field": "types", "op": "contains_any", "value": ["artifact", "creature"]},
+                {"field": "spent_mana_sources", "op": "contains_any", "value": ["$source.ref"]},
             ]
         },
         lowerable=True,
