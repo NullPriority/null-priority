@@ -1,0 +1,89 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "mill-regrow-sudden-reclamation",
+      "card_name": "Sudden Reclamation",
+      "face_name": "Sudden Reclamation",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Mill four cards, then return a creature card and a land card from your graveyard to your hand."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "sudden-reclamation-mill-regrow-v1",
+          "effects": [
+            {
+              "op": "sudden_reclamation_mill_and_regrow",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "mill",
+            "regrow",
+            "non-targeting",
+            "cr-608-2c",
+            "cr-701-17a",
+            "cr-701-17b"
+          ],
+          "capability_deps": [
+            "spell.mill_then_regrow_creature_and_land"
+          ],
+          "lowerable": true,
+          "reason": "Wired via SuddenReclamationChoiceHandler: mills four cards (fewer if library has fewer), then chooses a creature card and a land card from graveyard without targeting to return to hand."
+        }
+      ]
+    },
+    {
+      "handler_id": "library-manifest-write-into-being",
+      "card_name": "Write into Being",
+      "face_name": "Write into Being",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Look at the top two cards of your library. Manifest one of those cards, then put the other on the top or bottom of your library."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "write-into-being-look-manifest-order-v1",
+          "effects": [
+            {
+              "op": "write_into_being_look_manifest_order",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "library-look",
+            "manifest",
+            "face-down",
+            "hidden-information",
+            "cr-401-2",
+            "cr-401-3",
+            "cr-701-40a",
+            "cr-701-40b",
+            "cr-708-2",
+            "cr-708-2a"
+          ],
+          "capability_deps": [
+            "spell.look_top_two_manifest_one_other_top_or_bottom"
+          ],
+          "lowerable": true,
+          "reason": "Wired via WriteIntoBeingChoiceHandler: looks privately at top two library cards, manifests one face down as a 2/2 colorless creature without leaking its identity or slot, and puts the other on top or bottom of the library."
+        }
+      ]
+    }
+  ]
+}
