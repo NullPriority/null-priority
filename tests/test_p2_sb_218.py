@@ -68,15 +68,19 @@ def _make_state(seats: tuple[str, ...] = ("p1", "p2", "p3")) -> GameState:
     }
     return GameState(
         game_id="test_p2_sb_218",
+        config=GameConfig(seed=1),
+        players=players,
+        cards={},
+        deck_names={seat: seat for seat in seats},
+        commander_oracle_ids={seat: [] for seat in seats},
         turn_order=list(seats),
+        current_turn=None,
+        last_normal_turn_player=None,
         active_player=seats[0],
         priority_player=seats[0],
         phase="main1",
         step="main1",
         turn_sequence=1,
-        players=players,
-        current_turn=None,
-        last_normal_turn_player=None,
     )
 
 
