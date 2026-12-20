@@ -116,11 +116,12 @@ def _add_card(
         annotations=ann,
     )
     state.cards[oid] = card
-    target_zone = state.players[seat].zones[zone]
-    if position == "top":
-        target_zone.insert(0, oid)
-    else:
-        target_zone.append(oid)
+    if zone in state.players[seat].zones:
+        target_zone = state.players[seat].zones[zone]
+        if position == "top":
+            target_zone.insert(0, oid)
+        else:
+            target_zone.append(oid)
     return card
 
 
