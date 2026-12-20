@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..model import CardInstance
-from ..rules.p2_common import type_parts
+from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
 
 # ---------------------------------------------------------------------------
