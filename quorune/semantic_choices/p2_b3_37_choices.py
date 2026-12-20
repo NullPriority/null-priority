@@ -17,6 +17,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
+from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.p2_b3_37_runtime import (
     THEIR_NUMBER_IS_LEGION_CAPABILITY,
     THEIR_NUMBER_IS_LEGION_HANDLER_ID,
@@ -69,19 +70,18 @@ class TheRuinousPowersUpkeepChoiceHandler:
         actor = effect.get("_actor") or getattr(context, "actor", None)
         if type(actor) is not str or not actor:
             raise SemanticChoiceError("The Ruinous Powers requires a valid actor")
+        intent = TheRuinousPowersUpkeepIntent(
+            actor=actor,
+            source_object_id=effect.get("_source_object_id"),
+            source_ref=effect.get("_source_ref"),
+            reason=THE_RUINOUS_POWERS_NAME,
+        )
         return SemanticChoicePreparation(
             request=None,
-            continuation=None,
+            continuation_effect=FrozenMap(dict(effect)),
+            preparation_intents=(intent,),
             auto_continue=AutoContinue(
-                intents=(
-                    TheRuinousPowersUpkeepIntent(
-                        actor=actor,
-                        source_object_id=effect.get("_source_object_id"),
-                        source_ref=effect.get("_source_ref"),
-                        reason=THE_RUINOUS_POWERS_NAME,
-                    ),
-                ),
-                prepend_effects=(),
+                reason=f"{THE_RUINOUS_POWERS_NAME}: choose an opponent at random and exile top card.",
             ),
         )
 
@@ -130,21 +130,20 @@ class TheRuinousPowersCastTriggerChoiceHandler:
         if type(card_ref) is not str or not card_ref:
             raise SemanticChoiceError("The Ruinous Powers cast trigger requires card_ref")
         mv = int(effect.get("mana_value", 0))
+        intent = TheRuinousPowersCastTriggerIntent(
+            actor=actor,
+            owner=owner,
+            card_ref=card_ref,
+            mana_value=mv,
+            source_ref=effect.get("_source_ref"),
+            reason=THE_RUINOUS_POWERS_NAME,
+        )
         return SemanticChoicePreparation(
             request=None,
-            continuation=None,
+            continuation_effect=FrozenMap(dict(effect)),
+            preparation_intents=(intent,),
             auto_continue=AutoContinue(
-                intents=(
-                    TheRuinousPowersCastTriggerIntent(
-                        actor=actor,
-                        owner=owner,
-                        card_ref=card_ref,
-                        mana_value=mv,
-                        source_ref=effect.get("_source_ref"),
-                        reason=THE_RUINOUS_POWERS_NAME,
-                    ),
-                ),
-                prepend_effects=(),
+                reason=f"{THE_RUINOUS_POWERS_NAME}: owner loses life equal to mana value {mv}.",
             ),
         )
 
@@ -188,20 +187,19 @@ class TheirNumberIsLegionResolveChoiceHandler:
         x_val = int(effect.get("x_value", 0))
         if x_val < 0:
             raise SemanticChoiceError("Their Number Is Legion requires non-negative x_value")
+        intent = TheirNumberIsLegionResolveIntent(
+            actor=actor,
+            x_value=x_val,
+            source_object_id=effect.get("_source_object_id"),
+            source_ref=effect.get("_source_ref"),
+            reason=THEIR_NUMBER_IS_LEGION_NAME,
+        )
         return SemanticChoicePreparation(
             request=None,
-            continuation=None,
+            continuation_effect=FrozenMap(dict(effect)),
+            preparation_intents=(intent,),
             auto_continue=AutoContinue(
-                intents=(
-                    TheirNumberIsLegionResolveIntent(
-                        actor=actor,
-                        x_value=x_val,
-                        source_object_id=effect.get("_source_object_id"),
-                        source_ref=effect.get("_source_ref"),
-                        reason=THEIR_NUMBER_IS_LEGION_NAME,
-                    ),
-                ),
-                prepend_effects=(),
+                reason=f"{THEIR_NUMBER_IS_LEGION_NAME}: create {x_val} tapped Necron Warrior tokens, gain life, exile self.",
             ),
         )
 
@@ -236,8 +234,11 @@ class TheirNumberIsLegionGraveyardPermissionChoiceHandler:
             )
         return SemanticChoicePreparation(
             request=None,
-            continuation=None,
-            auto_continue=AutoContinue(intents=(), prepend_effects=()),
+            continuation_effect=FrozenMap(dict(effect)),
+            preparation_intents=(),
+            auto_continue=AutoContinue(
+                reason=f"{THEIR_NUMBER_IS_LEGION_NAME}: static graveyard cast permission marker.",
+            ),
         )
 
     def complete(

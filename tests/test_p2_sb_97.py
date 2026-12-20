@@ -95,7 +95,6 @@ def _add_card(
     ctrl = owner if controller is None else controller
     card = CardInstance(
         object_id=oid,
-        logical_object_id=f"log-{oid}",
         ref=ref,
         oracle_id=rec.oracle_id,
         printed_name=rec.name,
@@ -106,7 +105,8 @@ def _add_card(
     card.annotations["type_line"] = rec.type_line
     card.annotations["mana_cost"] = rec.mana_cost or ""
     engine.state.cards[oid] = card
-    engine.state.players[ctrl if zone == "battlefield" else owner].zones[zone].append(oid)
+    if zone != "stack":
+        engine.state.players[ctrl if zone == "battlefield" else owner].zones[zone].append(oid)
     return card
 
 
@@ -258,8 +258,8 @@ class TestTheRuinousPowersP2Sb97(unittest.TestCase):
         registry = default_semantic_choice_registry()
         prep = registry.handler_for_operation(THE_RUINOUS_POWERS_OP).prepare(bound, None)
         self.assertIsInstance(prep.auto_continue, AutoContinue)
-        self.assertEqual(len(prep.auto_continue.intents), 1)
-        self.assertIsInstance(prep.auto_continue.intents[0], TheRuinousPowersUpkeepIntent)
+        self.assertEqual(len(prep.preparation_intents), 1)
+        self.assertIsInstance(prep.preparation_intents[0], TheRuinousPowersUpkeepIntent)
 
         with self.assertRaises(SemanticChoiceError):
             registry.handler_for_operation(THE_RUINOUS_POWERS_CAST_TRIGGER_OP).prepare(
@@ -342,7 +342,7 @@ class TestTheirNumberIsLegionP2Sb97(unittest.TestCase):
             None,
         )
         self.assertIsInstance(prep.auto_continue, AutoContinue)
-        self.assertEqual(prep.auto_continue.intents, ())
+        self.assertEqual(prep.preparation_intents, ())
 
 
 if __name__ == "__main__":
