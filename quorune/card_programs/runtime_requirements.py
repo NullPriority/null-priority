@@ -5,7 +5,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 import hashlib
 import marshal
-from operator import attrgetter
+from operator import attrgetter, is_, itemgetter
 import sys
 import threading
 from ..rules.effect_shape_walkers import decoded_effect_shapes
@@ -2184,8 +2184,11 @@ _PERSISTENT_REQUIREMENT_MISSES = 0
 _PERSISTENT_REQUIREMENT_BYPASSES = 0
 
 _L2_GUARD_STATE: tuple[
-    tuple[tuple[str, Any], ...],
-    tuple[tuple[str, Any], ...],
+    Any,
+    tuple[Any, ...],
+    Any,
+    tuple[Any, ...],
+    tuple[tuple[dict[str, Any], Any, tuple[Any, ...]], ...],
     tuple[tuple[dict[str, Any], str, Any], ...],
 ] | None = None
 
@@ -2344,7 +2347,30 @@ def _build_l2_guard_state():
                 continue
             if is_descriptor or callable(val) or type(val) in (bool, str, tuple, frozenset):
                 mod_attrs.append((mod_dict, attr, val))
-    return rr_globals, tuple(tracked_mods), tuple(mod_attrs)
+    g_keys = tuple(k for k, _ in rr_globals)
+    g_vals = tuple(v for _, v in rr_globals)
+    g_getter = itemgetter(*g_keys) if len(g_keys) >= 2 else None
+
+    m_keys = tuple(k for k, _ in tracked_mods)
+    m_vals = tuple(v for _, v in tracked_mods)
+    m_getter = itemgetter(*m_keys) if len(m_keys) >= 2 else None
+
+    by_dict: dict[int, tuple[dict[str, Any], list[str], list[Any]]] = {}
+    for mod_dict, attr, val in mod_attrs:
+        entry = by_dict.get(id(mod_dict))
+        if entry is None:
+            by_dict[id(mod_dict)] = (mod_dict, [attr], [val])
+        else:
+            entry[1].append(attr)
+            entry[2].append(val)
+    grouped_multi = []
+    grouped_single = []
+    for mod_dict, attrs, vals in by_dict.values():
+        if len(attrs) == 1:
+            grouped_single.append((mod_dict, attrs[0], vals[0]))
+        else:
+            grouped_multi.append((mod_dict, itemgetter(*attrs), tuple(vals)))
+    return g_getter, g_vals, m_getter, m_vals, tuple(grouped_multi), tuple(grouped_single)
 
 
 def _check_rr_globals_valid() -> bool:
@@ -2356,11 +2382,13 @@ def _check_rr_globals_valid() -> bool:
         or getattr(_collect_dynamic_runtime_requirements, "__code__", None) is not _STOCK_COLLECT_DYNAMIC_CODE
     ):
         return False
-    g = globals()
-    for name, expected in state[0]:
-        if g.get(name) is not expected:
-            return False
-    return True
+    g_getter = state[0]
+    if g_getter is None:
+        return False
+    try:
+        return all(map(is_, g_getter(globals()), state[1]))
+    except KeyError:
+        return False
 
 
 def _check_persistent_cache_valid_full() -> bool:
@@ -2369,13 +2397,18 @@ def _check_persistent_cache_valid_full() -> bool:
         return False
     if not _check_rr_globals_valid():
         return False
-    modules = sys.modules
-    for name, expected_mod in state[1]:
-        if modules.get(name) is not expected_mod:
+    m_getter = state[2]
+    try:
+        if m_getter is not None and not all(map(is_, m_getter(sys.modules), state[3])):
             return False
-    for mod_dict, attr, expected_val in state[2]:
-        if mod_dict.get(attr) is not expected_val:
-            return False
+        for mod_dict, getter, expected_vals in state[4]:
+            if not all(map(is_, getter(mod_dict), expected_vals)):
+                return False
+        for mod_dict, attr, expected_val in state[5]:
+            if mod_dict[attr] is not expected_val:
+                return False
+    except KeyError:
+        return False
     return True
 
 

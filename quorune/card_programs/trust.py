@@ -305,6 +305,34 @@ def build_program_trust_closure(
     oracle_source_hash: str,
     rulings_source_hash: str,
 ) -> dict[str, Any]:
+    global _TRUST_RUNTIME_REQ_MOD
+    rr_mod = _TRUST_RUNTIME_REQ_MOD
+    if rr_mod is None:
+        from . import runtime_requirements as rr_mod
+        _TRUST_RUNTIME_REQ_MOD = rr_mod
+    if rr_mod._deck_requirement_cache.get() is None:
+        with rr_mod.deck_requirement_snapshot():
+            return _build_program_trust_closure_inner(
+                abilities,
+                residuals,
+                oracle_source_hash=oracle_source_hash,
+                rulings_source_hash=rulings_source_hash,
+            )
+    return _build_program_trust_closure_inner(
+        abilities,
+        residuals,
+        oracle_source_hash=oracle_source_hash,
+        rulings_source_hash=rulings_source_hash,
+    )
+
+
+def _build_program_trust_closure_inner(
+    abilities: Sequence[Any],
+    residuals: Sequence[Mapping[str, Any]],
+    *,
+    oracle_source_hash: str,
+    rulings_source_hash: str,
+) -> dict[str, Any]:
     global _TRUST_CLOSURE_HITS, _TRUST_CLOSURE_MISSES, _TRUST_CLOSURE_BYPASSES
     cache_key = _trust_closure_cache_key(
         abilities,
