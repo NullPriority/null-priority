@@ -1,0 +1,123 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b3-30-kaylas-music-box",
+      "card_name": "Kayla's Music Box",
+      "face_name": "Kayla's Music Box",
+      "expected_node_count": 2,
+      "require_siblings_exact": true,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "{W}, {T}: Look at the top card of your library, then exile it face down."
+          },
+          "node_index": 0,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "preserve_fields": [
+            "cost",
+            "event"
+          ],
+          "template_id": "p2-b3-30-kaylas-music-box-exile-top-v1",
+          "effects": [
+            {
+              "op": "p2_b3_30_kayla_exile_top",
+              "p2_b3_30_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-30",
+            "cr-406-3-exiled-face-down",
+            "cr-602-2-activated-abilities",
+            "cr-607-2a-linked-abilities"
+          ],
+          "capability_deps": [
+            "activation.kaylas_music_box.exile_top_face_down",
+            "permanent.tap.effect"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via activate_kayla_exile_top, KaylaExileTopIntent, and execute_kayla_exile_top_intent with linked face-down exile tracking and private owner viewing; awaiting trust promotion of activation.kaylas_music_box.exile_top_face_down."
+        },
+        {
+          "match": {
+            "exact_material": "{T}: Until end of turn, you may play cards you own exiled with Kayla's Music Box."
+          },
+          "node_index": 1,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "preserve_fields": [
+            "cost",
+            "event"
+          ],
+          "template_id": "p2-b3-30-kaylas-music-box-grant-play-v1",
+          "effects": [
+            {
+              "op": "p2_b3_30_kayla_grant_play",
+              "p2_b3_30_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-30",
+            "cr-602-2-activated-abilities",
+            "cr-607-2a-linked-abilities",
+            "cr-611-2a-until-end-of-turn",
+            "cr-701-13-play"
+          ],
+          "capability_deps": [
+            "activation.kaylas_music_box.grant_play_exiled",
+            "permanent.tap.effect"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via activate_kayla_grant_play, KaylaGrantPlayIntent, and execute_kayla_grant_play_intent granting until-end-of-turn play permissions for cards owned by controller exiled with this incarnation of Kayla's Music Box; awaiting trust promotion of activation.kaylas_music_box.grant_play_exiled."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b3-30-muzzio-visionary-architect",
+      "card_name": "Muzzio, Visionary Architect",
+      "face_name": "Muzzio, Visionary Architect",
+      "expected_node_count": 1,
+      "require_siblings_exact": true,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "{3}{U}, {T}: Look at the top X cards of your library, where X is the greatest mana value among artifacts you control. You may put an artifact card from among them onto the battlefield. Put the rest on the bottom of your library in any order."
+          },
+          "node_index": 0,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "preserve_fields": [
+            "cost",
+            "event"
+          ],
+          "template_id": "p2-b3-30-muzzio-look-x-artifact-v1",
+          "effects": [
+            {
+              "op": "p2_b3_30_muzzio_look_x",
+              "p2_b3_30_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-30",
+            "cr-202-3-mana-value",
+            "cr-602-2-activated-abilities",
+            "cr-608-2c-look-at-cards",
+            "cr-608-2g-variable-value-on-resolution"
+          ],
+          "capability_deps": [
+            "activation.muzzio.look_x_put_artifact",
+            "permanent.tap.effect"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via activate_muzzio_look_x, MuzzioLookXChoiceHandler, MuzzioLookXIntent, and execute_muzzio_look_x_intent; awaiting trust promotion of activation.muzzio.look_x_put_artifact."
+        }
+      ]
+    }
+  ]
+}
