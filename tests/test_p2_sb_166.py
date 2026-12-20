@@ -179,8 +179,8 @@ class TestP2Sb166(unittest.TestCase):
             {"chosen_ref": "ref-bear"},
             sink,
         )
-        self.assertEqual(len(comp.completion_intents), 1)
-        res = execute_creation_intent(sink, comp.completion_intents[0])
+        self.assertEqual(len(comp.intents), 1)
+        res = execute_creation_intent(sink, comp.intents[0])
         self.assertTrue(res["copied"])
         self.assertEqual(sink.state.events[-1]["kind"], GIGANTOPLASM_CLONED_EVENT)
         profile = gigantoplasm_copied_profile(sink, "oid-gp1")

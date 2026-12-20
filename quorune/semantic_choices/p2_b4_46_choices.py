@@ -257,17 +257,8 @@ class GigantoplasmCloneChoiceHandler:
             turn_sequence=turn_seq,
         )
         return SemanticChoiceCompletion(
-            continuation_effect=FrozenMap(
-                {
-                    "op": GIGANTOPLASM_CLONE_OP,
-                    "p2_b4_46_version": 1,
-                    "_actor": actor,
-                    "_source_object_id": source_oid,
-                    "_source_ref": source_ref,
-                    "chosen_ref": chosen_ref,
-                }
-            ),
-            completion_intents=(intent,),
+            intents=(intent,),
+            prepend_effects=(),
         )
 
 
@@ -348,8 +339,8 @@ class GigantoplasmSetPtChoiceHandler:
             turn_sequence=turn_seq,
         )
         return SemanticChoiceCompletion(
-            continuation_effect=None,
-            completion_intents=(intent,),
+            intents=(intent,),
+            prepend_effects=(),
         )
 
 
@@ -449,8 +440,8 @@ class GravePerilEtbChoiceHandler:
             turn_sequence=turn_seq,
         )
         return SemanticChoiceCompletion(
-            continuation_effect=None,
-            completion_intents=(intent,),
+            intents=(intent,),
+            prepend_effects=(),
         )
 
 
