@@ -688,6 +688,14 @@ def bind_p2_b6_26_effect(
     bound["source_ref"] = source_ref
     if op == CORPOREAL_PROJECTION_OP:
         ctx = getattr(item, "context", None) or {}
-        if "overloaded" not in bound and "overloaded" in ctx:
-            bound["overloaded"] = bool(ctx["overloaded"])
+        if "overloaded" not in bound:
+            if "overloaded" in ctx:
+                bound["overloaded"] = bool(ctx["overloaded"])
+            else:
+                ctx_effects = ctx.get("effects")
+                if isinstance(ctx_effects, (list, tuple)):
+                    for eff in ctx_effects:
+                        if isinstance(eff, Mapping) and "overloaded" in eff:
+                            bound["overloaded"] = bool(eff["overloaded"])
+                            break
     return bound
