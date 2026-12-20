@@ -728,7 +728,7 @@ def execute_rashmi_and_ragavan_trigger_intent(
             ZoneTransitionOwner(sink).move_card(
                 top_card.object_id,
                 "exile",
-                actor=intent.actor,
+                exiling_controller=intent.actor,
                 reason=intent.reason,
             )
             exiled_card = sink.state.cards.get(top_card.object_id)
