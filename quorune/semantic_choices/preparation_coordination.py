@@ -116,6 +116,15 @@ def issue_semantic_choice(
     is_private_number = continuation.effect.get("op") == PRIVATE_NUMBER_OPERATION
     if bool(simultaneous_actors) != is_private_number or simultaneous_actors and tuple(allowed_actions) != ("choose",):
         raise SemanticChoiceError("Simultaneous requests require their typed private choice authority")
+    from .defaults import default_semantic_choice_registry
+    op_name = continuation.effect.get("op")
+    choice_reg = default_semantic_choice_registry()
+    if type(op_name) is str and op_name in choice_reg.operations:
+        op_handler = choice_reg.handler_for_operation(op_name)
+        if getattr(op_handler, "requires_round_responder", False) is True:
+            round_player = continuation.effect.get("player")
+            if type(round_player) is str and round_player:
+                actor = round_player
     actors = simultaneous_actors or (actor,)
     decision = host.permissions.issue(
         kind="semantic.choice",

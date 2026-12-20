@@ -253,6 +253,24 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             return item, bind_yao_guai_etb_destroy(host, item, raw_effect)
         if raw_effect.get("op") == MIRKO_END_STEP_OP:
             return item, bind_mirko_end_step_reanimate(host, item, raw_effect)
+        from .p2_b1_14_runtime import (
+            CYBERSHIP_OP,
+            PRYDWEN_OP,
+            STEAMBOAT_ATTACK_OP,
+            STEAMBOAT_ETB_OP,
+            bind_cybership_combat_damage,
+            bind_prydwen_knight_token,
+            bind_steamboat_attack_process_exiled,
+            bind_steamboat_etb_exile,
+        )
+        if raw_effect.get("op") == PRYDWEN_OP:
+            return item, bind_prydwen_knight_token(host, item, raw_effect)
+        if raw_effect.get("op") == STEAMBOAT_ETB_OP:
+            return item, bind_steamboat_etb_exile(host, item, raw_effect)
+        if raw_effect.get("op") == STEAMBOAT_ATTACK_OP:
+            return item, bind_steamboat_attack_process_exiled(host, item, raw_effect)
+        if raw_effect.get("op") == CYBERSHIP_OP:
+            return item, bind_cybership_combat_damage(host, item, raw_effect)
     except (TypeError, ValueError, KeyError) as exc:
         raise SemanticNodeError(str(exc)) from exc
     return None

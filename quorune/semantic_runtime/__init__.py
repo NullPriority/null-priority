@@ -438,9 +438,12 @@ def default_semantic_handler_registry() -> SemanticHandlerRegistry:
     from .suspect_handler import HarnessHandler, SuspectHandler
     from .combat_removal_handler import CombatRemovalHandler
     from .p2_b1_w06_runtime import BrimazBlockTokenHandler
+    from .p2_b1_14_runtime import CybershipCybermanHandler, PrydwenKnightTokenHandler
     registry = SemanticHandlerRegistry(
         (
             BrimazBlockTokenHandler(),
+            PrydwenKnightTokenHandler(),
+            CybershipCybermanHandler(),
             GraveyardRecyclingHandler(),
             LookRandomHandCardHandler(),
             AnnouncedUnblockablePower2Handler(),

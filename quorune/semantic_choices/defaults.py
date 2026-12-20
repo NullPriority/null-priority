@@ -443,6 +443,10 @@ def _selection_and_replacement_handlers():
         MirkoEndStepReanimateChoiceHandler,
         YaoGuaiEtbDestroyChoiceHandler,
     )
+    from .p2_b1_14_choices import (
+        SteamboatAttackExileChoiceHandler,
+        SteamboatEtbExileChoiceHandler,
+    )
     return (
         PlayerCounterAllocationHandler(),
         VoyageExileChoiceHandler(),
@@ -495,4 +499,6 @@ def _selection_and_replacement_handlers():
         MysteriousStrangerCopyOfferHandler(),
         YaoGuaiEtbDestroyChoiceHandler(),
         MirkoEndStepReanimateChoiceHandler(),
+        SteamboatEtbExileChoiceHandler(),
+        SteamboatAttackExileChoiceHandler(),
     )
