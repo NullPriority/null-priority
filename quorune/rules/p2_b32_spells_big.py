@@ -24,8 +24,8 @@ from collections.abc import Iterable, Mapping, Sequence
 import random
 from typing import Any
 
-from .p2_b24_spell_util import apnap_order, shares_color, state_replay_hash
-from .p2_common import non_empty_str
+from .p2_b24_spell_util import shares_color
+from .p2_common import apnap_order, non_empty_str, require_nonneg_int, state_replay_hash
 
 FAMILY_ID = "p2-b32-spells-big"
 
@@ -47,16 +47,6 @@ EXISTING_OWNERS: dict[str, str] = {
     "flashback_702_34a": "quorune.flashback",
     "aftermath_702_127a": "quorune.cast_lifecycles",
 }
-
-
-def _require_nonneg_int(value: Any, name: str) -> int:
-    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
-        raise ValueError(f"{name} must be a non-negative integer, got {value!r}")
-    return value
-
-
-def _require_seat(seat: Any, name: str) -> str:
-    return non_empty_str(seat, name, strip=False)
 
 
 # ---------------------------------------------------------------------------
@@ -100,7 +90,7 @@ def resolve_clan_defiance(
     - If some targets become illegal before resolution, remaining legal targets
       still take X damage; if all targets are illegal, the spell fizzles.
     """
-    x_val = _require_nonneg_int(x_value, "x_value")
+    x_val = require_nonneg_int(x_value, "x_value")
     if not chosen_modes:
         raise ValueError("Clan Defiance requires at least one chosen mode")
     if len(set(chosen_modes)) != len(chosen_modes):
@@ -405,7 +395,7 @@ def resolve_collective_voyage(
     contributions: dict[str, int] = {}
     total_x = 0
     for seat in order:
-        amt = _require_nonneg_int(mana_contributions.get(seat, 0), f"mana_contributions[{seat!r}]")
+        amt = require_nonneg_int(mana_contributions.get(seat, 0), f"mana_contributions[{seat!r}]")
         contributions[seat] = amt
         total_x += amt
 
@@ -472,8 +462,8 @@ def resolve_commanders_insight(
     Target player draws X plus one additional card for each time *they* have
     cast a commander from the command zone this game.
     """
-    _require_seat(target_player, "target_player")
-    x_val = _require_nonneg_int(x_value, "x_value")
+    non_empty_str(target_player, "target_player", strip=False)
+    x_val = require_nonneg_int(x_value, "x_value")
     if target_player not in libraries:
         return {
             "source_ref": source_ref,
@@ -493,7 +483,7 @@ def resolve_commanders_insight(
             "drew_from_empty_library": False,
         }
 
-    cmd_casts = _require_nonneg_int(
+    cmd_casts = require_nonneg_int(
         commander_casts_by_player.get(target_player, 0),
         f"commander_casts_by_player[{target_player!r}]",
     )
@@ -629,7 +619,7 @@ def heaven_earth_characteristics(
     - While on the stack, only the cast half's characteristics exist.
     """
     norm_zone = zone.strip().casefold()
-    x_val = _require_nonneg_int(x_value, "x_value")
+    x_val = require_nonneg_int(x_value, "x_value")
     if norm_zone != "stack":
         return {
             "zone": norm_zone,
@@ -695,7 +685,7 @@ def resolve_heaven_earth(
     """
     if face not in HEAVEN_EARTH_FACES:
         raise ValueError(f"Unknown face: {face!r}")
-    x_val = _require_nonneg_int(x_value, "x_value")
+    x_val = require_nonneg_int(x_value, "x_value")
     if from_zone is not None:
         ok, reason = can_cast_heaven_earth_face(
             face,

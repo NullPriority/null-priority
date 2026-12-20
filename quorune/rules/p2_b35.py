@@ -124,10 +124,6 @@ P2_B35_SPEC_TABLE: dict[str, dict[str, Any]] = {
 _TYPE_TOKEN_RE = re.compile(r"[A-Za-z]+")
 
 
-def _require_nonempty_str(value: Any, field: str) -> str:
-    return non_empty_str(value, field, strip=False)
-
-
 def _type_words(card_or_perm: Mapping[str, Any]) -> set[str]:
     """Extract normalized type/subtype words from ``type_line`` / ``types`` / ``subtypes``."""
     words: set[str] = set()
@@ -165,8 +161,8 @@ def _validate_opponent(
     active_seats: Sequence[str],
     label: str,
 ) -> None:
-    _require_nonempty_str(caster_seat, "caster_seat")
-    _require_nonempty_str(opponent, label)
+    non_empty_str(caster_seat, "caster_seat", strip=False)
+    non_empty_str(opponent, label, strip=False)
     if caster_seat not in active_seats:
         raise ValueError(f"Unknown caster_seat {caster_seat!r}")
     if opponent not in active_seats:
@@ -194,7 +190,7 @@ def resolve_incite_rebellion(
     if all players end at 0 or less life, the game is a draw (CR 104.4a).
     Zero damage is not dealt (CR 120.8).
     """
-    _require_nonempty_str(source_ref, "source_ref")
+    non_empty_str(source_ref, "source_ref", strip=False)
     if not seats:
         raise ValueError("seats must be non-empty")
 
@@ -228,7 +224,7 @@ def resolve_incite_rebellion(
                 }
             )
             for creature in creatures_by_player[seat]:
-                cid = _require_nonempty_str(creature.get("id"), "creature.id")
+                cid = non_empty_str(creature.get("id"), "creature.id", strip=False)
                 damage_events.append(
                     {
                         "source_ref": source_ref,
@@ -298,7 +294,7 @@ def resolve_infernal_offering(
       then ``return_opponent`` chooses a creature card from their graveyard.
       Neither card is a target.
     """
-    _require_nonempty_str(source_ref, "source_ref")
+    non_empty_str(source_ref, "source_ref", strip=False)
     _validate_opponent(caster_seat, sacrifice_opponent, active_seats, "sacrifice_opponent")
     _validate_opponent(caster_seat, return_opponent, active_seats, "return_opponent")
 
@@ -309,7 +305,7 @@ def resolve_infernal_offering(
 
     for seat in (caster_seat, sacrifice_opponent):
         eligible_ids = [
-            _require_nonempty_str(c.get("id"), "creature.id")
+            non_empty_str(c.get("id"), "creature.id", strip=False)
             for c in battlefield_creatures
             if _is_creature(c, default=True) and c.get("controller") == seat
         ]
@@ -333,7 +329,7 @@ def resolve_infernal_offering(
     ):
         gy = graveyards.get(seat, ())
         eligible_gy = {
-            _require_nonempty_str(c.get("id"), "graveyard_card.id"): c
+            non_empty_str(c.get("id"), "graveyard_card.id", strip=False): c
             for c in gy
             if _is_creature(c)
         }
@@ -408,7 +404,7 @@ def resolve_intellectual_offering(
     - Both caster and ``draw_opponent`` draw 3 cards.
     - Untaps all nonland permanents controlled by caster and ``untap_opponent``.
     """
-    _require_nonempty_str(source_ref, "source_ref")
+    non_empty_str(source_ref, "source_ref", strip=False)
     _validate_opponent(caster_seat, draw_opponent, active_seats, "draw_opponent")
     _validate_opponent(caster_seat, untap_opponent, active_seats, "untap_opponent")
 
@@ -419,7 +415,7 @@ def resolve_intellectual_offering(
     untapped_ids: list[str] = []
     skipped_land_ids: list[str] = []
     for perm in battlefield_permanents:
-        pid = _require_nonempty_str(perm.get("id"), "permanent.id")
+        pid = non_empty_str(perm.get("id"), "permanent.id", strip=False)
         if perm.get("controller") not in untap_seats:
             continue
         if _is_land(perm):
@@ -469,12 +465,12 @@ class IntetExileLink:
     def __post_init__(self) -> None:
         if self.schema_version != SCHEMA_VERSION:
             raise ValueError("IntetExileLink requires schema_version=1")
-        _require_nonempty_str(self.card_id, "card_id")
-        _require_nonempty_str(self.card_name, "card_name")
-        _require_nonempty_str(self.owner, "owner")
-        _require_nonempty_str(self.controller, "controller")
-        _require_nonempty_str(self.intet_source_ref, "intet_source_ref")
-        _require_nonempty_str(self.intet_instance_id, "intet_instance_id")
+        non_empty_str(self.card_id, "card_id", strip=False)
+        non_empty_str(self.card_name, "card_name", strip=False)
+        non_empty_str(self.owner, "owner", strip=False)
+        non_empty_str(self.controller, "controller", strip=False)
+        non_empty_str(self.intet_source_ref, "intet_source_ref", strip=False)
+        non_empty_str(self.intet_instance_id, "intet_instance_id", strip=False)
         if self.zone not in {"exile", "stack", "battlefield", "other"}:
             raise ValueError(f"Invalid IntetExileLink zone {self.zone!r}")
 
@@ -544,9 +540,9 @@ def resolve_intet_trigger(
     True and the library has a top card, exiles it face down linked to
     ``intet_instance_id``.
     """
-    _require_nonempty_str(intet_source_ref, "intet_source_ref")
-    _require_nonempty_str(intet_instance_id, "intet_instance_id")
-    _require_nonempty_str(controller, "controller")
+    non_empty_str(intet_source_ref, "intet_source_ref", strip=False)
+    non_empty_str(intet_instance_id, "intet_instance_id", strip=False)
+    non_empty_str(controller, "controller", strip=False)
 
     if not is_combat_damage or damaged_target_kind != "player":
         return {"triggered": False, "exiled": None, "reason": "not_combat_damage_to_player"}
@@ -556,8 +552,8 @@ def resolve_intet_trigger(
         return {"triggered": True, "exiled": None, "reason": "empty_library"}
 
     link = IntetExileLink(
-        card_id=_require_nonempty_str(library_top_card.get("id"), "library_top_card.id"),
-        card_name=_require_nonempty_str(library_top_card.get("name"), "library_top_card.name"),
+        card_id=non_empty_str(library_top_card.get("id"), "library_top_card.id", strip=False),
+        card_name=non_empty_str(library_top_card.get("name"), "library_top_card.name", strip=False),
         owner=str(library_top_card.get("owner") or controller),
         controller=controller,
         intet_source_ref=intet_source_ref,
@@ -704,7 +700,7 @@ def apply_ixidron_entry(
     - Because they turn face down *as* Ixidron enters, their "whenever another
       creature enters" abilities do not trigger for Ixidron's entry.
     """
-    _require_nonempty_str(ixidron_id, "ixidron_id")
+    non_empty_str(ixidron_id, "ixidron_id", strip=False)
     same_time = set(entering_same_time_ids)
 
     updated_permanents: list[dict[str, Any]] = []
@@ -714,7 +710,7 @@ def apply_ixidron_entry(
     skipped_same_time_ids: list[str] = []
 
     for perm in battlefield_permanents:
-        pid = _require_nonempty_str(perm.get("id"), "permanent.id")
+        pid = non_empty_str(perm.get("id"), "permanent.id", strip=False)
         copy = dict(perm)
         if pid == ixidron_id:
             updated_permanents.append(copy)
@@ -770,8 +766,8 @@ def project_ixidron_face_down_permanent(
     viewer_seat: str,
 ) -> dict[str, Any]:
     """Privacy-safe view of a face-down permanent (CR 708.6 differentiation)."""
-    pid = _require_nonempty_str(perm.get("id"), "permanent.id")
-    controller = _require_nonempty_str(perm.get("controller"), "permanent.controller")
+    pid = non_empty_str(perm.get("id"), "permanent.id", strip=False)
+    controller = non_empty_str(perm.get("controller"), "permanent.controller", strip=False)
     is_face_down = bool(perm.get("face_down", False))
     if not is_face_down:
         return {
@@ -811,9 +807,9 @@ class KaaliaAttackSnapshot:
     def __post_init__(self) -> None:
         if self.schema_version != SCHEMA_VERSION:
             raise ValueError("KaaliaAttackSnapshot requires schema_version=1")
-        _require_nonempty_str(self.kaalia_id, "kaalia_id")
-        _require_nonempty_str(self.controller, "controller")
-        _require_nonempty_str(self.defended_player, "defended_player")
+        non_empty_str(self.kaalia_id, "kaalia_id", strip=False)
+        non_empty_str(self.controller, "controller", strip=False)
+        non_empty_str(self.defended_player, "defended_player", strip=False)
         if self.defended_player == self.controller:
             raise ValueError("Kaalia must attack an opponent, not its controller")
 
@@ -915,7 +911,7 @@ def resolve_keen_duelist_upkeep(
     (0 if that player had an empty library), and puts their revealed card into
     their own hand.
     """
-    _require_nonempty_str(source_ref, "source_ref")
+    non_empty_str(source_ref, "source_ref", strip=False)
     _validate_opponent(controller, target_opponent, active_seats, "target_opponent")
 
     if not target_is_legal:
