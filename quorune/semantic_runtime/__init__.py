@@ -447,9 +447,11 @@ def default_semantic_handler_registry() -> SemanticHandlerRegistry:
     from .p2_b1_13_runtime import P2_B1_13_HANDLERS
     from .p2_b1_15_runtime import P2_B1_15_HANDLERS
     from .p2_b1_14_runtime import CybershipCybermanHandler, PrydwenKnightTokenHandler
+    from .p2_b2_16_runtime import P2_B2_16_HANDLERS
     registry = SemanticHandlerRegistry(
         (
             BrimazBlockTokenHandler(),
+            *P2_B2_16_HANDLERS,
             FathomFleetCaptainTokenHandler(),
             BreechesPirateImpulseHandler(),
             *P2_B1_18_HANDLERS,

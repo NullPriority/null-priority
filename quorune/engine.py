@@ -3718,11 +3718,22 @@ class CommanderEngine(
                 sources = trigger_observers(self, roster, context["player"], source_zones=source_zones)
 
         def discover(*, shared_reads=False):
-            return dispatch_semantic_event(
+            triggered_refs = dispatch_semantic_event(
                 self, event, context, sources=sources, source_zones=source_zones,
                 source_characteristics=source_characteristics, trigger_batch=trigger_batch,
                 target_announcement_subtypes=target_announcement_subtypes, shared_reads=shared_reads,
             )
+            if event in {"player.scried", "player.surveilled", "library.searched"}:
+                from .semantic_runtime.p2_b2_16_runtime import collect_river_song_spoilers_triggers
+                triggered_refs.extend(
+                    collect_river_song_spoilers_triggers(self, event, context, trigger_batch=trigger_batch)
+                )
+            elif event == "step.begin" and context.get("step") == "upkeep":
+                from .semantic_runtime.p2_b2_16_runtime import collect_river_songs_diary_upkeep_triggers
+                triggered_refs.extend(
+                    collect_river_songs_diary_upkeep_triggers(self, event, context, trigger_batch=trigger_batch)
+                )
+            return triggered_refs
 
         if event not in {"card.drawn", "card.second_draw", DRAW_EXCEPT_FIRST_OWN_STEP_EVENT}:
             with characteristic_read_frame(self):

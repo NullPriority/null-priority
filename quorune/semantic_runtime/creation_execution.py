@@ -14,12 +14,15 @@ from .p2_b1_w05_runtime import P2_B1_W05_INTENT_TYPES, execute_p2_b1_w05_intent
 from .p2_b1_13_runtime import P2_B1_13_INTENT_TYPES, execute_p2_b1_13_intent
 from .p2_b1_15_runtime import P2_B1_15_INTENT_TYPES, execute_p2_b1_15_intent
 from .p2_b1_14_runtime import P2_B1_14_INTENT_TYPES, execute_p2_b1_14_intent
+from .p2_b2_16_runtime import P2_B2_16_INTENT_TYPES, execute_p2_b2_16_intent
 
 
-CREATION_INTENT_TYPES = (*COMMAND_OBJECT_INTENT_TYPES, *P2_B1_W06_INTENT_TYPES, *P2_B1_W02_INTENT_TYPES, *P2_B1_18_INTENT_TYPES, *P2_B1_W05_INTENT_TYPES, *P2_B1_13_INTENT_TYPES, *P2_B1_15_INTENT_TYPES, *P2_B1_14_INTENT_TYPES, IncubateIntent, DistributedTokenCreationIntent)
+CREATION_INTENT_TYPES = (*COMMAND_OBJECT_INTENT_TYPES, *P2_B1_W06_INTENT_TYPES, *P2_B1_W02_INTENT_TYPES, *P2_B1_18_INTENT_TYPES, *P2_B1_W05_INTENT_TYPES, *P2_B1_13_INTENT_TYPES, *P2_B1_15_INTENT_TYPES, *P2_B1_14_INTENT_TYPES, *P2_B2_16_INTENT_TYPES, IncubateIntent, DistributedTokenCreationIntent)
 
 
 def execute_creation_intent(sink,intent):
+    if isinstance(intent, P2_B2_16_INTENT_TYPES):
+        return execute_p2_b2_16_intent(sink, intent)
     if isinstance(intent, P2_B1_W06_INTENT_TYPES):
         return execute_p2_b1_w06_intent(sink, intent)
     if isinstance(intent, P2_B1_W02_INTENT_TYPES):
