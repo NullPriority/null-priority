@@ -1,0 +1,84 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b7-20-serpent-of-yawning-depths",
+      "card_name": "Serpent of Yawning Depths",
+      "face_name": "Serpent of Yawning Depths",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Krakens, Leviathans, Octopuses, and Serpents you control can't be blocked except by Krakens, Leviathans, Octopuses, and Serpents."
+          },
+          "node_index": 0,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "declare_blockers",
+          "template_id": "p2-b7-20-serpent-of-yawning-depths-v1",
+          "effects": [
+            {
+              "op": "p2_b7_20_serpent_of_yawning_depths",
+              "p2_b7_20_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-20",
+            "cr-509-1b",
+            "cr-604-1",
+            "cr-611-3a"
+          ],
+          "capability_deps": [
+            "static.serpent_of_yawning_depths.sea_monster_evasion"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via SerpentOfYawningDepthsChoiceHandler: Krakens, Leviathans, Octopuses, and Serpents you control can't be blocked except by Krakens, Leviathans, Octopuses, and Serpents."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b7-20-agonizing-remorse",
+      "card_name": "Agonizing Remorse",
+      "face_name": "Agonizing Remorse",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Target opponent reveals their hand. You choose a nonland card from it or a card from their graveyard. Exile that card. You lose 1 life."
+          },
+          "node_index": 0,
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b7-20-agonizing-remorse-v1",
+          "effects": [
+            {
+              "op": "p2_b7_20_agonizing_remorse",
+              "p2_b7_20_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-20",
+            "cr-115-1a",
+            "cr-119-3",
+            "cr-406-1",
+            "cr-701-10",
+            "cr-701-16",
+            "cr-701-20"
+          ],
+          "capability_deps": [
+            "spell.agonizing_remorse.reveal_hand_or_graveyard_exile_lose_life"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via AgonizingRemorseChoiceHandler: target opponent reveals their hand; choose a nonland card from their hand or any card from their graveyard, exile that card, and you lose 1 life."
+        }
+      ]
+    }
+  ]
+}
