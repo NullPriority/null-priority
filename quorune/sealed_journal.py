@@ -43,7 +43,7 @@ class SealedJournalRow(dict):
         encoded = getattr(self, "_encoded", None)
         if encoded is None:
             native = native_rules.native
-            if native is not None and type(self) is SealedJournalRow:
+            if type(self) is SealedJournalRow:
                 encoded = native.canonical_sealed_bytes(self, SealedJournalRow, _SealedArray)
             if encoded is None:
                 encoded = stable_json(self).encode("utf-8")
