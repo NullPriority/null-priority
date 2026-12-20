@@ -127,15 +127,19 @@ def _add_card(
         object_id=ref,
         ref=ref,
         oracle_id=f"oid-{ref}",
-        name=name,
+        printed_name=name,
+        marked_damage=0,
         owner=owner,
         controller=ctrl,
         zone=zone,
+        tapped=False,
+        phased_out=False,
         counters=dict(counters or {}),
         annotations=ann,
     )
-    card.phased_out = False
     state.cards[ref] = card
+    if hasattr(state, "oracle_cache") and isinstance(state.oracle_cache, dict):
+        state.oracle_cache[ref] = {"name": name, "type_line": type_line}
     pstate = state.players[owner if zone != "battlefield" else ctrl]
     pstate.zones.setdefault(zone, []).append(ref)
     return card
@@ -150,10 +154,15 @@ def _stack_item(
     is_copy: bool = False,
 ) -> StackItem:
     item = StackItem(
+        stack_id=f"stack-{ref}",
         ref=ref,
         kind="spell",
         controller=controller,
-        name=name,
+        label=name,
+        card_object_id=ref,
+        source_object_id=ref,
+        targets=(),
+        context={},
         mana_spent_counts=mana_spent_counts,
     )
     item.is_copy = is_copy
