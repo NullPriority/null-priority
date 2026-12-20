@@ -758,7 +758,7 @@ def _spend_generic_mana_for_tax(sink: Any, seat: str, amount: int) -> bool:
     pool = normalize_mana_bundle(player.mana_pool)
     if spendable_total(pool) < amount:
         return False
-    spent, remaining = pay_mana_from_pool(pool, {"GENERIC": amount})
+    remaining, spent = pay_mana_from_pool(pool, {"GENERIC": amount})
     try:
         spend_mana(
             player,
