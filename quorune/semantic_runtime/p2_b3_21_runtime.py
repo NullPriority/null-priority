@@ -280,10 +280,14 @@ def _library_top_object_ids(state: Any, seat: str, count: int) -> tuple[str, ...
     player = state.players.get(seat)
     if player is None:
         return ()
-    library = list(getattr(player, "library", ()) or ())
+    zones = getattr(player, "zones", None)
+    if isinstance(zones, Mapping) and "library" in zones:
+        library = list(zones["library"] or ())
+    else:
+        library = list(getattr(player, "library", ()) or ())
     if not library:
         return ()
-    # Convention in quorune: end of player.library is the top of the library.
+    # Convention in quorune: end of library zone list is the top of the library.
     top = library[-count:]
     return tuple(str(oid) for oid in reversed(top))
 
@@ -522,7 +526,9 @@ def execute_woodwurm_attack_commit_intent(
 
     bottomed_count = 0
     if remaining:
-        library = list(player.library)
+        zones = getattr(player, "zones", None)
+        use_zones = isinstance(zones, dict) and "library" in zones
+        library = list(zones["library"]) if use_zones else list(player.library)
         remaining_ids = {c.object_id for c in remaining}
         kept_above = [oid for oid in library if oid not in remaining_ids]
         ordered_ids = [c.object_id for c in remaining if c.object_id in set(library)]
@@ -530,8 +536,12 @@ def execute_woodwurm_attack_commit_intent(
         if rng is None or not hasattr(rng, "shuffle"):
             rng = Random(f"{intent.stack_ref}:{intent.actor}:{','.join(ordered_ids)}")
         rng.shuffle(ordered_ids)
-        # Index 0 is the bottom of player.library; end is the top.
-        player.library = ordered_ids + kept_above
+        # Index 0 is the bottom of library; end is the top.
+        new_library = ordered_ids + kept_above
+        if use_zones:
+            zones["library"] = new_library
+        else:
+            player.library = new_library
         bottomed_count = len(ordered_ids)
         sink._log(
             intent.actor,

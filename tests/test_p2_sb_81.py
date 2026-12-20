@@ -13,11 +13,12 @@ from types import SimpleNamespace
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
+from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, DeckDefinition, DeckEntry, StackItem
+from quorune.model import CardInstance, GameConfig, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
-from quorune.semantic_choices.model import ObjectChoice, SemanticChoiceContext
+from quorune.semantic_choices.model import ObjectChoice
 from quorune.semantic_choices.p2_b3_21_choices import WoodwurmAttackChoiceHandler
 from quorune.semantic_runtime.creation_execution import CREATION_INTENT_TYPES, execute_creation_intent
 from quorune.semantic_runtime.p2_b3_21_runtime import (
@@ -55,19 +56,17 @@ def _db() -> CardDatabase:
 
 
 def _make_engine(db: CardDatabase) -> CommanderEngine:
-    entries_a = [DeckEntry("Forest", 99, "main")]
-    entries_b = [DeckEntry("Plains", 99, "main")]
     deck_a = DeckDefinition(
-        name="DeckA",
-        entries=entries_a,
-        commanders=[DeckEntry("Emergent Woodwurm", 1, "commander")],
+        "DeckA",
+        [DeckEntry(EMERGENT_WOODWURM_NAME, 1, "commander"), DeckEntry("Forest", 40)],
+        [EMERGENT_WOODWURM_NAME],
     )
     deck_b = DeckDefinition(
-        name="DeckB",
-        entries=entries_b,
-        commanders=[DeckEntry("Forest", 1, "commander")],
+        "DeckB",
+        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 40)],
+        ["Isamaru, Hound of Konda"],
     )
-    return CommanderEngine.create(db, [deck_a, deck_b], seed=81)
+    return CommanderEngine.create(db, {"A": deck_a, "B": deck_b}, first_player="A", config=GameConfig(seed=81))
 
 
 def _put_card_on_battlefield(
@@ -78,18 +77,22 @@ def _put_card_on_battlefield(
     ref: str,
 ) -> CardInstance:
     record = db.lookup(card_name)
+    oid = engine._stable_runtime_id("card", ref)
     inst = CardInstance(
+        object_id=oid,
         ref=ref,
         oracle_id=record.oracle_id,
         printed_name=record.name,
         owner=seat,
         controller=seat,
         zone="battlefield",
+        known_to=list(engine.seats),
+        revealed_to=[],
     )
     engine.state.cards[inst.object_id] = inst
     player = engine.state.players[seat]
-    if inst.object_id not in player.battlefield:
-        player.battlefield.append(inst.object_id)
+    if inst.object_id not in player.zones["battlefield"]:
+        player.zones["battlefield"].append(inst.object_id)
     return inst
 
 
@@ -101,17 +104,43 @@ def _put_card_in_library_top(
     ref: str,
 ) -> CardInstance:
     record = db.lookup(card_name)
+    oid = engine._stable_runtime_id("card", ref)
     inst = CardInstance(
+        object_id=oid,
         ref=ref,
         oracle_id=record.oracle_id,
         printed_name=record.name,
         owner=seat,
         controller=seat,
         zone="library",
+        known_to=[],
+        revealed_to=[],
     )
     engine.state.cards[inst.object_id] = inst
-    engine.state.players[seat].library.append(inst.object_id)
+    engine.state.players[seat].zones["library"].append(inst.object_id)
     return inst
+
+
+def _make_stack_item(
+    engine: CommanderEngine,
+    controller: str,
+    ref: str,
+    label: str,
+    *,
+    kind: str = "triggered_ability",
+    targets: tuple[str, ...] = (),
+    source_object_id: str | None = None,
+) -> StackItem:
+    return StackItem(
+        stack_id=engine._stable_runtime_id("stack", ref),
+        ref=ref,
+        kind=kind,
+        controller=controller,
+        label=label,
+        visibility=list(engine.seats),
+        targets=list(targets),
+        source_object_id=source_object_id,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -170,7 +199,7 @@ def test_compile_excise_the_imperfect_node_p2_sb_81() -> None:
     assert node.effects[0]["op"] == EXCISE_OP
     assert EXCISE_CAPABILITY in node.capability_dependencies
     assert node.target_schema is not None
-    assert node.target_schema.get("exclude_types") == ("land",) or node.target_schema.get("exclude_types") == ["land"]
+    assert node.target_schema.get("exclude_types") in (("land",), ["land"])
 
 
 def test_choice_registry_contains_woodwurm_handler_p2_sb_81() -> None:
@@ -189,15 +218,14 @@ def test_choice_registry_contains_woodwurm_handler_p2_sb_81() -> None:
 def test_woodwurm_backup_self_places_counters_without_grant_p2_sb_81() -> None:
     db = _db()
     engine = _make_engine(db)
-    seats = list(engine.state.players)
-    p1 = seats[0]
+    p1 = "A"
 
     wurm = _put_card_on_battlefield(engine, db, p1, EMERGENT_WOODWURM_NAME, "wurm-1")
-    item = StackItem(
-        ref="stack-backup-self",
-        stack_id="stack-backup-self",
-        label="Emergent Woodwurm Backup 3",
-        controller=p1,
+    item = _make_stack_item(
+        engine,
+        p1,
+        "stack-backup-self",
+        "Emergent Woodwurm Backup 3",
         targets=(wurm.ref,),
         source_object_id=wurm.object_id,
     )
@@ -212,8 +240,7 @@ def test_woodwurm_backup_self_places_counters_without_grant_p2_sb_81() -> None:
 def test_woodwurm_backup_other_creature_places_counters_and_grants_p2_sb_81() -> None:
     db = _db()
     engine = _make_engine(db)
-    seats = list(engine.state.players)
-    p1 = seats[0]
+    p1 = "A"
 
     wurm = _put_card_on_battlefield(engine, db, p1, EMERGENT_WOODWURM_NAME, "wurm-1")
     bear = _put_card_on_battlefield(engine, db, p1, "Grizzly Bears", "bear-1")
@@ -223,11 +250,11 @@ def test_woodwurm_backup_other_creature_places_counters_and_grants_p2_sb_81() ->
         event="creature.attacks",
     )
 
-    item = StackItem(
-        ref="stack-backup-other",
-        stack_id="stack-backup-other",
-        label="Emergent Woodwurm Backup 3",
-        controller=p1,
+    item = _make_stack_item(
+        engine,
+        p1,
+        "stack-backup-other",
+        "Emergent Woodwurm Backup 3",
         targets=(bear.ref,),
         source_object_id=wurm.object_id,
     )
@@ -243,23 +270,20 @@ def test_woodwurm_backup_other_creature_places_counters_and_grants_p2_sb_81() ->
 def test_woodwurm_attack_choice_and_commit_puts_permanent_and_bottoms_rest_p2_sb_81() -> None:
     db = _db()
     engine = _make_engine(db)
-    seats = list(engine.state.players)
-    p1 = seats[0]
+    seats = list(engine.seats)
+    p1 = "A"
 
     wurm = _put_card_on_battlefield(engine, db, p1, EMERGENT_WOODWURM_NAME, "wurm-atk")
-    # Put 4 cards on top of library (end of list = top).
-    # Top 4 should be: Grizzly Bears (mv 2, eligible), Lightning Bolt (instant, NOT eligible),
-    # Forest (land permanent, mv 0, eligible), Emergent Woodwurm (mv 7, NOT eligible since X=4).
     c_wurm = _put_card_in_library_top(engine, db, p1, EMERGENT_WOODWURM_NAME, "lib-wurm")
     c_forest = _put_card_in_library_top(engine, db, p1, "Forest", "lib-forest")
     c_bolt = _put_card_in_library_top(engine, db, p1, "Lightning Bolt", "lib-bolt")
     c_bear = _put_card_in_library_top(engine, db, p1, "Grizzly Bears", "lib-bear")
 
-    item = StackItem(
-        ref="stack-atk-1",
-        stack_id="stack-atk-1",
-        label="Emergent Woodwurm attack trigger",
-        controller=p1,
+    item = _make_stack_item(
+        engine,
+        p1,
+        "stack-atk-1",
+        "Emergent Woodwurm attack trigger",
         source_object_id=wurm.object_id,
     )
     bound_item, effect = _bind_original_occurrence_result(engine, item, {"op": WOODWURM_ATTACK_OP})
@@ -293,26 +317,25 @@ def test_woodwurm_attack_choice_and_commit_puts_permanent_and_bottoms_rest_p2_sb
     assert c_bear.zone == "battlefield"
     assert c_bear.controller == p1
 
-    # Remaining 3 looked cards are at index 0..2 (bottom of library).
-    bottom_three = set(engine.state.players[p1].library[:3])
+    bottom_three = set(engine.state.players[p1].zones["library"][:3])
     assert bottom_three == {c_bolt.object_id, c_forest.object_id, c_wurm.object_id}
 
 
 def test_woodwurm_attack_decline_bottoms_all_looked_cards_p2_sb_81() -> None:
     db = _db()
     engine = _make_engine(db)
-    seats = list(engine.state.players)
-    p1 = seats[0]
+    seats = list(engine.seats)
+    p1 = "A"
 
     wurm = _put_card_on_battlefield(engine, db, p1, EMERGENT_WOODWURM_NAME, "wurm-atk-2")
     c_bear = _put_card_in_library_top(engine, db, p1, "Grizzly Bears", "lib-bear-2")
     c_forest = _put_card_in_library_top(engine, db, p1, "Forest", "lib-forest-2")
 
-    item = StackItem(
-        ref="stack-atk-2",
-        stack_id="stack-atk-2",
-        label="Emergent Woodwurm attack trigger",
-        controller=p1,
+    item = _make_stack_item(
+        engine,
+        p1,
+        "stack-atk-2",
+        "Emergent Woodwurm attack trigger",
         source_object_id=wurm.object_id,
     )
     effect = bind_p2_b3_21_effect(engine, item, {"op": WOODWURM_ATTACK_OP})
@@ -339,16 +362,15 @@ def test_woodwurm_attack_decline_bottoms_all_looked_cards_p2_sb_81() -> None:
 def test_excise_the_imperfect_exiles_and_opponent_incubates_mv_p2_sb_81() -> None:
     db = _db()
     engine = _make_engine(db)
-    seats = list(engine.state.players)
-    p1, p2 = seats[0], seats[1]
+    p1, p2 = "A", "B"
 
-    # Put a mana-value 4 creature under p2's control.
     target = _put_card_on_battlefield(engine, db, p2, "Hill Giant", "p2-giant")
-    item = StackItem(
-        ref="stack-excise-1",
-        stack_id="stack-excise-1",
-        label=EXCISE_THE_IMPERFECT_NAME,
-        controller=p1,
+    item = _make_stack_item(
+        engine,
+        p1,
+        "stack-excise-1",
+        EXCISE_THE_IMPERFECT_NAME,
+        kind="spell",
         targets=(target.ref,),
     )
     bound_item, intent = _bind_original_occurrence_result(engine, item, {"op": EXCISE_OP})
@@ -372,15 +394,15 @@ def test_excise_the_imperfect_exiles_and_opponent_incubates_mv_p2_sb_81() -> Non
 def test_excise_the_imperfect_skips_land_target_p2_sb_81() -> None:
     db = _db()
     engine = _make_engine(db)
-    seats = list(engine.state.players)
-    p1, p2 = seats[0], seats[1]
+    p1, p2 = "A", "B"
 
     land = _put_card_on_battlefield(engine, db, p2, "Plains", "p2-plains")
-    item = StackItem(
-        ref="stack-excise-land",
-        stack_id="stack-excise-land",
-        label=EXCISE_THE_IMPERFECT_NAME,
-        controller=p1,
+    item = _make_stack_item(
+        engine,
+        p1,
+        "stack-excise-land",
+        EXCISE_THE_IMPERFECT_NAME,
+        kind="spell",
         targets=(land.ref,),
     )
     intent = bind_p2_b3_21_effect(engine, item, {"op": EXCISE_OP})
