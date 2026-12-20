@@ -880,6 +880,30 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
         module
     )?)?;
     module.add_function(wrap_pyfunction!(
+        priority::python::priority_cast_candidate_objects,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        priority::python::is_unmodified_plain_land_cast_skip,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        priority::python::assemble_priority_action_catalog,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        priority::python::clone_priority_catalog_value,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        priority::python::offer_uses_concealed_source,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        priority::python::filter_concealed_offers,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
         python_oracle_selection::prepare_oracle_program_bucket,
         module
     )?)?;
