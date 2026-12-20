@@ -249,19 +249,19 @@ class P2Sb01CompilerBindingTests(unittest.TestCase):
         cls.default_reg = CapabilityRegistry(read_capability_registry_document(_REGISTRY_PATH))
         cls.trusted_reg = _cloned_registry_with_sb01_trusted()
 
-    def test_native_rules_extension_and_fast_path_intact(self) -> None:
+    def test_native_rules_extension_and_fast_path_intact_p2_sb_01(self) -> None:
         self.assertIs(native_rules.native, _quorune_rules_native)
         self.assertTrue(str(_quorune_rules_native.__file__).endswith("_quorune_rules_native.pyd"))
         self.assertGreater(len(executor._PREPARED_INTENT_ROUTES), 100)
 
-    def test_handlers_and_choices_registered(self) -> None:
+    def test_handlers_and_choices_registered_p2_sb_01(self) -> None:
         hr = default_semantic_handler_registry()
         cr = default_semantic_choice_registry()
         self.assertIsNotNone(hr.describe(BRIMAZ_BLOCK_OP))
         self.assertIn(YAO_GUAI_ETB_OP, cr.operations)
         self.assertIn(MIRKO_END_STEP_OP, cr.operations)
 
-    def test_cap_fragment_schema_and_tests_present(self) -> None:
+    def test_cap_fragment_schema_and_tests_present_p2_sb_01(self) -> None:
         doc = json.loads(_FRAGMENT_PATH.read_text(encoding="utf-8"))
         self.assertEqual(doc["bundle"], "p2-sb-01")
         caps = {row["id"]: row for row in doc["capabilities"]}
@@ -272,7 +272,7 @@ class P2Sb01CompilerBindingTests(unittest.TestCase):
             for bucket in ("positive_tests", "negative_tests", "interaction_tests", "multiplayer_tests", "privacy_tests", "replay_tests"):
                 self.assertTrue(row[bucket], msg=f"{cap_id}.{bucket}")
 
-    def test_compile_register_bind_all_three_cards(self) -> None:
+    def test_compile_register_bind_all_three_cards_p2_sb_01(self) -> None:
         sreg = SemanticRegistry()
         records = [self.db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
         register_generated_programs(

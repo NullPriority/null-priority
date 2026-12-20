@@ -428,7 +428,7 @@ class P2Sb07CompilerBindingTests(unittest.TestCase):
         cls.default_reg = CapabilityRegistry(read_capability_registry_document(_REGISTRY_PATH))
         cls.trusted_reg = _cloned_registry_with_sb07_trusted()
 
-    def test_native_rules_extension_and_fast_path_intact(self) -> None:
+    def test_native_rules_extension_and_fast_path_intact_p2_sb_07(self) -> None:
         self.assertIs(native_rules.native, _quorune_rules_native)
         self.assertTrue(str(_quorune_rules_native.__file__).endswith("_quorune_rules_native.pyd"))
         self.assertGreater(len(executor._PREPARED_INTENT_ROUTES), 100)
@@ -439,7 +439,7 @@ class P2Sb07CompilerBindingTests(unittest.TestCase):
         self.assertIsNotNone(hr.describe(TANGLETROVE_KELP_OP))
         self.assertIsNotNone(hr.describe(DUSK_LEGION_SERGEANT_OP))
 
-    def test_cap_fragment_schema_and_tests_present(self) -> None:
+    def test_cap_fragment_schema_and_tests_present_p2_sb_07(self) -> None:
         doc = json.loads(_FRAGMENT_PATH.read_text(encoding="utf-8"))
         self.assertEqual(doc["bundle"], "p2-sb-07")
         caps = {row["id"]: row for row in doc["capabilities"]}

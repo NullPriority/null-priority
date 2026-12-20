@@ -6181,6 +6181,150 @@
     {
       "applicability": {
         "exclusions": [
+          "creatures blocking a different attacker"
+        ],
+        "inputs": [
+          "target creature on the battlefield blocking the creature equipped at activation time",
+          "2 energy counters paid by controller"
+        ],
+        "outputs": [
+          "if target is illegal at resolution: fizzle without flipping a coin",
+          "if coin won: exile target creature",
+          "if coin lost: deal 1 damage from the Equipment source (or its LKI snapshot)"
+        ],
+        "summary": "Pay {E}{E} activated ability targeting a creature blocking the equipped creature, flipping a coin to exile on win or deal 1 damage from the Equipment on loss."
+      },
+      "blockers": [],
+      "dependencies": [
+        "activation.energy.fixed_payment",
+        "permanent.exile.effect",
+        "target.revalidate_resolution"
+      ],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_10.P2Sb10PlasmaCasterEngineTests.test_ruling_target_removed_or_unblocked_fizzles_without_flipping.",
+      "dependency_fail_closed_status": "passed",
+      "id": "activation.energy.plasma_caster_coin_exile_or_damage",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.p2_b1_15",
+        "quorune.semantic_runtime.p2_b1_15_runtime.PlasmaCasterCoinFlipHandler",
+        "quorune.semantic_runtime.p2_b1_15_runtime.execute_plasma_caster_coin_flip_intent"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_10.P2Sb10PlasmaCasterEngineTests.test_coin_flip_win_exiles_and_loss_deals_one_damage.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_ruling_equipment_removed_or_moved_still_resolves"
+      ],
+      "multiplayer_tests": [
+        "test_coin_flip_win_exiles_and_loss_deals_one_damage"
+      ],
+      "negative_tests": [
+        "test_ruling_target_removed_or_unblocked_fizzles_without_flipping"
+      ],
+      "official_rules": [
+        "107.14",
+        "602.2",
+        "608.2b",
+        "608.2h",
+        "705.1"
+      ],
+      "positive_tests": [
+        "test_coin_flip_win_exiles_and_loss_deals_one_damage"
+      ],
+      "privacy_tests": [
+        "test_coin_flip_win_exiles_and_loss_deals_one_damage"
+      ],
+      "replay_tests": [
+        "test_coin_flip_win_exiles_and_loss_deals_one_damage"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "instant-speed activation or noncreature graveyard cards"
+        ],
+        "inputs": [
+          "creature card in any player's graveyard",
+          "2 energy counters paid at sorcery speed"
+        ],
+        "outputs": [
+          "target exiled with 1 brain counter via ZoneMoveIntent(effect_entry_counters)"
+        ],
+        "summary": "Sorcery-speed Pay {E}{E} activation exiling target creature card from any graveyard with a brain counter on it."
+      },
+      "blockers": [],
+      "dependencies": [
+        "activation.energy.fixed_payment",
+        "card.exile.public_graveyard",
+        "target.revalidate_resolution"
+      ],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_10.P2Sb10RexEngineTests.test_sorcery_speed_exile_from_any_graveyard_with_brain_counter.",
+      "dependency_fail_closed_status": "passed",
+      "id": "activation.energy.rex_exile_graveyard_creature_brain_counter",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.p2_b1_15",
+        "quorune.semantic_runtime.p2_b1_15_runtime.RexExileBrainCounterHandler",
+        "quorune.semantic_runtime.p2_b1_15_runtime.execute_rex_exile_brain_counter_intent"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_10.P2Sb10RexEngineTests.test_sorcery_speed_exile_from_any_graveyard_with_brain_counter.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_ruling_rex_gains_only_activated_abilities_with_self_reference_substitution"
+      ],
+      "multiplayer_tests": [
+        "test_sorcery_speed_exile_from_any_graveyard_with_brain_counter"
+      ],
+      "negative_tests": [
+        "test_sorcery_speed_exile_from_any_graveyard_with_brain_counter"
+      ],
+      "official_rules": [
+        "107.14",
+        "122.1",
+        "602.2",
+        "602.5d",
+        "608.2b"
+      ],
+      "positive_tests": [
+        "test_sorcery_speed_exile_from_any_graveyard_with_brain_counter"
+      ],
+      "privacy_tests": [
+        "test_sorcery_speed_exile_from_any_graveyard_with_brain_counter"
+      ],
+      "replay_tests": [
+        "test_sorcery_speed_exile_from_any_graveyard_with_brain_counter"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "effects that permit an Exhaust ability to be activated again",
           "copied or granted Exhaust abilities outside represented typed ability discovery",
           "trigger grammar referring to Exhaust activations",
@@ -6591,6 +6735,77 @@
     {
       "applicability": {
         "exclusions": [
+          "creatures entering or gaining artifact/Human later in the turn",
+          "non-artifact non-Human creatures and opponents' permanents"
+        ],
+        "inputs": [
+          "activated ability paid by exiling the source permanent"
+        ],
+        "outputs": [
+          "layer-6 UNTIL_END_OF_TURN continuous effect granting Indestructible to locked recipients"
+        ],
+        "summary": "Exile-self activated ability granting indestructible until end of turn to the resolution-locked set of controlled creatures that are artifacts or Humans."
+      },
+      "blockers": [],
+      "dependencies": [
+        "activation.source_zone_change.fixed",
+        "continuous.resolution.fixed_characteristics_until_end_of_turn",
+        "permanent.indestructible.ordinary"
+      ],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_07.P2Sb07PaladinDanseEngineTests.test_paladin_danse_excludes_nonmatching_opponents_and_later_entries.",
+      "dependency_fail_closed_status": "passed",
+      "id": "activation.grant_indestructible.controlled_artifact_or_human_eot",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.p2_b1_13",
+        "quorune.semantic_runtime.p2_b1_13_runtime.PaladinDanseIndestructibleHandler",
+        "quorune.semantic_runtime.p2_b1_13_runtime.execute_paladin_danse_indestructible_intent",
+        "quorune.continuous_effect_state.create_resolution_continuous_effect"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_07.P2Sb07PaladinDanseEngineTests.test_paladin_danse_exile_grants_indestructible_locked_set_and_expires.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_paladin_danse_blocks_destroy_and_expires_at_cleanup"
+      ],
+      "multiplayer_tests": [
+        "test_paladin_danse_exile_grants_indestructible_locked_set_and_expires"
+      ],
+      "negative_tests": [
+        "test_paladin_danse_excludes_nonmatching_opponents_and_later_entries"
+      ],
+      "official_rules": [
+        "602.2",
+        "611.2c",
+        "613.1f",
+        "702.12"
+      ],
+      "positive_tests": [
+        "test_paladin_danse_exile_grants_indestructible_locked_set_and_expires"
+      ],
+      "privacy_tests": [
+        "test_paladin_danse_exile_grants_indestructible_locked_set_and_expires"
+      ],
+      "replay_tests": [
+        "test_paladin_danse_exile_grants_indestructible_locked_set_and_expires"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
         ],
         "inputs": [
@@ -6642,6 +6857,82 @@
       "replay_tests": [
         "test_p2_wire_b28_reanim_gy_all_seven_cards_compile_exact_with_caps",
         "test_p2_wire_b28_reanim_gy_cauldron_and_diabolic_rulings"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Vampire tokens, non-Vampire creatures, opponents' Vampires",
+          "creatures entering after resolution"
+        ],
+        "inputs": [
+          "activated ability paid by {1}{B} and sacrificing the source permanent"
+        ],
+        "outputs": [
+          "layer-6 UNTIL_END_OF_TURN continuous effect adding Persist keyword and granted permanent.graveyard.self death_return_with_counter trigger"
+        ],
+        "summary": "Mana-and-sacrifice-self activated ability granting Persist until end of turn to the resolution-locked set of controlled nontoken Vampire creatures."
+      },
+      "blockers": [],
+      "dependencies": [
+        "activation.source_zone_change.fixed",
+        "continuous.resolution.fixed_characteristics_until_end_of_turn",
+        "counter.producer.effect_entry",
+        "counter.producer.persist"
+      ],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_07.P2Sb07DuskLegionSergeantEngineTests.test_dusk_legion_sergeant_excludes_tokens_nonvampires_opponents_and_later_entries.",
+      "dependency_fail_closed_status": "passed",
+      "id": "activation.grant_persist.controlled_nontoken_vampires_eot",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.p2_b1_13",
+        "quorune.semantic_runtime.p2_b1_13_runtime.DuskLegionSergeantPersistHandler",
+        "quorune.semantic_runtime.p2_b1_13_runtime.execute_dusk_legion_sergeant_persist_intent",
+        "quorune.semantic_runtime.p2_b1_13_runtime.build_granted_persist_program",
+        "quorune.semantic_choices.death_return.DeathReturnWithCounterHandler"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_07.P2Sb07DuskLegionSergeantEngineTests.test_dusk_legion_sergeant_grants_persist_and_returns_under_owner_with_minus_counter.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_persist_counter_annihilation_and_lethal_minus_counters_rulings"
+      ],
+      "multiplayer_tests": [
+        "test_dusk_legion_sergeant_grants_persist_and_returns_under_owner_with_minus_counter"
+      ],
+      "negative_tests": [
+        "test_dusk_legion_sergeant_excludes_tokens_nonvampires_opponents_and_later_entries",
+        "test_persist_does_not_return_if_removed_from_gy_or_had_minus_counter"
+      ],
+      "official_rules": [
+        "400.7",
+        "602.2",
+        "603.10a",
+        "611.2c",
+        "613.1f",
+        "702.79a"
+      ],
+      "positive_tests": [
+        "test_dusk_legion_sergeant_grants_persist_and_returns_under_owner_with_minus_counter"
+      ],
+      "privacy_tests": [
+        "test_dusk_legion_sergeant_grants_persist_and_returns_under_owner_with_minus_counter"
+      ],
+      "replay_tests": [
+        "test_dusk_legion_sergeant_grants_persist_and_returns_under_owner_with_minus_counter"
       ],
       "required_evidence": [
         "positive",
@@ -23032,6 +23323,89 @@
         "commander_review"
       ],
       "version": 2
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "countered spell does not create tokens",
+          "rollback on invalid cost payment"
+        ],
+        "inputs": [
+          "spell cast declaration with N squad payments",
+          "2N distinct graveyard cards exiled as cost"
+        ],
+        "outputs": [
+          "ETB trigger creating N token copies of Ruthless Radrat"
+        ],
+        "summary": "Ruthless Radrat squad additional cost exiling two cards from controller's graveyard per payment to create simultaneous token copies on entry."
+      },
+      "blockers": [],
+      "dependencies": [
+        "casting.additional.paid_entry_copy",
+        "token.creation.fixed_copy",
+        "trigger.event.normalized_zone_change",
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_04.test_ruthless_radrat_rulings_countered_lki_and_lost_squad.",
+      "dependency_fail_closed_status": "passed",
+      "id": "casting.additional.squad_exile_graveyard_cards",
+      "implementation_components": [
+        "quorune.paid_entry_copy_model.SQUAD_EXILE_GY_CAPABILITY",
+        "quorune.paid_entry_copy_model.SQUAD_EXILE_GY_MECHANIC",
+        "quorune.paid_entry_copy_model.printed_squad_exile_graveyard_spec",
+        "quorune.paid_entry_copy_model.PaidEntryCopySpec",
+        "quorune.compiler.keyword_templates.keyword_mechanics",
+        "quorune.compiler.paid_entry_copy_nodes.paid_entry_copy_keyword_nodes",
+        "quorune.rules.paid_entry_copy_shapes.paid_entry_copy_node_capabilities",
+        "quorune.rules.casting.paid_entry_copy_costs.expand_paid_entry_copy_costs",
+        "quorune.rules.casting.paid_entry_copy_costs.validate_paid_entry_copy_commit",
+        "quorune.rules.casting.paid_entry_copy_costs.commit_paid_entry_copy_exile",
+        "quorune.rules.casting.commit._commit_additional_costs",
+        "quorune.rules.capabilities"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_04.test_ruthless_radrat_cast_exile_and_simultaneous_copies.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_ruthless_radrat_cast_exile_and_simultaneous_copies",
+        "test_ruthless_radrat_rulings_countered_lki_and_lost_squad",
+        "test_ruthless_radrat_negative_validation_and_rollback"
+      ],
+      "multiplayer_tests": [
+        "test_ruthless_radrat_cast_exile_and_simultaneous_copies"
+      ],
+      "negative_tests": [
+        "test_ruthless_radrat_rulings_countered_lki_and_lost_squad"
+      ],
+      "official_rules": [
+        "601.2h",
+        "702.157a",
+        "702.157b",
+        "707.2"
+      ],
+      "positive_tests": [
+        "test_ruthless_radrat_cast_exile_and_simultaneous_copies"
+      ],
+      "privacy_tests": [
+        "test_ruthless_radrat_cast_exile_and_simultaneous_copies"
+      ],
+      "replay_tests": [
+        "test_ruthless_radrat_cast_exile_and_simultaneous_copies"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
     },
     {
       "applicability": {
@@ -59609,6 +59983,85 @@
     {
       "applicability": {
         "exclusions": [
+          "hexproof/shroud opponent creatures",
+          "multiple targets for the same opponent",
+          "creatures with active goad prohibitions"
+        ],
+        "inputs": [
+          "permanent.enter.self occurrence for Havoc Eater",
+          "optional per-opponent creature targets controlled by active opponents"
+        ],
+        "outputs": [
+          "GoadDesignation applied to each legal target (no duplicate if already goaded by actor, still counts power)",
+          "max(0, total_power) +1/+1 counters placed via place_counters on Havoc Eater if still on battlefield"
+        ],
+        "summary": "Self-ETB trigger goading up to one target creature each opponent controls and putting X +1/+1 counters on Havoc Eater where X is the clamped total power of creatures goaded this way."
+      },
+      "blockers": [],
+      "dependencies": [
+        "combat.goad.fixed_instruction",
+        "counter.producer.fixed_permanent_set_effect",
+        "trigger.event.normalized_zone_change",
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_05.P2Sb05HavocEaterEngineTests.test_etb_negative_power_clamps_to_zero_and_already_goaded_still_counts.",
+      "dependency_fail_closed_status": "passed",
+      "id": "combat.goad.havoc_eater_etb_counters",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.p2_b1_w02",
+        "quorune.rules.p2_b1_w02.bind_havoc_eater_etb",
+        "quorune.semantic_choices.p2_b1_w02_choices.HavocEaterEtbChoiceHandler",
+        "quorune.semantic_runtime.p2_b1_w02_runtime.HavocEaterEtbIntent",
+        "quorune.semantic_runtime.p2_b1_w02_runtime.execute_havoc_eater_etb_intent"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_05.P2Sb05HavocEaterEngineTests.test_etb_goads_one_per_opponent_adds_total_power_and_skips_hexproof.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_etb_negative_power_clamps_to_zero_and_already_goaded_still_counts"
+      ],
+      "multiplayer_tests": [
+        "test_etb_goads_one_per_opponent_adds_total_power_and_skips_hexproof"
+      ],
+      "negative_tests": [
+        "test_etb_negative_power_clamps_to_zero_and_already_goaded_still_counts",
+        "test_etb_no_legal_targets_auto_continues_with_zero_counters"
+      ],
+      "official_rules": [
+        "107.1b",
+        "115.1d",
+        "603.2",
+        "608.2b",
+        "701.38a",
+        "701.38b"
+      ],
+      "positive_tests": [
+        "test_etb_goads_one_per_opponent_adds_total_power_and_skips_hexproof"
+      ],
+      "privacy_tests": [
+        "test_etb_goads_one_per_opponent_adds_total_power_and_skips_hexproof"
+      ],
+      "replay_tests": [
+        "test_etb_goads_one_per_opponent_adds_total_power_and_skips_hexproof"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "affected sets other than creatures controlled by the source controller",
           "conditional or duration-qualified prohibitions",
           "dynamically granted or removed abilities",
@@ -66110,6 +66563,83 @@
         "multiplayer",
         "negative",
         "positive",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "other active zones",
+          "hidden information conditions",
+          "quoted or transferred triggered procedures",
+          "dynamic and unsupported sibling bodies"
+        ],
+        "inputs": [
+          "actual graveyard source zone",
+          "current owner-relative public condition",
+          "live battlefield recipients",
+          "source graveyard timestamp"
+        ],
+        "outputs": [
+          "source-bound layer-six grant",
+          "current legal combat or targeting behavior"
+        ],
+        "summary": "Explicit graveyard-active static grant of represented ordinary keywords to a live battlefield query under the source owner and one closed public condition."
+      },
+      "blockers": [],
+      "dependencies": [
+        "continuous.characteristics.fixed_public_state",
+        "continuous.ability.fixed_query_keyword_grant"
+      ],
+      "dependency_fail_closed_rationale": "Blocked zone-active or keyword/query capabilities reject the source-spanned node before admission.",
+      "dependency_fail_closed_status": "passed",
+      "id": "continuous.ability.graveyard_static_grant",
+      "implementation_components": [
+        "quorune.compiler.conditional_granted_ability_templates.graveyard_static_characteristics_handler",
+        "quorune.semantic_runtime.conditional_continuous.GraveyardStaticCharacteristicsHandler",
+        "quorune.card_programs.runtime.collect_card_program_continuous_effects"
+      ],
+      "implementation_mutation_rationale": "Omitting the graveyard compiler production violates exact source-zone admission in the distinguishing compiler witness.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_actual_graveyard_wonder_tracks_owner_land_source_departure_and_replay"
+      ],
+      "multiplayer_tests": [
+        "test_actual_graveyard_wonder_tracks_owner_land_source_departure_and_replay"
+      ],
+      "negative_tests": [
+        "test_graveyard_grant_rejects_unrepresented_zone_condition_and_malformed_descriptor"
+      ],
+      "official_rules": [
+        "109.5",
+        "113.6b",
+        "611.3a",
+        "611.3b",
+        "613.1f",
+        "613.7"
+      ],
+      "positive_tests": [
+        "test_graveyard_static_grant_keeps_explicit_active_zone_and_owner_relative_query"
+      ],
+      "privacy_tests": [
+        "test_actual_graveyard_wonder_tracks_owner_land_source_departure_and_replay"
+      ],
+      "replay_tests": [
+        "test_actual_graveyard_wonder_tracks_owner_land_source_departure_and_replay"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
         "privacy",
         "replay"
       ],

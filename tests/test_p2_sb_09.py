@@ -358,19 +358,19 @@ class P2Sb09CompilerBindingTests(unittest.TestCase):
         cls.default_reg = CapabilityRegistry(read_capability_registry_document(_REGISTRY_PATH))
         cls.trusted_reg = _cloned_registry_with_sb09_trusted()
 
-    def test_native_rules_extension_and_fast_path_intact(self) -> None:
+    def test_native_rules_extension_and_fast_path_intact_p2_sb_09(self) -> None:
         self.assertIs(native_rules.native, _quorune_rules_native)
         self.assertTrue(str(_quorune_rules_native.__file__).endswith("_quorune_rules_native.pyd"))
         self.assertGreater(len(executor._PREPARED_INTENT_ROUTES), 100)
 
-    def test_handlers_and_choices_registered(self) -> None:
+    def test_handlers_and_choices_registered_p2_sb_09(self) -> None:
         hr = default_semantic_handler_registry()
         cr = default_semantic_choice_registry()
         self.assertIsNotNone(hr.describe(EXPERIMENT_TWELVE_OP))
         self.assertIsNotNone(hr.describe(PRINTLIFTER_OOZE_OP))
         self.assertIn(BOLTBENDER_OP, cr.operations)
 
-    def test_compile_register_bind_all_three_cards(self) -> None:
+    def test_compile_register_bind_all_three_cards_p2_sb_09(self) -> None:
         expected = {
             BOLTBENDER_ORACLE_ID: (BOLTBENDER_NAME, BOLTBENDER_TEMPLATE_ID, BOLTBENDER_OP, BOLTBENDER_CAPABILITY),
             EXPERIMENT_TWELVE_ORACLE_ID: (

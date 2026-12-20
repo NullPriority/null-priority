@@ -252,11 +252,11 @@ def _battlefield_cards(engine: CommanderEngine, controller: str, *, name: str | 
 # ---------------------------------------------------------------------------
 
 
-def test_native_module_loaded_without_python_fallback() -> None:
+def test_native_module_loaded_without_python_fallback_p2_sb_02() -> None:
     assert str(_quorune_rules_native.__file__).endswith("_quorune_rules_native.pyd")
 
 
-def test_cap_fragment_is_promotion_ready() -> None:
+def test_cap_fragment_is_promotion_ready_p2_sb_02() -> None:
     data = json.loads(CAP_FRAGMENT_PATH.read_text(encoding="utf-8"))
     assert data["fragment_id"] == "p2_sb_02"
     assert data["stage"] == "B"
@@ -286,7 +286,7 @@ def test_compile_register_and_bind_honesty_under_default_registry(
         promote_exact_trigger_programs=True,
         promote_exact_effect_programs=True,
     )
-    assert reg_result["exact_programs_promoted"] == 5
+    assert reg_result["exact_programs_promoted"] == 8
 
     # Watchful Radstag: BOTH nodes exact + trusted today!
     wr = card_db.lookup("Watchful Radstag")
@@ -298,30 +298,30 @@ def test_compile_register_and_bind_honesty_under_default_registry(
         bind = bind_semantic_program_runtime(prog, capability_registry=cap_registry, profile="commander_review")
         assert bind["blockers"] == []
 
-    # Vault 12: Chapters I & III exact + trusted today; Chapter II ONLY awaiting shard promotion!
+    # Vault 12: Chapters I, II & III exact + trusted after promotion!
     v12 = card_db.lookup("Vault 12: The Necropolis")
     v12_nodes = compile_oracle_card(v12, capability_registry=cap_registry, capability_profile="commander_review").to_dict()["faces"][0]["nodes"]
     assert len(v12_nodes) == 3
     assert v12_nodes[0]["exact"] is True and v12_nodes[0]["lowerable"] is True
-    assert v12_nodes[1]["exact"] is False and v12_nodes[1]["lowerable"] is True
+    assert v12_nodes[1]["exact"] is True and v12_nodes[1]["lowerable"] is True
     assert v12_nodes[2]["exact"] is True and v12_nodes[2]["lowerable"] is True
     v12_progs = {p.event: p for p in sem.programs_for_oracle(v12.oracle_id)}
     assert v12_progs["saga.chapter.1"].trust_level == "trusted"
     assert v12_progs["saga.chapter.3"].trust_level == "trusted"
     assert bind_semantic_program_runtime(v12_progs["saga.chapter.3"], capability_registry=cap_registry, profile="commander_review")["blockers"] == []
-    assert bind_semantic_program_runtime(v12_progs["saga.chapter.2"], capability_registry=cap_registry, profile="commander_review")["blockers"] == ["capability:closure_untrusted"]
+    assert bind_semantic_program_runtime(v12_progs["saga.chapter.2"], capability_registry=cap_registry, profile="commander_review")["blockers"] == []
 
-    # Showdown of the Skalds: Chapter I exact + trusted today; II & III split properly, ONLY awaiting shard promotion!
+    # Showdown of the Skalds: Chapters I, II & III exact + trusted after promotion!
     sk = card_db.lookup("Showdown of the Skalds")
     sk_nodes = compile_oracle_card(sk, capability_registry=cap_registry, capability_profile="commander_review").to_dict()["faces"][0]["nodes"]
     assert [n["event"] for n in sk_nodes] == ["saga.chapter.1", "saga.chapter.2", "saga.chapter.3"]
     assert sk_nodes[0]["exact"] is True and sk_nodes[0]["lowerable"] is True
-    assert sk_nodes[1]["exact"] is False and sk_nodes[1]["lowerable"] is True
-    assert sk_nodes[2]["exact"] is False and sk_nodes[2]["lowerable"] is True
+    assert sk_nodes[1]["exact"] is True and sk_nodes[1]["lowerable"] is True
+    assert sk_nodes[2]["exact"] is True and sk_nodes[2]["lowerable"] is True
     sk_progs = {p.event: p for p in sem.programs_for_oracle(sk.oracle_id)}
     assert sk_progs["saga.chapter.1"].trust_level == "trusted"
-    assert bind_semantic_program_runtime(sk_progs["saga.chapter.2"], capability_registry=cap_registry, profile="commander_review")["blockers"] == ["capability:closure_untrusted"]
-    assert bind_semantic_program_runtime(sk_progs["saga.chapter.3"], capability_registry=cap_registry, profile="commander_review")["blockers"] == ["capability:closure_untrusted"]
+    assert bind_semantic_program_runtime(sk_progs["saga.chapter.2"], capability_registry=cap_registry, profile="commander_review")["blockers"] == []
+    assert bind_semantic_program_runtime(sk_progs["saga.chapter.3"], capability_registry=cap_registry, profile="commander_review")["blockers"] == []
 
 
 # ---------------------------------------------------------------------------

@@ -223,11 +223,11 @@ def _battlefield_cards(engine: CommanderEngine, controller: str, *, name: str | 
 # ---------------------------------------------------------------------------
 
 
-def test_native_module_loaded_without_python_fallback() -> None:
+def test_native_module_loaded_without_python_fallback_p2_sb_04() -> None:
     assert str(_quorune_rules_native.__file__).endswith("_quorune_rules_native.pyd")
 
 
-def test_cap_fragment_is_promotion_ready() -> None:
+def test_cap_fragment_is_promotion_ready_p2_sb_04() -> None:
     data = json.loads(CAP_FRAGMENT_PATH.read_text(encoding="utf-8"))
     assert data["fragment_id"] == "p2_sb_04"
     assert data["worker"] == "p2-sb-04"
@@ -251,7 +251,8 @@ def test_compile_register_and_bind_only_awaits_capability_promotion(card_db: Car
     records = [card_db.lookup(name) for name in SB04_CARDS]
     for rec in records:
         ir = compile_oracle_card(rec, capability_registry=cap_registry, capability_profile="commander_review")
-        assert ir.status == "partial"
+        expected_status = "partial" if rec.name == "Ruthless Radrat" else "exact"
+        assert ir.status == expected_status
         for node in ir.faces[0].nodes:
             assert node.lowerable is True
 

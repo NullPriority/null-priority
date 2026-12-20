@@ -308,12 +308,12 @@ class P2Sb05WiringAndCompilationTests(unittest.TestCase):
         cls.base_reg = load_default_capability_registry()
         cls.trusted_reg = _cloned_registry_with_sb05_trusted()
 
-    def test_native_module_loaded_without_python_fallback(self) -> None:
+    def test_native_module_loaded_without_python_fallback_p2_sb_05(self) -> None:
         self.assertIn("_quorune_rules_native", _quorune_rules_native.__file__)
         self.assertTrue(Path(_quorune_rules_native.__file__).name.endswith(".pyd"))
         self.assertIs(native_rules.native, _quorune_rules_native)
 
-    def test_handlers_and_choices_registered(self) -> None:
+    def test_handlers_and_choices_registered_p2_sb_05(self) -> None:
         handler_reg = default_semantic_handler_registry()
         choice_reg = default_semantic_choice_registry()
         self.assertIn(HAVOC_EATER_ETB_OP, choice_reg.operations)
