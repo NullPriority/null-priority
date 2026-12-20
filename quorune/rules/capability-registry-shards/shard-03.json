@@ -3,6 +3,88 @@
     {
       "applicability": {
         "exclusions": [
+          "zero X",
+          "another player's ability",
+          "mana without a stack object",
+          "copy that targets the producing occurrence"
+        ],
+        "inputs": [
+          "paid positive doubled-X activation",
+          "source tap",
+          "one controlled activated or triggered ability"
+        ],
+        "outputs": [
+          "paid X copies",
+          "independent original or replacement targets",
+          "copy prohibition on the producer"
+        ],
+        "summary": "One paid positive X activation copies the selected controlled ability X times. The producer remains targetable but cannot itself be copied."
+      },
+      "blockers": [],
+      "dependencies": [
+        "activation.mana_cost.announced_x",
+        "stack.copy.fixed_qualified_target",
+        "target.revalidate_resolution"
+      ],
+      "dependency_fail_closed_rationale": "Exact paid activation and the controlled ability copy instruction bind independently.",
+      "dependency_fail_closed_status": "passed",
+      "id": "stack.copy.announced_controlled_abilities",
+      "implementation_components": [
+        "quorune.compiler.activation_x_costs.announced_x_activation_effect",
+        "quorune.rules.announced_ability_copies.program_dependencies",
+        "quorune.semantic_choices.stack_targets.StackTargetChoiceHandler",
+        "quorune.semantic_runtime.stack_execution.execute_stack_copy"
+      ],
+      "implementation_mutation_rationale": "Changing the positive threshold, descriptor, target relation or copy owner fails closed.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_each_copy_retargets_or_keeps_its_original_announcement_with_replay",
+        "test_targetless_trigger_copies_and_uncopyable_activation_through_native_offers"
+      ],
+      "multiplayer_tests": [
+        "test_each_copy_retargets_or_keeps_its_original_announcement_with_replay",
+        "test_positive_double_x_tap_quote_and_command_share_the_minimum"
+      ],
+      "negative_tests": [
+        "test_positive_double_x_tap_quote_and_command_share_the_minimum",
+        "test_exact_price_copy_marker_and_withdrawal_fail_closed",
+        "test_targetless_trigger_copies_and_uncopyable_activation_through_native_offers"
+      ],
+      "official_rules": [
+        "101.2",
+        "115.1c",
+        "602.2b",
+        "707.10",
+        "707.10c"
+      ],
+      "positive_tests": [
+        "test_each_copy_retargets_or_keeps_its_original_announcement_with_replay",
+        "test_targetless_trigger_copies_and_uncopyable_activation_through_native_offers"
+      ],
+      "privacy_tests": [],
+      "replay_tests": [
+        "test_each_copy_retargets_or_keeps_its_original_announcement_with_replay",
+        "test_positive_double_x_tap_quote_and_command_share_the_minimum",
+        "test_targetless_trigger_copies_and_uncopyable_activation_through_native_offers"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Mana activations",
           "Detached or sacrificed sources and copies already on the stack"
         ],
@@ -9784,6 +9866,132 @@
         "test_p2_wire_sa_80_handlers_discovered",
         "test_p2_wire_sa_80_all_cards_exact_with_caps",
         "test_p2_wire_sa_80_hancock_zombie_mutant_single_bonus_ruling"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
+          "Stage B verified inputs for static.ruxa_patient_professor.vanilla_creatures_assign_as_unblocked"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for static.ruxa_patient_professor.vanilla_creatures_assign_as_unblocked"
+        ],
+        "summary": "Stage B verified capability static.ruxa_patient_professor.vanilla_creatures_assign_as_unblocked (p2_sb_142)."
+      },
+      "blockers": [],
+      "dependencies": [
+        "combat.damage.assignment.as_unblocked"
+      ],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_142.TestP2Sb142.test_ruxa_static_anthem_and_as_unblocked_rule_p2_sb_142.",
+      "dependency_fail_closed_status": "passed",
+      "id": "static.ruxa_patient_professor.vanilla_creatures_assign_as_unblocked",
+      "implementation_components": [
+        "quorune.semantic_runtime.p2_b4_22_runtime.ruxa_can_assign_as_unblocked"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_142.TestP2Sb142.test_ruxa_no_abilities_helper_and_return_trigger_p2_sb_142.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_ruxa_no_abilities_helper_and_return_trigger_p2_sb_142",
+        "test_ruxa_static_anthem_and_as_unblocked_rule_p2_sb_142"
+      ],
+      "multiplayer_tests": [
+        "test_ruxa_no_abilities_helper_and_return_trigger_p2_sb_142"
+      ],
+      "negative_tests": [
+        "test_ruxa_static_anthem_and_as_unblocked_rule_p2_sb_142"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_ruxa_no_abilities_helper_and_return_trigger_p2_sb_142"
+      ],
+      "privacy_tests": [
+        "test_ruxa_no_abilities_helper_and_return_trigger_p2_sb_142"
+      ],
+      "replay_tests": [
+        "test_ruxa_no_abilities_helper_and_return_trigger_p2_sb_142"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
+          "Stage B verified inputs for static.ruxa_patient_professor.vanilla_creatures_plus_one"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for static.ruxa_patient_professor.vanilla_creatures_plus_one"
+        ],
+        "summary": "Stage B verified capability static.ruxa_patient_professor.vanilla_creatures_plus_one (p2_sb_142)."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_142.TestP2Sb142.test_ruxa_static_anthem_and_as_unblocked_rule_p2_sb_142.",
+      "dependency_fail_closed_status": "passed",
+      "id": "static.ruxa_patient_professor.vanilla_creatures_plus_one",
+      "implementation_components": [
+        "quorune.semantic_runtime.p2_b4_22_runtime.ruxa_pt_bonus_for_creature"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_142.TestP2Sb142.test_ruxa_no_abilities_helper_and_return_trigger_p2_sb_142.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_ruxa_no_abilities_helper_and_return_trigger_p2_sb_142",
+        "test_ruxa_static_anthem_and_as_unblocked_rule_p2_sb_142"
+      ],
+      "multiplayer_tests": [
+        "test_ruxa_no_abilities_helper_and_return_trigger_p2_sb_142"
+      ],
+      "negative_tests": [
+        "test_ruxa_static_anthem_and_as_unblocked_rule_p2_sb_142"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_ruxa_no_abilities_helper_and_return_trigger_p2_sb_142"
+      ],
+      "privacy_tests": [
+        "test_ruxa_no_abilities_helper_and_return_trigger_p2_sb_142"
+      ],
+      "replay_tests": [
+        "test_ruxa_no_abilities_helper_and_return_trigger_p2_sb_142"
       ],
       "required_evidence": [
         "positive",
@@ -63597,94 +63805,6 @@
         "test_p2_wire_sa_49_all_cards_exact_with_caps",
         "test_p2_wire_sa_49_preserves_already_exact_nodes",
         "test_p2_wire_sa_49_rulings_protector_and_stampede"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
-        ],
-        "inputs": [
-          "Compiled card program node gated by trigger.etb_or_play_multitype.each_player_tapped_goaded_bird and its trusted dependencies."
-        ],
-        "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_57_all_cards_exact_with_caps, test_p2_wire_sa_57_fail_closed_without_caps_or_none, test_p2_wire_sa_57_ruling_rendmaw_multitype_and_goad."
-        ],
-        "summary": "Hub-verified P2 wiring capability trigger.etb_or_play_multitype.each_player_tapped_goaded_bird (P2_wire_sa_57_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
-      },
-      "blockers": [],
-      "dependencies": [
-        "combat.block.flying",
-        "combat.block.menace",
-        "combat.block.reach",
-        "combat.goad.fixed_instruction",
-        "trigger.event.normalized_public_action",
-        "trigger.placement.apnap"
-      ],
-      "dependency_fail_closed_rationale": "All dependencies (combat.block.flying, combat.block.menace, combat.block.reach, combat.goad.fixed_instruction, trigger.event.normalized_public_action, trigger.placement.apnap) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_57_capabilities.json.",
-      "dependency_fail_closed_status": "passed",
-      "id": "trigger.etb_or_play_multitype.each_player_tapped_goaded_bird",
-      "implementation_components": [
-        "quorune.compiler.p2_wire_sa_57.compile_rendmaw_creaking_nest_faces",
-        "quorune.rules.p2_sa_57.has_two_or_more_card_types",
-        "quorune.rules.p2_sa_57.should_rendmaw_trigger",
-        "quorune.rules.p2_sa_57.resolve_rendmaw_trigger",
-        "quorune.rules.p2_sa_57.goad_attack_targets"
-      ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_57_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_p2_wire_sa_57_ruling_rendmaw_multitype_and_goad"
-      ],
-      "multiplayer_tests": [
-        "test_p2_wire_sa_57_ruling_rendmaw_multitype_and_goad"
-      ],
-      "negative_tests": [
-        "test_p2_wire_sa_57_fail_closed_without_caps_or_none"
-      ],
-      "official_rules": [
-        "111.1",
-        "111.3",
-        "111.4",
-        "111.6",
-        "300.1",
-        "603.2",
-        "603.6a",
-        "701.7a",
-        "701.7b",
-        "701.15a",
-        "701.15b",
-        "701.15c",
-        "701.18a",
-        "702.9a",
-        "702.17a",
-        "702.111a"
-      ],
-      "positive_tests": [
-        "test_p2_wire_sa_57_all_cards_exact_with_caps",
-        "test_p2_wire_sa_57_ruling_rendmaw_multitype_and_goad"
-      ],
-      "privacy_tests": [
-        "test_p2_wire_sa_57_fail_closed_without_caps_or_none"
-      ],
-      "replay_tests": [
-        "test_p2_wire_sa_57_all_cards_exact_with_caps",
-        "test_p2_wire_sa_57_ruling_rendmaw_multitype_and_goad"
       ],
       "required_evidence": [
         "positive",

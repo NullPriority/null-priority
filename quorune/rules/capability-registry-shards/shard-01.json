@@ -72996,6 +72996,69 @@
         "commander_review"
       ],
       "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Broader event, recipient, timing or payment variants."
+        ],
+        "inputs": [
+          "One authenticated original occurrence and its exact scoped instruction."
+        ],
+        "outputs": [
+          "The typed result in the existing public or private result channel."
+        ],
+        "summary": "An opposing-owned nonland permanent entering under the trigger controller causes its original owner to lose life. Read the entering incarnation's current mana value or its last known value when the trigger resolves."
+      },
+      "blockers": [],
+      "dependencies": [
+        "life.change.effect",
+        "quantity_expression.scalar_effect_amount",
+        "trigger.event.normalized_zone_change",
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "Production registry withdrawal exercised by tests.test_reviewed_opponent_library_exile_authority.OpponentLibraryExileAuthorityTests.test_withdrawing_each_scoped_authority_closes_its_original_card.",
+      "dependency_fail_closed_status": "passed",
+      "id": "life.loss.opposing_owner_entry_mana_value",
+      "implementation_components": [
+        "quorune.rules.opposing_owner_entry_life.opposing_owner_entry_runtime_dependencies",
+        "quorune.rules.opposing_owner_entry_life.bind_opposing_owner_entry_life",
+        "quorune.scalar_effect_amounts.pin_scalar_characteristic_departures"
+      ],
+      "implementation_mutation_rationale": "Focused implementation mutant exercised by tests.test_reviewed_opponent_library_exile_authority.OpponentLibraryExileAuthorityTests.test_omitting_opposing_entry_life_breaks_the_original_lowering.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [],
+      "multiplayer_tests": [],
+      "negative_tests": [
+        "test_withdrawing_each_scoped_authority_closes_its_original_card",
+        "test_omitting_opposing_entry_life_breaks_the_original_lowering"
+      ],
+      "official_rules": [
+        "109.5",
+        "119.3",
+        "202.3",
+        "603.3a",
+        "603.6a",
+        "603.10",
+        "608.2h"
+      ],
+      "positive_tests": [
+        "test_actual_opposing_entry_retains_owner_and_latest_departing_copy_mana_value"
+      ],
+      "privacy_tests": [],
+      "replay_tests": [
+        "test_actual_opposing_entry_retains_owner_and_latest_departing_copy_mana_value"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "commander_review"
+      ],
+      "version": 1
     }
   ]
 }

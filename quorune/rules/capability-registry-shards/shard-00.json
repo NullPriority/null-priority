@@ -2653,6 +2653,77 @@
     {
       "applicability": {
         "exclusions": [
+          "non-red spells",
+          "red creature, artifact, enchantment, or planeswalker spells"
+        ],
+        "inputs": [
+          "untapped Pyromancer's Goggles on the battlefield",
+          "spell cast with the produced {R} mana"
+        ],
+        "outputs": [
+          "{R} added to mana pool and delayed trigger rider recorded on PlayerState.stats",
+          "delayed copy trigger pushed to stack if spell is a red instant or sorcery"
+        ],
+        "summary": "Pyromancer's Goggles ({T}: Add {R}): adds {R} with a delayed-trigger rider on PlayerState.stats; when that mana is spent to cast a red instant or sorcery spell, queues a copy trigger allowing the controller to choose new targets."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_141.P2Sb141PyromancersGogglesTests.test_non_red_or_non_instant_spell_does_not_copy_p2_sb_141.",
+      "dependency_fail_closed_status": "passed",
+      "id": "activated.pyromancers_goggles.add_r_delayed_copy_red_instant_or_sorcery",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.p2_b4_21",
+        "quorune.semantic_choices.p2_b4_21_choices.PyromancersGogglesManaChoiceHandler",
+        "quorune.semantic_choices.p2_b4_21_choices.PyromancersGogglesCopyChoiceHandler",
+        "quorune.semantic_runtime.p2_b4_21_runtime.execute_p2_b4_21_intent"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_141.P2Sb141PyromancersGogglesTests.test_is_red_instant_or_sorcery_classifier_p2_sb_141.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_is_red_instant_or_sorcery_classifier_p2_sb_141",
+        "test_non_red_or_non_instant_spell_does_not_copy_p2_sb_141",
+        "test_tap_adds_r_and_copies_red_instant_with_new_targets_p2_sb_141"
+      ],
+      "multiplayer_tests": [
+        "test_is_red_instant_or_sorcery_classifier_p2_sb_141"
+      ],
+      "negative_tests": [
+        "test_non_red_or_non_instant_spell_does_not_copy_p2_sb_141"
+      ],
+      "official_rules": [
+        "400.7",
+        "603.7",
+        "605.1a",
+        "707.10"
+      ],
+      "positive_tests": [
+        "test_is_red_instant_or_sorcery_classifier_p2_sb_141"
+      ],
+      "privacy_tests": [
+        "test_is_red_instant_or_sorcery_classifier_p2_sb_141"
+      ],
+      "replay_tests": [
+        "test_is_red_instant_or_sorcery_classifier_p2_sb_141"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
         ],
         "inputs": [

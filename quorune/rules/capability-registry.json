@@ -294,7 +294,7 @@
       "mechanic_id": "vanishing"
     }
   ],
-  "capability_count": 3867,
+  "capability_count": 3875,
   "effective_date": "2026-11-06",
   "format": "sharded-v1",
   "profiles": [
@@ -302,44 +302,44 @@
     "commander_duel",
     "commander_review"
   ],
-  "registry_version": 1462,
+  "registry_version": 1463,
   "schema_version": 1,
   "shard_count": 5,
   "shards": [
     {
-      "count": 774,
+      "count": 775,
       "first_id": "ability.grant.attack_double_source_counter_power_draw",
       "last_id": "continuous.ability.temporary_each_color_protection",
       "path": "capability-registry-shards/shard-00.json",
-      "sha256": "cb25a29aaa9c13d55cee091e7de213fe796434665dd6335cb2e849413573fa36"
+      "sha256": "3352dd73cf549df9aadbb7441113f934e74cf00c7237e5e26f9ae5fbb66a723f"
     },
     {
-      "count": 774,
+      "count": 775,
       "first_id": "continuous.ability.temporary_indestructible_and_received_damage_counters",
-      "last_id": "life.loss.opponent_poison_counter_threshold",
+      "last_id": "life.loss.opposing_owner_entry_mana_value",
       "path": "capability-registry-shards/shard-01.json",
-      "sha256": "1bc2eef363e230286871150f6d0d7a3ed3ceb2087cd742a4057a89b8c970dd14"
+      "sha256": "f09a9198e671c4e46829fabc5d41d783085cbcafa8a68f72fef7f269dbdefa78"
     },
     {
-      "count": 773,
-      "first_id": "life.loss.opposing_owner_entry_mana_value",
-      "last_id": "stack.copy.announced_controlled_abilities",
+      "count": 775,
+      "first_id": "life.loss.per_opponent_actual_turn_loss",
+      "last_id": "stack.copy.additional_spell_copy",
       "path": "capability-registry-shards/shard-02.json",
-      "sha256": "aadcc990ca95bd0acfde94e187561f3c5cc2537b00c89db9e94affb2ba2e20ce"
+      "sha256": "46491116099431f195d380ab4ded1c35465502b8552a6b11e907c8995b416b97"
     },
     {
-      "count": 773,
-      "first_id": "stack.copy.attached_nonmana_activation",
-      "last_id": "trigger.etb_or_play_multitype.each_player_tapped_goaded_bird",
+      "count": 775,
+      "first_id": "stack.copy.announced_controlled_abilities",
+      "last_id": "trigger.etb_or_monstrous.exile_up_to_two_artifacts_enchantments_different_players",
       "path": "capability-registry-shards/shard-03.json",
-      "sha256": "7d4be599b10d5d9065dbe77429e0916b090ad9196aaf122ec2a6685a294e1b80"
+      "sha256": "cb79d7f2c2663ee5acf02e4d0885101c5740c44c80e5d9261ce7a8eae61e014f"
     },
     {
-      "count": 773,
-      "first_id": "trigger.etb_self.create_saprolings_target_player_creature_counters",
+      "count": 775,
+      "first_id": "trigger.etb_or_play_multitype.each_player_tapped_goaded_bird",
       "last_id": "zone.turn_history.permanent_death",
       "path": "capability-registry-shards/shard-04.json",
-      "sha256": "72788d4677db49d28d0684b83ce32793651c388df1d73d0f62fef85b2d3efcc8"
+      "sha256": "fb1fcfd214145199fcafe72ecf679d4372d96447496bd8f6b8a560580121235d"
     }
   ],
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829"
