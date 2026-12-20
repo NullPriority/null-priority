@@ -87,6 +87,11 @@ _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
 _FRAGMENT_PATH = _ROOT / "local" / "cap-fragments" / "p2_sb_48.json"
 _TARGET_ORACLE_IDS = (IDRIS_ORACLE_ID, REGENERATIONS_ORACLE_ID)
+_TARGET_CAPABILITIES = frozenset({
+    IDRIS_IMPRINT_CAPABILITY,
+    IDRIS_STATIC_CAPABILITY,
+    REGENERATIONS_CAPABILITY,
+})
 _HELPER_ARTIFACT_NAMES = ("Sol Ring", "Ichor Wellspring", "Wayfarer's Bauble")
 
 
@@ -115,11 +120,18 @@ def _cloned_registry_with_sb48_trusted() -> CapabilityRegistry:
 
 
 def _is_sb48_program(prog) -> bool:
-    if prog.oracle_id in _TARGET_ORACLE_IDS and prog.template_id in {
-        IDRIS_IMPRINT_TEMPLATE_ID,
-        IDRIS_STATIC_TEMPLATE_ID,
-        REGENERATIONS_TEMPLATE_ID,
-    }:
+    if prog.oracle_id in _TARGET_ORACLE_IDS and (
+        (prog.provenance or {}).get("template_id") in {
+            IDRIS_IMPRINT_TEMPLATE_ID,
+            IDRIS_STATIC_TEMPLATE_ID,
+            REGENERATIONS_TEMPLATE_ID,
+        }
+    ):
+        return True
+    if any(
+        cap in _TARGET_CAPABILITIES
+        for cap in (prog.capability_dependencies or ())
+    ):
         return True
     return any(
         hasattr(e, "get") and e.get("op") in P2_B2_33_OPS
