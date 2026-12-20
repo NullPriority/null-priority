@@ -463,6 +463,12 @@ def _selection_and_replacement_handlers():
         SteamboatAttackExileChoiceHandler,
         SteamboatEtbExileChoiceHandler,
     )
+    from .p2_b2_17_choices import (
+        CurseOfFenricCh1ChoiceHandler,
+        CurseOfFenricCh2ChoiceHandler,
+        CurseOfFenricCh3ChoiceHandler,
+        DayOfTheDoctorCh4ChoiceHandler,
+    )
     return (
         SynthAttackExileChoiceHandler(),
         PlayerCounterAllocationHandler(),
@@ -527,4 +533,8 @@ def _selection_and_replacement_handlers():
         AdmiralBrassReanimateChoiceHandler(),
         SteamboatEtbExileChoiceHandler(),
         SteamboatAttackExileChoiceHandler(),
+        CurseOfFenricCh1ChoiceHandler(),
+        CurseOfFenricCh2ChoiceHandler(),
+        CurseOfFenricCh3ChoiceHandler(),
+        DayOfTheDoctorCh4ChoiceHandler(),
     )
