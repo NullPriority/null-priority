@@ -1,0 +1,84 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b3-16-plea-for-power",
+      "card_name": "Plea for Power",
+      "face_name": "Plea for Power",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Will of the council — Starting with you, each player votes for time or knowledge. If time gets more votes, take an extra turn after this one. If knowledge gets more votes or the vote is tied, draw three cards."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b3-16-plea-for-power-v1",
+          "effects": [
+            {
+              "op": "p2_b3_16_plea_for_power_vote",
+              "p2_b3_16_version": 1,
+              "controller": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-16",
+            "cr-500-7",
+            "cr-608-2c",
+            "cr-701-38"
+          ],
+          "capability_deps": [
+            "spell.plea_for_power.will_of_the_council_extra_turn_or_draw",
+            "zone.draw.library_to_hand"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via PleaForPowerWillOfTheCouncilChoiceHandler and execute_p2_b3_16_intent: sequential public vote starting with controller for time or knowledge; time strictly winning schedules an extra turn, knowledge winning or tying draws three cards."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b3-16-sail-into-the-west",
+      "card_name": "Sail into the West",
+      "face_name": "Sail into the West",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Will of the council — Starting with you, each player votes for return or embark. If return gets more votes, each player returns up to two cards from their graveyard to their hand, then you exile Sail into the West. If embark gets more votes or the vote is tied, each player may discard their hand and draw seven cards."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b3-16-sail-into-the-west-v1",
+          "effects": [
+            {
+              "op": "p2_b3_16_sail_into_the_west_vote",
+              "p2_b3_16_version": 1,
+              "controller": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-16",
+            "cr-404-1",
+            "cr-608-2c",
+            "cr-701-8",
+            "cr-701-38"
+          ],
+          "capability_deps": [
+            "spell.sail_into_the_west.will_of_the_council_return_or_wheel",
+            "zone.draw.library_to_hand"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via SailIntoTheWestWillOfTheCouncilChoiceHandler and execute_p2_b3_16_intent: sequential public vote starting with controller for return or embark; return strictly winning lets each player return up to two graveyard cards to hand then exiles Sail into the West, embark winning or tying lets each player optionally discard their hand and draw seven cards."
+        }
+      ]
+    }
+  ]
+}
