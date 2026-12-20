@@ -107,7 +107,7 @@ def _add_card(
     zone: str = "battlefield",
     type_line: str = "Creature — Human",
     tapped: bool = False,
-    summoning_sick: bool = False,
+    entered_this_turn: bool = False,
     is_token: bool = False,
 ) -> CardInstance:
     ctrl = controller or owner
@@ -122,10 +122,10 @@ def _add_card(
         owner=owner,
         controller=ctrl,
         tapped=tapped,
-        summoning_sick=summoning_sick,
+        is_token=is_token,
+        entered_battlefield_turn_sequence=1 if entered_this_turn else 0,
+        acquired_control_turn_count=0 if entered_this_turn else 1,
     )
-    if is_token:
-        object.__setattr__(card, "is_token", True)
     state.cards[object_id] = card
     state.players[ctrl].zones.setdefault(zone, []).append(object_id)
     return card
@@ -326,7 +326,7 @@ class TestP2Sb237(unittest.TestCase):
             printed_name="Grizzly Bears",
             owner="p1",
             type_line="Creature — Bear",
-            summoning_sick=True,
+            entered_this_turn=True,
         )
         artifact = _add_card(
             state,
