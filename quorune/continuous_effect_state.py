@@ -962,7 +962,7 @@ def create_resolution_declaration_rule_effect(
 
 
 def _native_locked_effects(journal, identity, *, copy_only=False):
-    if _quorune_rules_native is None or type(journal) not in (list, tuple):
+    if type(journal) not in (list, tuple):
         return None
     cache = getattr(_locked_effect_reads, "cache", None)
     if cache is None or not same_ordered_objects(journal, cache[0]):

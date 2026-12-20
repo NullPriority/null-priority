@@ -459,9 +459,7 @@ def _order_layer_rows(grouped_effects, rows, *, legacy=False):
     if later:
         rows = [(layer, sublayer, defining, 2 * stamp + (key in later), key, edges)
                 for layer, sublayer, defining, stamp, key, edges in rows]
-    native_order = getattr(_quorune_rules_native, "order_layer_effects", None)
-    if native_order is None:
-        raise RuntimeError("Build the native rules extension to order continuous effects")
+    native_order = _quorune_rules_native.order_layer_effects
     try:
         result = native_order(rows, legacy)
     except (OverflowError, UnicodeEncodeError):
@@ -1127,7 +1125,7 @@ def evaluate_continuous_effects(
             # Bulk evaluation encodes only plain timestamps. Route exceptional
             # ties through the shared native row planner used by live layers.
             and not _simultaneous_setters(present)
-            and _quorune_rules_native is not None and all(owner is standard for owner, standard in zip(
+            and all(owner is standard for owner, standard in zip(
                 (_matches, _matches_effect_recipient, _apply_operation, order_continuous_effects, object_matches_query),
                 _STANDARD_LAYER_OWNERS,
             ))):

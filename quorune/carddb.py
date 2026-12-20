@@ -1442,7 +1442,7 @@ def _retain_catalog_rows(epoch: _CatalogReadEpoch) -> None:
 @contextmanager
 def pinned_catalog_reads(database: CardDatabase | None) -> Iterator[None]:
     """Hold a read-only SQLite snapshot for one authoritative action."""
-    if type(database) is not CardDatabase or _native is None:
+    if type(database) is not CardDatabase:
         yield
         return
     connection = database.connection
@@ -1655,7 +1655,7 @@ class CardDatabase:
         row = self._oracle_row(oracle_id)
         if not isinstance(row, _CatalogRead):
             return self._row_to_card(row)
-        if _native is None or type(self) is not CardDatabase or "_row_to_card" in self.__dict__:
+        if type(self) is not CardDatabase or "_row_to_card" in self.__dict__:
             return self._row_to_card(row.row)
         fields = self._catalog_row_fields(row)
         if row.prepared_record is None and (prepare := getattr(_native, "prepare_catalog_record", None)) is not None:
@@ -1671,7 +1671,7 @@ class CardDatabase:
 
     def _catalog_program_source(self, oracle_id: str) -> _CatalogProgramSource | None:
         """Read the source validation uses from an already owned catalog row."""
-        if (_native is None or type(self) is not CardDatabase or type(oracle_id) is not str
+        if (type(self) is not CardDatabase or type(oracle_id) is not str
                 or CardRecord is not _STOCK_CARD_RECORD):
             return None
         for name, reader, code in _STOCK_CATALOG_PROGRAM_READERS:

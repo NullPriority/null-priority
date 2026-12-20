@@ -592,14 +592,10 @@ _FRAGMENT_WIRE_CONFIG = (*_fragment_wire_config(), _STABLE_WIRE_ENCODER_CODES, _
 
 
 def ability_fragment_to_dict(fragment: StaticAbilityFragment) -> dict[str, Any]:
-    if _native is None:
-        raise RuntimeError("Build the native rules extension to encode ability fragments")
     return _native.encode_ability_fragment(fragment, _FRAGMENT_WIRE_CONFIG)
 
 
 def ability_fragment_from_dict(value: Mapping[str, Any]) -> StaticAbilityFragment:
-    if _native is None:
-        raise RuntimeError("Build the native rules extension to decode ability fragments")
     return _native.decode_ability_fragment(value, _FRAGMENT_WIRE_CONFIG)
 
 
@@ -609,8 +605,6 @@ def canonical_ability_fragments(
     """Decode and order fragments while retaining every physical grant."""
     if type(values) in (tuple, list) and not values:
         return ()
-    if _native is None:
-        raise RuntimeError("Build the native rules extension to order ability fragments")
     return _native.canonical_ability_fragments(
         values, StaticComponentSpec, _STATIC_ABILITY_FRAGMENT_TYPES, _FRAGMENT_WIRE_CONFIG,
     )
@@ -622,8 +616,6 @@ def canonical_ability_fragment_dicts(
     """Return detached wire fragments in canonical order, including duplicates."""
     if type(values) in (tuple, list) and not values:
         return []
-    if _native is None:
-        raise RuntimeError("Build the native rules extension to order and encode ability fragments")
     return _native.canonical_ability_fragment_dicts(
         values, StaticComponentSpec, _STATIC_ABILITY_FRAGMENT_TYPES, _FRAGMENT_WIRE_CONFIG, _STABLE_WIRE_MODELS,
     )
@@ -683,8 +675,6 @@ def static_component_parts_from_canonical(
     include_scopes: bool = True,
 ) -> tuple[set[str], tuple[StaticComponentScopeSpec, ...]]:
     """Read declared identities and parent scopes in one pass."""
-    if _native is None:
-        raise RuntimeError("Build the native rules extension to read static component parts")
     return _native.split_static_component_fragments(
         fragments, StaticComponentSpec, StaticComponentScopeSpec if include_scopes else None,
     )
@@ -722,7 +712,7 @@ def static_component_keys(
     source_designations: Mapping[str, Any] | None = None,
 ) -> tuple[str, ...]:
     """Return effective static identities after shared parent applicability."""
-    if type(values) in (tuple, list) and not values and _native is not None:
+    if type(values) in (tuple, list) and not values:
         return ()
     keys, scopes = static_component_parts(values)
     return _apply_static_component_scopes(keys, scopes, source_designations)
@@ -734,7 +724,7 @@ def static_component_keys_from_canonical(
     source_designations: Mapping[str, Any] | None = None,
 ) -> tuple[str, ...]:
     """Apply parent scopes to an already validated characteristic snapshot."""
-    if type(fragments) in (tuple, list) and not fragments and _native is not None:
+    if type(fragments) in (tuple, list) and not fragments:
         return ()
     keys, scopes = static_component_parts_from_canonical(fragments)
     return _apply_static_component_scopes(keys, scopes, source_designations)

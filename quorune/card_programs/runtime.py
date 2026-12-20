@@ -777,8 +777,6 @@ def _applicable_static_programs(
 ) -> tuple["SemanticProgram", ...]:
     if type(semantic_keys) in (tuple, list) and not semantic_keys:
         return ()
-    if _native is None:
-        raise RuntimeError("Build the native rules extension to select static programs")
     return _native.select_applicable_static_programs(
         semantics, source, semantic_keys, copiable_oracle_id,
         bool(getattr(semantics, "runtime_handler_compatibility_enabled", True)),
