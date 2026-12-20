@@ -11,7 +11,9 @@ from types import SimpleNamespace
 import unittest
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, Event, PlayerState, StackItem
+from quorune.deck import DeckDefinition, DeckEntry
+from quorune.engine import CommanderEngine
+from quorune.model import CardInstance, Event, GameConfig, PlayerState, StackItem
 from tests.common import resolve_pinned_card_db
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
@@ -186,31 +188,77 @@ class TestP2Sb191(unittest.TestCase):
         self.assertEqual(shadow_handler.face_names, frozenset({SHADOW_OF_THE_ENEMY_NAME}))
         self.assertEqual(galion_handler.face_names, frozenset({GALION_NAME}))
 
+    def _make_engine(self, seed: int = 191) -> CommanderEngine:
+        deck = DeckDefinition(
+            name="Test Deck",
+            entries=(
+                DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
+                DeckEntry("Plains", 99, "mainboard"),
+            ),
+            commanders=("Isamaru, Hound of Konda",),
+        )
+        return CommanderEngine.create(
+            self.db,
+            {"p1": deck, "p2": deck, "p3": deck},
+            first_player="p1",
+            config=GameConfig(seed=seed),
+        )
+
+    def _add_engine_card(
+        self,
+        engine: CommanderEngine,
+        *,
+        object_id: str,
+        ref: str,
+        name: str,
+        zone: str,
+        owner: str,
+    ) -> CardInstance:
+        rec = engine.card_db.lookup(name)
+        card = CardInstance(
+            object_id=str(object_id),
+            ref=ref,
+            oracle_id=rec.oracle_id,
+            printed_name=rec.name,
+            marked_damage=0,
+            annotations={},
+            zone=zone,
+            owner=owner,
+            controller=owner,
+        )
+        engine.state.cards[card.object_id] = card
+        engine.state.players[owner].zones.setdefault(zone, []).append(card.object_id)
+        return card
+
     def test_shadow_of_the_enemy_exiles_creatures_and_grants_cast_p2_sb_191(self) -> None:
-        sink = self._make_sink()
-        shadow = sink.add_card(
-            object_id="1",
+        engine = self._make_engine()
+        shadow = self._add_engine_card(
+            engine,
+            object_id="9001",
             ref="obj_shadow",
             name=SHADOW_OF_THE_ENEMY_NAME,
             zone="stack",
             owner="p1",
         )
-        bear = sink.add_card(
-            object_id="2",
+        bear = self._add_engine_card(
+            engine,
+            object_id="9002",
             ref="obj_bear",
             name="Grizzly Bears",
             zone="graveyard",
             owner="p2",
         )
-        elf = sink.add_card(
-            object_id="3",
+        elf = self._add_engine_card(
+            engine,
+            object_id="9003",
             ref="obj_elf",
             name="Llanowar Elves",
             zone="graveyard",
             owner="p2",
         )
-        bolt = sink.add_card(
-            object_id="4",
+        bolt = self._add_engine_card(
+            engine,
+            object_id="9004",
             ref="obj_bolt",
             name="Lightning Bolt",
             zone="graveyard",
@@ -218,9 +266,9 @@ class TestP2Sb191(unittest.TestCase):
         )
 
         # Hexproof opponent cannot be targeted; shroud player cannot be targeted.
-        sink.state.players["p3"].stats["hexproof"] = True
-        sink.state.players["p1"].stats["hexproof"] = True
-        legal = legal_shadow_of_the_enemy_targets(sink, "p1")
+        engine.state.players["p3"].stats["hexproof"] = True
+        engine.state.players["p1"].stats["hexproof"] = True
+        legal = legal_shadow_of_the_enemy_targets(engine, "p1")
         self.assertIn("p1", legal)
         self.assertIn("p2", legal)
         self.assertNotIn("p3", legal)
@@ -236,14 +284,14 @@ class TestP2Sb191(unittest.TestCase):
             source_object_id=shadow.object_id,
             context={"effects": [{"op": SHADOW_OF_THE_ENEMY_OP, "p2_b5_11_version": 1}]},
         )
-        bound = bind_p2_b5_11_effect(sink, item, item.context["effects"][0])
+        bound = bind_p2_b5_11_effect(engine, item, item.context["effects"][0])
         self.assertIsNotNone(bound)
-        prep = handler.prepare(bound, sink)
+        prep = handler.prepare(bound, engine)
         self.assertIsNotNone(prep.request)
-        comp = handler.complete(prep.continuation_effect, {"target_player": "p2"}, sink)
+        comp = handler.complete(prep.continuation_effect, {"target_player": "p2"}, engine)
         self.assertEqual(len(comp.intents), 1)
 
-        code, details = execute_creation_intent(sink, comp.intents[0])
+        code, details = execute_creation_intent(engine, comp.intents[0])
         self.assertEqual(code, SHADOW_OF_THE_ENEMY_EVENT)
         self.assertEqual(details["exiled_count"], 2)
         self.assertTrue(details["mana_of_any_type"])
@@ -254,25 +302,25 @@ class TestP2Sb191(unittest.TestCase):
         self.assertEqual(bolt.zone, "graveyard")
 
         # Cast permission active for exiled cards.
-        castable = shadow_of_the_enemy_castable_cards(sink, "p1")
+        castable = shadow_of_the_enemy_castable_cards(engine, "p1")
         self.assertEqual(set(castable), {bear.ref, elf.ref})
-        self.assertTrue(can_cast_with_shadow_of_the_enemy(sink, "p1", bear.ref))
-        self.assertFalse(can_cast_with_shadow_of_the_enemy(sink, "p1", bolt.ref))
+        self.assertTrue(can_cast_with_shadow_of_the_enemy(engine, "p1", bear.ref))
+        self.assertFalse(can_cast_with_shadow_of_the_enemy(engine, "p1", bolt.ref))
 
         # Consuming cast permission marks rider cast and logs event.
-        cast_info = mark_shadow_of_the_enemy_card_cast(sink, "p1", bear.ref)
+        cast_info = mark_shadow_of_the_enemy_card_cast(engine, "p1", bear.ref)
         self.assertIsNotNone(cast_info)
         self.assertTrue(cast_info["mana_of_any_type"])
-        self.assertEqual(sink.logged[-1].code, SHADOW_OF_THE_ENEMY_CAST_EVENT)
-        self.assertFalse(can_cast_with_shadow_of_the_enemy(sink, "p1", bear.ref))
+        self.assertEqual(engine.state.events[-1].code, SHADOW_OF_THE_ENEMY_CAST_EVENT)
+        self.assertFalse(can_cast_with_shadow_of_the_enemy(engine, "p1", bear.ref))
 
         # CR 400.7: re-exiling elf without matching marker invalidates permission.
         elf.annotations.pop(SHADOW_OF_THE_ENEMY_ANNOTATION, None)
-        self.assertFalse(can_cast_with_shadow_of_the_enemy(sink, "p1", elf.ref))
-        self.assertEqual(shadow_of_the_enemy_castable_cards(sink, "p1"), ())
+        self.assertFalse(can_cast_with_shadow_of_the_enemy(engine, "p1", elf.ref))
+        self.assertEqual(shadow_of_the_enemy_castable_cards(engine, "p1"), ())
 
         # Stats recorded on caster.
-        riders = sink.state.players["p1"].stats[SHADOW_OF_THE_ENEMY_STATS_KEY]
+        riders = engine.state.players["p1"].stats[SHADOW_OF_THE_ENEMY_STATS_KEY]
         self.assertEqual(len(riders), 2)
 
     def test_shadow_of_the_enemy_empty_graveyard_p2_sb_191(self) -> None:

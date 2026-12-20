@@ -471,7 +471,6 @@ def _exile_cards_for_shadow(
         zto.move_cards_simultaneously(
             [(oid, "exile") for oid in card_oids],
             reason="shadow_of_the_enemy_exile",
-            destination_controllers={oid: actor for oid in card_oids},
         )
     else:
         for oid in card_oids:
