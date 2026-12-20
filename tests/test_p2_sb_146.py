@@ -96,8 +96,8 @@ def _make_card(
 class _MiniHost:
     def __init__(self, turn_sequence: int = 1) -> None:
         self.players: dict[str, PlayerState] = {
-            "p1": PlayerState(player_id="p1", life=40, in_game=True),
-            "p2": PlayerState(player_id="p2", life=40, in_game=True),
+            "p1": PlayerState(seat="p1", name="Player 1", life=40, in_game=True),
+            "p2": PlayerState(seat="p2", name="Player 2", life=40, in_game=True),
         }
         self.cards: dict[str, CardInstance] = {}
         self.events: list[Event] = []
