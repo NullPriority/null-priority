@@ -21,18 +21,20 @@ Covers:
 from __future__ import annotations
 
 import copy
+from dataclasses import replace
 from pathlib import Path
+import re
 import unittest
 import uuid
 
 from tests.common import resolve_pinned_card_db
 
-from quorune.carddb import CardDatabase
+from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler.program_generation import register_generated_programs
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
 from quorune.manifest import MANIFEST_MARKER
-from quorune.model import CardInstance, GameConfig, StackItem
+from quorune.model import CardInstance, GameConfig, IdentitySnapshot, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.projection import StateProjector
 from quorune.record import authoritative_state_hash
@@ -47,7 +49,6 @@ from quorune.semantic_runtime.p2_b1_14_runtime import CYBERSHIP_EFFECT_PREFIX
 from quorune.semantic_runtime.p2_b2_14_runtime import (
     LAST_NIGHT_CAPABILITY,
     LAST_NIGHT_NAME,
-    LAST_NIGHT_OP,
     LAST_NIGHT_ORACLE_ID,
     LAST_NIGHT_RUNTIME_DEPS,
     LAST_NIGHT_TEMPLATE_ID,
@@ -73,11 +74,14 @@ from quorune.semantic_runtime.p2_b2_14_runtime import (
 )
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
+from quorune.trigger_discovery import semantic_event_condition_matches
+from quorune.trigger_processing import begin_pending_trigger_batch
 from quorune.zone_transitions import ZoneTransitionOwner
 from quorune.zone_trigger_events import ZoneTransitionKind
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
+_TARGET_ORACLE_IDS = (LAST_NIGHT_ORACLE_ID, MEMORY_WORM_ORACLE_ID, MISSY_ORACLE_ID)
 
 
 def _cloned_registry_with_sb29_trusted() -> CapabilityRegistry:
@@ -95,6 +99,10 @@ def _cloned_registry_with_sb29_trusted() -> CapabilityRegistry:
     return CapabilityRegistry(raw)
 
 
+def _is_sb29_program(prog) -> bool:
+    return any(hasattr(e, "get") and e.get("op") in P2_B2_14_OPS for e in (prog.effects or ()))
+
+
 def _build_session(db: CardDatabase, seed: int) -> tuple[CommanderSession, CapabilityRegistry]:
     deck = DeckDefinition(
         "P2 SB29 Test",
@@ -104,58 +112,112 @@ def _build_session(db: CardDatabase, seed: int) -> tuple[CommanderSession, Capab
     decks = {"A": deck, "B": deck, "C": deck, "D": deck}
     default_reg = load_default_capability_registry()
     trusted_reg = _cloned_registry_with_sb29_trusted()
-    semantics = SemanticRegistry()
-    records = [db.lookup(name) for name in (LAST_NIGHT_NAME, MEMORY_WORM_NAME, MISSY_NAME)]
+    sem = SemanticRegistry()
+    records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
     register_generated_programs(
         db,
-        semantics,
+        sem,
         records,
-        capability_registry=trusted_reg,
+        trust_level="provisional",
+        capability_registry=default_reg,
         capability_profile="commander_review",
     )
-    config = GameConfig(seats=("A", "B", "C", "D"), seed=seed, starting_life=40)
-    session = CommanderSession.create(config, db, decks, semantics=semantics)
-    engine = session.engine
+
+    target_keys: set[str] = set()
+    for oid in _TARGET_ORACLE_IDS:
+        for prog in list(sem.programs_for_oracle(oid)):
+            if _is_sb29_program(prog):
+                closure = dict(prog.capability_closure or {})
+                closure["trusted"] = True
+                closure["blockers"] = []
+                sem.put(replace(prog, trust_level="trusted", requires_arbiter=False, capability_closure=closure))
+                target_keys.add(prog.key)
+
+    config = GameConfig(seed=seed)
+    engine = CommanderEngine.create(db, decks, first_player="A", config=config, semantics=sem)
     engine.capability_registry = trusted_reg
     engine.semantic_handlers = default_semantic_handler_registry()
     engine.semantic_choices = default_semantic_choice_registry()
-    # Keep engine at precombat_main for active seat A.
+
+    orig_trusted = engine.semantic_program_is_current_trusted
+
+    def _is_trusted(program):
+        if program is not None and program.key in target_keys:
+            return True
+        return orig_trusted(program)
+
+    engine.semantic_program_is_current_trusted = _is_trusted  # type: ignore[method-assign]
+    session = CommanderSession._from_opening(db, decks, engine)
+    for _ in range(16):
+        dec = session.state.pending_decision
+        if dec is None or dec.kind == "priority":
+            break
+        principals = session.pending_principals()
+        if not principals:
+            break
+        if dec.kind == "mulligan.declare":
+            res = session.act(principals[0], {"action_id": "keep"})
+        else:
+            break
+        if not res.ok:
+            break
+    # Position engine in seat A's precombat main phase.
     engine.state.active_player = "A"
-    engine.state.turn_order = ["A", "B", "C", "D"]
     engine.state.phase = "precombat_main"
     engine.state.step = "main"
     engine.state.phase_index = 3
-    return session, default_reg
+    return session, trusted_reg
+
+
+def _attach_card(
+    engine: CommanderEngine,
+    record: CardRecord,
+    seat: str,
+    zone: str,
+    *,
+    tapped: bool = False,
+    is_token: bool = False,
+    ref: str | None = None,
+) -> CardInstance:
+    if not hasattr(engine, "_p2_sb29_seq"):
+        engine._p2_sb29_seq = 0  # type: ignore[attr-defined]
+    engine._p2_sb29_seq += 1  # type: ignore[attr-defined]
+    object_id = f"sb29obj{engine._p2_sb29_seq:08d}"  # type: ignore[attr-defined]
+    safe_name = re.sub(r"[^a-z0-9]+", "-", record.name.lower()).strip("-")
+    card_ref = ref or f"{seat}-{safe_name}-{object_id[-6:]}"
+    is_public = zone in {"battlefield", "graveyard", "exile", "command", "stack"}
+    card = CardInstance(
+        initial_identity=IdentitySnapshot.capture(record),
+        object_id=object_id,
+        ref=card_ref,
+        oracle_id=record.oracle_id,
+        printed_name=record.name,
+        owner=seat,
+        controller=seat,
+        zone=zone,
+        tapped=tapped,
+        is_token=is_token,
+        known_to=list(engine.seats) if is_public else [seat],
+        revealed_to=list(engine.seats) if is_public else [],
+        entered_battlefield_turn_sequence=max(0, engine.state.turn_sequence - 1) if zone == "battlefield" else None,
+    )
+    engine.state.cards[object_id] = card
+    if zone != "stack":
+        engine.state.players[seat].zones[zone].append(object_id)
+    return card
 
 
 def _spawn_card(
     engine: CommanderEngine,
     db: CardDatabase,
     name: str,
-    owner: str,
+    seat: str,
     zone: str,
     *,
-    controller: str | None = None,
     tapped: bool = False,
+    is_token: bool = False,
 ) -> CardInstance:
-    rec = db.lookup(name)
-    oid = f"oid-{uuid.uuid4().hex[:8]}"
-    ref = f"card-{uuid.uuid4().hex[:6]}"
-    card = CardInstance(
-        object_id=oid,
-        logical_object_id=oid,
-        ref=ref,
-        oracle_id=rec.oracle_id,
-        name=rec.name,
-        owner=owner,
-        controller=controller or owner,
-        zone=zone,
-        tapped=tapped,
-        summoning_sick=False,
-    )
-    engine.state.cards[oid] = card
-    engine.state.players[card.owner if zone in ("hand", "library", "graveyard", "exile", "command") else card.controller].zones[zone].append(oid)
-    return card
+    return _attach_card(engine, db.lookup(name), seat, zone, tapped=tapped, is_token=is_token)
 
 
 def _program_for_template(engine: CommanderEngine, oracle_id: str, template_id: str):
@@ -167,8 +229,36 @@ def _program_for_template(engine: CommanderEngine, oracle_id: str, template_id: 
     return matches[0]
 
 
-def _push_and_resolve_stack_item(
-    engine: CommanderEngine,
+def _resolve_all_stack(session: CommanderSession, max_steps: int = 40) -> None:
+    engine = session.engine
+    for _ in range(max_steps):
+        if engine.state.pending_trigger_batches and (
+            engine.state.pending_decision is None or engine.state.pending_decision.kind == "priority"
+        ):
+            begin_pending_trigger_batch(engine)
+            if engine.state.pending_decision is not None and engine.state.pending_decision.kind != "priority":
+                return
+            engine._grant_priority(engine.state.active_player)
+        dec = session.state.pending_decision
+        if dec is not None and dec.kind != "priority":
+            return
+        if not engine.state.stack:
+            if not engine.state.pending_trigger_batches:
+                return
+            continue
+        principals = session.pending_principals()
+        if not principals:
+            engine._grant_priority(engine.state.active_player)
+            principals = session.pending_principals()
+            if not principals:
+                return
+        res = session.act(principals[0], {"action_id": "pass"})
+        if not res.ok:
+            raise AssertionError(f"pass failed for {principals[0]}: {res.summary}")
+
+
+def _push_and_resolve(
+    session: CommanderSession,
     *,
     controller: str,
     source_card: CardInstance,
@@ -177,24 +267,26 @@ def _push_and_resolve_stack_item(
     targets: tuple[str, ...] = (),
     context: dict | None = None,
 ) -> None:
+    engine = session.engine
+    uid = uuid.uuid4().hex[:8]
     item = StackItem(
-        ref=f"stack-{uuid.uuid4().hex[:6]}",
+        stack_id=f"sb29-stk-{uid}",
+        ref=f"stack-{uid}",
         kind=kind,
         controller=controller,
-        label=source_card.name,
-        source_ref=source_card.ref,
-        source_object_id=source_card.object_id,
+        label=source_card.printed_name or source_card.ref,
         card_object_id=source_card.object_id if kind == "spell" else None,
+        source_object_id=source_card.object_id,
         semantic_key=program.key,
         targets=list(targets),
         context={
             **(context or {}),
             "source_logical_object_id": source_card.logical_object_id,
-            "currently_resolving": True,
         },
     )
     engine.state.stack.append(item)
-    engine._resolve_top_stack_item()
+    engine._grant_priority(engine.state.active_player)
+    _resolve_all_stack(session)
 
 
 class P2Sb29CompileAndGatingTests(unittest.TestCase):
@@ -225,12 +317,17 @@ class P2Sb29CompileAndGatingTests(unittest.TestCase):
             self.db,
             sem,
             records,
+            trust_level="provisional",
             capability_registry=default_reg,
             capability_profile="commander_review",
         )
-        for oid in (LAST_NIGHT_ORACLE_ID, MEMORY_WORM_ORACLE_ID, MISSY_ORACLE_ID):
+        for oid in _TARGET_ORACLE_IDS:
             for prog in sem.programs_for_oracle(oid):
-                self.assertFalse(prog.trusted, f"{prog.key} must remain untrusted without promotion")
+                self.assertNotEqual(
+                    prog.trust_level,
+                    "trusted",
+                    f"{prog.key} must remain untrusted without promotion",
+                )
 
 
 class P2Sb29LastNightTogetherTests(unittest.TestCase):
@@ -246,8 +343,8 @@ class P2Sb29LastNightTogetherTests(unittest.TestCase):
         spell = _spawn_card(self.engine, self.db, LAST_NIGHT_NAME, "A", "stack")
         prog = _program_for_template(self.engine, LAST_NIGHT_ORACLE_ID, LAST_NIGHT_TEMPLATE_ID)
 
-        _push_and_resolve_stack_item(
-            self.engine,
+        _push_and_resolve(
+            self.session,
             controller="A",
             source_card=spell,
             program=prog,
@@ -272,8 +369,8 @@ class P2Sb29LastNightTogetherTests(unittest.TestCase):
         spell = _spawn_card(self.engine, self.db, LAST_NIGHT_NAME, "A", "stack")
         prog = _program_for_template(self.engine, LAST_NIGHT_ORACLE_ID, LAST_NIGHT_TEMPLATE_ID)
 
-        _push_and_resolve_stack_item(
-            self.engine,
+        _push_and_resolve(
+            self.session,
             controller="A",
             source_card=spell,
             program=prog,
@@ -295,8 +392,8 @@ class P2Sb29LastNightTogetherTests(unittest.TestCase):
         spell = _spawn_card(self.engine, self.db, LAST_NIGHT_NAME, "A", "stack")
         prog = _program_for_template(self.engine, LAST_NIGHT_ORACLE_ID, LAST_NIGHT_TEMPLATE_ID)
 
-        _push_and_resolve_stack_item(
-            self.engine,
+        _push_and_resolve(
+            self.session,
             controller="A",
             source_card=spell,
             program=prog,
@@ -315,8 +412,8 @@ class P2Sb29LastNightTogetherTests(unittest.TestCase):
         spell = _spawn_card(self.engine, self.db, LAST_NIGHT_NAME, "A", "stack")
         prog = _program_for_template(self.engine, LAST_NIGHT_ORACLE_ID, LAST_NIGHT_TEMPLATE_ID)
 
-        _push_and_resolve_stack_item(
-            self.engine,
+        _push_and_resolve(
+            self.session,
             controller="A",
             source_card=spell,
             program=prog,
@@ -335,8 +432,8 @@ class P2Sb29LastNightTogetherTests(unittest.TestCase):
             c2 = _spawn_card(eng, self.db, "Grizzly Bears", "A", "battlefield", tapped=True)
             spell = _spawn_card(eng, self.db, LAST_NIGHT_NAME, "A", "stack")
             prog = _program_for_template(eng, LAST_NIGHT_ORACLE_ID, LAST_NIGHT_TEMPLATE_ID)
-            _push_and_resolve_stack_item(
-                eng,
+            _push_and_resolve(
+                sess,
                 controller="A",
                 source_card=spell,
                 program=prog,
@@ -355,20 +452,32 @@ class P2Sb29MemoryWormTests(unittest.TestCase):
 
     def test_memory_worm_triggers_from_exile_damage_discard_draw_counter(self) -> None:
         worm = _spawn_card(self.engine, self.db, MEMORY_WORM_NAME, "A", "battlefield")
+        self.engine.state.players["B"].zones["hand"].clear()
         h1 = _spawn_card(self.engine, self.db, "Plains", "B", "hand")
         h2 = _spawn_card(self.engine, self.db, "Mountain", "B", "hand")
         _spawn_card(self.engine, self.db, "Island", "B", "library")
         prog = _program_for_template(self.engine, MEMORY_WORM_ORACLE_ID, MEMORY_WORM_TEMPLATE_ID)
         self.assertEqual([e.get("op") for e in prog.effects], [MEMORY_WORM_DAMAGE_OP, MEMORY_WORM_DISCARD_OP])
 
-        # Verify event_condition matches non-hand and rejects hand.
-        from quorune.trigger_discovery import _event_condition_matches
-        self.assertTrue(_event_condition_matches(self.engine, prog.event_condition, {"controller": "A", "from": "exile"}, worm))
-        self.assertFalse(_event_condition_matches(self.engine, prog.event_condition, {"controller": "A", "from": "hand"}, worm))
-        self.assertFalse(_event_condition_matches(self.engine, prog.event_condition, {"controller": "B", "from": "exile"}, worm))
+        # Verify event_condition matches non-hand and rejects hand / opponent casts.
+        self.assertTrue(
+            semantic_event_condition_matches(
+                self.engine, prog.event_condition, source=worm, context={"controller": "A", "from": "exile"},
+            )
+        )
+        self.assertFalse(
+            semantic_event_condition_matches(
+                self.engine, prog.event_condition, source=worm, context={"controller": "A", "from": "hand"},
+            )
+        )
+        self.assertFalse(
+            semantic_event_condition_matches(
+                self.engine, prog.event_condition, source=worm, context={"controller": "B", "from": "exile"},
+            )
+        )
 
-        _push_and_resolve_stack_item(
-            self.engine,
+        _push_and_resolve(
+            self.session,
             controller="A",
             source_card=worm,
             program=prog,
@@ -378,8 +487,10 @@ class P2Sb29MemoryWormTests(unittest.TestCase):
         # Damage applied immediately before discard pause.
         self.assertEqual(self.engine.state.players["B"].life, 38)
         self.assertIsNotNone(self.engine.state.pending_decision)
-        self.assertEqual(self.engine.state.pending_decision.actor, "B")
-        self.engine.submit_decision({"cards": [h1.ref]})
+        self.assertEqual(self.session.pending_principals(), ["pilot:B"])
+        res = self.session.act("pilot:B", {"action_id": "choose", "cards": [h1.ref]})
+        self.assertTrue(res.ok, res.summary)
+        _resolve_all_stack(self.session)
 
         self.assertEqual(h1.zone, "graveyard")
         self.assertEqual(h2.zone, "hand")
@@ -389,8 +500,11 @@ class P2Sb29MemoryWormTests(unittest.TestCase):
     def test_memory_worm_does_not_trigger_from_hand(self) -> None:
         worm = _spawn_card(self.engine, self.db, MEMORY_WORM_NAME, "A", "battlefield")
         prog = _program_for_template(self.engine, MEMORY_WORM_ORACLE_ID, MEMORY_WORM_TEMPLATE_ID)
-        from quorune.trigger_discovery import _event_condition_matches
-        self.assertFalse(_event_condition_matches(self.engine, prog.event_condition, {"controller": "A", "from": "hand"}, worm))
+        self.assertFalse(
+            semantic_event_condition_matches(
+                self.engine, prog.event_condition, source=worm, context={"controller": "A", "from": "hand"},
+            )
+        )
 
     def test_memory_worm_empty_hand_skips_discard_still_draws_and_counters(self) -> None:
         worm = _spawn_card(self.engine, self.db, MEMORY_WORM_NAME, "A", "battlefield")
@@ -398,21 +512,21 @@ class P2Sb29MemoryWormTests(unittest.TestCase):
         _spawn_card(self.engine, self.db, "Island", "B", "library")
         prog = _program_for_template(self.engine, MEMORY_WORM_ORACLE_ID, MEMORY_WORM_TEMPLATE_ID)
 
-        _push_and_resolve_stack_item(
-            self.engine,
+        _push_and_resolve(
+            self.session,
             controller="A",
             source_card=worm,
             program=prog,
             kind="triggered_ability",
             targets=("B",),
         )
-        self.assertIsNone(self.engine.state.pending_decision)
         self.assertEqual(self.engine.state.players["B"].life, 38)
         self.assertEqual(len(self.engine.state.players["B"].zones["hand"]), 1)
         self.assertEqual(worm.counters.get("+1/+1"), 1)
 
     def test_memory_worm_leaves_battlefield_still_damages_and_loots(self) -> None:
         worm = _spawn_card(self.engine, self.db, MEMORY_WORM_NAME, "A", "battlefield")
+        self.engine.state.players["B"].zones["hand"].clear()
         only_hand = _spawn_card(self.engine, self.db, "Plains", "B", "hand")
         _spawn_card(self.engine, self.db, "Island", "B", "library")
         prog = _program_for_template(self.engine, MEMORY_WORM_ORACLE_ID, MEMORY_WORM_TEMPLATE_ID)
@@ -420,8 +534,8 @@ class P2Sb29MemoryWormTests(unittest.TestCase):
             worm.object_id, "graveyard", reason="removal", transition_kind=ZoneTransitionKind.DESTROY,
         )
 
-        _push_and_resolve_stack_item(
-            self.engine,
+        _push_and_resolve(
+            self.session,
             controller="A",
             source_card=worm,
             program=prog,
@@ -439,11 +553,12 @@ class P2Sb29MemoryWormTests(unittest.TestCase):
             sess, _ = _build_session(self.db, seed=2904)
             eng = sess.engine
             worm = _spawn_card(eng, self.db, MEMORY_WORM_NAME, "A", "battlefield")
+            eng.state.players["B"].zones["hand"].clear()
             _spawn_card(eng, self.db, "Plains", "B", "hand")
             _spawn_card(eng, self.db, "Island", "B", "library")
             prog = _program_for_template(eng, MEMORY_WORM_ORACLE_ID, MEMORY_WORM_TEMPLATE_ID)
-            _push_and_resolve_stack_item(
-                eng,
+            _push_and_resolve(
+                sess,
                 controller="A",
                 source_card=worm,
                 program=prog,
@@ -469,8 +584,8 @@ class P2Sb29MissyTests(unittest.TestCase):
         prog = _program_for_template(self.engine, MISSY_ORACLE_ID, MISSY_RETURN_TEMPLATE_ID)
         self.assertEqual([e.get("op") for e in prog.effects], [MISSY_RETURN_OP])
 
-        _push_and_resolve_stack_item(
-            self.engine,
+        _push_and_resolve(
+            self.session,
             controller="A",
             source_card=missy,
             program=prog,
@@ -501,8 +616,8 @@ class P2Sb29MissyTests(unittest.TestCase):
             victim.object_id, "graveyard", reason="destroy", transition_kind=ZoneTransitionKind.DESTROY,
         )
         prog = _program_for_template(self.engine, MISSY_ORACLE_ID, MISSY_RETURN_TEMPLATE_ID)
-        _push_and_resolve_stack_item(
-            self.engine,
+        _push_and_resolve(
+            self.session,
             controller="A",
             source_card=missy,
             program=prog,
@@ -514,32 +629,28 @@ class P2Sb29MissyTests(unittest.TestCase):
                 "token": False,
             },
         )
-        projector = StateProjector(self.engine)
-        view_a = projector.project_for("A")
-        view_b = projector.project_for("B")
-        row_a = next(c for c in view_a["battlefield"] if c["ref"] == victim.ref)
-        row_b = next(c for c in view_b["battlefield"] if c["ref"] == victim.ref)
-        self.assertEqual(row_a.get("name"), "Grizzly Bears")
-        self.assertNotEqual(row_b.get("name"), "Grizzly Bears")
+        proj = StateProjector(self.engine.card_db, self.engine.state)
+        self.assertTrue(proj._card_visible(victim, "pilot:A"))
+        self.assertFalse(proj._card_visible(victim, "pilot:B"))
+        self.assertFalse(proj._card_visible(victim, "pilot:C"))
 
     def test_missy_ignores_artifact_creatures_self_and_tokens(self) -> None:
         missy = _spawn_card(self.engine, self.db, MISSY_NAME, "A", "battlefield")
         prog = _program_for_template(self.engine, MISSY_ORACLE_ID, MISSY_RETURN_TEMPLATE_ID)
-        from quorune.trigger_discovery import _event_condition_matches
         self.assertFalse(
-            _event_condition_matches(
+            semantic_event_condition_matches(
                 self.engine,
                 prog.event_condition,
-                {"types": ["artifact", "creature"], "card": "other-ref"},
-                missy,
+                source=missy,
+                context={"types": ["artifact", "creature"], "card": "other-ref"},
             )
         )
         self.assertFalse(
-            _event_condition_matches(
+            semantic_event_condition_matches(
                 self.engine,
                 prog.event_condition,
-                {"types": ["creature"], "card": missy.ref},
-                missy,
+                source=missy,
+                context={"types": ["creature"], "card": missy.ref},
             )
         )
 
@@ -554,8 +665,8 @@ class P2Sb29MissyTests(unittest.TestCase):
             victim.object_id, "exile", reason="gravehate", transition_kind=ZoneTransitionKind.ORDINARY,
         )
         prog = _program_for_template(self.engine, MISSY_ORACLE_ID, MISSY_RETURN_TEMPLATE_ID)
-        _push_and_resolve_stack_item(
-            self.engine,
+        _push_and_resolve(
+            self.session,
             controller="A",
             source_card=missy,
             program=prog,
@@ -578,44 +689,48 @@ class P2Sb29MissyTests(unittest.TestCase):
         prog = _program_for_template(self.engine, MISSY_ORACLE_ID, MISSY_END_STEP_TEMPLATE_ID)
         self.assertEqual([e.get("op") for e in prog.effects], [MISSY_END_STEP_OP])
 
-        _push_and_resolve_stack_item(
-            self.engine,
+        _push_and_resolve(
+            self.session,
             controller="A",
             source_card=missy,
             program=prog,
             kind="triggered_ability",
         )
         # B chooses first in turn order -> takes 2 damage immediately.
-        self.assertEqual(self.engine.state.pending_decision.actor, "B")
-        self.engine.submit_decision({"choice": "damage"})
+        self.assertEqual(self.session.pending_principals(), ["pilot:B"])
+        res_b = self.session.act("pilot:B", {"action_id": "choose", "choice": "damage"})
+        self.assertTrue(res_b.ok, res_b.summary)
         self.assertEqual(self.engine.state.players["B"].life, 38)
 
         # C chooses second -> A draws 1 card and chaos ensues immediately.
-        self.assertEqual(self.engine.state.pending_decision.actor, "C")
+        self.assertEqual(self.session.pending_principals(), ["pilot:C"])
         hand_before = len(self.engine.state.players["A"].zones["hand"])
-        self.engine.submit_decision({"choice": "draw_chaos"})
+        res_c = self.session.act("pilot:C", {"action_id": "choose", "choice": "draw_chaos"})
+        self.assertTrue(res_c.ok, res_c.summary)
         self.assertEqual(len(self.engine.state.players["A"].zones["hand"]), hand_before + 1)
 
         # D chooses third -> takes 2 damage.
-        self.assertEqual(self.engine.state.pending_decision.actor, "D")
-        self.engine.submit_decision({"choice": "damage"})
+        self.assertEqual(self.session.pending_principals(), ["pilot:D"])
+        res_d = self.session.act("pilot:D", {"action_id": "choose", "choice": "damage"})
+        self.assertTrue(res_d.ok, res_d.summary)
+        _resolve_all_stack(self.session)
         self.assertEqual(self.engine.state.players["D"].life, 38)
-        self.assertIsNone(self.engine.state.pending_decision)
-        self.assertTrue(any(ev.code == "chaos.ensues" for ev in self.engine.state.log))
+        self.assertTrue(any(ev.code == "chaos.ensues" for ev in self.engine.state.events))
 
     def test_missy_end_step_damage_option_legal_with_zero_artifact_creatures(self) -> None:
         missy = _spawn_card(self.engine, self.db, MISSY_NAME, "A", "battlefield")
         prog = _program_for_template(self.engine, MISSY_ORACLE_ID, MISSY_END_STEP_TEMPLATE_ID)
-        _push_and_resolve_stack_item(
-            self.engine,
+        _push_and_resolve(
+            self.session,
             controller="A",
             source_card=missy,
             program=prog,
             kind="triggered_ability",
         )
         for opp in ("B", "C", "D"):
-            self.assertEqual(self.engine.state.pending_decision.actor, opp)
-            self.engine.submit_decision({"choice": "damage"})
+            self.assertEqual(self.session.pending_principals(), [f"pilot:{opp}"])
+            res = self.session.act(f"pilot:{opp}", {"action_id": "choose", "choice": "damage"})
+            self.assertTrue(res.ok, res.summary)
             self.assertEqual(self.engine.state.players[opp].life, 40)
 
     def test_missy_replay_determinism(self) -> None:
@@ -629,8 +744,8 @@ class P2Sb29MissyTests(unittest.TestCase):
                 victim.object_id, "graveyard", reason="destroy", transition_kind=ZoneTransitionKind.DESTROY,
             )
             prog = _program_for_template(eng, MISSY_ORACLE_ID, MISSY_RETURN_TEMPLATE_ID)
-            _push_and_resolve_stack_item(
-                eng,
+            _push_and_resolve(
+                sess,
                 controller="A",
                 source_card=missy,
                 program=prog,

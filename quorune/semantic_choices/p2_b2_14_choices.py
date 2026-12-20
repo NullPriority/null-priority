@@ -78,7 +78,7 @@ class MemoryWormDiscardChoiceHandler:
                 continuation_effect=FrozenMap(dict(effect)),
                 auto_continue=AutoContinue(reason="Target player is no longer in the game."),
             )
-        reason = str(context.default_reason or "Memory Worm")
+        reason = str(context.stack_label or "Memory Worm")
         hand_rows = [
             row
             for row in context.query.objects(zones=("hand",), owner=target_player)
@@ -87,7 +87,7 @@ class MemoryWormDiscardChoiceHandler:
         if len(hand_rows) == 0:
             intent = MemoryWormDiscardDrawCounterIntent(
                 actor=controller,
-                stack_ref=context.source.stack_ref if context.source else "",
+                stack_ref=context.stack_ref,
                 target_player=target_player,
                 discard_ref=None,
                 discard_expected_logical_object_id=None,
@@ -99,16 +99,16 @@ class MemoryWormDiscardChoiceHandler:
             return SemanticChoicePreparation(
                 request=None,
                 continuation_effect=FrozenMap(dict(effect)),
+                preparation_intents=(intent,),
                 auto_continue=AutoContinue(
                     reason="No cards in hand to discard; drawing a card and adding counter.",
-                    intents=(intent,),
                 ),
             )
         if len(hand_rows) == 1:
             only = hand_rows[0]
             intent = MemoryWormDiscardDrawCounterIntent(
                 actor=controller,
-                stack_ref=context.source.stack_ref if context.source else "",
+                stack_ref=context.stack_ref,
                 target_player=target_player,
                 discard_ref=only.ref,
                 discard_expected_logical_object_id=only.logical_object_id,
@@ -120,9 +120,9 @@ class MemoryWormDiscardChoiceHandler:
             return SemanticChoicePreparation(
                 request=None,
                 continuation_effect=FrozenMap(dict(effect)),
+                preparation_intents=(intent,),
                 auto_continue=AutoContinue(
                     reason="Only one card in hand to discard.",
-                    intents=(intent,),
                 ),
             )
         candidates = FrozenMap({row.ref: row.logical_object_id for row in hand_rows})

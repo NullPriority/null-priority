@@ -324,7 +324,7 @@ def execute_last_night_together_intent(sink: Any, intent: LastNightTogetherInten
     if own_main_phase_for_combat(sink.state, intent.actor):
         sink.turn_steps.schedule_main_phase_combat(
             intent.actor,
-            source=item.source_ref or item.ref,
+            source=getattr(item, "source_ref", None) or item.context.get("source_ref") or item.ref,
             grant=grant_id,
             follow_with_main=False,
         )
