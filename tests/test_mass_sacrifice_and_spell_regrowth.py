@@ -126,14 +126,11 @@ def _make_stack_item(
     context: dict | None = None,
 ) -> StackItem:
     return StackItem(
-        item_id=item_id,
+        stack_id=item_id,
+        ref=ref,
         kind="ability",
         controller=controller,
-        owner=controller,
-        object_id=ref,
-        ref=ref,
-        source_name=ref,
-        description=ref,
+        label=ref,
         context=dict(context or {}),
     )
 
