@@ -626,17 +626,23 @@ class P2Sb25BlinkEngineTests(unittest.TestCase):
         self.assertEqual(blink.counters.get("lore"), 2)
         self.assertEqual(len(_alien_angel_tokens(engine, "A")), 1)
 
-        # Chapter III -> no legal creatures left -> auto-continues cleanly
+        # Chapter III -> chooses the Alien Angel token created by chapter II ('T2');
+        # owner A shuffles (CR 701.20a) and investigates (1 Clue for A).
         _advance_to_next_turn(engine, "A")
         advance_active_player_sagas(engine, "A")
-        _resolve_stack_with_choices(session)
+        _resolve_stack_with_choices(
+            session,
+            lambda dec, p, s: {"action_id": "choose", "cards": [s["legal_refs"][0]]},
+        )
         self.assertEqual(blink.counters.get("lore"), 3)
+        self.assertEqual(len(_alien_angel_tokens(engine, "A")), 0)
+        self.assertEqual(len(_clue_tokens(engine, "A")), 1)
 
-        # Chapter IV -> second Alien Angel token, then Blink sacrificed after IV
+        # Chapter IV -> creates a new Alien Angel token, then Blink sacrificed after IV
         _advance_to_next_turn(engine, "A")
         advance_active_player_sagas(engine, "A")
         _resolve_stack_with_choices(session)
-        self.assertEqual(len(_alien_angel_tokens(engine, "A")), 2)
+        self.assertEqual(len(_alien_angel_tokens(engine, "A")), 1)
         engine._check_state_based_actions()
         self.assertEqual(blink.zone, "graveyard")
 
@@ -690,7 +696,7 @@ class P2Sb25BlinkEngineTests(unittest.TestCase):
         self.assertNotIn("alien", subtypes_after)
         self.assertNotIn("angel", subtypes_after)
         self.assertIsNone(angel.blocking)
-        self.assertNotIn(angel.object_id, engine.state.combat.blockers)
+        self.assertEqual(engine.state.combat.blockers.get(angel.object_id, []), [])
 
         # Privacy sanity: library contents stay hidden from other seats.
         proj = StateProjector(engine)
