@@ -21,11 +21,12 @@ import copy
 from dataclasses import replace
 import json
 from pathlib import Path
+import re
 import unittest
 
 from tests.common import resolve_pinned_card_db
 
-from quorune.carddb import CardDatabase
+from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
 from quorune.compiler.program_generation import register_generated_programs
 from quorune.deck import DeckDefinition, DeckEntry
@@ -39,26 +40,21 @@ from quorune.rules.capabilities import (
     read_capability_registry_document,
 )
 from quorune.semantic_choices import default_semantic_choice_registry
-from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.p2_b3_05_runtime import (
     P2_B3_05_OPS,
     TRAVERSE_ETERNITY_CAPABILITY,
     TRAVERSE_ETERNITY_DEPS,
-    TRAVERSE_ETERNITY_HANDLER_ID,
     TRAVERSE_ETERNITY_NAME,
     TRAVERSE_ETERNITY_OP,
     TRAVERSE_ETERNITY_ORACLE_ID,
-    TRAVERSE_ETERNITY_TEMPLATE_ID,
     TRUTH_OR_CONSEQUENCES_CAPABILITY,
     TRUTH_OR_CONSEQUENCES_DEPS,
-    TRUTH_OR_CONSEQUENCES_HANDLER_ID,
     TRUTH_OR_CONSEQUENCES_NAME,
     TRUTH_OR_CONSEQUENCES_OP,
     TRUTH_OR_CONSEQUENCES_OPPONENT_CHOSEN_EVENT,
     TRUTH_OR_CONSEQUENCES_ORACLE_ID,
     TRUTH_OR_CONSEQUENCES_RANDOM_DAMAGE_OP,
     TRUTH_OR_CONSEQUENCES_REVEAL_EVENT,
-    TRUTH_OR_CONSEQUENCES_TEMPLATE_ID,
     is_historic_type_line,
 )
 from quorune.semantics import SemanticRegistry
@@ -163,99 +159,91 @@ def _build_session(db: CardDatabase, seed: int = 6501) -> tuple[CommanderSession
         dec = session.state.pending_decision
         if dec is None or dec.kind == "priority":
             break
-        if dec.payload_by_actor:
-            actor = next(iter(dec.payload_by_actor))
-            session.submit(f"pilot:{actor}", dec.decision_id, {"action": "keep"})
-        else:
+        principals = session.pending_principals()
+        if not principals:
             break
+        principal = principals[0]
+        seat = principal.split(":", 1)[1] if ":" in principal else principal
+        actions = dec.payload_by_actor.get(seat, {}).get("legal_actions", [])
+        if not actions:
+            break
+        session.act(principal, {"action_id": actions[0]["action_id"]})
     return session, trusted_reg
 
 
-def _place_permanent(
+def _attach_card(
     engine: CommanderEngine,
+    record: CardRecord,
     seat: str,
-    oid: str,
-    obj_id: str,
+    zone: str,
+    *,
+    ref: str | None = None,
+    controller: str | None = None,
 ) -> CardInstance:
-    rec = engine.card_db.by_oracle_id(oid)
+    if not hasattr(engine, "_p2_sb65_seq"):
+        engine._p2_sb65_seq = 0  # type: ignore[attr-defined]
+    engine._p2_sb65_seq += 1  # type: ignore[attr-defined]
+    seq = engine._p2_sb65_seq  # type: ignore[attr-defined]
+    object_id = f"sb65obj{seq:08d}"
+    safe_name = re.sub(r"[^a-z0-9]+", "-", record.name.lower()).strip("-")
+    card_ref = ref or f"{seat}-{safe_name}-{object_id[-6:]}"
+    is_public = zone in {"battlefield", "graveyard", "exile", "command", "stack"}
+    known_to = list(engine.seats) if is_public else [seat]
     card = CardInstance(
-        object_id=obj_id,
-        oracle_id=rec.oracle_id,
-        printed_name=rec.name,
+        initial_identity=IdentitySnapshot.capture(record),
+        object_id=object_id,
+        ref=card_ref,
+        oracle_id=record.oracle_id,
+        printed_name=record.name,
         owner=seat,
-        controller=seat,
-        zone="battlefield",
-        known_to=[seat],
-        revealed_to=list(engine.state.turn_order),
-        timestamp=engine.state.next_timestamp(),
+        controller=controller or seat,
+        zone=zone,
+        zone_timestamp=engine._next_zone_timestamp(),
+        known_to=known_to,
+        revealed_to=list(known_to) if is_public else [],
     )
-    engine.state.cards[obj_id] = card
-    engine.state.players[seat].battlefield.append(obj_id)
+    engine.state.cards[card.object_id] = card
+    if zone in engine.state.players[seat].zones:
+        engine.state.players[seat].zones[zone].append(card.object_id)
     return card
 
 
-def _put_spell_on_stack(
+def _place_permanent(engine: CommanderEngine, seat: str, oid: str) -> CardInstance:
+    return _attach_card(engine, engine.card_db.by_oracle_id(oid), seat, "battlefield")
+
+
+def _find_program_key(engine: CommanderEngine, oracle_id: str, op: str) -> str:
+    for prog in engine.semantics.programs_for_oracle(oracle_id):
+        if any(hasattr(e, "get") and e.get("op") == op for e in (prog.effects or ())):
+            return prog.key
+    raise AssertionError(f"No compiled semantic program for {oracle_id} with op={op}")
+
+
+def _push_spell(
     engine: CommanderEngine,
-    controller: str,
+    seat: str,
     oracle_id: str,
-    obj_id: str,
-    stack_id: str,
+    op: str,
 ) -> StackItem:
     rec = engine.card_db.by_oracle_id(oracle_id)
-    card = CardInstance(
-        object_id=obj_id,
-        oracle_id=rec.oracle_id,
-        printed_name=rec.name,
-        owner=controller,
-        controller=controller,
-        zone="stack",
-        known_to=[controller],
-        revealed_to=list(engine.state.turn_order),
-        timestamp=engine.state.next_timestamp(),
-    )
-    engine.state.cards[obj_id] = card
-    prog = next(
-        p
-        for p in engine.semantics.programs_for_oracle(oracle_id)
-        if _is_sb65_program(p)
-    )
+    card = _attach_card(engine, rec, seat, "stack")
+    sem_key = _find_program_key(engine, oracle_id, op)
+    stack_ref = engine._next_ref("S")
     item = StackItem(
-        stack_id=stack_id,
+        stack_id=engine._stable_runtime_id("stack", stack_ref),
+        ref=stack_ref,
         kind="spell",
-        controller=controller,
-        source_object_id=obj_id,
-        card_object_id=obj_id,
+        controller=seat,
         label=rec.name,
-        semantic_key=prog.key,
-        source_identity=IdentitySnapshot(
-            object_id=obj_id,
-            logical_object_id=card.logical_object_id,
-            oracle_id=oracle_id,
-            name=rec.name,
-            controller=controller,
-            owner=controller,
-            zone="stack",
-        ),
+        source_object_id=card.object_id,
+        card_object_id=card.object_id,
+        semantic_key=sem_key,
+        visibility=list(engine.seats),
+        context={},
     )
+    engine.permissions.close_decision()
     engine.state.stack.append(item)
     return item
-
-
-def _drive_priority_pass_to_resolve(engine: CommanderEngine, max_steps: int = 40) -> None:
-    for _ in range(max_steps):
-        if not engine.state.stack and engine.state.pending_decision is None:
-            return
-        dec = engine.state.pending_decision
-        if dec is None:
-            engine.resolve_top_of_stack()
-            continue
-        if dec.kind == "priority":
-            actor = dec.actors[0]
-            engine.submit_decision(f"pilot:{actor}", dec.decision_id, {"action": "pass"})
-            if not engine.state.stack:
-                return
-            continue
-        return
 
 
 class TestP2SB65StaticContracts(unittest.TestCase):
@@ -318,34 +306,33 @@ class TestTraverseEternityE2E(unittest.TestCase):
     def test_zero_historic_permanents_draws_zero(self) -> None:
         session, _ = _build_session(self.db, seed=6510)
         engine = session.engine
-        _place_permanent(engine, "A", _OID_DREADMAW, "obj_dreadmaw_a")
-        _place_permanent(engine, "B", _OID_ELESH_NORN, "obj_elesh_b")
-        hand_before = len(engine.state.players["A"].hand)
+        _place_permanent(engine, "A", _OID_DREADMAW)
+        _place_permanent(engine, "B", _OID_ELESH_NORN)
+        hand_before = len(engine.state.players["A"].zones["hand"])
 
-        _put_spell_on_stack(engine, "A", TRAVERSE_ETERNITY_ORACLE_ID, "obj_te_1", "stk_te_1")
-        engine.resolve_top_of_stack()
+        _push_spell(engine, "A", TRAVERSE_ETERNITY_ORACLE_ID, TRAVERSE_ETERNITY_OP)
+        engine._prepare_stack_resolution()
 
-        self.assertEqual(len(engine.state.players["A"].hand), hand_before)
+        self.assertEqual(len(engine.state.players["A"].zones["hand"]), hand_before)
 
     def test_greatest_historic_mv_ignores_nonhistoric_and_opponents(self) -> None:
         session, _ = _build_session(self.db, seed=6511)
         engine = session.engine
-        _place_permanent(engine, "A", _OID_SOL_RING, "obj_sr_a")  # historic MV 1
-        _place_permanent(engine, "A", _OID_GILDED_LOTUS, "obj_gl_a")  # historic MV 5
-        _place_permanent(engine, "A", _OID_ISAMARU, "obj_isamaru_a")  # historic MV 1
-        _place_permanent(engine, "A", _OID_DREADMAW, "obj_dreadmaw_a")  # non-historic MV 6
-        _place_permanent(engine, "B", _OID_ELESH_NORN, "obj_elesh_b")  # opp historic MV 7
+        _place_permanent(engine, "A", _OID_SOL_RING)  # historic MV 1
+        _place_permanent(engine, "A", _OID_GILDED_LOTUS)  # historic MV 5
+        _place_permanent(engine, "A", _OID_ISAMARU)  # historic MV 1
+        _place_permanent(engine, "A", _OID_DREADMAW)  # non-historic MV 6
+        _place_permanent(engine, "B", _OID_ELESH_NORN)  # opp historic MV 7
 
-        hand_before = len(engine.state.players["A"].hand)
-        lib_before = len(engine.state.players["A"].library)
+        hand_before = len(engine.state.players["A"].zones["hand"])
+        lib_before = len(engine.state.players["A"].zones["library"])
 
-        _put_spell_on_stack(engine, "A", TRAVERSE_ETERNITY_ORACLE_ID, "obj_te_2", "stk_te_2")
-        engine.resolve_top_of_stack()
+        _push_spell(engine, "A", TRAVERSE_ETERNITY_ORACLE_ID, TRAVERSE_ETERNITY_OP)
+        engine._prepare_stack_resolution()
 
-        self.assertEqual(len(engine.state.players["A"].hand), hand_before + 5)
-        self.assertEqual(len(engine.state.players["A"].library), lib_before - 5)
+        self.assertEqual(len(engine.state.players["A"].zones["hand"]), hand_before + 5)
+        self.assertEqual(len(engine.state.players["A"].zones["library"]), lib_before - 5)
 
-        # Projection privacy check: opponent packet exposes hand_n, not hand cards
         pkt = StateProjector(engine.card_db, engine.state).packet("pilot:B", ProjectionCursor())
         self.assertNotIn("zones", pkt["state"]["players"]["A"])
         self.assertEqual(pkt["state"]["players"]["A"]["hand_n"], hand_before + 5)
@@ -353,24 +340,24 @@ class TestTraverseEternityE2E(unittest.TestCase):
     def test_saga_counts_as_historic(self) -> None:
         session, _ = _build_session(self.db, seed=6512)
         engine = session.engine
-        _place_permanent(engine, "A", _OID_ECD, "obj_ecd_a")  # Saga MV 5
-        hand_before = len(engine.state.players["A"].hand)
+        _place_permanent(engine, "A", _OID_ECD)  # Saga MV 5
+        hand_before = len(engine.state.players["A"].zones["hand"])
 
-        _put_spell_on_stack(engine, "A", TRAVERSE_ETERNITY_ORACLE_ID, "obj_te_3", "stk_te_3")
-        engine.resolve_top_of_stack()
+        _push_spell(engine, "A", TRAVERSE_ETERNITY_ORACLE_ID, TRAVERSE_ETERNITY_OP)
+        engine._prepare_stack_resolution()
 
-        self.assertEqual(len(engine.state.players["A"].hand), hand_before + 5)
+        self.assertEqual(len(engine.state.players["A"].zones["hand"]), hand_before + 5)
 
     def test_x_mana_cost_historic_counts_as_zero(self) -> None:
         session, _ = _build_session(self.db, seed=6513)
         engine = session.engine
-        _place_permanent(engine, "A", _OID_WALKING_BALLISTA, "obj_wb_a")  # Artifact {X}{X} MV 0
-        hand_before = len(engine.state.players["A"].hand)
+        _place_permanent(engine, "A", _OID_WALKING_BALLISTA)  # Artifact {X}{X} MV 0
+        hand_before = len(engine.state.players["A"].zones["hand"])
 
-        _put_spell_on_stack(engine, "A", TRAVERSE_ETERNITY_ORACLE_ID, "obj_te_4", "stk_te_4")
-        engine.resolve_top_of_stack()
+        _push_spell(engine, "A", TRAVERSE_ETERNITY_ORACLE_ID, TRAVERSE_ETERNITY_OP)
+        engine._prepare_stack_resolution()
 
-        self.assertEqual(len(engine.state.players["A"].hand), hand_before)
+        self.assertEqual(len(engine.state.players["A"].zones["hand"]), hand_before)
 
 
 class TestTruthOrConsequencesE2E(unittest.TestCase):
@@ -384,19 +371,18 @@ class TestTruthOrConsequencesE2E(unittest.TestCase):
         *,
         seed: int = 6520,
         check_secrecy: bool = False,
-    ) -> tuple[CommanderEngine, list[dict]]:
+    ) -> tuple[CommanderEngine, list]:
         session, _ = _build_session(self.db, seed=seed)
         engine = session.engine
-        _put_spell_on_stack(engine, "A", TRUTH_OR_CONSEQUENCES_ORACLE_ID, "obj_toc", "stk_toc")
-        engine.resolve_top_of_stack()
+        _push_spell(engine, "A", TRUTH_OR_CONSEQUENCES_ORACLE_ID, TRUTH_OR_CONSEQUENCES_OP)
+        engine._prepare_stack_resolution()
 
         submitted: list[str] = []
         for _ in range(4):
-            dec = engine.state.pending_decision
+            dec = session.state.pending_decision
             self.assertIsNotNone(dec, "Expected secret council vote decision")
             voter = next(iter(dec.payload_by_actor))
             if check_secrecy and submitted:
-                # Prior votes must NOT be exposed in public_context or projection
                 payload = dec.payload_by_actor[voter]
                 self.assertNotIn("_votes", json.dumps(payload))
                 self.assertNotIn("votes", payload.get("public_context", {}))
@@ -404,11 +390,11 @@ class TestTruthOrConsequencesE2E(unittest.TestCase):
                     f"pilot:{voter}", ProjectionCursor()
                 )
                 self.assertNotIn("_votes", json.dumps(pkt))
-            engine.submit_decision(
+            res = session.act(
                 f"pilot:{voter}",
-                dec.decision_id,
-                {"action": "choose", "vote": votes[voter]},
+                {"action_id": "choose", "vote": votes[voter]},
             )
+            self.assertTrue(res.ok, f"Vote rejected for {voter}: {res.summary}")
             submitted.append(voter)
 
         events = [
@@ -421,12 +407,11 @@ class TestTruthOrConsequencesE2E(unittest.TestCase):
 
     def test_mixed_votes_draw_and_random_opponent_damage(self) -> None:
         votes = {"A": "truth", "B": "consequences", "C": "truth", "D": "consequences"}
-        # Measure baseline opening hand before running
         base_session, _ = _build_session(self.db, seed=6521)
-        hand_before = len(base_session.engine.state.players["A"].hand)
+        hand_before = len(base_session.engine.state.players["A"].zones["hand"])
 
         engine, events = self._run_votes(votes, seed=6521, check_secrecy=True)
-        self.assertEqual(len(engine.state.players["A"].hand), hand_before + 2)
+        self.assertEqual(len(engine.state.players["A"].zones["hand"]), hand_before + 2)
 
         reveal = next(e for e in events if e.code == TRUTH_OR_CONSEQUENCES_REVEAL_EVENT)
         self.assertEqual(reveal.details["truth_votes"], 2)
@@ -445,10 +430,10 @@ class TestTruthOrConsequencesE2E(unittest.TestCase):
     def test_all_truth_votes_draw_four_and_deal_zero_damage(self) -> None:
         votes = {"A": "truth", "B": "truth", "C": "truth", "D": "truth"}
         base_session, _ = _build_session(self.db, seed=6522)
-        hand_before = len(base_session.engine.state.players["A"].hand)
+        hand_before = len(base_session.engine.state.players["A"].zones["hand"])
 
         engine, events = self._run_votes(votes, seed=6522)
-        self.assertEqual(len(engine.state.players["A"].hand), hand_before + 4)
+        self.assertEqual(len(engine.state.players["A"].zones["hand"]), hand_before + 4)
         for seat in ("A", "B", "C", "D"):
             self.assertEqual(engine.state.players[seat].life, 40)
         chosen = next(e for e in events if e.code == TRUTH_OR_CONSEQUENCES_OPPONENT_CHOSEN_EVENT)
@@ -457,10 +442,10 @@ class TestTruthOrConsequencesE2E(unittest.TestCase):
     def test_all_consequences_votes_draw_zero_and_deal_twelve_damage(self) -> None:
         votes = {"A": "consequences", "B": "consequences", "C": "consequences", "D": "consequences"}
         base_session, _ = _build_session(self.db, seed=6523)
-        hand_before = len(base_session.engine.state.players["A"].hand)
+        hand_before = len(base_session.engine.state.players["A"].zones["hand"])
 
         engine, events = self._run_votes(votes, seed=6523)
-        self.assertEqual(len(engine.state.players["A"].hand), hand_before)
+        self.assertEqual(len(engine.state.players["A"].zones["hand"]), hand_before)
         chosen = next(e for e in events if e.code == TRUTH_OR_CONSEQUENCES_OPPONENT_CHOSEN_EVENT)
         opp = chosen.details["opponent"]
         self.assertIn(opp, ("B", "C", "D"))
@@ -481,18 +466,16 @@ class TestTruthOrConsequencesE2E(unittest.TestCase):
     def test_invalid_vote_rejected(self) -> None:
         session, _ = _build_session(self.db, seed=6525)
         engine = session.engine
-        _put_spell_on_stack(engine, "A", TRUTH_OR_CONSEQUENCES_ORACLE_ID, "obj_toc_bad", "stk_toc_bad")
-        engine.resolve_top_of_stack()
+        _push_spell(engine, "A", TRUTH_OR_CONSEQUENCES_ORACLE_ID, TRUTH_OR_CONSEQUENCES_OP)
+        engine._prepare_stack_resolution()
 
-        dec = engine.state.pending_decision
+        dec = session.state.pending_decision
         self.assertIsNotNone(dec)
         voter = next(iter(dec.payload_by_actor))
-        with self.assertRaises((SemanticChoiceError, ValueError)):
-            engine.submit_decision(
-                f"pilot:{voter}",
-                dec.decision_id,
-                {"action": "choose", "vote": "invalid_choice"},
-            )
+        bad_val = session.act(f"pilot:{voter}", {"action_id": "choose", "vote": "invalid_choice"})
+        self.assertFalse(bad_val.ok)
+        abstain = session.act(f"pilot:{voter}", {"action_id": "pass"})
+        self.assertFalse(abstain.ok)
 
 
 if __name__ == "__main__":
