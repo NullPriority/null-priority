@@ -43,7 +43,8 @@ from quorune.rules.capabilities import (
     load_default_capability_registry,
     read_capability_registry_document,
 )
-from quorune.saga_progression import advance_active_player_sagas, dispatch_saga_entry_chapters, represented_chapter_numbers
+from quorune.saga_progression import advance_active_player_sagas, dispatch_saga_chapters, represented_chapter_numbers
+from quorune.trigger_processing import begin_pending_trigger_batch, enqueue_trigger_batch
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_runtime import default_semantic_handler_registry
 from quorune.semantic_runtime.p2_b2_10_runtime import (
@@ -67,6 +68,7 @@ from quorune.semantic_runtime.p2_b2_10_runtime import (
     CRISIS_MODE_TOKENS,
     CRISIS_ORACLE_ID,
     CRISIS_RUNTIME_DEPS,
+    CRISIS_SEMANTIC_KEY,
     CRISIS_TEMPLATE_ID,
     P2_B2_10_CAPABILITIES,
     P2_B2_10_OPS,
@@ -81,6 +83,7 @@ from quorune.semantic_runtime.p2_b2_10_runtime import (
     XOLATOYAC_UNTAP_RUNTIME_DEPS,
     XOLATOYAC_UNTAP_TEMPLATE_ID,
     ensure_blink_programs,
+    ensure_crisis_program,
 )
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
@@ -137,11 +140,13 @@ def _build_session(db: CardDatabase, seed: int) -> tuple[CommanderSession, Capab
         capability_profile="commander_review",
     )
     ensure_blink_programs(sem)
+    ensure_crisis_program(sem)
 
     target_keys: set[str] = {
         BLINK_CH3_SEMANTIC_KEY,
         BLINK_CH4_SEMANTIC_KEY,
         BLINK_ANGEL_TRIGGER_SEMANTIC_KEY,
+        CRISIS_SEMANTIC_KEY,
     }
     for oid in _TARGET_ORACLE_IDS:
         for prog in list(sem.programs_for_oracle(oid)):
@@ -220,7 +225,8 @@ def _attach_card(
         entered_battlefield_turn_sequence=max(0, engine.state.turn_sequence - 1) if zone == "battlefield" else None,
     )
     engine.state.cards[object_id] = card
-    engine.state.players[seat].zones[zone].append(object_id)
+    if zone != "stack":
+        engine.state.players[seat].zones[zone].append(object_id)
     return card
 
 
@@ -243,26 +249,54 @@ def _resolve_stack_with_choices(
     session: CommanderSession,
     chooser=None,
     *,
-    max_steps: int = 40,
+    max_steps: int = 60,
 ) -> list[dict]:
-    """Pass priority and answer semantic choices until the stack is empty."""
+    """Drain pending trigger batches, pass priority, and answer semantic choices."""
+    engine = session.engine
     seen_choices: list[dict] = []
     for _ in range(max_steps):
+        if engine.state.pending_trigger_batches and (
+            engine.state.pending_decision is None or engine.state.pending_decision.kind == "priority"
+        ):
+            begin_pending_trigger_batch(engine)
+            if engine.state.pending_decision is None:
+                engine._grant_priority(engine.state.active_player)
+            elif engine.state.pending_decision.kind == "priority":
+                engine._grant_priority(engine.state.active_player)
+            continue
         dec = session.state.pending_decision
         if dec is None:
-            break
+            if not engine.state.stack and not engine.state.pending_trigger_batches:
+                break
+            engine._grant_priority(engine.state.active_player)
+            continue
         if dec.kind == "priority" and not session.state.stack:
-            break
+            if not engine.state.pending_trigger_batches:
+                break
+            continue
         principals = session.pending_principals()
         if not principals:
-            break
+            engine._grant_priority(engine.state.active_player)
+            principals = session.pending_principals()
+            if not principals:
+                break
         principal = principals[0]
         if dec.kind == "priority":
             res = session.act(principal, {"action_id": "pass"})
             if not res.ok:
                 raise AssertionError(f"pass failed for {principal}: {res.summary}")
         else:
-            schema = (dec.payload or {}).get("choice_schema") or {}
+            seat = principal.removeprefix("pilot:")
+            actor_payload = (
+                (getattr(dec, "payload_by_actor", None) or {}).get(seat)
+                or (getattr(dec, "payload", None) or {})
+            )
+            schema = actor_payload.get("choice_schema") or {}
+            if not schema:
+                for entry in actor_payload.get("legal_actions") or ():
+                    if isinstance(entry, dict) and entry.get("choice_schema"):
+                        schema = entry["choice_schema"]
+                        break
             seen_choices.append({"kind": dec.kind, "principal": principal, "schema": schema})
             if chooser is None:
                 raise AssertionError(f"unexpected decision {dec.kind!r}: {schema}")
@@ -332,16 +366,16 @@ def _push_crisis_spell(engine: CommanderEngine, controller: str) -> CardInstance
     from quorune.model import StackItem
 
     crisis = _add_card(engine, CRISIS_ORACLE_ID, seat=controller, zone="stack", by_oid=True, ref=f"crisis-{controller}")
-    prog = next(
-        p
-        for p in engine.semantics.programs_for_oracle(CRISIS_ORACLE_ID)
-        if any(e.get("op") == CRISIS_MODE_OP for e in (p.effects or ()))
-    )
+    prog = engine.semantics.get(CRISIS_SEMANTIC_KEY)
+    if prog is None:
+        raise AssertionError("Crisis of Conscience program was not registered")
     item = StackItem(
+        stack_id=f"stack-{crisis.ref}",
         ref=f"stack-{crisis.ref}",
         kind="spell",
         controller=controller,
-        name=crisis.printed_name,
+        label=crisis.printed_name,
+        card_object_id=crisis.object_id,
         source_object_id=crisis.object_id,
         semantic_key=prog.key,
         context={"source_logical_object_id": crisis.logical_object_id},
@@ -431,7 +465,7 @@ class P2Sb25XolatoyacEngineTests(unittest.TestCase):
         def _choose_mountain(dec, principal, schema):
             self.assertEqual(principal, "pilot:A")
             self.assertIn(mountain.ref, schema["legal_refs"])
-            return {"action_id": "semantic_choice", "cards": [mountain.ref]}
+            return {"action_id": "choose", "cards": [mountain.ref]}
 
         _resolve_stack_with_choices(session, _choose_mountain)
 
@@ -502,7 +536,7 @@ class P2Sb25XolatoyacEngineTests(unittest.TestCase):
             engine._dispatch_semantic_event("creature.attacks", {"card": xol.ref, "controller": "A"})
 
             def _pick(dec, principal, schema):
-                return {"action_id": "semantic_choice", "cards": [own_land.ref]}
+                return {"action_id": "choose", "cards": [own_land.ref]}
 
             _resolve_stack_with_choices(session, _pick)
             self.assertEqual(own_land.counters.get("flood"), 1)
@@ -533,10 +567,13 @@ class P2Sb25BlinkEngineTests(unittest.TestCase):
         )
         # Chapter I
         blink.counters["lore"] = 1
-        dispatch_saga_entry_chapters(engine, blink, previous_lore=0, current_lore=1)
+        ch1_batch: list = []
+        dispatch_saga_chapters(engine, blink, previous_lore=0, trigger_batch=ch1_batch)
+        if ch1_batch:
+            enqueue_trigger_batch(engine, ch1_batch)
         _resolve_stack_with_choices(
             session,
-            lambda dec, p, s: {"action_id": "semantic_choice", "cards": [victim.ref]},
+            lambda dec, p, s: {"action_id": "choose", "cards": [victim.ref]},
         )
         self.assertEqual(victim.zone, "library")
         self.assertEqual(victim.owner, "B")
@@ -570,7 +607,10 @@ class P2Sb25BlinkEngineTests(unittest.TestCase):
         engine = session.engine
         blink = _add_card(engine, BLINK_ORACLE_ID, seat="A", zone="battlefield", by_oid=True, ref="blink-a")
         blink.counters["lore"] = 2
-        dispatch_saga_entry_chapters(engine, blink, previous_lore=1, current_lore=2)
+        ch2_batch: list = []
+        dispatch_saga_chapters(engine, blink, previous_lore=1, trigger_batch=ch2_batch)
+        if ch2_batch:
+            enqueue_trigger_batch(engine, ch2_batch)
         _resolve_stack_with_choices(session)
 
         tokens = _alien_angel_tokens(engine, "A")
@@ -637,7 +677,7 @@ class P2Sb25CrisisOfConscienceEngineTests(unittest.TestCase):
 
         _resolve_stack_with_choices(
             session,
-            lambda dec, p, s: {"action_id": "semantic_choice", "mode": CRISIS_MODE_TOKENS},
+            lambda dec, p, s: {"action_id": "choose", "mode": CRISIS_MODE_TOKENS},
         )
         self.assertNotEqual(tok_a.zone, "battlefield")
         self.assertNotEqual(tok_b.zone, "battlefield")
@@ -656,7 +696,7 @@ class P2Sb25CrisisOfConscienceEngineTests(unittest.TestCase):
 
             _resolve_stack_with_choices(
                 session,
-                lambda dec, p, s: {"action_id": "semantic_choice", "mode": CRISIS_MODE_NONLAND_NONTOKEN},
+                lambda dec, p, s: {"action_id": "choose", "mode": CRISIS_MODE_NONLAND_NONTOKEN},
             )
             self.assertEqual(tok_a.zone, "battlefield")
             self.assertEqual(land_a.zone, "battlefield")
@@ -673,7 +713,7 @@ class P2Sb25CrisisOfConscienceEngineTests(unittest.TestCase):
         with self.assertRaises(AssertionError):
             _resolve_stack_with_choices(
                 session,
-                lambda dec, p, s: {"action_id": "semantic_choice", "mode": "bogus_mode"},
+                lambda dec, p, s: {"action_id": "choose", "mode": "bogus_mode"},
             )
 
 

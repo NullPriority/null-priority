@@ -105,6 +105,7 @@ BLINK_ANGEL_TRIGGER_RUNTIME_DEPS: tuple[str, ...] = (
 CRISIS_NAME = "Crisis of Conscience"
 CRISIS_ORACLE_ID = "d5862292-9ef9-4bf2-b468-45bfe0d70f7a"
 CRISIS_TEMPLATE_ID = "p2-b2-10-crisis-of-conscience-modal-v1"
+CRISIS_SEMANTIC_KEY = f"{CRISIS_ORACLE_ID}:spell:front:n1"
 CRISIS_CAPABILITY = "spell.modal.destroy_all_tokens_or_nonland_nontoken"
 CRISIS_MODE_OP = "p2_b2_10_crisis_of_conscience"
 CRISIS_MODE_HANDLER_ID = "choice.p2_b2_10.crisis-of-conscience.v1"
@@ -841,6 +842,55 @@ def execute_crisis_of_conscience_destroy_intent(
     return tuple(target_refs)
 
 
+def _crisis_spell_program() -> Any:
+    from ..rules.capabilities import load_default_capability_registry
+    from ..semantics import SemanticProgram
+
+    caps = CRISIS_RUNTIME_DEPS
+    closure = load_default_capability_registry().closure(caps, profile="commander_review").to_dict()
+    oracle_hash = hashlib.sha256(
+        b"Choose one \xe2\x80\x94\n\xe2\x80\xa2 Destroy all tokens.\n\xe2\x80\xa2 Destroy all nonland, nontoken permanents."
+    ).hexdigest()
+    rulings_hash = hashlib.sha256(b"no-rulings").hexdigest()
+    return SemanticProgram(
+        key=CRISIS_SEMANTIC_KEY,
+        label="Crisis of Conscience",
+        effects=({
+            "op": CRISIS_MODE_OP,
+            "p2_b2_10_version": 1,
+            "modes": list(CRISIS_MODES),
+        },),
+        destination="graveyard",
+        requires_arbiter=False,
+        oracle_id=CRISIS_ORACLE_ID,
+        ability_id="front:n1:modal",
+        active_zone="stack",
+        event="spell.resolve",
+        event_condition=None,
+        provenance={
+            "source_oracle_hash": oracle_hash,
+            "source_rulings_hash": rulings_hash,
+            "authored_by": "p2-b2-10",
+            "review_status": "tested",
+        },
+        tests=(
+            "tests.test_p2_sb_25.P2Sb25CrisisOfConscienceEngineTests.test_crisis_mode_destroy_all_tokens",
+            "tests.test_p2_sb_25.P2Sb25CrisisOfConscienceEngineTests.test_crisis_mode_destroy_all_nonland_nontoken_and_replay",
+        ),
+        coverage=("p2-b2-10", "modal-spell", "cr-700-2-modal", "cr-701-8-destroy"),
+        capability_dependencies=caps,
+        capability_closure=closure,
+        trust_level="trusted",
+    )
+
+
+def ensure_crisis_program(semantics: Any) -> str:
+    """Idempotently register Crisis of Conscience's modal spell program."""
+    if semantics.get(CRISIS_SEMANTIC_KEY) is None:
+        semantics.put(_crisis_spell_program())
+    return CRISIS_SEMANTIC_KEY
+
+
 # ---------------------------------------------------------------------------
 # Registry & dispatcher
 # ---------------------------------------------------------------------------
@@ -914,6 +964,7 @@ __all__ = [
     "CRISIS_NAME",
     "CRISIS_ORACLE_ID",
     "CRISIS_RUNTIME_DEPS",
+    "CRISIS_SEMANTIC_KEY",
     "CRISIS_TEMPLATE_ID",
     "CrisisOfConscienceDestroyIntent",
     "P2_B2_10_CAPABILITIES",
@@ -939,6 +990,7 @@ __all__ = [
     "XolatoyacFloodLandIntent",
     "bind_p2_b2_10_effect",
     "ensure_blink_programs",
+    "ensure_crisis_program",
     "execute_blink_alien_angel_token_intent",
     "execute_blink_angel_lose_creature_intent",
     "execute_blink_shuffle_investigate_intent",
