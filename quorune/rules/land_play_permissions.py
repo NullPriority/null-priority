@@ -296,6 +296,13 @@ def selected_land_play_permission(
         from .source_land_plays import source_land_play_choices,SourceLandPlayChoice
         card=host._resolve_object(player,str(raw_card),zones={str(response.get('from') or 'hand')},owned_only=False)
         choices = source_land_play_choices(host, player, card, face_name=response.get("face"))
+        if not choices and card.zone == "graveyard":
+            from ..semantic_runtime.p2_b2_36_runtime import eighth_doctor_land_play_selection
+            eighth = eighth_doctor_land_play_selection(
+                host, player, card, face_name=response.get("face"), requested=selected,
+            )
+            if eighth is not None:
+                return eighth
         if not choices:raise GameRuleError('No current source permission allows this land play')
         if not selected:return choices[0]
         legacy_selections={'base',*additional_land_play_permission_slots(host,player)}
@@ -323,6 +330,10 @@ def consume_land_play_permission(
     type_line: str | None = None,
 ) -> None:
     from .source_land_plays import SourceLandPlayChoice,commit_source_land_choice
+    from ..semantic_runtime.p2_b2_36_runtime import EighthDoctorLandPlayChoice,commit_eighth_doctor_land_play
+    eighth_choice = selected if isinstance(selected, EighthDoctorLandPlayChoice) else None
+    if eighth_choice is not None:
+        selected = eighth_choice.numeric_permission
     source_choice=selected if isinstance(selected,SourceLandPlayChoice) else None
     if source_choice is not None:selected=source_choice.numeric_permission
     selected_land_play_permission(
@@ -341,6 +352,7 @@ def consume_land_play_permission(
     state.stats.pop(USED_ADDITIONAL_LAND_PLAY_SLOTS_STAT, None)
     state.land_plays_remaining = max(0, base_allowance - completed)
     if source_choice is not None:commit_source_land_choice(host,player,source_choice,played_card=played_card)
+    if eighth_choice is not None:commit_eighth_doctor_land_play(host,player,eighth_choice,played_card=played_card)
     if played_card is not None and type_line is not None:
         consume_temporary_play_timing(state.stats, host.state.turn_sequence, type_line=type_line,
                                       object_kind=played_card.object_kind)

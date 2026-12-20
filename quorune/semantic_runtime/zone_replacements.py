@@ -651,6 +651,16 @@ def collect_zone_change_replacement_effects(
     registry = default_zone_change_replacement_registry()
     effects = list(damage_death_exile_replacements(host.state))
     effects.extend(linked_departure_exile_replacements(host.state))
+    if any(
+        "p2_b2_36_eighth_doctor_ltb_exile" in p.stats
+        for p in host.state.players.values()
+    ) or any(
+        "p2_b2_36_eighth_doctor_ltb_exile" in c.annotations
+        for c in host.state.cards.values()
+    ):
+        from .p2_b2_36_runtime import eighth_doctor_ltb_exile_replacements
+
+        effects.extend(eighth_doctor_ltb_exile_replacements(host.state))
     if host.state.continuous_effects:
         from ..rules.shared_type_return import granted_departures
 
