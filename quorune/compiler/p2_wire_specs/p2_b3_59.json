@@ -1,0 +1,80 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b3-59-stitch-in-time",
+      "card_name": "Stitch in Time",
+      "face_name": "Stitch in Time",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Flip a coin. If you win the flip, take an extra turn after this one."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b3-59-stitch-in-time-v1",
+          "effects": [
+            {
+              "op": "p2_b3_59_stitch_in_time",
+              "p2_b3_59_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-59",
+            "cr-500-7",
+            "cr-705-1"
+          ],
+          "capability_deps": [
+            "spell.stitch_in_time.coin_flip_extra_turn"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via StitchInTimeChoiceHandler and StitchInTimeIntent: flips a coin using deterministic engine seed PRNG and schedules an extra turn for the controller if the flip is won."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b3-59-collision-of-realms",
+      "card_name": "Collision of Realms",
+      "face_name": "Collision of Realms",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Each player shuffles all creatures they own into their library. Each player who shuffled a nontoken creature into their library this way reveals cards from the top of their library until they reveal a creature card, then puts that card onto the battlefield and the rest on the bottom of their library in a random order."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b3-59-collision-of-realms-v1",
+          "effects": [
+            {
+              "op": "p2_b3_59_collision_of_realms",
+              "p2_b3_59_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-59",
+            "cr-701-20",
+            "cr-701-16",
+            "cr-101-4"
+          ],
+          "capability_deps": [
+            "spell.collision_of_realms.shuffle_creatures_and_reveal_into_play"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via CollisionOfRealmsChoiceHandler and CollisionOfRealmsIntent: in APNAP order each player shuffles all creatures they own into their library, then each player who shuffled a nontoken creature into their library reveals from the top until a creature card, puts it onto the battlefield, and puts the rest on the bottom in a random order."
+        }
+      ]
+    }
+  ]
+}
