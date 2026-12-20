@@ -1,0 +1,85 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "noncreature-tap-freeze-quiet-contemplation",
+      "card_name": "Quiet Contemplation",
+      "face_name": "Quiet Contemplation",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever you cast a noncreature spell, you may pay {1}. If you do, tap target creature an opponent controls and it doesn't untap during its controller's next untap step."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "spell_cast",
+          "template_id": "quiet-contemplation-tap-freeze-v1",
+          "effects": [
+            {
+              "op": "quiet_contemplation_tap_freeze",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "noncreature-spell-trigger",
+            "optional-mana-payment",
+            "tap-permanent",
+            "untap-freeze-tracks-object",
+            "cr-502-untap-step",
+            "cr-603-triggered-abilities"
+          ],
+          "capability_deps": [
+            "trigger.cast_noncreature.optional_pay_one_tap_freeze_opponent_creature"
+          ],
+          "lowerable": true,
+          "reason": "Wired via QuietContemplationChoiceHandler: whenever you cast a noncreature spell, target any creature an opponent controls (including already-tapped creatures); on resolution decide whether to pay {1}; if paid, tap it and apply an untap-freeze lock that tracks the creature object across controller changes."
+        }
+      ]
+    },
+    {
+      "handler_id": "blocker-trample-ride-down",
+      "card_name": "Ride Down",
+      "face_name": "Ride Down",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Destroy target blocking creature. Creatures that were blocked by that creature this combat gain trample until end of turn."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "ride-down-destroy-blocker-grant-trample-v1",
+          "effects": [
+            {
+              "op": "ride_down_destroy_blocker_grant_trample",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "destroy-blocking-creature",
+            "declared-blocker-tracking",
+            "grant-trample-eot",
+            "blocked-attacker-remains-blocked",
+            "cr-509-declare-blockers-step",
+            "cr-702-19d-trample-no-blocker"
+          ],
+          "capability_deps": [
+            "spell.target_blocking_creature.destroy_grant_trample_to_blocked_attackers"
+          ],
+          "lowerable": true,
+          "reason": "Wired via RideDownChoiceHandler: destroy target blocking creature (respecting indestructible); attacking creatures declared as blocked by that creature this combat gain trample until end of turn and remain blocked even if no blockers remain."
+        }
+      ]
+    }
+  ]
+}
