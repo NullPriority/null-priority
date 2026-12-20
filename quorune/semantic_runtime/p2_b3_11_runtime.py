@@ -189,14 +189,17 @@ def build_sparkshaper_scry_program() -> Any:
                 {"field": "card", "op": "eq", "value": "$source.ref"},
             ]
         },
-        effects=(
+        effects=[
             {
                 "op": "scry",
                 "player": "$source.controller",
                 "count": 1,
                 "reason": "Sparkshaper Visionary granted scry 1 trigger",
             },
-        ),
+        ],
+        trust_level="trusted",
+        label="Whenever this creature deals combat damage to a player, scry 1.",
+        requires_arbiter=False,
         provenance={
             "source_oracle_hash": oracle_hash,
             "source_rulings_hash": rulings_hash,
