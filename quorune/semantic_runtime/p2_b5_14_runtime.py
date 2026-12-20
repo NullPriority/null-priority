@@ -23,8 +23,6 @@ from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 
 from ..characteristic_evaluation import type_parts
-from ..rules.activation_costs import FixedTapCostCandidate
-from ..rules.casting.additional_tap_costs import TeamworkDeclaration
 from .context import SemanticNodeError
 
 # ---------------------------------------------------------------------------
@@ -292,8 +290,11 @@ def build_teamwork_declaration(
     seat: str,
     threshold: int,
     selected_refs: Sequence[str] = (),
-) -> TeamworkDeclaration:
+) -> Any:
     """Construct a :class:`TeamworkDeclaration` from chosen creature refs."""
+    from ..rules.activation_costs import FixedTapCostCandidate
+    from ..rules.casting.additional_tap_costs import TeamworkDeclaration
+
     cleaned = tuple(str(r) for r in selected_refs if r)
     if not cleaned:
         return TeamworkDeclaration(threshold=threshold, declared=False, identities=())
@@ -316,7 +317,7 @@ def validate_teamwork_payment(
     host_or_query: Any,
     seat: str,
     source: Any,
-    declaration: TeamworkDeclaration,
+    declaration: Any,
 ) -> tuple[Any, ...]:
     """Validate teamwork payment through :meth:`TeamworkDeclaration.payment`."""
     if not declaration.declared:
@@ -333,6 +334,8 @@ def validate_teamwork_payment(
 
 def _extract_teamwork_context(item: Any, raw_effect: Mapping[str, Any], threshold: int) -> tuple[bool, tuple[str, ...], bool]:
     """Read (used_teamwork, teamwork_refs_or_ids, teamwork_already_paid) from stack item/effect."""
+    from ..rules.casting.additional_tap_costs import TeamworkDeclaration
+
     ctx = getattr(item, "context", None) if item is not None else None
     sources: list[Mapping[str, Any]] = [raw_effect]
     if isinstance(ctx, Mapping):
