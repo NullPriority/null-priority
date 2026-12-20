@@ -13,8 +13,9 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
+from quorune.control_history import CONTROL_HISTORY_VERSION
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, StackItem
+from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem, TurnEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.projection import ProjectionCursor, StateProjector
 from quorune.semantic_choices import default_semantic_choice_registry
@@ -53,10 +54,29 @@ CARD_DB_PATH = os.environ.get(
 )
 
 
-def _make_engine() -> CommanderEngine:
+def _make_engine(seats: tuple[str, ...] = ("A", "B")) -> CommanderEngine:
     db = CardDatabase(CARD_DB_PATH)
-    engine = CommanderEngine(db, seats=("A", "B"), starting_life=40)
-    return engine
+    config = GameConfig(seed=67)
+    players = {seat: PlayerState(seat=seat, name=f"Player {seat}") for seat in seats}
+    state = GameState(
+        game_id="p2-sb-67-test",
+        config=config,
+        players=players,
+        cards={},
+        deck_names={seat: f"Deck {seat}" for seat in seats},
+        commander_oracle_ids={seat: [] for seat in seats},
+        turn_order=list(seats),
+        current_turn=TurnEntry(turn_id="turn-1", player=seats[0], extra=False),
+        last_normal_turn_player=seats[0],
+        control_history_version=CONTROL_HISTORY_VERSION,
+        active_player=seats[0],
+        priority_player=seats[0],
+        turn_sequence=1,
+        phase="main1",
+        step="main1",
+        started=True,
+    )
+    return CommanderEngine(db, state)
 
 
 def _add_card(
