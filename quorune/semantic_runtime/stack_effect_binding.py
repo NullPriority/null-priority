@@ -477,6 +477,9 @@ def _bind_original_occurrence_result(host, item, raw_effect):
         from .p2_b2_23_runtime import P2_B2_23_OPS, bind_p2_b2_23_effect
         if raw_effect.get("op") in P2_B2_23_OPS:
             bound = bind_p2_b2_23_effect(host, item, raw_effect)
+        from .p2_b2_10_runtime import P2_B2_10_OPS, bind_p2_b2_10_effect
+        if raw_effect.get("op") in P2_B2_10_OPS:
+            bound = bind_p2_b2_10_effect(host, item, raw_effect)
             if bound is not None:
                 return item, bound
     except (TypeError, ValueError, KeyError) as exc:
