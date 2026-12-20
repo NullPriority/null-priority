@@ -1,0 +1,88 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b4-60-ray-of-command",
+      "card_name": "Ray of Command",
+      "face_name": "Ray of Command",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Untap target creature an opponent controls and gain control of it until end of turn. That creature gains haste until end of turn. When you lose control of the creature, tap it."
+          },
+          "node_index": 0,
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "spell.resolve",
+          "template_id": "p2-b4-60-ray-of-command-v1",
+          "effects": [
+            {
+              "op": "p2_b4_60_ray_of_command",
+              "p2_b4_60_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-60",
+            "cr-115-1",
+            "cr-400-7",
+            "cr-514-2",
+            "cr-603-7",
+            "cr-608-2b",
+            "cr-611-2a",
+            "cr-613-1b",
+            "cr-613-1f",
+            "cr-702-10"
+          ],
+          "capability_deps": [
+            "spell.ray_of_command.untap_steal_haste_delayed_tap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via RayOfCommandChoiceHandler and RayOfCommandIntent: targets any creature an opponent controls (tapped or untapped, respecting shroud/hexproof/protection), untaps it, gains control of it until end of turn (Layer 2, CR 611.2a/613.1b), grants haste until end of turn (Layer 6, CR 613.1f/702.10), and installs a CR 603.7 delayed triggered rider on PlayerState.stats that taps the creature when control is lost for any reason (at cleanup CR 514.2 or earlier control change)."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b4-60-ruhan-of-the-fomori",
+      "card_name": "Ruhan of the Fomori",
+      "face_name": "Ruhan of the Fomori",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "At the beginning of combat on your turn, choose an opponent at random. Ruhan attacks that player this combat if able."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "phase.begin_combat",
+          "template_id": "p2-b4-60-ruhan-begin-combat-v1",
+          "effects": [
+            {
+              "op": "p2_b4_60_ruhan_of_the_fomori",
+              "p2_b4_60_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-60",
+            "cr-400-7",
+            "cr-507-1",
+            "cr-508-1d",
+            "cr-603-2"
+          ],
+          "capability_deps": [
+            "trigger.begin_combat.ruhan_random_opponent_must_attack"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via RuhanOfTheFomoriChoiceHandler and RuhanOfTheFomoriIntent: at the beginning of each combat phase on controller's turn, deterministically chooses an active opponent at random and installs a combat attack requirement rider (must attack that player if able, not a planeswalker; waived when tapped, summoning sick, cant_attack, or attack cost applies; superseded on additional combat phases)."
+        }
+      ]
+    }
+  ]
+}
