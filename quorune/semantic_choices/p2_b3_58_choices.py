@@ -106,9 +106,11 @@ class RiskyMoveUpkeepChoiceHandler:
             source_ref=source_ref,
             upkeep_player=str(upkeep_player),
         )
-        return AutoContinue(
-            reason="risky_move_upkeep_transfer",
-            intents=(intent,),
+        return SemanticChoicePreparation(
+            request=None,
+            continuation_effect=FrozenMap(effect),
+            preparation_intents=(intent,),
+            auto_continue=AutoContinue(reason="risky_move_upkeep_transfer"),
         )
 
     def complete(
@@ -158,13 +160,19 @@ class RiskyMoveGainControlChoiceHandler:
 
         opponents = live_opponents(context, actor)
         if not opponents:
-            return AutoContinue(reason="risky_move_no_opponents", intents=())
+            return SemanticChoicePreparation(
+                request=None,
+                continuation_effect=FrozenMap(effect),
+                preparation_intents=(),
+                auto_continue=AutoContinue(reason="risky_move_no_opponents"),
+            )
 
         creatures = controlled_creature_refs(context, actor)
         if not creatures:
-            return AutoContinue(
-                reason="risky_move_no_creatures",
-                intents=(
+            return SemanticChoicePreparation(
+                request=None,
+                continuation_effect=FrozenMap(effect),
+                preparation_intents=(
                     RiskyMoveFlipIntent(
                         actor=actor,
                         source_ref=source_ref,
@@ -173,6 +181,7 @@ class RiskyMoveGainControlChoiceHandler:
                         call=call,
                     ),
                 ),
+                auto_continue=AutoContinue(reason="risky_move_no_creatures"),
             )
 
         continuation = FrozenMap(
@@ -242,8 +251,8 @@ class RiskyMoveGainControlChoiceHandler:
                 "_call": call,
             }
         )
-        return AutoContinue(
-            reason="risky_move_choose_opponent",
+        return SemanticChoiceCompletion(
+            intents=(),
             prepend_effects=(next_effect,),
         )
 
@@ -297,7 +306,12 @@ class RiskyMoveChooseOpponentChoiceHandler:
 
         opponents = live_opponents(context, actor)
         if not opponents:
-            return AutoContinue(reason="risky_move_no_opponents", intents=())
+            return SemanticChoicePreparation(
+                request=None,
+                continuation_effect=FrozenMap(effect),
+                preparation_intents=(),
+                auto_continue=AutoContinue(reason="risky_move_no_opponents"),
+            )
 
         continuation = FrozenMap(
             {

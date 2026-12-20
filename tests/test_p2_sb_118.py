@@ -22,7 +22,13 @@ from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
 from quorune.model import CardInstance, GameConfig, StackItem
 from quorune.rules.random_selection import resolve_coin
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
-from quorune.semantic_choices.model import AutoContinue, ObjectChoice, ScalarChoice
+from quorune.semantic_choices.model import (
+    AutoContinue,
+    ObjectChoice,
+    ScalarChoice,
+    SemanticChoiceCompletion,
+    SemanticChoicePreparation,
+)
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
 from quorune.semantic_runtime.p2_b3_58_runtime import (
     RISKY_MOVE_CHOOSE_OPPONENT_OP,
@@ -207,11 +213,13 @@ class TestP2Sb118(unittest.TestCase):
         self.assertEqual(bound["_upkeep_player"], "Bob")
 
         prep = handler.prepare(bound, sink)
-        self.assertIsInstance(prep, AutoContinue)
-        self.assertEqual(len(prep.intents), 1)
-        self.assertIsInstance(prep.intents[0], RiskyMoveUpkeepIntent)
+        self.assertIsInstance(prep, SemanticChoicePreparation)
+        self.assertIsNone(prep.request)
+        self.assertIsInstance(prep.auto_continue, AutoContinue)
+        self.assertEqual(len(prep.preparation_intents), 1)
+        self.assertIsInstance(prep.preparation_intents[0], RiskyMoveUpkeepIntent)
 
-        controller, result = execute_creation_intent(sink, prep.intents[0])
+        controller, result = execute_creation_intent(sink, prep.preparation_intents[0])
         self.assertEqual(controller, "Bob")
         self.assertTrue(result["transferred"])
         self.assertTrue(result["triggered_gain_control"])
@@ -263,7 +271,8 @@ class TestP2Sb118(unittest.TestCase):
         )
         self.assertIsInstance(prep1.request.choice, ObjectChoice)
         comp1 = step1.complete(prep1.continuation_effect, {"creature_ref": "bear-1"}, sink_win)
-        self.assertIsInstance(comp1, AutoContinue)
+        self.assertIsInstance(comp1, SemanticChoiceCompletion)
+        self.assertEqual(len(comp1.prepend_effects), 1)
         prep2 = step2.prepare(comp1.prepend_effects[0], sink_win)
         self.assertIsInstance(prep2.request.choice, ScalarChoice)
         comp2 = step2.complete(prep2.continuation_effect, {"opponent": "Bob"}, sink_win)
@@ -320,9 +329,11 @@ class TestP2Sb118(unittest.TestCase):
             {"op": RISKY_MOVE_GAIN_CONTROL_OP, "p2_b3_58_version": 1, "_actor": "Alice", "_source_ref": "rm-1"},
             sink,
         )
-        self.assertIsInstance(prep, AutoContinue)
-        self.assertEqual(len(prep.intents), 1)
-        _, res = execute_creation_intent(sink, prep.intents[0])
+        self.assertIsInstance(prep, SemanticChoicePreparation)
+        self.assertIsNone(prep.request)
+        self.assertIsInstance(prep.auto_continue, AutoContinue)
+        self.assertEqual(len(prep.preparation_intents), 1)
+        _, res = execute_creation_intent(sink, prep.preparation_intents[0])
         self.assertFalse(res["transferred"])
 
         # Creature left battlefield before resolution
