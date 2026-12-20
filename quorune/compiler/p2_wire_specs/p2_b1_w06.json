@@ -1,0 +1,328 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b1-w06-marcus-mutant-mayor",
+      "card_name": "Marcus, Mutant Mayor",
+      "face_name": "Marcus, Mutant Mayor",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever a creature you control deals combat damage to a player, draw a card if that creature has a +1/+1 counter on it. If it doesn't, put a +1/+1 counter on it."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "damage.dealt",
+          "event_condition": {
+            "all": [
+              {
+                "field": "source_controller",
+                "op": "eq",
+                "value": "$source.controller"
+              },
+              {
+                "field": "target_kind",
+                "op": "eq",
+                "value": "player"
+              },
+              {
+                "field": "combat",
+                "op": "truthy",
+                "value": true
+              }
+            ]
+          },
+          "template_id": "p2-b1-w06-marcus-combat-damage-counter-or-draw-v1",
+          "effects": [
+            {
+              "op": "p2_b1_w06_marcus_combat_damage_counter_or_draw",
+              "p2_b1_w06_version": 1,
+              "counter": "+1/+1",
+              "draw": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b1-w06",
+            "cr-510-combat-damage-step",
+            "cr-603-handling-triggered-abilities",
+            "cr-608-2h-last-known-information"
+          ],
+          "capability_deps": [
+            "trigger.combat_damage.controlled_creature_draw_if_counter_else_add",
+            "trigger.event.normalized_damage",
+            "trigger.placement.apnap",
+            "counter.producer.fixed_effect",
+            "zone.draw.library_to_hand"
+          ],
+          "lowerable": false,
+          "reason": "Marcus, Mutant Mayor requires per-creature combat damage trigger checking whether that creature has a +1/+1 counter (using LKI if it left) to draw a card or place a +1/+1 counter."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b1-w06-rampaging-yao-guai",
+      "card_name": "Rampaging Yao Guai",
+      "face_name": "Rampaging Yao Guai",
+      "expected_node_count": 3,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "When this creature enters, destroy any number of target artifacts and/or enchantments with total mana value X or less."
+          },
+          "node_index": 2,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "permanent.enter.self",
+          "event_condition": {
+            "field": "card",
+            "op": "eq",
+            "value": "$source.ref"
+          },
+          "template_id": "p2-b1-w06-yao-guai-etb-destroy-total-mv-x-v1",
+          "effects": [
+            {
+              "op": "p2_b1_w06_yao_guai_etb_destroy_total_mv_x",
+              "p2_b1_w06_version": 1,
+              "target_types": [
+                "artifact",
+                "enchantment"
+              ],
+              "max_total_mana_value": "$cast_x"
+            }
+          ],
+          "mechanics": [
+            "p2-b1-w06",
+            "cr-107-3-x-costs",
+            "cr-202-3e-x-mana-value",
+            "cr-603-handling-triggered-abilities"
+          ],
+          "capability_deps": [
+            "trigger.etb.destroy_artifacts_enchantments_total_mv_x",
+            "trigger.event.normalized_zone_change",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Rampaging Yao Guai requires variable multi-target artifact/enchantment selection constrained by total mana value <= cast X."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b1-w06-mirko-obsessive-theorist",
+      "card_name": "Mirko, Obsessive Theorist",
+      "face_name": "Mirko, Obsessive Theorist",
+      "expected_node_count": 3,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "At the beginning of your end step, you may return target creature card with power less than Mirko's from your graveyard to the battlefield with a finality counter on it."
+          },
+          "node_index": 2,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "step.begin",
+          "event_condition": {
+            "all": [
+              {
+                "field": "player",
+                "op": "eq",
+                "value": "$source.controller"
+              },
+              {
+                "field": "step",
+                "op": "eq",
+                "value": "end_step"
+              }
+            ]
+          },
+          "template_id": "p2-b1-w06-mirko-end-step-reanimate-finality-v1",
+          "effects": [
+            {
+              "op": "p2_b1_w06_mirko_end_step_reanimate_finality",
+              "p2_b1_w06_version": 1,
+              "optional": true,
+              "counter": "finality"
+            }
+          ],
+          "mechanics": [
+            "p2-b1-w06",
+            "cr-122-1h-finality-counter",
+            "cr-603-handling-triggered-abilities",
+            "cr-608-2h-last-known-information"
+          ],
+          "capability_deps": [
+            "trigger.end_step.optional_reanimate_power_lt_source_finality",
+            "counter.rule.finality",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Mirko, Obsessive Theorist requires optional end-step graveyard creature targeting with power strictly less than Mirko's power and battlefield entry with a finality counter."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b1-w06-nelly-borca-impulsive-accuser",
+      "card_name": "Nelly Borca, Impulsive Accuser",
+      "face_name": "Nelly Borca, Impulsive Accuser",
+      "expected_node_count": 3,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever Nelly Borca attacks, suspect target creature. Then goad all suspected creatures."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.attacks",
+          "event_condition": {
+            "field": "card",
+            "op": "eq",
+            "value": "$source.ref"
+          },
+          "template_id": "p2-b1-w06-nelly-attack-suspect-goad-all-v1",
+          "effects": [
+            {
+              "op": "p2_b1_w06_nelly_attack_suspect_goad_all",
+              "p2_b1_w06_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b1-w06",
+            "cr-508-1-declare-attackers",
+            "cr-603-handling-triggered-abilities",
+            "cr-701-54-suspect",
+            "cr-701-38-goad"
+          ],
+          "capability_deps": [
+            "trigger.attack.suspect_target_then_goad_all_suspected",
+            "keyword_action.suspect",
+            "trigger.event.normalized_self_attack",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Nelly Borca, Impulsive Accuser requires suspecting a target creature (even if already suspected) and then goading all suspected creatures on attack."
+        },
+        {
+          "match": {
+            "exact_material": "Whenever one or more creatures an opponent controls deal combat damage to one or more of your opponents, you and the controller of those creatures each draw a card."
+          },
+          "node_index": 2,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "damage.dealt.batch",
+          "event_condition": {
+            "all": [
+              {
+                "field": "target_kind",
+                "op": "eq",
+                "value": "player"
+              },
+              {
+                "field": "combat",
+                "op": "truthy",
+                "value": true
+              },
+              {
+                "field": "source_controller",
+                "op": "neq",
+                "value": "$source.controller"
+              },
+              {
+                "field": "target_player",
+                "op": "neq",
+                "value": "$source.controller"
+              }
+            ]
+          },
+          "template_id": "p2-b1-w06-nelly-opponent-combat-damage-both-draw-v1",
+          "effects": [
+            {
+              "op": "p2_b1_w06_nelly_opponent_combat_damage_both_draw",
+              "p2_b1_w06_version": 1,
+              "draw": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b1-w06",
+            "cr-510-combat-damage-step",
+            "cr-603-handling-triggered-abilities"
+          ],
+          "capability_deps": [
+            "trigger.combat_damage.opponent_vs_opponent_batch_both_draw",
+            "trigger.event.normalized_damage",
+            "trigger.placement.apnap",
+            "zone.draw.library_to_hand"
+          ],
+          "lowerable": false,
+          "reason": "Nelly Borca, Impulsive Accuser requires batching opponent-to-other-opponent combat damage per attacking opponent so both players draw a card."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b1-w06-brimaz-king-of-oreskos",
+      "card_name": "Brimaz, King of Oreskos",
+      "face_name": "Brimaz, King of Oreskos",
+      "expected_node_count": 3,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever Brimaz blocks a creature, create a 1/1 white Cat Soldier creature token with vigilance that's blocking that creature."
+          },
+          "node_index": 2,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.blocks",
+          "event_condition": {
+            "field": "blocker",
+            "op": "eq",
+            "value": "$source.ref"
+          },
+          "template_id": "p2-b1-w06-brimaz-block-cat-soldier-token-v1",
+          "effects": [
+            {
+              "op": "p2_b1_w06_brimaz_block_cat_soldier_token",
+              "p2_b1_w06_version": 1,
+              "quantity": 1,
+              "name": "Cat Soldier Token",
+              "characteristics": {
+                "type_line": "Token Creature — Cat Soldier",
+                "colors": [
+                  "W"
+                ],
+                "power": "1",
+                "toughness": "1",
+                "keywords": [
+                  "Vigilance"
+                ]
+              }
+            }
+          ],
+          "mechanics": [
+            "p2-b1-w06",
+            "cr-509-1b-blocking-tokens",
+            "cr-603-handling-triggered-abilities",
+            "cr-111-tokens",
+            "vigilance"
+          ],
+          "capability_deps": [
+            "trigger.block.create_blocking_cat_soldier_token",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Brimaz, King of Oreskos requires a per-blocked-creature trigger creating a 1/1 white Cat Soldier token with vigilance entering combat blocking that specific attacker."
+        }
+      ]
+    }
+  ]
+}
