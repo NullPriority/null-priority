@@ -408,19 +408,20 @@ class P2Sb103Tests(unittest.TestCase):
         execute_p2_b3_43_intent(engine, prep.preparation_intents[0])
         self.assertIn(spell_card.object_id, engine.state.players["A"].zones["exile"])
         self.assertNotIn(spell_card.object_id, engine.state.players["A"].zones["graveyard"])
-        self.assertTrue(has_cryptic_pursuit_cast_permission(engine.state, "A", spell_card.ref))
+        exiled_card = engine.state.cards[spell_card.object_id]
+        self.assertTrue(has_cryptic_pursuit_cast_permission(engine.state, "A", exiled_card.ref))
         self.assertTrue(any(ev.code == CRYPTIC_PURSUIT_EXILED_EVENT for ev in engine.state.events))
 
         # Ending turn 1 (the turn it was granted during A's turn) keeps it active
         expired = advance_cryptic_pursuit_permissions(engine.state, "A")
         self.assertEqual(expired, 0)
-        self.assertTrue(has_cryptic_pursuit_cast_permission(engine.state, "A", spell_card.ref))
+        self.assertTrue(has_cryptic_pursuit_cast_permission(engine.state, "A", exiled_card.ref))
 
         # Ending A's next turn (turn 5) expires it
         engine.state.turn_sequence = 5
         expired = advance_cryptic_pursuit_permissions(engine.state, "A")
         self.assertEqual(expired, 1)
-        self.assertFalse(has_cryptic_pursuit_cast_permission(engine.state, "A", spell_card.ref))
+        self.assertFalse(has_cryptic_pursuit_cast_permission(engine.state, "A", exiled_card.ref))
 
     def test_cryptic_pursuit_skips_non_instant_and_missing_graveyard_p2_sb_103(self) -> None:
         engine = _build_engine(self.db)

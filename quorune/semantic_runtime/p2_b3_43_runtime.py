@@ -457,15 +457,16 @@ def execute_p2_b3_43_intent(sink: Any, intent: Any) -> tuple[str, Any]:
                 {"actor": intent.actor, "died_card_ref": card.ref},
             )
             return intent.actor, None
-        sink.move_card(
+        moved = sink.move_card(
             card.object_id,
             "exile",
             controller=owner,
             reason="Cryptic Pursuit exile",
         )
+        exiled_card = moved if moved is not None else card
         perm = _record_cryptic_pursuit_permission(
             sink.state,
-            card=card,
+            card=exiled_card,
             controller=intent.actor,
             owner=owner,
             source_ref=intent.source_ref,
@@ -473,17 +474,17 @@ def execute_p2_b3_43_intent(sink: Any, intent: Any) -> tuple[str, Any]:
         _append_event(
             sink,
             CRYPTIC_PURSUIT_EXILED_EVENT,
-            f"Exiled {card.printed_name} with Cryptic Pursuit; may cast until end of next turn.",
+            f"Exiled {exiled_card.printed_name} with Cryptic Pursuit; may cast until end of next turn.",
             {
                 "actor": intent.actor,
                 "owner": owner,
-                "card_ref": card.ref,
-                "card_object_id": card.object_id,
-                "printed_name": card.printed_name,
+                "card_ref": exiled_card.ref,
+                "card_object_id": exiled_card.object_id,
+                "printed_name": exiled_card.printed_name,
                 "permission": perm,
             },
         )
-        return intent.actor, card.ref
+        return intent.actor, exiled_card.ref
 
     raise SemanticNodeError(f"Unsupported p2-b3-43 intent: {type(intent).__name__}")
 
