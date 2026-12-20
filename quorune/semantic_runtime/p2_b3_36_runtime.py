@@ -99,6 +99,9 @@ def _card_type_parts(host: Any, card: Any) -> tuple[set[str], set[str], set[str]
             pass
 
     chars = getattr(card, "characteristics", None)
+    if not isinstance(chars, Mapping):
+        ann = getattr(card, "annotations", None)
+        chars = ann if isinstance(ann, Mapping) else None
     if isinstance(chars, Mapping):
         t_set = {str(t).casefold() for t in (chars.get("types") or ()) if t}
         s_set = {str(s).casefold() for s in (chars.get("subtypes") or ()) if s}
@@ -194,6 +197,9 @@ def _card_colors(host: Any, card: Any) -> frozenset[str]:
     chars = getattr(card, "characteristics", None)
     if isinstance(chars, Mapping) and chars.get("colors") is not None:
         return frozenset(str(c).upper() for c in chars["colors"] if c)
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping) and ann.get("colors") is not None:
+        return frozenset(str(c).upper() for c in ann["colors"] if c)
     card_db = getattr(host, "card_db", None)
     if card_db is not None and not getattr(card, "is_token", False):
         name = getattr(card, "printed_name", None) or getattr(card, "name", None)

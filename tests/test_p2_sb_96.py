@@ -188,7 +188,7 @@ class TestHorusHeresyP2Sb96(unittest.TestCase):
             owner=owner,
             controller=controller or owner,
             zone="battlefield",
-            characteristics={
+            annotations={
                 "name": name,
                 "type_line": type_line,
                 "colors": list(colors),
@@ -216,15 +216,15 @@ class TestHorusHeresyP2Sb96(unittest.TestCase):
 
         # Completing with invalid (legendary) ref must fail
         with self.assertRaises(SemanticChoiceError):
-            handler.complete(prep.continuation, ("r_leg",), ctx)
+            handler.complete(prep.continuation_effect, ("r_leg",), ctx)
 
         # Completing with valid nonlegendary ref advances to auto-continue (P3 has no creatures)
-        comp = handler.complete(prep.continuation, ("r_non",), ctx)
-        self.assertEqual(len(comp.prepended_effects), 1)
-        prep2 = handler.prepare(comp.prepended_effects[0], ctx)
+        comp = handler.complete(prep.continuation_effect, ("r_non",), ctx)
+        self.assertEqual(len(comp.prepend_effects), 1)
+        prep2 = handler.prepare(comp.prepend_effects[0], ctx)
         self.assertIsNone(prep2.request)
         self.assertIsNotNone(prep2.auto_continue)
-        sels = prep2.auto_continue.effects[0]["_selections"]
+        sels = prep2.auto_continue.prepend_effects[0]["_selections"]
         self.assertEqual(len(sels), 1)
         self.assertEqual(sels[0]["ref"], "r_non")
 
@@ -284,18 +284,18 @@ class TestHorusHeresyP2Sb96(unittest.TestCase):
         ]
         ctx = SimpleNamespace(actor="P1", players=("P1", "P2"), query=_FakeQuery(rows))
         p1_prep = handler.prepare({"op": HORUS_HERESY_CH3_OP, "p2_b3_36_version": 1, "_actor": "P1"}, ctx)
-        self.assertEqual(p1_prep.request.actor, "P1")
+        self.assertEqual(p1_prep.request.public_context["current_player"], "P1")
         self.assertEqual(p1_prep.request.choice.legal_refs, ("c1", "c2"))
 
-        comp1 = handler.complete(p1_prep.continuation, ("c2",), ctx)
-        p2_prep = handler.prepare(comp1.prepended_effects[0], ctx)
-        self.assertEqual(p2_prep.request.actor, "P2")
+        comp1 = handler.complete(p1_prep.continuation_effect, ("c2",), ctx)
+        p2_prep = handler.prepare(comp1.prepend_effects[0], ctx)
+        self.assertEqual(p2_prep.request.public_context["current_player"], "P2")
 
         # Both players can choose the same creature
-        comp2 = handler.complete(p2_prep.continuation, ("c2",), ctx)
-        final_prep = handler.prepare(comp2.prepended_effects[0], ctx)
+        comp2 = handler.complete(p2_prep.continuation_effect, ("c2",), ctx)
+        final_prep = handler.prepare(comp2.prepend_effects[0], ctx)
         self.assertIsNone(final_prep.request)
-        self.assertEqual(final_prep.auto_continue.effects[0]["_chosen_refs"], ("c2", "c2"))
+        self.assertEqual(final_prep.auto_continue.prepend_effects[0]["_chosen_refs"], ("c2", "c2"))
 
         # Execution destroys deduplicated creatures
         engine = self._make_engine()
@@ -360,7 +360,7 @@ class TestTheRedTerrorP2Sb96(unittest.TestCase):
             owner="P1",
             controller="P1",
             zone="battlefield",
-            characteristics={
+            annotations={
                 "name": RED_TERROR_NAME,
                 "type_line": "Legendary Creature — Tyranid",
                 "colors": ["R"],

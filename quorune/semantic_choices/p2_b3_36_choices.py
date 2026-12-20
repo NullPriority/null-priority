@@ -141,7 +141,6 @@ class HorusHeresyChapter1ChoiceHandler:
                             f"The Horus Heresy (I): Choose up to one nonlegendary creature "
                             f"controlled by {opp} to gain control of."
                         ),
-                        actor=actor,
                         choice=ObjectChoice(
                             field_name="target_ref",
                             legal_refs=cand_refs,
@@ -150,8 +149,12 @@ class HorusHeresyChapter1ChoiceHandler:
                             maximum=1,
                             visibility="public",
                         ),
+                        public_context=FrozenMap({
+                            "actor": actor,
+                            "current_opponent": opp,
+                        }),
                     ),
-                    continuation=continuation,
+                    continuation_effect=continuation,
                 )
             idx += 1
 
@@ -166,8 +169,11 @@ class HorusHeresyChapter1ChoiceHandler:
         })
         return SemanticChoicePreparation(
             request=None,
-            continuation=final_effect,
-            auto_continue=AutoContinue(effects=(final_effect,)),
+            continuation_effect=final_effect,
+            auto_continue=AutoContinue(
+                reason="no_more_eligible_opponents",
+                prepend_effects=(final_effect,),
+            ),
         )
 
     def complete(
@@ -201,7 +207,7 @@ class HorusHeresyChapter1ChoiceHandler:
             "_candidates": (),
             "_selections": tuple(selections),
         })
-        return SemanticChoiceCompletion(prepended_effects=(next_effect,))
+        return SemanticChoiceCompletion(prepend_effects=(next_effect,))
 
 
 # ---------------------------------------------------------------------------
@@ -263,7 +269,6 @@ class HorusHeresyChapter3ChoiceHandler:
                     prompt=(
                         f"The Horus Heresy (III): {current_player}, choose a creature to be destroyed."
                     ),
-                    actor=current_player,
                     choice=ObjectChoice(
                         field_name="creature_ref",
                         legal_refs=creatures,
@@ -272,8 +277,12 @@ class HorusHeresyChapter3ChoiceHandler:
                         maximum=1,
                         visibility="public",
                     ),
+                    public_context=FrozenMap({
+                        "actor": actor,
+                        "current_player": current_player,
+                    }),
                 ),
-                continuation=continuation,
+                continuation_effect=continuation,
             )
 
         final_effect = FrozenMap({
@@ -286,8 +295,11 @@ class HorusHeresyChapter3ChoiceHandler:
         })
         return SemanticChoicePreparation(
             request=None,
-            continuation=final_effect,
-            auto_continue=AutoContinue(effects=(final_effect,)),
+            continuation_effect=final_effect,
+            auto_continue=AutoContinue(
+                reason="all_players_chosen",
+                prepend_effects=(final_effect,),
+            ),
         )
 
     def complete(
@@ -313,7 +325,7 @@ class HorusHeresyChapter3ChoiceHandler:
             "_candidates": (),
             "_chosen_refs": tuple(chosen_refs),
         })
-        return SemanticChoiceCompletion(prepended_effects=(next_effect,))
+        return SemanticChoiceCompletion(prepend_effects=(next_effect,))
 
 
 P2_B3_36_CHOICE_HANDLERS: tuple[Any, ...] = (
