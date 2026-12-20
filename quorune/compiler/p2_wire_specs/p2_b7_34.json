@@ -1,0 +1,123 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b7-34-invert",
+      "card_name": "Invert // Invent",
+      "face_name": "Invert",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Switch the power and toughness of each of up to two target creatures until end of turn."
+          },
+          "node_index": 0,
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b7-34-invert-v1",
+          "effects": [
+            {
+              "op": "p2_b7_34_invert",
+              "p2_b7_34_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-34",
+            "cr-115-1a",
+            "cr-608-2",
+            "cr-613-4d",
+            "cr-709"
+          ],
+          "capability_deps": [
+            "spell.invert.switch_power_toughness_up_to_two_creatures"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via InvertChoiceHandler: switch the power and toughness of each of up to two target creatures until end of turn (CR 613.4d)."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b7-34-invent",
+      "card_name": "Invert // Invent",
+      "face_name": "Invent",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Search your library for an instant card and/or a sorcery card, reveal them, put them into your hand, then shuffle."
+          },
+          "node_index": 0,
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b7-34-invent-v1",
+          "effects": [
+            {
+              "op": "p2_b7_34_invent",
+              "p2_b7_34_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-34",
+            "cr-608-2",
+            "cr-701-16",
+            "cr-701-19",
+            "cr-701-20",
+            "cr-709"
+          ],
+          "capability_deps": [
+            "spell.invent.search_instant_and_or_sorcery_to_hand_shuffle"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via InventChoiceHandler: search your library for an instant card and/or a sorcery card, reveal them, put them into your hand, then shuffle."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b7-34-rakdos-roustabout",
+      "card_name": "Rakdos Roustabout",
+      "face_name": "Rakdos Roustabout",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever this creature becomes blocked, it deals 1 damage to the player or planeswalker it's attacking."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "becomes_blocked",
+          "template_id": "p2-b7-34-rakdos-roustabout-blocked-v1",
+          "effects": [
+            {
+              "op": "p2_b7_34_rakdos_roustabout_blocked",
+              "p2_b7_34_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-34",
+            "cr-120-3",
+            "cr-509-1",
+            "cr-509-5g",
+            "cr-603-2"
+          ],
+          "capability_deps": [
+            "trigger.becomes_blocked.rakdos_roustabout_damage_defending_player_or_planeswalker"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via RakdosRoustaboutBlockedChoiceHandler: when this creature becomes blocked (once regardless of blocker count), it deals 1 damage to the player or planeswalker it is attacking."
+        }
+      ]
+    }
+  ]
+}
