@@ -72,6 +72,7 @@ def _build_engine(
     decks = {}
     for seat in seats:
         decks[seat] = DeckDefinition(
+            name=f"p2-sb-112-{seat}",
             commanders=("Zurzoth, Chaos Rider",),
             entries=(
                 DeckEntry(name="Zurzoth, Chaos Rider", quantity=1, board="commander"),
