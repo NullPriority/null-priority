@@ -474,9 +474,9 @@ class P2Sb69GuffRewritesHistoryE2ETests(unittest.TestCase):
         # Choosing Sol Ring succeeds.
         good = session.act("pilot:A", {"action_id": "choose", "cards": [sol_a.ref]})
         self.assertTrue(good.ok, good.summary)
-        self.assertEqual(rhystic_a.zone, "battlefield")
-        self.assertEqual(island_a.zone, "battlefield")
-        self.assertNotEqual(sol_a.zone, "battlefield")
+        self.assertEqual(engine.state.cards[rhystic_a.object_id].zone, "battlefield")
+        self.assertEqual(engine.state.cards[island_a.object_id].zone, "battlefield")
+        self.assertNotEqual(engine.state.cards[sol_a.object_id].zone, "battlefield")
 
 
 if __name__ == "__main__":
