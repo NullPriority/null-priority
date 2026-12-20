@@ -542,9 +542,8 @@ class ContinuousEffectModelTests(unittest.TestCase):
         with patch.object(control_effects, "characteristic_source_duration_is_current", side_effect=ValueError("duration")):
             with self.assertRaisesRegex(ValueError, "duration"):
                 state_effects.active_resolution_effects(state, target, copy_only=True)
-        with patch.object(state_effects, "_quorune_rules_native", None):
-            state.continuous_effects[1] = late
-            self.assertEqual(state_effects.active_resolution_effects(state, target, copy_only=True), expected)
+        state.continuous_effects[1] = late
+        self.assertEqual(state_effects.active_resolution_effects(state, target, copy_only=True), expected)
 
         class CustomLayer:
             def __eq__(self, other):
@@ -611,8 +610,7 @@ class ContinuousEffectModelTests(unittest.TestCase):
 
             with patch.object(ContinuousEffect, "__getattribute__", observed_getattribute):
                 self.assertEqual(state_effects.active_resolution_effects(state, target, copy_only=True), ())
-            expected = [] if state_effects._quorune_rules_native is not None else ["locked_objects"]
-            self.assertEqual(calls, expected + [
+            self.assertEqual(calls, [
                 "duration_source", "layer", "duration_source", "duration_history", "duration",
                 "duration check", "attachment_duration", "layer",
             ])
