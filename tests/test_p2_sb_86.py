@@ -32,12 +32,12 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.semantic_choices.context import SemanticChoiceContext
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import ObjectChoice, SemanticChoiceError
-from quorune.semantic_choices.p2_b3_26_choices import CruelRevivalZombieChoiceHandler
+from quorune.semantic_choices.damage_removal_phyresis_cruel_choices import CruelRevivalZombieChoiceHandler
 from quorune.semantic_runtime.creation_execution import (
     CREATION_INTENT_TYPES,
     execute_creation_intent,
 )
-from quorune.semantic_runtime.p2_damage_removal_07_runtime import (
+from quorune.semantic_runtime.damage_removal_07_runtime import (
     CRUEL_REVIVAL_NAME,
     CRUEL_REVIVAL_OP,
     CRUEL_REVIVAL_ORACLE_ID,

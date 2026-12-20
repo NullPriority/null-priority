@@ -17,7 +17,7 @@ from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerStat
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import CREATION_INTENT_TYPES, execute_creation_intent
-from quorune.semantic_runtime.p2_b6_28_runtime import (
+from quorune.semantic_runtime.modal_spells_glorfindel_gorbag_runtime import (
     GLORFINDEL_CAPABILITY,
     GLORFINDEL_MODE_CANT_BE_BLOCKED_BY_MORE_THAN_ONE,
     GLORFINDEL_MODE_MUST_BE_BLOCKED,

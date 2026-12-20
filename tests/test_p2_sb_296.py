@@ -14,13 +14,13 @@ from typing import Any
 from quorune.carddb import CardDatabase
 from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
-from quorune.semantic_choices.p2_combat_triggers_10_choices import (
+from quorune.semantic_choices.combat_triggers_10_choices import (
     MaeveInsidiousSingerChoiceHandler,
     SplitDecisionChoiceHandler,
     SplitDecisionVoteChoiceHandler,
 )
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
-from quorune.semantic_runtime.p2_combat_triggers_16_runtime import (
+from quorune.semantic_runtime.combat_triggers_16_runtime import (
     MAEVE_CAPABILITY,
     MAEVE_GOAD_STATS_KEY,
     MAEVE_HANDLER_ID,

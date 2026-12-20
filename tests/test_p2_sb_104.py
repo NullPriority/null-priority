@@ -22,9 +22,9 @@ from quorune.model import CardInstance, GameConfig, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import AutoContinue, SemanticChoiceError
-from quorune.semantic_choices.p2_tokens_counters_15_choices import DeclarationInStoneTargetChoiceHandler
+from quorune.semantic_choices.tokens_counters_15_choices import DeclarationInStoneTargetChoiceHandler
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
-from quorune.semantic_runtime.p2_tokens_counters_17_runtime import (
+from quorune.semantic_runtime.tokens_counters_17_runtime import (
     CRYSTALLINE_GIANT_COUNTER_POOL,
     CRYSTALLINE_GIANT_NAME,
     CRYSTALLINE_GIANT_OP,

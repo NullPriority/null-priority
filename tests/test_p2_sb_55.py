@@ -38,7 +38,7 @@ from quorune.rules.capabilities import (
 )
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_runtime import default_semantic_handler_registry
-from quorune.semantic_runtime.p2_b2_43_runtime import (
+from quorune.semantic_runtime.mana_casting_bygone_adipose_runtime import (
     ADIPOSE_ETB_CAPABILITY,
     ADIPOSE_ETB_DEPS,
     ADIPOSE_ETB_OP,

@@ -16,13 +16,13 @@ from quorune.model import CardInstance, Event, PlayerState, StackItem
 from quorune.rules.casting.additional_tap_costs import TeamworkDeclaration
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
-from quorune.semantic_choices.p2_damage_removal_11_choices import (
+from quorune.semantic_choices.damage_removal_11_choices import (
     HulkSmashChoiceHandler,
     JessicaJonesImpulseChoiceHandler,
 )
 from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
-from quorune.semantic_runtime.p2_b5_21_runtime import (
+from quorune.semantic_runtime.damage_removal_hulk_jessica_runtime import (
     HULK_SMASH_CAPABILITY,
     HULK_SMASH_MODE_BITE_DAMAGE,
     HULK_SMASH_MODE_BOTH,

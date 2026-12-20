@@ -13,7 +13,7 @@ from quorune.carddb import CardDatabase
 from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
-from quorune.semantic_runtime.p2_b6_57_runtime import (
+from quorune.semantic_runtime.damage_removal_voltage_banishing_runtime import (
     BANISHING_SLASH_EVENT,
     BANISHING_SLASH_OP,
     BANISHING_SLASH_OPTION_DECLINE,

@@ -35,7 +35,7 @@ from quorune.semantic_choices.model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
 )
-from quorune.semantic_runtime.p2_draw_library_09_runtime import (
+from quorune.semantic_runtime.draw_library_09_runtime import (
     COLLISION_OF_REALMS_CAPABILITY,
     COLLISION_OF_REALMS_EVENT,
     COLLISION_OF_REALMS_NAME,

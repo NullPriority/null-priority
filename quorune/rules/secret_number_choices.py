@@ -81,7 +81,7 @@ def is_secret_number_decision(decision) -> bool:
 
 
 def completion_actor_and_response(decision, controller):
-    from ..semantic_runtime.p2_tokens_counters_04_runtime import (
+    from ..semantic_runtime.tokens_counters_04_runtime import (
         extract_vault11_legal_refs,
         is_vault11_secret_vote_decision,
         parse_vault11_vote_response,

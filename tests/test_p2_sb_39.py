@@ -42,7 +42,7 @@ from quorune.rules.capabilities import (
 )
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_runtime import default_semantic_handler_registry
-from quorune.semantic_runtime.p2_b2_25_runtime import (
+from quorune.semantic_runtime.combat_triggers_wayta_sergeant_runtime import (
     BENTON_DRAW_CAPABILITY,
     BENTON_DRAW_DEPS,
     BENTON_DRAW_OP,

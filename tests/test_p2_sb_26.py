@@ -48,8 +48,8 @@ from quorune.rules.capabilities import (
 )
 from quorune.saga_progression import dispatch_saga_chapters
 from quorune.semantic_runtime.combat_metadata import active_goading_players
-from quorune.semantic_runtime.p2_bounce_exile_03_runtime import CYBERSHIP_EFFECT_PREFIX
-from quorune.semantic_runtime.p2_modal_spells_01_runtime import (
+from quorune.semantic_runtime.bounce_exile_03_runtime import CYBERSHIP_EFFECT_PREFIX
+from quorune.semantic_runtime.modal_spells_01_runtime import (
     CULT_OF_SKARO_CAPABILITY,
     CULT_OF_SKARO_MODES,
     CULT_OF_SKARO_OP,

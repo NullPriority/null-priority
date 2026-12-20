@@ -16,12 +16,12 @@ from quorune.model import CardInstance, StackItem
 from tests.common import resolve_pinned_card_db
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
-from quorune.semantic_choices.p2_combat_triggers_07_choices import (
+from quorune.semantic_choices.combat_triggers_07_choices import (
     RevivalExperimentChoiceHandler,
     RuxaReturnChoiceHandler,
 )
 from quorune.semantic_runtime.creation_execution import CREATION_INTENT_TYPES, execute_creation_intent
-from quorune.semantic_runtime.p2_b4_22_runtime import (
+from quorune.semantic_runtime.combat_triggers_revival_ruxa_runtime import (
     P2_B4_22_INTENT_TYPES,
     P2_B4_22_OPS,
     REVIVAL_EXPERIMENT_EVENT,

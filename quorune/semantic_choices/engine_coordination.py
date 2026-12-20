@@ -342,7 +342,7 @@ class SemanticChoiceCoordinationMixin:
         inspected_library_refs = set(scoped_target_library_inspection_refs(self, actor, choice_effect))
         for refs in scoped_opponent_shuffle_library(self, stack_item, actor, choice_effect).values():
             inspected_library_refs.update(refs)
-        from ..semantic_runtime.p2_combat_triggers_13_runtime import scoped_lonis_revealed_refs
+        from ..semantic_runtime.combat_triggers_13_runtime import scoped_lonis_revealed_refs
         inspected_library_refs.update(scoped_lonis_revealed_refs(self, stack_item, actor, choice_effect))
 
         from .public_library_piles import scoped_searched_pile_refs
@@ -431,7 +431,7 @@ class SemanticChoiceCoordinationMixin:
                     and card.controller == actor
                     and not card.phased_out
                 ):
-                    from ..semantic_runtime.p2_draw_library_06_runtime import surveil_grant_keywords_for_card
+                    from ..semantic_runtime.draw_library_06_runtime import surveil_grant_keywords_for_card
 
                     extra_surveil = surveil_grant_keywords_for_card(self, card, effective)
                     if extra_surveil:
@@ -999,7 +999,7 @@ class SemanticChoiceCoordinationMixin:
                 raise SemanticChoiceError(str(exc)) from exc
         if effect.get("op") == SPHINX_MILL_OFFER:
             return sphinx_cast_options(self, item=stack_item, actor=actor, effect=effect)
-        from ..semantic_runtime.p2_mana_casting_02_runtime import (
+        from ..semantic_runtime.mana_casting_02_runtime import (
             PERCEPTION_BOBBLEHEAD_OP,
             perception_bobblehead_cast_options,
         )
@@ -1017,7 +1017,7 @@ class SemanticChoiceCoordinationMixin:
         if effect.get('op') == BUDGETED_RESOLVING_CAST:
             from ..rules.budgeted_resolving_cast import options
             return options(self,item=stack_item,actor=actor,effect=effect)
-        from ..semantic_runtime.p2_tokens_counters_04_runtime import (
+        from ..semantic_runtime.tokens_counters_04_runtime import (
             COUNTERPOINT_OP,
             VAULT_112_CH3_OP,
             counterpoint_cast_options,
@@ -1274,7 +1274,7 @@ class SemanticChoiceCoordinationMixin:
         self, actor: str, choice_effect: Mapping[str, Any], stack_item: StackItem | None,
     ) -> Mapping[str, Sequence[str]]:
         from ..discover_casting import resolving_exile_library_refs
-        from ..semantic_runtime.p2_combat_triggers_13_runtime import scoped_lonis_revealed_library
+        from ..semantic_runtime.combat_triggers_13_runtime import scoped_lonis_revealed_library
 
         return {
             actor: [

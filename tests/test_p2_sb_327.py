@@ -24,7 +24,7 @@ from quorune.model import (
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
-from quorune.semantic_runtime.p2_b7_27_runtime import (
+from quorune.semantic_runtime.tokens_counters_keral_liliana_runtime import (
     KERAL_KEEP_DISCIPLES_CAPABILITY,
     KERAL_KEEP_DISCIPLES_EVENT,
     KERAL_KEEP_DISCIPLES_NAME,

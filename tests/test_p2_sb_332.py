@@ -15,7 +15,7 @@ from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
-from quorune.semantic_runtime.p2_reanimate_graveyard_03_runtime import (
+from quorune.semantic_runtime.reanimate_graveyard_03_runtime import (
     ENGULF_THE_SHORE_EVENT,
     ENGULF_THE_SHORE_OP,
     ENGULF_THE_SHORE_STATS_KEY,

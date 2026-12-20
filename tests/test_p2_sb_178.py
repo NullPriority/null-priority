@@ -11,7 +11,7 @@ import unittest
 
 from quorune.model import CardInstance, PlayerState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
-from quorune.semantic_choices.p2_b4_58_choices import (
+from quorune.semantic_choices.damage_removal_lash_martyr_choices import (
     LashOutChoiceHandler,
     MartyrsBondChoiceHandler,
 )
@@ -19,7 +19,7 @@ from quorune.semantic_runtime.creation_execution import (
     CREATION_INTENT_TYPES,
     execute_creation_intent,
 )
-from quorune.semantic_runtime.p2_b4_58_runtime import (
+from quorune.semantic_runtime.damage_removal_lash_martyr_runtime import (
     LASH_OUT_OP,
     LASH_OUT_ORACLE_ID,
     LASH_OUT_STATS_KEY,

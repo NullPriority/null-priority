@@ -15,7 +15,7 @@ from tests.common import resolve_pinned_card_db
 from quorune.model import CardInstance, PlayerState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
-from quorune.semantic_choices.p2_damage_removal_03_choices import (
+from quorune.semantic_choices.damage_removal_03_choices import (
     SuddenDemiseChoiceHandler,
     TemptWithImmortalityChoiceHandler,
 )
@@ -23,7 +23,7 @@ from quorune.semantic_runtime.creation_execution import (
     CREATION_INTENT_TYPES,
     execute_creation_intent,
 )
-from quorune.semantic_runtime.p2_b4_55_runtime import (
+from quorune.semantic_runtime.damage_removal_sudden_tempt_runtime import (
     COLOR_CHOICES,
     SUDDEN_DEMISE_OP,
     SUDDEN_DEMISE_ORACLE_ID,

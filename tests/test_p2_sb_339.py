@@ -15,7 +15,7 @@ from quorune.carddb import CardDatabase
 from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
-from quorune.semantic_runtime.p2_b7_39_runtime import (
+from quorune.semantic_runtime.combat_triggers_vigor_agrus_runtime import (
     AGRUS_KOS_CAPABILITY,
     AGRUS_KOS_OP,
     AGRUS_KOS_STATS_KEY,

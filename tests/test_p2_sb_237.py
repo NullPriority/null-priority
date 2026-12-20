@@ -23,7 +23,7 @@ from quorune.model import (
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
-from quorune.semantic_runtime.p2_mana_casting_09_runtime import (
+from quorune.semantic_runtime.mana_casting_09_runtime import (
     VENGEFUL_VILLAGERS_NAME,
     VENGEFUL_VILLAGERS_OP,
     VENGEFUL_VILLAGERS_ORACLE_ID,

@@ -32,7 +32,7 @@ from quorune.semantic_choices.model import (
     ScalarChoice,
     SemanticChoiceError,
 )
-from quorune.semantic_runtime.p2_modal_spells_01_runtime import (
+from quorune.semantic_runtime.modal_spells_01_runtime import (
     OBSCURA_CHARM_NAME,
     OBSCURA_CHARM_OP,
     OBSCURA_CHARM_ORACLE_ID,

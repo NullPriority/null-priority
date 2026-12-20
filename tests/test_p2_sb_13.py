@@ -53,7 +53,7 @@ from quorune.rules.casting.escape_grants import (
 )
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_runtime import default_semantic_handler_registry, executor
-from quorune.semantic_runtime.p2_draw_library_02_runtime import (
+from quorune.semantic_runtime.draw_library_02_runtime import (
     CASE_VISAGE_COPY_CAPABILITY,
     CASE_VISAGE_COPY_OP,
     CASE_VISAGE_COPY_RUNTIME_DEPS,

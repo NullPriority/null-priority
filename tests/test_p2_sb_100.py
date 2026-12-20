@@ -37,7 +37,7 @@ from quorune.semantic_choices.model import (
     SemanticChoiceError,
     SemanticChoiceRequest,
 )
-from quorune.semantic_runtime.p2_static_control_03_runtime import (
+from quorune.semantic_runtime.static_control_03_runtime import (
     GRELL_PHILOSOPHER_CAPABILITY,
     GRELL_PHILOSOPHER_CARD_ANNOTATION_KEY,
     GRELL_PHILOSOPHER_EVENT,
@@ -77,10 +77,13 @@ _TARGET_ORACLE_IDS = (GRELL_PHILOSOPHER_ORACLE_ID, HAUNTED_ONE_ORACLE_ID)
 
 def _cloned_registry_with_sb100_trusted() -> CapabilityRegistry:
     raw = read_capability_registry_document(_REGISTRY_PATH)
+    existing_ids = {c["id"] for c in raw["capabilities"]}
     tmpl = next(
         c for c in raw["capabilities"] if c["id"] == "token.creation.fixed_attacking_definition"
     )
     for cap_id in (GRELL_PHILOSOPHER_CAPABILITY, HAUNTED_ONE_CAPABILITY):
+        if cap_id in existing_ids:
+            continue
         row = copy.deepcopy(tmpl)
         row.update(
             id=cap_id,
@@ -91,6 +94,7 @@ def _cloned_registry_with_sb100_trusted() -> CapabilityRegistry:
             blockers=[],
         )
         raw["capabilities"].append(row)
+        existing_ids.add(cap_id)
     return CapabilityRegistry(raw)
 
 

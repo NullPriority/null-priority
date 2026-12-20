@@ -29,7 +29,7 @@ from quorune.semantic_runtime.creation_execution import (
     CREATION_INTENT_TYPES,
     execute_creation_intent,
 )
-from quorune.semantic_runtime.p2_b5_31_runtime import (
+from quorune.semantic_runtime.damage_removal_powerful_rhino_runtime import (
     P2_B5_31_INTENT_TYPES,
     P2_B5_31_OPS,
     POWERFUL_BROKER_CAPABILITY,

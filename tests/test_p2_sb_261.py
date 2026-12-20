@@ -9,7 +9,7 @@ from quorune.carddb import CardDatabase
 from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
-from quorune.semantic_choices.p2_b6_21_choices import (
+from quorune.semantic_choices.damage_removal_purphoros_steer_choices import (
     PurphorosInterventionChoiceHandler,
     PurphorosInterventionTargetChoiceHandler,
     SteerClearChoiceHandler,
@@ -18,7 +18,7 @@ from quorune.semantic_runtime.creation_execution import (
     CREATION_INTENT_TYPES,
     execute_creation_intent,
 )
-from quorune.semantic_runtime.p2_damage_removal_07_runtime import (
+from quorune.semantic_runtime.damage_removal_07_runtime import (
     P2_B6_21_INTENT_TYPES,
     PURPHOROS_END_STEP_SAC_EVENT,
     PURPHOROS_END_STEP_SAC_STATS_KEY,

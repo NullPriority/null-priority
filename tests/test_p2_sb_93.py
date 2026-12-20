@@ -14,11 +14,11 @@ from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
 from quorune.model import CardInstance, StackItem
 from quorune.semantic_choices.defaults import _selection_and_replacement_handlers
-from quorune.semantic_choices.p2_mana_casting_05_choices import (
+from quorune.semantic_choices.mana_casting_05_choices import (
     CryptekTargetChoiceHandler,
     EpistolaryLibrarianCastChoiceHandler,
 )
-from quorune.semantic_runtime.p2_b3_33_runtime import (
+from quorune.semantic_runtime.mana_casting_cryptek_epistolary_runtime import (
     CRYPTEK_ACTIVATE_OP,
     CRYPTEK_DELAYED_EVENT_KIND,
     CRYPTEK_NAME,

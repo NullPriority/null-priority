@@ -15,7 +15,7 @@ from quorune.model import CardInstance, GameConfig, GameState, PlayerState, Stac
 from quorune.rules.die_roll_occurrence import plan_fixed_die_roll
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
-from quorune.semantic_runtime.p2_b7_11_runtime import (
+from quorune.semantic_runtime.damage_removal_farideh_flunk_runtime import (
     FARIDEHS_FIREBALL_OP,
     FARIDEHS_FIREBALL_STATS_KEY,
     FLUNK_OP,

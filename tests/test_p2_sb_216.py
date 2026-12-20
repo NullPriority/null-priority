@@ -29,7 +29,7 @@ from quorune.semantic_runtime.creation_execution import (
     CREATION_INTENT_TYPES,
     execute_creation_intent,
 )
-from quorune.semantic_runtime.p2_b5_36_runtime import (
+from quorune.semantic_runtime.mana_casting_requiting_magical_runtime import (
     MAGICAL_HACK_APPLY_OP,
     MAGICAL_HACK_FROM_TYPE_OP,
     MAGICAL_HACK_NAME,

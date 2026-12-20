@@ -112,7 +112,7 @@ def issue_semantic_choice(
         item = next(candidate for candidate in host.state.stack if candidate.ref == continuation.stack_ref)
         scope = search_control_payload(host, item, actor, ("library",))
     from ..rules.secret_number_choices import OPERATION as PRIVATE_NUMBER_OPERATION
-    from ..semantic_runtime.p2_tokens_counters_04_runtime import VAULT_11_VOTE_OP
+    from ..semantic_runtime.tokens_counters_04_runtime import VAULT_11_VOTE_OP
 
     is_private_number = continuation.effect.get("op") in {PRIVATE_NUMBER_OPERATION, VAULT_11_VOTE_OP}
     if bool(simultaneous_actors) != is_private_number or simultaneous_actors and tuple(allowed_actions) != ("choose",):

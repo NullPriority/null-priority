@@ -40,7 +40,7 @@ from quorune.rules.capabilities import (
     read_capability_registry_document,
 )
 from quorune.semantic_choices import default_semantic_choice_registry
-from quorune.semantic_runtime.p2_tokens_counters_17_runtime import (
+from quorune.semantic_runtime.tokens_counters_17_runtime import (
     P2_B3_06_OPS,
     WILFRED_NAME,
     WILFRED_ORACLE_ID,

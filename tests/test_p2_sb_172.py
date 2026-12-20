@@ -19,7 +19,7 @@ from quorune.model import CardInstance, GameConfig, StackItem
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
-from quorune.semantic_runtime.p2_tokens_counters_07_runtime import (
+from quorune.semantic_runtime.tokens_counters_07_runtime import (
     MARATH_ACT_OP,
     MARATH_ETB_OP,
     MARATH_NAME,

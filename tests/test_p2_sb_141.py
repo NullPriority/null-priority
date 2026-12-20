@@ -31,7 +31,7 @@ from quorune.semantic_runtime.creation_execution import (
     CREATION_INTENT_TYPES,
     execute_creation_intent,
 )
-from quorune.semantic_runtime.p2_reanimate_graveyard_02_runtime import (
+from quorune.semantic_runtime.reanimate_graveyard_02_runtime import (
     PYROMANCERS_GOGGLES_CAPABILITY,
     PYROMANCERS_GOGGLES_COPY_EVENT,
     PYROMANCERS_GOGGLES_COPY_OP,

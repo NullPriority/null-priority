@@ -34,7 +34,7 @@ from quorune.rules.capabilities import (
 )
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import AutoContinue, SemanticChoiceError
-from quorune.semantic_runtime.p2_static_control_07_runtime import (
+from quorune.semantic_runtime.static_control_07_runtime import (
     KAIMA_CAPABILITY,
     KAIMA_EVENT,
     KAIMA_NAME,

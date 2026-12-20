@@ -43,10 +43,10 @@ from quorune.semantic_choices.model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
-from quorune.semantic_choices.p2_tokens_counters_14_choices import VeronicaAttackLootChoiceHandler
+from quorune.semantic_choices.tokens_counters_14_choices import VeronicaAttackLootChoiceHandler
 from quorune.semantic_runtime import default_semantic_handler_registry
 from quorune.semantic_runtime.creation_execution import CREATION_INTENT_TYPES, execute_creation_intent
-from quorune.semantic_runtime.p2_b2_49_runtime import (
+from quorune.semantic_runtime.tokens_counters_veronica_rose_runtime import (
     P2_B2_49_CAPABILITIES,
     P2_B2_49_HANDLERS,
     P2_B2_49_INTENT_TYPES,

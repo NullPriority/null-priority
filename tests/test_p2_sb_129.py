@@ -40,7 +40,7 @@ from quorune.semantic_choices.model import (
     ScalarChoice,
     SemanticChoiceError,
 )
-from quorune.semantic_runtime.p2_b4_09_runtime import (
+from quorune.semantic_runtime.reanimate_graveyard_ghouls_hour_runtime import (
     GHOULS_NIGHT_OUT_CAPABILITY,
     GHOULS_NIGHT_OUT_DECAYED_ANNOTATION,
     GHOULS_NIGHT_OUT_EVENT,

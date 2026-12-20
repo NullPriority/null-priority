@@ -135,8 +135,8 @@ def trigger_result_source_information(host, *, source, program, event, stack_con
 
     from .source_equipment_quantity import source_equipment_trigger_context
     from .p2_b1_w06 import capture_mirko_lki_power
-    from ..semantic_runtime.p2_combat_triggers_11_runtime import capture_taggerdy_lki_power
-    from ..semantic_runtime.p2_combat_triggers_12_runtime import capture_nacatl_copy_snapshot
+    from ..semantic_runtime.combat_triggers_11_runtime import capture_taggerdy_lki_power
+    from ..semantic_runtime.combat_triggers_12_runtime import capture_nacatl_copy_snapshot
 
     result = entry_x_graveyard_trigger_context(program, source, stack_context)
     result.update(capture_mirko_lki_power(host, source, program, source_characteristics))

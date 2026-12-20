@@ -34,7 +34,7 @@ from quorune.semantic_choices.model import (
     ScalarChoice,
     SemanticChoiceError,
 )
-from quorune.semantic_runtime.p2_b3_52_runtime import (
+from quorune.semantic_runtime.draw_library_zurzoth_crooked_runtime import (
     CROOKED_SCALES_NAME,
     CROOKED_SCALES_OP,
     CROOKED_SCALES_ORACLE_ID,

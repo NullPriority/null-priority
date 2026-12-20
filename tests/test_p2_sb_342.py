@@ -16,7 +16,7 @@ from quorune.model import CardInstance, GameConfig, GameState, PlayerState, Stac
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import ObjectChoice, SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
-from quorune.semantic_runtime.p2_b7_42_runtime import (
+from quorune.semantic_runtime.modal_spells_dimir_drown_runtime import (
     DIMIR_CHARM_CAPABILITY,
     DIMIR_CHARM_MODE_COUNTER,
     DIMIR_CHARM_MODE_DESTROY,

@@ -38,7 +38,7 @@ from quorune.semantic_runtime.creation_execution import (
     CREATION_INTENT_TYPES,
     execute_creation_intent,
 )
-from quorune.semantic_runtime.p2_b3_48_runtime import (
+from quorune.semantic_runtime.damage_removal_make_master_runtime import (
     MAKE_AN_EXAMPLE_CAPABILITY,
     MAKE_AN_EXAMPLE_EVENT,
     MAKE_AN_EXAMPLE_NAME,

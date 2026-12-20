@@ -16,7 +16,7 @@ from quorune.model import CardInstance, GameConfig, GameState, PlayerState, Stac
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
-from quorune.semantic_runtime.p2_b6_05_runtime import (
+from quorune.semantic_runtime.draw_library_play_stolen_runtime import (
     PLAY_WITH_FIRE_NAME,
     PLAY_WITH_FIRE_OP,
     PLAY_WITH_FIRE_ORACLE_ID,

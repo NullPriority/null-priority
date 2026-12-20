@@ -20,7 +20,7 @@ from quorune.engine import CommanderEngine
 from quorune.model import CardInstance, GameConfig, StackItem
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
-from quorune.semantic_choices.p2_draw_library_03_choices import (
+from quorune.semantic_choices.draw_library_03_choices import (
     BlatantThieveryChoiceHandler,
     FiremindsForesightChoiceHandler,
 )
@@ -28,7 +28,7 @@ from quorune.semantic_runtime.creation_execution import (
     CREATION_INTENT_TYPES,
     execute_creation_intent,
 )
-from quorune.semantic_runtime.p2_b4_45_runtime import (
+from quorune.semantic_runtime.draw_library_blatant_firemind_runtime import (
     BLATANT_THIEVERY_EVENT,
     BLATANT_THIEVERY_OP,
     BLATANT_THIEVERY_ORACLE_ID,

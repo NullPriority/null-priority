@@ -23,12 +23,12 @@ from quorune.projection import ProjectionCursor, StateProjector
 from quorune.rules.capabilities import CapabilityRegistry
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import AutoContinue, ScalarChoice, SemanticChoiceError
-from quorune.semantic_choices.p2_mana_casting_05_choices import (
+from quorune.semantic_choices.mana_casting_05_choices import (
     ToymakersTrapGuessChoiceHandler,
     ToymakersTrapOpponentChoiceHandler,
     ToymakersTrapSecretChoiceHandler,
 )
-from quorune.semantic_runtime.p2_b3_02_runtime import (
+from quorune.semantic_runtime.mana_casting_sixth_toymaker_runtime import (
     P2_B3_02_ORACLE_IDS,
     THE_SIXTH_DOCTOR_COPY_OP,
     THE_SIXTH_DOCTOR_NAME,

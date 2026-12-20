@@ -31,7 +31,7 @@ from quorune.semantic_choices.model import (
     ObjectChoice,
     SemanticChoiceError,
 )
-from quorune.semantic_choices.p2_damage_removal_06_choices import (
+from quorune.semantic_choices.damage_removal_06_choices import (
     FromTheAshesChoiceHandler,
     FromTheAshesSearchChoiceHandler,
     FromTheAshesShuffleChoiceHandler,
@@ -41,7 +41,7 @@ from quorune.semantic_runtime.creation_execution import (
     CREATION_INTENT_TYPES,
     execute_creation_intent,
 )
-from quorune.semantic_runtime.p2_b4_51_runtime import (
+from quorune.semantic_runtime.damage_removal_ashes_magus_runtime import (
     FROM_THE_ASHES_CAPABILITY,
     FROM_THE_ASHES_DESTROY_STATS_KEY,
     FROM_THE_ASHES_NAME,

@@ -11,7 +11,7 @@ from quorune.model import CardInstance, GameConfig, GameState, PlayerState, Stac
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
-from quorune.semantic_runtime.p2_static_control_15_runtime import (
+from quorune.semantic_runtime.static_control_15_runtime import (
     IRONSCALE_HYDRA_CAPABILITY,
     IRONSCALE_HYDRA_OP,
     ROOKIE_MISTAKE_CAPABILITY,

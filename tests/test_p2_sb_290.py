@@ -17,12 +17,12 @@ import unittest
 from quorune.carddb import CardDatabase
 from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
-from quorune.semantic_choices.p2_b6_50_choices import (
+from quorune.semantic_choices.reanimate_graveyard_wizard_dread_choices import (
     DreadSlaverChoiceHandler,
     WizardMentorChoiceHandler,
 )
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
-from quorune.semantic_runtime.p2_b6_50_runtime import (
+from quorune.semantic_runtime.reanimate_graveyard_wizard_dread_runtime import (
     DREAD_SLAVER_DAMAGE_STATS_KEY,
     DREAD_SLAVER_OP,
     DREAD_SLAVER_STATS_KEY,

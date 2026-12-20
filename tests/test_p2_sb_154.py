@@ -30,7 +30,7 @@ from quorune.semantic_choices.model import (
     ScalarChoice,
     SemanticChoiceError,
 )
-from quorune.semantic_choices.p2_modal_spells_02_choices import (
+from quorune.semantic_choices.modal_spells_02_choices import (
     RoadOfReturnChoiceHandler,
     RunicRepetitionChoiceHandler,
 )
@@ -39,7 +39,7 @@ from quorune.semantic_runtime.creation_execution import (
     CREATION_INTENT_TYPES,
     execute_creation_intent,
 )
-from quorune.semantic_runtime.p2_b4_34_runtime import (
+from quorune.semantic_runtime.modal_spells_road_runic_runtime import (
     P2_B4_34_INTENT_TYPES,
     P2_B4_34_OPS,
     ROAD_OF_RETURN_CAPABILITY,

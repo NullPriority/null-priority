@@ -23,7 +23,7 @@ from quorune.record import authoritative_state_hash
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import ObjectChoice, SemanticChoiceError
 from quorune.semantic_runtime import default_semantic_handler_registry
-from quorune.semantic_runtime.p2_combat_triggers_17_runtime import (
+from quorune.semantic_runtime.combat_triggers_17_runtime import (
     ARCHIVIST_DRAW_CAPABILITY,
     ARCHIVIST_DRAW_OP,
     ARCHIVIST_MONARCH_CAPABILITY,

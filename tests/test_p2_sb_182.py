@@ -21,7 +21,7 @@ from quorune.semantic_runtime.creation_execution import (
     CREATION_INTENT_TYPES,
     execute_creation_intent,
 )
-from quorune.semantic_runtime.p2_b5_02_runtime import (
+from quorune.semantic_runtime.bounce_exile_whirlpool_hallow_runtime import (
     ALL_HALLOWS_EVE_EXILE_OP,
     ALL_HALLOWS_EVE_NAME,
     ALL_HALLOWS_EVE_ORACLE_ID,

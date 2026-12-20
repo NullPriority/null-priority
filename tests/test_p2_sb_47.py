@@ -46,7 +46,7 @@ from quorune.rules.capabilities import (
 )
 from quorune.saga_progression import dispatch_saga_chapters
 from quorune.semantic_choices import default_semantic_choice_registry
-from quorune.semantic_runtime.p2_tokens_counters_02_runtime import (
+from quorune.semantic_runtime.tokens_counters_02_runtime import (
     CONCOCT_CAPABILITY,
     CONCOCT_FACE_NAME,
     CONCOCT_REANIMATE_HANDLER_ID,

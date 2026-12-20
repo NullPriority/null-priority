@@ -29,7 +29,7 @@ from quorune.model import CardInstance, GameConfig
 from quorune.oracle_ir import compile_oracle_card
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import ScalarChoice, SemanticChoiceError
-from quorune.semantic_choices.p2_bounce_exile_06_choices import (
+from quorune.semantic_choices.bounce_exile_06_choices import (
     BountyOfTheLuxaTriggerChoiceHandler,
     FromUnderTheFloorboardsMadnessChoiceHandler,
     FromUnderTheFloorboardsResolveChoiceHandler,
@@ -39,7 +39,7 @@ from quorune.semantic_runtime.creation_execution import (
     CREATION_INTENT_TYPES,
     execute_creation_intent,
 )
-from quorune.semantic_runtime.p2_bounce_exile_02_runtime import (
+from quorune.semantic_runtime.bounce_exile_02_runtime import (
     BOUNTY_FLOOD_COUNTER,
     BOUNTY_OF_THE_LUXA_CAPABILITY,
     BOUNTY_OF_THE_LUXA_EVENT,

@@ -15,7 +15,7 @@ from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerStat
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import CREATION_INTENT_TYPES, execute_creation_intent
-from quorune.semantic_runtime.p2_b6_13_runtime import (
+from quorune.semantic_runtime.tokens_counters_blood_burn_runtime import (
     BDTH_MODE_DAMAGE,
     BDTH_MODE_TOKENS,
     BLOOD_ON_THE_SNOW_OP,

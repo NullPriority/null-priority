@@ -30,7 +30,7 @@ from quorune.engine import CommanderEngine
 from quorune.model import CardInstance, GameConfig, StackItem
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import AutoContinue, ScalarChoice, SemanticChoiceError
-from quorune.semantic_runtime.p2_b3_53_runtime import (
+from quorune.semantic_runtime.static_control_fiery_frenetic_runtime import (
     FIERY_GAMBIT_CREATURE_DAMAGE,
     FIERY_GAMBIT_DECISIONS,
     FIERY_GAMBIT_DRAW_COUNT,

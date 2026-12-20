@@ -95,7 +95,7 @@ def _has_observer(host, searcher, owner):
         host, LIBRARY_SEARCHED_EVENT, OPPONENT_OWN_LIBRARY_SEARCH_CAPABILITY,
     ):
         return True
-    from ..semantic_runtime.p2_b2_16_runtime import has_river_song_spoilers_observer
+    from ..semantic_runtime.draw_library_reverse_river_runtime import has_river_song_spoilers_observer
     return has_river_song_spoilers_observer(host, searcher)
 
 

@@ -40,7 +40,7 @@ from quorune.rules.capabilities import (
     read_capability_registry_document,
 )
 from quorune.semantic_choices import default_semantic_choice_registry
-from quorune.semantic_runtime.p2_draw_library_07_runtime import (
+from quorune.semantic_runtime.draw_library_07_runtime import (
     P2_B3_05_OPS,
     TRAVERSE_ETERNITY_CAPABILITY,
     TRAVERSE_ETERNITY_DEPS,

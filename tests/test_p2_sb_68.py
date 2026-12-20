@@ -35,7 +35,7 @@ from quorune.model import CardInstance, GameConfig, IdentitySnapshot, StackItem
 from quorune.projection import ProjectionCursor, StateProjector
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_runtime.creation_execution import CREATION_INTENT_TYPES, execute_creation_intent
-from quorune.semantic_runtime.p2_mana_casting_01_runtime import (
+from quorune.semantic_runtime.mana_casting_01_runtime import (
     DESECRATE_ADAMANT_CAPABILITY,
     DESECRATE_ADAMANT_OP,
     DESECRATE_EXILE_CAPABILITY,

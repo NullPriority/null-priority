@@ -16,7 +16,7 @@ from quorune.model import CardInstance, PlayerState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
-from quorune.semantic_runtime.p2_combat_triggers_08_runtime import (
+from quorune.semantic_runtime.combat_triggers_08_runtime import (
     COMMON_GOAL_OP,
     COMMON_GOAL_ORACLE_ID,
     COMMON_GOAL_TARGET_OP,

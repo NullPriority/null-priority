@@ -35,7 +35,7 @@ def _flashback_price(host, seat, card):
 
 def _current_grants(state, seat, card, *, host=None):
     grants = current_temporary_graveyard_grants(state, seat, card, field=GRAVEYARD_FLASHBACK_STATS_FIELD)
-    from ...semantic_runtime.p2_mana_casting_06_runtime import return_the_past_flashback_grants
+    from ...semantic_runtime.mana_casting_06_runtime import return_the_past_flashback_grants
 
     extra = return_the_past_flashback_grants(state, seat, card, host=host)
     return (*grants, *extra) if extra else grants

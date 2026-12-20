@@ -40,7 +40,7 @@ from quorune.semantic_choices.model import (
     ScalarChoice,
     SemanticChoiceError,
 )
-from quorune.semantic_runtime.p2_b3_45_runtime import (
+from quorune.semantic_runtime.tokens_counters_denry_exotic_runtime import (
     DENRY_KLIN_COUNTER_CHOICES,
     DENRY_KLIN_COUNTERS_COPIED_EVENT,
     DENRY_KLIN_ENTERS_WITH_CAPABILITY,

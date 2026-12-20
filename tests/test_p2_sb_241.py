@@ -19,7 +19,7 @@ from quorune.semantic_runtime.creation_execution import (
     CREATION_INTENT_TYPES,
     execute_creation_intent,
 )
-from quorune.semantic_runtime.p2_b6_01_runtime import (
+from quorune.semantic_runtime.combat_triggers_slimy_battlefield_runtime import (
     BATTLEFIELD_SCAVENGER_EXERT_EVENT,
     BATTLEFIELD_SCAVENGER_EXERT_OP,
     BATTLEFIELD_SCAVENGER_LOOT_EVENT,

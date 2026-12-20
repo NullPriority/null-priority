@@ -59,7 +59,7 @@ from quorune.rules.capabilities import (
 from quorune.rules.morph_actions import dispatch_permanent_turn_face_up
 from quorune.semantic_runtime import default_semantic_handler_registry
 from quorune.semantic_runtime.cast_costs import active_fixed_spell_cost_reductions
-from quorune.semantic_runtime.p2_b2_06_runtime import (
+from quorune.semantic_runtime.mana_casting_obscuring_panoptic_runtime import (
     NEXT_FACE_DOWN_COST_STATS_KEY,
     OBSCURING_AETHER_COST_CAPABILITY,
     OBSCURING_AETHER_COST_HANDLER_ID,

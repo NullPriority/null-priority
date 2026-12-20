@@ -49,7 +49,7 @@ from quorune.rules.capabilities import (
     read_capability_registry_document,
 )
 from quorune.rules.suspend_external import is_suspended_card
-from quorune.semantic_runtime.p2_mana_casting_05_runtime import (
+from quorune.semantic_runtime.mana_casting_05_runtime import (
     ECSTATIC_BEAUTY_CAPABILITY,
     ECSTATIC_BEAUTY_NAME,
     ECSTATIC_BEAUTY_OP,

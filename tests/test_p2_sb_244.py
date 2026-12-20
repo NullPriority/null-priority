@@ -24,7 +24,7 @@ import unittest
 from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
-from quorune.semantic_runtime.p2_b6_04_runtime import (
+from quorune.semantic_runtime.damage_removal_dragon_pigment_runtime import (
     DRAGONS_FIRE_CAPABILITY,
     DRAGONS_FIRE_EVENT,
     DRAGONS_FIRE_NAME,

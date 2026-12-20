@@ -20,7 +20,7 @@ import unittest
 from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
-from quorune.semantic_runtime.p2_b7_07_runtime import (
+from quorune.semantic_runtime.static_control_bruenor_choose_runtime import (
     BRUENOR_BONUS_CAPABILITY,
     BRUENOR_BONUS_OP,
     BRUENOR_BONUS_STATS_KEY,

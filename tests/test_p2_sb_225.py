@@ -15,14 +15,14 @@ from typing import Any
 from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
-from quorune.semantic_choices.p2_damage_removal_10_choices import (
+from quorune.semantic_choices.damage_removal_10_choices import (
     CombustionManChoiceHandler,
     CombustionManDecideChoiceHandler,
     JooDeeOneOfManyChoiceHandler,
     JooDeeSacrificeChoiceHandler,
 )
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
-from quorune.semantic_runtime.p2_b5_45_runtime import (
+from quorune.semantic_runtime.damage_removal_combustion_joo_runtime import (
     CM_DECISION_DESTROY,
     CM_DECISION_TAKE_DAMAGE,
     COMBUSTION_MAN_BASE_POWER,

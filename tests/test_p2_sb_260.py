@@ -28,7 +28,7 @@ from quorune.semantic_runtime.creation_execution import (
     CREATION_INTENT_TYPES,
     execute_creation_intent,
 )
-from quorune.semantic_runtime.p2_b6_20_runtime import (
+from quorune.semantic_runtime.damage_removal_witnesses_projektor_runtime import (
     NO_WITNESSES_NAME,
     NO_WITNESSES_OP,
     NO_WITNESSES_ORACLE_ID,

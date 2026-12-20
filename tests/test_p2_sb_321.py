@@ -28,7 +28,7 @@ from quorune.semantic_choices.model import (
     SemanticChoiceError,
 )
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
-from quorune.semantic_runtime.p2_b7_21_runtime import (
+from quorune.semantic_runtime.damage_removal_pestilent_redcap_runtime import (
     PESTILENT_HAZE_CAPABILITY,
     PESTILENT_HAZE_MODE_MINUS_2,
     PESTILENT_HAZE_MODE_REMOVE_LOYALTY,

@@ -14,7 +14,7 @@ import unittest
 
 from quorune.model import CardInstance, PlayerState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
-from quorune.semantic_choices.p2_damage_removal_16_choices import (
+from quorune.semantic_choices.damage_removal_16_choices import (
     GigantoplasmCloneChoiceHandler,
     GigantoplasmSetPtChoiceHandler,
     GravePerilEtbChoiceHandler,
@@ -23,7 +23,7 @@ from quorune.semantic_runtime.creation_execution import (
     CREATION_INTENT_TYPES,
     execute_creation_intent,
 )
-from quorune.semantic_runtime.p2_damage_removal_04_runtime import (
+from quorune.semantic_runtime.damage_removal_04_runtime import (
     GIGANTOPLASM_CLONED_EVENT,
     GIGANTOPLASM_CLONE_OP,
     GIGANTOPLASM_COPY_STATS_KEY,

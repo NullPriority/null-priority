@@ -1178,7 +1178,7 @@ def _dispatch_completed_activation_triggers(host, proposal, item, program, abili
     publish_nonmana_activation_copy_occurrence(
         host, item, source_types=creature_activation.nonmana_source_types if creature_activation else (),
     )
-    from ...semantic_runtime.p2_mana_casting_07_runtime import bill_potts_activation_trigger_items
+    from ...semantic_runtime.mana_casting_07_runtime import bill_potts_activation_trigger_items
 
     bill_potts_triggers = bill_potts_activation_trigger_items(host, item, ability)
     if bill_potts_triggers:
@@ -1479,7 +1479,7 @@ def _pay_and_publish_activation(
     from ..target_announcements import announce_initial_target_triggers
     initial_targets_announced = announce_initial_target_triggers(host, announcement)
     previous_activation = activation_marker(source) if ability.mana_ability else None
-    from ...semantic_runtime.p2_combat_triggers_11_runtime import (
+    from ...semantic_runtime.combat_triggers_11_runtime import (
         MR_HOUSE_ACTIVATE_OP,
         MR_HOUSE_TREASURE_MANA_CONTEXT,
         count_consumed_treasure_mana,
@@ -1547,7 +1547,7 @@ def _pay_and_publish_activation(
     if attachment_controller_context:
         source_activation_context={**(source_activation_context or {}),**attachment_controller_context}
     if program is not None and source.attached_to:
-        from ...semantic_runtime.p2_tokens_counters_08_runtime import PLASMA_CASTER_COIN_OP, PLASMA_CASTER_EQUIPPED_CONTEXT
+        from ...semantic_runtime.tokens_counters_08_runtime import PLASMA_CASTER_COIN_OP, PLASMA_CASTER_EQUIPPED_CONTEXT
         if any(e.get("op") == PLASMA_CASTER_COIN_OP for e in getattr(program, "effects", ())):
             eq_card = host.state.cards.get(source.attached_to)
             if eq_card is not None:

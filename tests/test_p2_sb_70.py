@@ -29,7 +29,7 @@ from quorune.projection import ProjectionCursor, StateProjector
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_runtime import default_semantic_handler_registry
-from quorune.semantic_runtime.p2_b3_10_runtime import (
+from quorune.semantic_runtime.mana_casting_hatchery_repeated_runtime import (
     HATCHERY_SLIVER_GRANT_OP,
     HATCHERY_SLIVER_NAME,
     HATCHERY_SLIVER_ORACLE_ID,

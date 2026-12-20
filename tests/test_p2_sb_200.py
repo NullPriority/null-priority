@@ -29,7 +29,7 @@ from quorune.rules.casting.additional_tap_costs import TeamworkDeclaration
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
-from quorune.semantic_runtime.p2_b5_20_runtime import (
+from quorune.semantic_runtime.tokens_counters_claim_crossover_runtime import (
     CLAIM_THE_KINGDOM_FOURTH_PLAN_OP,
     CLAIM_THE_KINGDOM_LANDFALL_OP,
     CLAIM_THE_KINGDOM_NAME,

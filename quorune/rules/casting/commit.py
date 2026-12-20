@@ -1517,7 +1517,7 @@ def _dispatch_cast_events(
     from ..x_cost_spell_history import X_COST_SPELL_NUMBER_CONTEXT, record_x_cost_spell_cast
 
     x_cost_spell_ordinal = record_x_cost_spell_cast(host.state, proposal.seat, mana_cost)
-    from ...semantic_runtime.p2_draw_library_03_runtime import record_peri_brown_historic_cast
+    from ...semantic_runtime.draw_library_03_runtime import record_peri_brown_historic_cast
     record_peri_brown_historic_cast(host.state, proposal.seat, cast_type_line)
     lifecycle = item.context.get(FIXED_CAST_LIFECYCLE_CONTEXT_FIELD)
     if isinstance(lifecycle, Mapping) and lifecycle.get("kind") == FixedCastLifecycleKind.WARP.value:
@@ -1616,11 +1616,11 @@ def _dispatch_cast_events(
     trigger_batch.extend(
         kellan_nonhand_cast_trigger_items(host, cast_event, spell_item=item)
     )
-    from ...semantic_runtime.p2_b2_16_runtime import river_songs_diary_imprint_trigger_items
+    from ...semantic_runtime.draw_library_reverse_river_runtime import river_songs_diary_imprint_trigger_items
     trigger_batch.extend(
         river_songs_diary_imprint_trigger_items(host, cast_event, spell_item=item)
     )
-    from ...semantic_runtime.p2_mana_casting_07_runtime import bill_potts_cast_trigger_items
+    from ...semantic_runtime.mana_casting_07_runtime import bill_potts_cast_trigger_items
     trigger_batch.extend(
         bill_potts_cast_trigger_items(host, cast_event, spell_item=item)
     )
@@ -1671,7 +1671,7 @@ def _revalidate_fixed_lifecycle_contract(
                 return
         except ValueError as exc:
             raise CastProposalError(str(exc), reason="stale_granted_escape_contract") from exc
-    from ...semantic_runtime.p2_draw_library_02_runtime import (
+    from ...semantic_runtime.draw_library_02_runtime import (
         LOCKER_ESCAPE_USE_FIELD,
         validate_locker_escape_option,
     )
@@ -2619,7 +2619,7 @@ def _commit_cast_costs_and_stack_body(
     from ..opponents_graveyards_exile_cast import commit_targeted_exile_rider
     commit_targeted_exile_rider(selected_option, card, proposal)
     if proposal.origin == "graveyard":
-        from ...semantic_runtime.p2_static_control_07_runtime import commit_eighth_doctor_spell_cast
+        from ...semantic_runtime.static_control_07_runtime import commit_eighth_doctor_spell_cast
         commit_eighth_doctor_spell_cast(host, proposal, card, selected_option)
     finalized.validate(host, card, selected_option, response)
     current_payment.validate()

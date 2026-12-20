@@ -35,7 +35,7 @@ from quorune.semantic_choices.model import (
     ScalarChoice,
     SemanticChoiceError,
 )
-from quorune.semantic_choices.p2_combat_triggers_12_choices import (
+from quorune.semantic_choices.combat_triggers_12_choices import (
     EverAfterChoiceHandler,
     NascentMetamorphChoiceHandler,
 )
@@ -44,7 +44,7 @@ from quorune.semantic_runtime.creation_execution import (
     CREATION_INTENT_TYPES,
     execute_creation_intent,
 )
-from quorune.semantic_runtime.p2_combat_triggers_13_runtime import (
+from quorune.semantic_runtime.combat_triggers_13_runtime import (
     EVER_AFTER_CAPABILITY,
     EVER_AFTER_EVENT,
     EVER_AFTER_HANDLER_ID,

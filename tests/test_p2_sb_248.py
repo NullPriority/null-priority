@@ -16,7 +16,7 @@ from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerStat
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import ObjectChoice, ScalarChoice, SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
-from quorune.semantic_runtime.p2_b6_08_runtime import (
+from quorune.semantic_runtime.tokens_counters_adventure_defend_runtime import (
     ADVENTURE_AWAITS_CAPABILITY,
     ADVENTURE_AWAITS_EVENT,
     ADVENTURE_AWAITS_OP,

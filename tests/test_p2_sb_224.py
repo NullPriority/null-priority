@@ -18,7 +18,7 @@ from quorune.model import (
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
-from quorune.semantic_runtime.p2_damage_removal_08_runtime import (
+from quorune.semantic_runtime.damage_removal_08_runtime import (
     BUMI_BASH_MODE_DAMAGE,
     BUMI_BASH_MODE_DESTROY,
     BUMI_BASH_OP,

@@ -1518,7 +1518,7 @@ class ZoneTransitionOwner:
             destination_type_line=plan.destination_type_line,
         )
         if not defer_control_sync and card.zone == "battlefield" and departure.origin != "battlefield":
-            from .semantic_runtime.p2_b2_12_runtime import apply_displaced_dinosaurs_entry_effect
+            from .semantic_runtime.modal_spells_death_displaced_runtime import apply_displaced_dinosaurs_entry_effect
             apply_displaced_dinosaurs_entry_effect(self.host, card)
         if not defer_control_sync:
             from .control_effects import synchronize_control_effects
@@ -2040,7 +2040,7 @@ class ZoneTransitionOwner:
             for addition, recipients in groups.items():
                 component_stamps[addition.source, frozenset(recipients)] = self.next_timestamp()
         from .protection_attachment_exceptions import simultaneous_protection_attachment_entries
-        from .semantic_runtime.p2_b2_12_runtime import (
+        from .semantic_runtime.modal_spells_death_displaced_runtime import (
             apply_displaced_dinosaurs_entry_effect,
             capture_displaced_dinosaurs_sources,
         )

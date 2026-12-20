@@ -28,7 +28,7 @@ from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerStat
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
-from quorune.semantic_runtime.p2_b6_09_runtime import (
+from quorune.semantic_runtime.tokens_counters_giant_heir_runtime import (
     GIANT_OPPORTUNITY_OP,
     GIANT_OPPORTUNITY_SACRIFICE_OP,
     GIANT_OPTION_CREATE_FOODS,

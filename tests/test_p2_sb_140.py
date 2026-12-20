@@ -32,7 +32,7 @@ from quorune.engine import CommanderEngine
 from quorune.model import CardInstance, GameConfig, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
-from quorune.semantic_choices.p2_bounce_exile_04_choices import (
+from quorune.semantic_choices.bounce_exile_04_choices import (
     LivingLoreCdaChoiceHandler,
     LivingLoreCombatDamageChoiceHandler,
     LivingLoreEtbExileChoiceHandler,
@@ -42,7 +42,7 @@ from quorune.semantic_runtime.creation_execution import (
     CREATION_INTENT_TYPES,
     execute_creation_intent,
 )
-from quorune.semantic_runtime.p2_b4_20_runtime import (
+from quorune.semantic_runtime.bounce_exile_living_muse_runtime import (
     LIVING_LORE_CDA_OP,
     LIVING_LORE_COMBAT_OP,
     LIVING_LORE_ETB_OP,

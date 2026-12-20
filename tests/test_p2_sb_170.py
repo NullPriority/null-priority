@@ -27,7 +27,7 @@ from quorune.model import CardInstance, GameConfig
 from quorune.oracle_ir import compile_oracle_card
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import ObjectChoice, SemanticChoiceError
-from quorune.semantic_choices.p2_damage_removal_15_choices import (
+from quorune.semantic_choices.damage_removal_15_choices import (
     FieryJusticeChoiceHandler,
     FireballAdditionalCostChoiceHandler,
     FireballDamageChoiceHandler,
@@ -36,7 +36,7 @@ from quorune.semantic_runtime.creation_execution import (
     CREATION_INTENT_TYPES,
     execute_creation_intent,
 )
-from quorune.semantic_runtime.p2_b4_50_runtime import (
+from quorune.semantic_runtime.damage_removal_fiery_fireball_runtime import (
     FIERY_JUSTICE_CAPABILITY,
     FIERY_JUSTICE_EVENT,
     FIERY_JUSTICE_FIZZLE_EVENT,

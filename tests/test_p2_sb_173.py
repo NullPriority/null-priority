@@ -19,7 +19,7 @@ from quorune.semantic_runtime.creation_execution import (
     CREATION_INTENT_TYPES,
     execute_creation_intent,
 )
-from quorune.semantic_runtime.p2_b4_53_runtime import (
+from quorune.semantic_runtime.static_control_mystic_order_runtime import (
     MYSTIC_BARRIER_ANNOTATION,
     MYSTIC_BARRIER_CHOOSE_OP,
     MYSTIC_BARRIER_NAME,

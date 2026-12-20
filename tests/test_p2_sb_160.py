@@ -16,7 +16,7 @@ from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
 from quorune.continuous_effect_model import ContinuousEffectDuration, Layer
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
-from quorune.semantic_choices.p2_modal_spells_04_choices import (
+from quorune.semantic_choices.modal_spells_04_choices import (
     CruelEntertainmentChoiceHandler,
     GrabTheReinsChoiceHandler,
 )
@@ -24,7 +24,7 @@ from quorune.semantic_runtime.creation_execution import (
     CREATION_INTENT_TYPES,
     execute_creation_intent,
 )
-from quorune.semantic_runtime.p2_modal_spells_02_runtime import (
+from quorune.semantic_runtime.modal_spells_02_runtime import (
     CRUEL_ENTERTAINMENT_ACTIVE_KEY,
     CRUEL_ENTERTAINMENT_CAPABILITY,
     CRUEL_ENTERTAINMENT_EVENT,

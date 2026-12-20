@@ -37,7 +37,7 @@ from quorune.rules.capabilities import (
 )
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_runtime.context import SemanticNodeError
-from quorune.semantic_runtime.p2_b3_20_runtime import (
+from quorune.semantic_runtime.modal_spells_brimaz_dromoka_runtime import (
     BRIMAZ_INCUBATE_CAPABILITY,
     BRIMAZ_INCUBATE_OP,
     BRIMAZ_NAME,

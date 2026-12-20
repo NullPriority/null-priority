@@ -43,7 +43,7 @@ from quorune.semantic_runtime.creation_execution import (
     CREATION_INTENT_TYPES,
     execute_creation_intent,
 )
-from quorune.semantic_runtime.p2_b4_13_runtime import (
+from quorune.semantic_runtime.draw_library_danse_diviner_runtime import (
     DANSE_MACABRE_CAPABILITY,
     DANSE_MACABRE_EVENT,
     DANSE_MACABRE_NAME,

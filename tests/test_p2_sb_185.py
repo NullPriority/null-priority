@@ -30,7 +30,7 @@ from quorune.semantic_choices.model import (
     ObjectChoice,
     SemanticChoiceError,
 )
-from quorune.semantic_choices.p2_b5_05_choices import (
+from quorune.semantic_choices.static_control_good_cantankerous_choices import (
     AGoodDayToDieChoiceHandler,
     AGoodDayToDieDrawChoiceHandler,
     CantankerousCaptainChoiceHandler,
@@ -40,7 +40,7 @@ from quorune.semantic_runtime.creation_execution import (
     CREATION_INTENT_TYPES,
     execute_creation_intent,
 )
-from quorune.semantic_runtime.p2_b5_05_runtime import (
+from quorune.semantic_runtime.static_control_good_cantankerous_runtime import (
     A_GOOD_DAY_TO_DIE_CAPABILITY,
     A_GOOD_DAY_TO_DIE_DRAW_EVENT,
     A_GOOD_DAY_TO_DIE_DRAW_OP,

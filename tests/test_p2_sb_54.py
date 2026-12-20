@@ -47,7 +47,7 @@ from quorune.rules.capabilities import (
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import ObjectChoice
 from quorune.semantic_runtime import default_semantic_handler_registry
-from quorune.semantic_runtime.p2_b2_41_runtime import (
+from quorune.semantic_runtime.combat_triggers_otherworldly_lunar_runtime import (
     ESCORT_DESTROY_CAPABILITY,
     ESCORT_DESTROY_DEPS,
     ESCORT_DESTROY_OP,

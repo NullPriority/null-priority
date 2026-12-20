@@ -15,7 +15,7 @@ from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerStat
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
-from quorune.semantic_runtime.p2_b6_14_runtime import (
+from quorune.semantic_runtime.mana_casting_tenacious_brazen_runtime import (
     BRAZEN_BLADEMASTER_CHOICE_RESOLVE,
     BRAZEN_BLADEMASTER_EVENT,
     BRAZEN_BLADEMASTER_OP,

@@ -17,7 +17,7 @@ from quorune.model import CardInstance, GameConfig, GameState, PlayerState, Stac
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
-from quorune.semantic_runtime.p2_b5_49_runtime import (
+from quorune.semantic_runtime.tokens_counters_lost_match_runtime import (
     LOST_DAYS_CAPABILITY,
     LOST_DAYS_EVENT,
     LOST_DAYS_NAME,

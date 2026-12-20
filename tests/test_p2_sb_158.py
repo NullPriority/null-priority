@@ -15,7 +15,7 @@ from quorune.engine import CommanderEngine
 from quorune.model import CardInstance, GameConfig, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
-from quorune.semantic_choices.p2_combat_triggers_05_choices import (
+from quorune.semantic_choices.combat_triggers_05_choices import (
     FortunateFewChoiceHandler,
     KindredChargeChoiceHandler,
     KindredChargeDelayedExileChoiceHandler,
@@ -24,7 +24,7 @@ from quorune.semantic_runtime.creation_execution import (
     CREATION_INTENT_TYPES,
     execute_creation_intent,
 )
-from quorune.semantic_runtime.p2_combat_triggers_17_runtime import (
+from quorune.semantic_runtime.combat_triggers_17_runtime import (
     FORTUNATE_FEW_EVENT,
     FORTUNATE_FEW_OP,
     FORTUNATE_FEW_ORACLE_ID,

@@ -31,7 +31,7 @@ from quorune.semantic_runtime.creation_execution import (
     CREATION_INTENT_TYPES,
     execute_creation_intent,
 )
-from quorune.semantic_runtime.p2_static_control_06_runtime import (
+from quorune.semantic_runtime.static_control_06_runtime import (
     P2_B5_18_INTENT_TYPES,
     P2_B5_18_OPS,
     UNSTABLE_EXPERIMENT_NAME,

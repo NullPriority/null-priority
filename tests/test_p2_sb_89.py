@@ -28,12 +28,12 @@ from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
 from quorune.model import CardInstance, GameConfig, StackItem
 from quorune.oracle_ir import compile_oracle_card
-from quorune.semantic_choices.p2_static_control_01_choices import P2_B3_29_CHOICE_HANDLERS
+from quorune.semantic_choices.static_control_01_choices import P2_B3_29_CHOICE_HANDLERS
 from quorune.semantic_runtime.creation_execution import (
     CREATION_INTENT_TYPES,
     execute_creation_intent,
 )
-from quorune.semantic_runtime.p2_static_control_03_runtime import (
+from quorune.semantic_runtime.static_control_03_runtime import (
     P2_B3_29_INTENT_TYPES,
     P2_B3_29_OPS,
     UNBREATHING_HORDE_ETB_OP,

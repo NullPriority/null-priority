@@ -15,13 +15,13 @@ from typing import Any
 from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem, TurnHistory
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
-from quorune.semantic_choices.p2_mana_casting_07_choices import (
+from quorune.semantic_choices.mana_casting_07_choices import (
     TheFantasticFourChoiceHandler,
     TooEvilToStayDeadChoiceHandler,
     TooEvilToStayDeadKeywordChoiceHandler,
 )
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
-from quorune.semantic_runtime.p2_mana_casting_04_runtime import (
+from quorune.semantic_runtime.mana_casting_04_runtime import (
     FF_MODE_COUNTERS,
     FF_MODE_DAMAGE_OPPONENTS,
     FF_MODE_DRAW,

@@ -15,7 +15,7 @@ from quorune.carddb import CardDatabase
 from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
-from quorune.semantic_runtime.p2_combat_triggers_12_runtime import (
+from quorune.semantic_runtime.combat_triggers_12_runtime import (
     BOROS_STRIKE_CAPTAIN_OP,
     BOROS_STRIKE_CAPTAIN_ORACLE_ID,
     BOROS_STRIKE_CAPTAIN_RIDERS_STATS_KEY,

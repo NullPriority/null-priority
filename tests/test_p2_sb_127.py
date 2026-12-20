@@ -31,7 +31,7 @@ from quorune.semantic_choices.model import (
     SemanticChoiceError,
 )
 from quorune.semantic_runtime.creation_execution import CREATION_INTENT_TYPES
-from quorune.semantic_runtime.p2_b4_07_runtime import (
+from quorune.semantic_runtime.damage_removal_celebrate_celestial_runtime import (
     CELEBRATE_THE_HARVEST_CAPABILITY,
     CELEBRATE_THE_HARVEST_EVENT,
     CELEBRATE_THE_HARVEST_NAME,

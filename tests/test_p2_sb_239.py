@@ -17,7 +17,7 @@ from quorune.replacement.immutable import FrozenMap
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceContinuation, SemanticChoiceError, SemanticChoiceFrame
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
-from quorune.semantic_runtime.p2_b5_59_runtime import (
+from quorune.semantic_runtime.static_control_joraga_fiery_runtime import (
     FIERY_ANNIHILATION_DAMAGE,
     FIERY_ANNIHILATION_EQUIPMENT_OP,
     FIERY_ANNIHILATION_EVENT,
@@ -39,7 +39,7 @@ from quorune.semantic_runtime.p2_b5_59_runtime import (
     must_be_blocked_this_turn,
     should_exile_instead_of_dying,
 )
-from quorune.semantic_runtime.p2_b5_59_runtime import bind_p2_b5_59_effect
+from quorune.semantic_runtime.static_control_joraga_fiery_runtime import bind_p2_b5_59_effect
 
 SPEC_PATH = Path(__file__).resolve().parents[1] / "quorune" / "compiler" / "p2_wire_specs" / "p2_b5_59.json"
 

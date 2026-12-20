@@ -39,7 +39,7 @@ from quorune.semantic_choices.model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
 )
-from quorune.semantic_runtime.p2_b3_57_runtime import (
+from quorune.semantic_runtime.static_control_mogg_planar_runtime import (
     MOGG_ASSASSIN_CAPABILITY,
     MOGG_ASSASSIN_EVENT,
     MOGG_ASSASSIN_NAME,

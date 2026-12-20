@@ -30,7 +30,7 @@ from quorune.semantic_choices.model import (
     ObjectChoice,
     SemanticChoiceError,
 )
-from quorune.semantic_choices.p2_damage_removal_17_choices import (
+from quorune.semantic_choices.damage_removal_17_choices import (
     AwakenSkyTyrantChoiceHandler,
     BiomanticMasteryChoiceHandler,
 )
@@ -38,7 +38,7 @@ from quorune.semantic_runtime.creation_execution import (
     CREATION_INTENT_TYPES,
     execute_creation_intent,
 )
-from quorune.semantic_runtime.p2_damage_removal_03_runtime import (
+from quorune.semantic_runtime.damage_removal_03_runtime import (
     AWAKEN_SKY_TYRANT_CAPABILITY,
     AWAKEN_SKY_TYRANT_EVENT,
     AWAKEN_SKY_TYRANT_HANDLER_ID,

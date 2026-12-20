@@ -16,12 +16,12 @@ from quorune.carddb import CardDatabase
 from tests.common import resolve_pinned_card_db
 from quorune.model import CardInstance, Event, PlayerState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
-from quorune.semantic_choices.p2_bounce_exile_04_choices import (
+from quorune.semantic_choices.bounce_exile_04_choices import (
     GnashingOfTheTeethChoiceHandler,
     ThranduilsDecreeChoiceHandler,
 )
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
-from quorune.semantic_runtime.p2_b5_12_runtime import (
+from quorune.semantic_runtime.bounce_exile_gnashing_thranduil_runtime import (
     GNASHING_CAPABILITY,
     GNASHING_DIE_EXILE_STATS_KEY,
     GNASHING_EVENT,

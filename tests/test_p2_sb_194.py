@@ -30,7 +30,7 @@ from quorune.semantic_runtime.creation_execution import (
     CREATION_INTENT_TYPES,
     execute_creation_intent,
 )
-from quorune.semantic_runtime.p2_static_control_13_runtime import (
+from quorune.semantic_runtime.static_control_13_runtime import (
     BEAST_MODE_KEYWORD_OP,
     BEAST_MODE_NAME,
     BEAST_MODE_OP,

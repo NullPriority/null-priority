@@ -15,7 +15,7 @@ from typing import Any
 from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
-from quorune.semantic_choices.p2_tokens_counters_14_choices import (
+from quorune.semantic_choices.tokens_counters_14_choices import (
     SoldOutChoiceHandler,
     WaterbendingLessonChoiceHandler,
 )
@@ -23,7 +23,7 @@ from quorune.semantic_runtime.creation_execution import (
     CREATION_INTENT_TYPES,
     execute_creation_intent,
 )
-from quorune.semantic_runtime.p2_b5_43_runtime import (
+from quorune.semantic_runtime.tokens_counters_waterbending_sold_runtime import (
     SOLD_OUT_EVENT,
     SOLD_OUT_NAME,
     SOLD_OUT_OP,

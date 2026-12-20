@@ -31,7 +31,7 @@ from quorune.semantic_runtime.creation_execution import (
     CREATION_INTENT_TYPES,
     execute_creation_intent,
 )
-from quorune.semantic_runtime.p2_combat_triggers_15_runtime import (
+from quorune.semantic_runtime.combat_triggers_15_runtime import (
     P2_B5_33_INTENT_TYPES,
     P2_B5_33_OPS,
     STUNNING_SHOT_NAME,

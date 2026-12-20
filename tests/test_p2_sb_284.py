@@ -15,7 +15,7 @@ from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerStat
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
-from quorune.semantic_runtime.p2_b6_44_runtime import (
+from quorune.semantic_runtime.damage_removal_talon_coalborn_runtime import (
     COALBORN_CAPABILITY,
     COALBORN_OP,
     TALON_ACTIVATE_CAPABILITY,

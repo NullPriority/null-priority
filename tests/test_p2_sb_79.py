@@ -28,7 +28,7 @@ from quorune.engine import CommanderEngine
 from quorune.model import CardInstance, GameConfig, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.semantic_choices.defaults import _selection_and_replacement_handlers
-from quorune.semantic_choices.p2_b3_19_choices import (
+from quorune.semantic_choices.draw_library_travel_azor_choices import (
     AzorsGatewayChoiceHandler,
     P2_B3_19_CHOICE_HANDLERS,
     SanctumOfTheSunManaChoiceHandler,
@@ -38,7 +38,7 @@ from quorune.semantic_runtime.creation_execution import (
     CREATION_INTENT_TYPES,
     execute_creation_intent,
 )
-from quorune.semantic_runtime.p2_b3_19_runtime import (
+from quorune.semantic_runtime.draw_library_travel_azor_runtime import (
     AZORS_GATEWAY_EXILE_LINK_KEY,
     AZORS_GATEWAY_FULL_NAME,
     AZORS_GATEWAY_NAME,

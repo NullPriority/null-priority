@@ -12,11 +12,11 @@ def player_protection_handlers():
 
 
 def designation_handlers():
-    from .p2_b2_06_runtime import (
+    from .mana_casting_obscuring_panoptic_runtime import (
         ObscuringAetherCostReductionStaticHandler,
         PanopticProjektorMultiplierStaticHandler,
     )
-    from .p2_b2_25_runtime import WaytaDamageTriggerMultiplierStaticHandler
+    from .combat_triggers_wayta_sergeant_runtime import WaytaDamageTriggerMultiplierStaticHandler
     return (
         StartEnginesHandler(),
         AscendStaticHandler(),

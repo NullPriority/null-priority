@@ -40,7 +40,7 @@ from quorune.semantic_choices.model import (
     ScalarChoice,
     SemanticChoiceError,
 )
-from quorune.semantic_runtime.p2_b3_50_runtime import (
+from quorune.semantic_runtime.combat_triggers_protection_sizzling_runtime import (
     P2_B3_50_OPS,
     PROTECTION_RACKET_CAPABILITY,
     PROTECTION_RACKET_EVENT,

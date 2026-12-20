@@ -16,7 +16,7 @@ from quorune.model import (
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
-from quorune.semantic_runtime.p2_b7_23_runtime import (
+from quorune.semantic_runtime.damage_removal_draconic_riddle_runtime import (
     DRACONIC_ROAR_CAPABILITY,
     DRACONIC_ROAR_EVENT,
     DRACONIC_ROAR_OP,

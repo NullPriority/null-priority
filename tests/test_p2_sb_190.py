@@ -19,7 +19,7 @@ from quorune.model import CardInstance, Event, GameConfig, PlayerState, StackIte
 from quorune.oracle_ir import compile_oracle_card
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
-from quorune.semantic_runtime.p2_b5_10_runtime import (
+from quorune.semantic_runtime.combat_triggers_tactical_battle_runtime import (
     BATTLE_SCARRED_GOBLIN_EVENT,
     BATTLE_SCARRED_GOBLIN_OP,
     BATTLE_SCARRED_GOBLIN_ORACLE_ID,

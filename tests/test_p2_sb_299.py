@@ -17,7 +17,7 @@ import unittest
 from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
-from quorune.semantic_runtime.p2_damage_removal_09_runtime import (
+from quorune.semantic_runtime.damage_removal_09_runtime import (
     KAMIS_FLARE_CAPABILITY,
     KAMIS_FLARE_OP,
     KAMIS_FLARE_STATS_KEY,

@@ -20,7 +20,7 @@ from quorune.semantic_runtime.creation_execution import (
     CREATION_INTENT_TYPES,
     execute_creation_intent,
 )
-from quorune.semantic_runtime.p2_combat_triggers_19_runtime import (
+from quorune.semantic_runtime.combat_triggers_19_runtime import (
     BLESSED_DEFIANCE_CAPABILITY,
     BLESSED_DEFIANCE_OP,
     BLESSED_DEFIANCE_STATS_KEY,

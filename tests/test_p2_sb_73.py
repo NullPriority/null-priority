@@ -41,7 +41,7 @@ from quorune.rules.capabilities import (
     read_capability_registry_document,
 )
 from quorune.semantic_choices import default_semantic_choice_registry
-from quorune.semantic_runtime.p2_b3_13_runtime import (
+from quorune.semantic_runtime.draw_library_elven_erestor_runtime import (
     ELVEN_FARSIGHT_CAPABILITY,
     ELVEN_FARSIGHT_DEPS,
     ELVEN_FARSIGHT_NAME,

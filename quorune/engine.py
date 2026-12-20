@@ -2376,7 +2376,7 @@ class CommanderEngine(
             changed_objects.append(card.object_id)
         previous = self.state.combat
         self.state.combat = previous.fresh()
-        from .semantic_runtime.p2_static_control_01_runtime import clear_overencumbered_combat_lock
+        from .semantic_runtime.static_control_01_runtime import clear_overencumbered_combat_lock
         clear_overencumbered_combat_lock(self.state)
         self._log(
             None,
@@ -3726,17 +3726,17 @@ class CommanderEngine(
                 target_announcement_subtypes=target_announcement_subtypes, shared_reads=shared_reads,
             )
             if event in {"player.scried", "player.surveilled", "library.searched"}:
-                from .semantic_runtime.p2_b2_16_runtime import collect_river_song_spoilers_triggers
+                from .semantic_runtime.draw_library_reverse_river_runtime import collect_river_song_spoilers_triggers
                 triggered_refs.extend(
                     collect_river_song_spoilers_triggers(self, event, context, trigger_batch=trigger_batch)
                 )
             elif event == "step.begin" and context.get("step") == "upkeep":
-                from .semantic_runtime.p2_b2_16_runtime import collect_river_songs_diary_upkeep_triggers
+                from .semantic_runtime.draw_library_reverse_river_runtime import collect_river_songs_diary_upkeep_triggers
                 triggered_refs.extend(
                     collect_river_songs_diary_upkeep_triggers(self, event, context, trigger_batch=trigger_batch)
                 )
             elif event == "creature.blocks" and self.state.delayed_triggers:
-                from .semantic_runtime.p2_combat_triggers_07_runtime import collect_noxious_assault_block_triggers
+                from .semantic_runtime.combat_triggers_07_runtime import collect_noxious_assault_block_triggers
                 triggered_refs.extend(
                     collect_noxious_assault_block_triggers(self, event, context, trigger_batch=trigger_batch)
                 )
@@ -4651,7 +4651,7 @@ class CommanderEngine(
         from .rules.chosen_attack_turn import chosen_attack_turn_prohibits
         if chosen_attack_turn_prohibits(self.state, card, active):
             return f"{card.ref} was not chosen to attack this turn"
-        from .semantic_runtime.p2_bounce_exile_01_runtime import last_night_together_attack_prohibits
+        from .semantic_runtime.bounce_exile_01_runtime import last_night_together_attack_prohibits
         if last_night_together_attack_prohibits(self.state, card):
             return f"{card.ref} was not chosen by Last Night Together to attack during this combat phase"
         if card.tapped:
@@ -5372,7 +5372,7 @@ class CommanderEngine(
         tuple[tuple[CardInstance, str, str], ...],
     ]:
         from .rules.counter_bound_attack import counter_bound_attack_options
-        from .semantic_runtime.p2_static_control_01_runtime import overencumbered_blocks_combat_attacks
+        from .semantic_runtime.static_control_01_runtime import overencumbered_blocks_combat_attacks
 
         if overencumbered_blocks_combat_attacks(self.state):
             return (

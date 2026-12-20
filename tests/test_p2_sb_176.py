@@ -15,12 +15,12 @@ from types import SimpleNamespace
 from quorune.model import CardInstance, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
-from quorune.semantic_choices.p2_tokens_counters_08_choices import (
+from quorune.semantic_choices.tokens_counters_08_choices import (
     TemptWithReflectionsChoiceHandler,
     WidespreadPanicChoiceHandler,
 )
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
-from quorune.semantic_runtime.p2_b4_56_runtime import (
+from quorune.semantic_runtime.tokens_counters_tempt_widespread_runtime import (
     TEMPT_WITH_REFLECTIONS_FIZZLED_EVENT,
     TEMPT_WITH_REFLECTIONS_OP,
     TEMPT_WITH_REFLECTIONS_ORACLE_ID,

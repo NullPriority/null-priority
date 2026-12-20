@@ -15,7 +15,7 @@ from quorune.carddb import CardDatabase
 from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
-from quorune.semantic_runtime.p2_b6_52_runtime import (
+from quorune.semantic_runtime.static_control_moonlight_pirated_runtime import (
     MOONLIGHT_HUNT_CAPABILITY,
     MOONLIGHT_HUNT_EVENT,
     MOONLIGHT_HUNT_NAME,

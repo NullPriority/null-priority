@@ -40,7 +40,7 @@ from quorune.semantic_choices.model import (
     SemanticChoiceError,
 )
 from quorune.semantic_runtime.creation_execution import CREATION_INTENT_TYPES
-from quorune.semantic_runtime.p2_b4_18_runtime import (
+from quorune.semantic_runtime.damage_removal_valiant_vrondiss_runtime import (
     P2_B4_18_INTENT_TYPES,
     P2_B4_18_OPS,
     VALIANT_ENDEAVOR_CAPABILITY,

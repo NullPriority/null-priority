@@ -41,7 +41,7 @@ from quorune.rules.capabilities import (
     read_capability_registry_document,
 )
 from quorune.semantic_choices import default_semantic_choice_registry
-from quorune.semantic_runtime.p2_b2_39_runtime import (
+from quorune.semantic_runtime.combat_triggers_bronzebeak_strax_runtime import (
     BRONZEBEAK_ACTIVATE_CAPABILITY,
     BRONZEBEAK_ACTIVATE_DEPS,
     BRONZEBEAK_ACTIVATE_OP,

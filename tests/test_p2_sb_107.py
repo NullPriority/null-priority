@@ -22,7 +22,7 @@ from quorune.semantic_runtime.creation_execution import (
     CREATION_INTENT_TYPES,
     execute_creation_intent,
 )
-from quorune.semantic_runtime.p2_combat_triggers_04_runtime import (
+from quorune.semantic_runtime.combat_triggers_04_runtime import (
     JAILBREAK_NAME,
     JAILBREAK_OP,
     JAILBREAK_OPPONENT_RETURNED_EVENT,

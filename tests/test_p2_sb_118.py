@@ -30,7 +30,7 @@ from quorune.semantic_choices.model import (
     SemanticChoicePreparation,
 )
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
-from quorune.semantic_runtime.p2_b3_58_runtime import (
+from quorune.semantic_runtime.static_control_risky_squee_runtime import (
     RISKY_MOVE_CHOOSE_OPPONENT_OP,
     RISKY_MOVE_GAIN_CONTROL_OP,
     RISKY_MOVE_NAME,

@@ -20,7 +20,7 @@ from quorune.engine import CommanderEngine
 from quorune.model import CardInstance, GameConfig, StackItem
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
-from quorune.semantic_choices.p2_b4_60_choices import (
+from quorune.semantic_choices.static_control_ray_ruhan_choices import (
     RayOfCommandChoiceHandler,
     RuhanOfTheFomoriChoiceHandler,
 )
@@ -28,7 +28,7 @@ from quorune.semantic_runtime.creation_execution import (
     CREATION_INTENT_TYPES,
     execute_creation_intent,
 )
-from quorune.semantic_runtime.p2_static_control_04_runtime import (
+from quorune.semantic_runtime.static_control_04_runtime import (
     RAY_OF_COMMAND_EVENT,
     RAY_OF_COMMAND_OP,
     RAY_OF_COMMAND_ORACLE_ID,

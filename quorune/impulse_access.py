@@ -762,7 +762,7 @@ def temporary_play_permission_is_current(
             or duration != ImpulseAccessDuration.END_OF_TURN.value
         ):
             return False
-    from .semantic_runtime.p2_tokens_counters_01_runtime import day_of_the_doctor_play_permission_is_current
+    from .semantic_runtime.tokens_counters_01_runtime import day_of_the_doctor_play_permission_is_current
 
     dotd_current = day_of_the_doctor_play_permission_is_current(state, seat, card, permission)
     if dotd_current is not None:

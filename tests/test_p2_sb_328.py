@@ -17,7 +17,7 @@ from quorune.model import CardInstance, GameConfig, GameState, PlayerState, Stac
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
-from quorune.semantic_runtime.p2_b7_28_runtime import (
+from quorune.semantic_runtime.combat_triggers_mass_cavalcade_runtime import (
     CAVALCADE_OF_CALAMITY_CAPABILITY,
     CAVALCADE_OF_CALAMITY_EVENT,
     CAVALCADE_OF_CALAMITY_OP,

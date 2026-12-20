@@ -279,7 +279,7 @@ def _with_committed_quantity_followup(host, completion, intent, index, result, *
                 validate_loyalty_removal_impulse(followup)
             except (TypeError, ValueError, KeyError) as exc:
                 raise SemanticChoiceError(str(exc)) from exc
-    from ..semantic_runtime.p2_tokens_counters_04_runtime import VAULT_112_CH3_OP, Vault112PayShuffleExileIntent
+    from ..semantic_runtime.tokens_counters_04_runtime import VAULT_112_CH3_OP, Vault112PayShuffleExileIntent
     if isinstance(intent, Vault112PayShuffleExileIntent):
         allowed_parent = (
             effect.get("op") == VAULT_112_CH3_OP

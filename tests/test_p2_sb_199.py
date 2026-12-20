@@ -17,7 +17,7 @@ from quorune.semantic_runtime.creation_execution import (
     CREATION_INTENT_TYPES,
     execute_creation_intent,
 )
-from quorune.semantic_runtime.p2_b5_19_runtime import (
+from quorune.semantic_runtime.combat_triggers_atlantis_aunt_runtime import (
     ATLANTIS_ATTACKS_OP,
     ATLANTIS_ATTACKS_ORACLE_ID,
     ATLANTIS_ATTACKS_TEAMWORK_OP,

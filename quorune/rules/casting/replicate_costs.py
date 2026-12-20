@@ -18,7 +18,7 @@ def compiled_replicate_specs(host, card, *, seat=None):
 
     printed = printed_copy_costs(host, card, REPLICATE_HANDLER, printed_replicate_specs,
                                  default_cast_cost_component_registry(), program_has_complete_card_program_admission)
-    from ...semantic_runtime.p2_mana_casting_07_runtime import ian_chesterton_granted_replicate_specs
+    from ...semantic_runtime.mana_casting_07_runtime import ian_chesterton_granted_replicate_specs
     granted = ian_chesterton_granted_replicate_specs(host, card, seat=seat)
     return (*printed, *granted) if granted else printed
 

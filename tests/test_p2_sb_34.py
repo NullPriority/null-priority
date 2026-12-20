@@ -44,7 +44,7 @@ from quorune.rules.capabilities import (
 from quorune.semantic_runtime import default_semantic_handler_registry, executor
 from quorune.semantic_runtime.combat_metadata import active_goading_players
 from quorune.semantic_runtime.context import ReadOnlyHandlerContext, SemanticSourceContext
-from quorune.semantic_runtime.p2_combat_triggers_09_runtime import (
+from quorune.semantic_runtime.combat_triggers_09_runtime import (
     MESMERIST_ACTIVATE_CAPABILITY,
     MESMERIST_ACTIVATE_HANDLER_ID,
     MESMERIST_ACTIVATE_OP,

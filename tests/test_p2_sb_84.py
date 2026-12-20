@@ -35,12 +35,12 @@ from quorune.semantic_choices.model import (
     SemanticChoiceError,
     SemanticChoiceRequest,
 )
-from quorune.semantic_choices.p2_combat_triggers_05_choices import (
+from quorune.semantic_choices.combat_triggers_05_choices import (
     ExpandTheSphereChoiceHandler,
     ExpandTheSphereProliferateChoiceHandler,
     VulpineHarvesterReanimateChoiceHandler,
 )
-from quorune.semantic_runtime.p2_b3_24_runtime import (
+from quorune.semantic_runtime.combat_triggers_vulpine_expand_runtime import (
     EXPAND_THE_SPHERE_CAPABILITY,
     EXPAND_THE_SPHERE_NAME,
     EXPAND_THE_SPHERE_OP,

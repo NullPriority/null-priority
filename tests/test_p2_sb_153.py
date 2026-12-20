@@ -35,7 +35,7 @@ from quorune.semantic_choices.model import (
     ScalarChoice,
     SemanticChoiceError,
 )
-from quorune.semantic_choices.p2_static_control_10_choices import (
+from quorune.semantic_choices.static_control_10_choices import (
     PrismaticStrandsFlashbackChoiceHandler,
     PrismaticStrandsPreventChoiceHandler,
     RayamiDeathReplacementChoiceHandler,
@@ -46,7 +46,7 @@ from quorune.semantic_runtime.creation_execution import (
     CREATION_INTENT_TYPES,
     execute_creation_intent,
 )
-from quorune.semantic_runtime.p2_b4_33_runtime import (
+from quorune.semantic_runtime.static_control_prismatic_rayami_runtime import (
     LEGAL_COLORS,
     P2_B4_33_INTENT_TYPES,
     P2_B4_33_OPS,

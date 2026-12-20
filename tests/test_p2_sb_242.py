@@ -14,7 +14,7 @@ from quorune.model import CardInstance, GameConfig, GameState, PlayerState, Stac
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import AutoContinue, ObjectChoice, ScalarChoice, SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import CREATION_INTENT_TYPES, execute_creation_intent
-from quorune.semantic_runtime.p2_bounce_exile_03_runtime import (
+from quorune.semantic_runtime.bounce_exile_03_runtime import (
     BLEED_DRY_DELTA,
     BLEED_DRY_OP,
     BLEED_DRY_ORACLE_ID,

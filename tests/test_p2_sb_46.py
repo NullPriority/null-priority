@@ -53,7 +53,7 @@ from quorune.rules.capabilities import (
     read_capability_registry_document,
 )
 from quorune.semantic_choices import default_semantic_choice_registry
-from quorune.semantic_runtime.p2_combat_triggers_04_runtime import (
+from quorune.semantic_runtime.combat_triggers_04_runtime import (
     ETCHINGS_CAPABILITY,
     ETCHINGS_CHOICE_HANDLER_ID,
     ETCHINGS_NAME,

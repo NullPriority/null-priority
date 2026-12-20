@@ -21,7 +21,7 @@ from quorune.model import GameConfig, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import ScalarChoice
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
-from quorune.semantic_runtime.p2_combat_triggers_10_runtime import (
+from quorune.semantic_runtime.combat_triggers_10_runtime import (
     DONAL_CAPABILITY,
     DONAL_EVENT,
     DONAL_NAME,

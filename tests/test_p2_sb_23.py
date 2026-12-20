@@ -53,7 +53,7 @@ from quorune.rules.turn_cast_grant_model import TURN_CAST_SUBTYPE_RETRACE_HANDLE
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_runtime import default_semantic_handler_registry
 from quorune.semantic_runtime.cast_costs import default_cast_cost_component_registry
-from quorune.semantic_runtime.p2_draw_library_01_runtime import (
+from quorune.semantic_runtime.draw_library_01_runtime import (
     CLAVILENO_ATTACK_OP,
     CLAVILENO_ATTACK_TEMPLATE_ID,
     CLAVILENO_CAPABILITY,
@@ -325,7 +325,7 @@ def _pass_until_choice_or_clear(session: CommanderSession, *, max_steps: int = 4
 
 def _resolve_warp_world_on_engine(engine: CommanderEngine, seat: str = "A") -> dict:
     from quorune.model import StackItem
-    from quorune.semantic_runtime.p2_draw_library_01_runtime import (
+    from quorune.semantic_runtime.draw_library_01_runtime import (
         WarpWorldResolveIntent,
         execute_warp_world_intent,
     )
@@ -533,7 +533,7 @@ class P2Sb23ClavilenoEngineTests(unittest.TestCase):
 
     def test_clavileno_attack_blesses_vampire_and_death_draws_and_creates_token(self) -> None:
         from quorune.replacement.immutable import FrozenMap
-        from quorune.semantic_runtime.p2_draw_library_01_runtime import (
+        from quorune.semantic_runtime.draw_library_01_runtime import (
             ClavilenoGrantIntent,
             execute_clavileno_grant_intent,
             execute_clavileno_demon_dies_intent,
@@ -597,7 +597,7 @@ class P2Sb23ClavilenoEngineTests(unittest.TestCase):
         self.assertIsNotNone(clavileno)
 
     def test_clavileno_excludes_non_vampire_existing_demon_and_auto_continues(self) -> None:
-        from quorune.semantic_choices.p2_draw_library_08_choices import ClavilenoAttackChoiceHandler
+        from quorune.semantic_choices.draw_library_08_choices import ClavilenoAttackChoiceHandler
 
         session, _ = _build_session(self.db, seed=2312)
         engine = session.engine
@@ -634,7 +634,7 @@ class P2Sb23ClavilenoEngineTests(unittest.TestCase):
         self.assertIsNotNone(prep.auto_continue)
 
     def test_clavileno_target_becoming_demon_before_resolution_fizzles(self) -> None:
-        from quorune.semantic_runtime.p2_draw_library_01_runtime import ClavilenoGrantIntent, execute_clavileno_grant_intent
+        from quorune.semantic_runtime.draw_library_01_runtime import ClavilenoGrantIntent, execute_clavileno_grant_intent
 
         session, _ = _build_session(self.db, seed=2313)
         engine = session.engine
@@ -653,7 +653,7 @@ class P2Sb23ClavilenoEngineTests(unittest.TestCase):
         self.assertIsNone(res)
 
     def test_clavileno_triggers_once_for_multiple_attackers_and_clears_on_zone_change(self) -> None:
-        from quorune.semantic_runtime.p2_draw_library_01_runtime import (
+        from quorune.semantic_runtime.draw_library_01_runtime import (
             ClavilenoGrantIntent,
             execute_clavileno_grant_intent,
             _clear_zone_object_effects,

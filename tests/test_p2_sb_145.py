@@ -31,7 +31,7 @@ from quorune.semantic_choices.model import (
     ObjectChoice,
     SemanticChoiceError,
 )
-from quorune.semantic_choices.p2_combat_triggers_09_choices import (
+from quorune.semantic_choices.combat_triggers_09_choices import (
     OpenIntoWonderChoiceHandler,
     TromokratisAllBlockRestrictionChoiceHandler,
     TromokratisConditionalHexproofChoiceHandler,
@@ -41,7 +41,7 @@ from quorune.semantic_runtime.creation_execution import (
     CREATION_INTENT_TYPES,
     execute_creation_intent,
 )
-from quorune.semantic_runtime.p2_combat_triggers_14_runtime import (
+from quorune.semantic_runtime.combat_triggers_14_runtime import (
     OPEN_INTO_WONDER_CAPABILITY,
     OPEN_INTO_WONDER_DRAW_EVENT,
     OPEN_INTO_WONDER_EVENT,

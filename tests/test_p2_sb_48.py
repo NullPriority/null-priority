@@ -55,7 +55,7 @@ from quorune.rules.capabilities import (
     read_capability_registry_document,
 )
 from quorune.semantic_choices import default_semantic_choice_registry
-from quorune.semantic_runtime.p2_bounce_exile_02_runtime import (
+from quorune.semantic_runtime.bounce_exile_02_runtime import (
     IDRIS_IMPRINT_ANNOTATION,
     IDRIS_IMPRINT_CAPABILITY,
     IDRIS_IMPRINT_HANDLER_ID,

@@ -13,7 +13,7 @@ def _recipient_anthem_components():
     from .shared_type_anthems import SharedNameAnthemHandler, SharedTypeAnthemHandler
     from .chosen_name_land_mana import ChosenNameLandManaHandler
     from .experience_characteristics import ExperienceCharacteristicsHandler
-    from .p2_draw_library_04_runtime import KnowledgeIsPowerAnthemHandler
+    from .draw_library_04_runtime import KnowledgeIsPowerAnthemHandler
 
     return (
         QuantifiedAnthemHandler(),

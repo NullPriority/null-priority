@@ -53,7 +53,7 @@ def conspire_candidates(host, seat, card):
 
 def effective_conspire_specs(host, seat, card, *, origin=None, cast_type_line=None) -> tuple[FixedConspireSpec, ...]:
     specs = list(compiled_conspire_spec(host, card))
-    from ...semantic_runtime.p2_mana_casting_06_runtime import rassilon_conspire_specs
+    from ...semantic_runtime.mana_casting_06_runtime import rassilon_conspire_specs
     specs.extend(rassilon_conspire_specs(host, seat, card, origin=origin, cast_type_line=cast_type_line))
     if len({spec.instance_id for spec in specs}) != len(specs):
         raise ValueError('Duplicate Conspire declaration')

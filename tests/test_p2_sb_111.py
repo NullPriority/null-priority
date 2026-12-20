@@ -39,7 +39,7 @@ from quorune.semantic_choices.model import (
     ScalarChoice,
     SemanticChoiceError,
 )
-from quorune.semantic_runtime.p2_b3_51_runtime import (
+from quorune.semantic_runtime.bounce_exile_vivien_zndrsplt_runtime import (
     P2_B3_51_OPS,
     VIVIEN_STAMPEDE_DELAYED_DRAW_ANNOTATION_KIND,
     VIVIEN_STAMPEDE_DELAYED_DRAW_CAPABILITY,

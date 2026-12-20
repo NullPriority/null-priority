@@ -16,7 +16,7 @@ from quorune.model import CardInstance, GameConfig, GameState, PlayerState, Stac
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
-from quorune.semantic_runtime.p2_draw_library_07_runtime import (
+from quorune.semantic_runtime.draw_library_07_runtime import (
     KATARA_TOPH_NAME,
     KATARA_TOPH_OP,
     KATARA_TOPH_ORACLE_ID,

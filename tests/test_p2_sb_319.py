@@ -17,7 +17,7 @@ from quorune.model import CardInstance, GameConfig, GameState, PlayerState, Stac
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
-from quorune.semantic_runtime.p2_b7_19_runtime import (
+from quorune.semantic_runtime.mana_casting_experimental_pollywog_runtime import (
     EXPERIMENTAL_OVERLOAD_CAPABILITY,
     EXPERIMENTAL_OVERLOAD_NAME,
     EXPERIMENTAL_OVERLOAD_OP,

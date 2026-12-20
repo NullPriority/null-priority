@@ -30,7 +30,7 @@ from quorune.semantic_runtime.creation_execution import (
     CREATION_INTENT_TYPES,
     execute_creation_intent,
 )
-from quorune.semantic_runtime.p2_b5_16_runtime import (
+from quorune.semantic_runtime.static_control_helicarrier_mister_runtime import (
     HELICARRIER_STRIKE_BASE_DAMAGE,
     HELICARRIER_STRIKE_DAMAGE_EVENT,
     HELICARRIER_STRIKE_NAME,

@@ -43,14 +43,14 @@ from quorune.semantic_choices.model import (
     ScalarChoice,
     SemanticChoiceError,
 )
-from quorune.semantic_choices.p2_bounce_exile_06_choices import (
+from quorune.semantic_choices.bounce_exile_06_choices import (
     JourneyToTheLostCityChoiceHandler,
     PsionicRitualExileSelfChoiceHandler,
     PsionicRitualReplicateTriggerHandler,
     PsionicRitualResolveChoiceHandler,
 )
 from quorune.semantic_runtime.context import SemanticNodeError
-from quorune.semantic_runtime.p2_b3_41_runtime import (
+from quorune.semantic_runtime.bounce_exile_journey_psionic_runtime import (
     JOURNEY_CAPABILITY,
     JOURNEY_EXILE_LINK_KEY,
     JOURNEY_NAME,

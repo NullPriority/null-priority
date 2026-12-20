@@ -17,7 +17,7 @@ from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerStat
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
-from quorune.semantic_runtime.p2_b6_17_runtime import (
+from quorune.semantic_runtime.damage_removal_druidic_faerie_runtime import (
     DRUIDIC_RITUAL_CREATURE_OP,
     DRUIDIC_RITUAL_LAND_OP,
     DRUIDIC_RITUAL_MILL_EVENT,

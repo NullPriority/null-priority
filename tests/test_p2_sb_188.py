@@ -39,7 +39,7 @@ from quorune.model import CardInstance, Event, PlayerState
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
-from quorune.semantic_runtime.p2_b5_08_runtime import (
+from quorune.semantic_runtime.static_control_doctor_la_runtime import (
     IM_A_DOCTOR_NAME,
     IM_A_DOCTOR_OP,
     IM_A_DOCTOR_ORACLE_ID,

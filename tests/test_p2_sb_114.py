@@ -34,7 +34,7 @@ from quorune.semantic_choices.model import (
 )
 from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
-from quorune.semantic_runtime.p2_b3_54_runtime import (
+from quorune.semantic_runtime.damage_removal_goblin_runtime import (
     GOBLIN_ARCHAEOLOGIST_CAPABILITY,
     GOBLIN_ARCHAEOLOGIST_EVENT,
     GOBLIN_ARCHAEOLOGIST_NAME,

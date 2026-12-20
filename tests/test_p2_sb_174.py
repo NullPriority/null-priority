@@ -30,7 +30,7 @@ from quorune.semantic_choices.model import (
     ObjectChoice,
     SemanticChoiceError,
 )
-from quorune.semantic_choices.p2_reanimate_graveyard_01_choices import (
+from quorune.semantic_choices.reanimate_graveyard_01_choices import (
     ReincarnationChoiceHandler,
     ReincarnationReturnChoiceHandler,
     SereneMasterChoiceHandler,
@@ -39,7 +39,7 @@ from quorune.semantic_runtime.creation_execution import (
     CREATION_INTENT_TYPES,
     execute_creation_intent,
 )
-from quorune.semantic_runtime.p2_b4_54_runtime import (
+from quorune.semantic_runtime.reanimate_graveyard_reincarnation_serene_runtime import (
     P2_B4_54_INTENT_TYPES,
     P2_B4_54_OPS,
     REINCARNATION_CAPABILITY,

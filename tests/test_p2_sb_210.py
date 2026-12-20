@@ -29,7 +29,7 @@ from quorune.semantic_runtime.creation_execution import (
     CREATION_INTENT_TYPES,
     execute_creation_intent,
 )
-from quorune.semantic_runtime.p2_b5_30_runtime import (
+from quorune.semantic_runtime.bounce_exile_murdock_pick_runtime import (
     MURDOCKS_CRUSADE_KEYWORD_OP,
     MURDOCKS_CRUSADE_MODE_LEGAL_JUSTICE,
     MURDOCKS_CRUSADE_MODE_STREET_JUSTICE,

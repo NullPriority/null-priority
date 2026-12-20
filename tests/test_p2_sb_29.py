@@ -44,8 +44,8 @@ from quorune.rules.capabilities import (
 )
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_runtime import default_semantic_handler_registry
-from quorune.semantic_runtime.p2_bounce_exile_03_runtime import CYBERSHIP_EFFECT_PREFIX
-from quorune.semantic_runtime.p2_bounce_exile_01_runtime import (
+from quorune.semantic_runtime.bounce_exile_03_runtime import CYBERSHIP_EFFECT_PREFIX
+from quorune.semantic_runtime.bounce_exile_01_runtime import (
     LAST_NIGHT_CAPABILITY,
     LAST_NIGHT_NAME,
     LAST_NIGHT_ORACLE_ID,

@@ -39,7 +39,7 @@ from quorune.rules.capabilities import (
     read_capability_registry_document,
 )
 from quorune.semantic_choices import default_semantic_choice_registry
-from quorune.semantic_runtime.p2_b3_04_runtime import (
+from quorune.semantic_runtime.bounce_exile_war_how_runtime import (
     P2_B3_04_OPS,
     THE_WAR_DOCTOR_ATTACK_CAPABILITY,
     THE_WAR_DOCTOR_ATTACK_DEPS,

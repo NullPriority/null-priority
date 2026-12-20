@@ -44,13 +44,13 @@ from quorune.rules.capabilities import (
 )
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
-from quorune.semantic_choices.p2_combat_triggers_10_choices import (
+from quorune.semantic_choices.combat_triggers_10_choices import (
     KateStewartAttackChoiceHandler,
     ThrillKillSquadDiscardChoiceHandler,
 )
 from quorune.semantic_runtime import default_semantic_handler_registry
 from quorune.semantic_runtime.context import SemanticNodeError
-from quorune.semantic_runtime.p2_combat_triggers_05_runtime import (
+from quorune.semantic_runtime.combat_triggers_05_runtime import (
     KATE_STEWART_ATTACK_HANDLER_ID,
     KATE_STEWART_ATTACK_OP,
     KATE_STEWART_CAPABILITY,
@@ -101,11 +101,14 @@ _TARGET_ORACLE_IDS = (
 
 def _cloned_registry_with_sb50_trusted_p2_sb_50() -> CapabilityRegistry:
     raw = read_capability_registry_document(_REGISTRY_PATH)
+    existing_ids = {c["id"] for c in raw["capabilities"]}
     tmpl = next(c for c in raw["capabilities"] if c["id"] == "token.creation.fixed_definition")
     for cap_id, deps in (
         (THRILL_KILL_CAPABILITY, list(THRILL_KILL_RUNTIME_DEPS)),
         (KATE_STEWART_CAPABILITY, list(KATE_STEWART_RUNTIME_DEPS)),
     ):
+        if cap_id in existing_ids:
+            continue
         row = copy.deepcopy(tmpl)
         row.update(
             id=cap_id,
@@ -116,6 +119,7 @@ def _cloned_registry_with_sb50_trusted_p2_sb_50() -> CapabilityRegistry:
             blockers=[],
         )
         raw["capabilities"].append(row)
+        existing_ids.add(cap_id)
     return CapabilityRegistry(raw)
 
 
@@ -376,16 +380,21 @@ class P2Sb50WireAndFragmentTests(unittest.TestCase):
         self.assertIn(KATE_STEWART_CAPABILITY, ks_nodes[1].capability_dependencies)
 
     def test_fail_closed_without_promoted_capabilities_p2_sb_50(self) -> None:
+        raw = read_capability_registry_document(_REGISTRY_PATH)
+        raw["capabilities"] = [
+            c for c in raw["capabilities"] if c["id"] not in {THRILL_KILL_CAPABILITY, KATE_STEWART_CAPABILITY}
+        ]
+        unpromoted_reg = CapabilityRegistry(raw)
         tk_ir = compile_oracle_card(
             self.db.by_oracle_id(THRILL_KILL_ORACLE_ID),
-            capability_registry=self.default_reg,
+            capability_registry=unpromoted_reg,
         )
         self.assertFalse(tk_ir.faces[0].nodes[0].exact)
         self.assertTrue(tk_ir.faces[0].nodes[0].residual_ids)
 
         ks_ir = compile_oracle_card(
             self.db.by_oracle_id(KATE_STEWART_ORACLE_ID),
-            capability_registry=self.default_reg,
+            capability_registry=unpromoted_reg,
         )
         self.assertFalse(ks_ir.faces[0].nodes[1].exact)
         self.assertTrue(ks_ir.faces[0].nodes[1].residual_ids)

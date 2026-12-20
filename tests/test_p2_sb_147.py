@@ -31,7 +31,7 @@ from quorune.semantic_choices.model import (
     ScalarChoice,
     SemanticChoiceError,
 )
-from quorune.semantic_choices.p2_tokens_counters_10_choices import (
+from quorune.semantic_choices.tokens_counters_10_choices import (
     CuriousHerdChoiceHandler,
     DecoyGambitChoiceHandler,
 )
@@ -40,7 +40,7 @@ from quorune.semantic_runtime.creation_execution import (
     CREATION_INTENT_TYPES,
     execute_creation_intent,
 )
-from quorune.semantic_runtime.p2_b4_27_runtime import (
+from quorune.semantic_runtime.tokens_counters_curious_decoy_runtime import (
     CURIOUS_HERD_CAPABILITY,
     CURIOUS_HERD_EVENT,
     CURIOUS_HERD_HANDLER_ID,

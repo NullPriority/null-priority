@@ -33,7 +33,7 @@ from quorune.semantic_choices.model import (
 )
 from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
-from quorune.semantic_runtime.p2_b4_02_runtime import (
+from quorune.semantic_runtime.static_control_falkenrath_flood_runtime import (
     FALKENRATH_GORGER_CAPABILITY,
     FALKENRATH_GORGER_DISCARD_OP,
     FALKENRATH_GORGER_MADNESS_OP,

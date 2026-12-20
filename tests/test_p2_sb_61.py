@@ -42,7 +42,7 @@ from quorune.rules.capabilities import (
     read_capability_registry_document,
 )
 from quorune.semantic_choices import default_semantic_choice_registry
-from quorune.semantic_runtime.p2_combat_triggers_06_runtime import (
+from quorune.semantic_runtime.combat_triggers_06_runtime import (
     P2_B3_01_OPS,
     THE_RANI_INVESTIGATE_CAPABILITY,
     THE_RANI_INVESTIGATE_DEPS,

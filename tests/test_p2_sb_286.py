@@ -17,7 +17,7 @@ from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerStat
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
-from quorune.semantic_runtime.p2_b6_46_runtime import (
+from quorune.semantic_runtime.reanimate_graveyard_miraculous_ob_runtime import (
     MIRACULOUS_RECOVERY_CAPABILITY,
     MIRACULOUS_RECOVERY_EVENT,
     MIRACULOUS_RECOVERY_NAME,

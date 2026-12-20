@@ -16,7 +16,7 @@ from quorune.engine import CommanderEngine
 from quorune.model import CardInstance, GameConfig, StackItem
 from tests.common import resolve_pinned_card_db
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
-from quorune.semantic_choices.p2_damage_removal_14_choices import (
+from quorune.semantic_choices.damage_removal_14_choices import (
     CapriciousEfreetUpkeepChoiceHandler,
     CruelUltimatumChoiceHandler,
 )
@@ -24,7 +24,7 @@ from quorune.semantic_runtime.creation_execution import (
     CREATION_INTENT_TYPES,
     execute_creation_intent,
 )
-from quorune.semantic_runtime.p2_b4_49_runtime import (
+from quorune.semantic_runtime.damage_removal_capricious_cruel_runtime import (
     CAPRICIOUS_EFREET_EVENT,
     CAPRICIOUS_EFREET_NOOP_EVENT,
     CAPRICIOUS_EFREET_OP,

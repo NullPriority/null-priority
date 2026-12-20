@@ -15,7 +15,7 @@ from quorune.carddb import CardDatabase
 from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
-from quorune.semantic_runtime.p2_b6_11_runtime import (
+from quorune.semantic_runtime.damage_removal_whirlwind_flame_runtime import (
     FLAME_SPILL_NAME,
     FLAME_SPILL_OP,
     FLAME_SPILL_ORACLE_ID,

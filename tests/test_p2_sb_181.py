@@ -33,7 +33,7 @@ from quorune.semantic_choices.model import (
     ScalarChoice,
     SemanticChoiceError,
 )
-from quorune.semantic_choices.p2_damage_removal_05_choices import (
+from quorune.semantic_choices.damage_removal_05_choices import (
     ScatteringStrokeChoiceHandler,
     ScatteringStrokeManaChoiceHandler,
     VengefulRebirthChoiceHandler,
@@ -42,7 +42,7 @@ from quorune.semantic_runtime.creation_execution import (
     CREATION_INTENT_TYPES,
     execute_creation_intent,
 )
-from quorune.semantic_runtime.p2_damage_removal_03_runtime import (
+from quorune.semantic_runtime.damage_removal_03_runtime import (
     P2_B5_01_INTENT_TYPES,
     P2_B5_01_OPS,
     SCATTERING_STROKE_CAPABILITY,

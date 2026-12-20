@@ -20,7 +20,7 @@ from quorune.engine import CommanderEngine
 from quorune.model import CardInstance, GameConfig, StackItem
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
-from quorune.semantic_choices.p2_b5_07_choices import (
+from quorune.semantic_choices.static_control_dominion_first_choices import (
     DominionSaboteurChoiceHandler,
     FirstContactChoiceHandler,
 )
@@ -28,7 +28,7 @@ from quorune.semantic_runtime.creation_execution import (
     CREATION_INTENT_TYPES,
     execute_creation_intent,
 )
-from quorune.semantic_runtime.p2_b5_07_runtime import (
+from quorune.semantic_runtime.static_control_dominion_first_runtime import (
     DOMINION_SABOTEUR_EVENT,
     DOMINION_SABOTEUR_NAME,
     DOMINION_SABOTEUR_OP,

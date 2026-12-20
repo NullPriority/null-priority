@@ -11,13 +11,13 @@ from types import SimpleNamespace
 
 from quorune.model import CardInstance, PlayerState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
-from quorune.semantic_choices.p2_tokens_counters_06_choices import (
+from quorune.semantic_choices.tokens_counters_06_choices import (
     TayamEtbVigilanceCounterChoiceHandler,
     TayamMillReturnChoiceHandler,
     ZenithFlareChoiceHandler,
 )
 from quorune.semantic_runtime.creation_execution import CREATION_INTENT_TYPES, execute_creation_intent
-from quorune.semantic_runtime.p2_tokens_counters_03_runtime import (
+from quorune.semantic_runtime.tokens_counters_03_runtime import (
     P2_B4_30_INTENT_TYPES,
     P2_B4_30_OPS,
     TAYAM_ACTIVATE_OP,

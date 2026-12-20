@@ -14,7 +14,7 @@ from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerStat
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
-from quorune.semantic_runtime.p2_draw_library_10_runtime import (
+from quorune.semantic_runtime.draw_library_10_runtime import (
     INVENT_EVENT,
     INVENT_OP,
     INVENT_STATS_KEY,

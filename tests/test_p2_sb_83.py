@@ -22,9 +22,9 @@ from quorune.model import CardInstance, GameConfig, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import AutoContinue, SemanticChoiceError
-from quorune.semantic_choices.p2_mana_casting_07_choices import RiseAndShineTargetChoiceHandler
+from quorune.semantic_choices.mana_casting_07_choices import RiseAndShineTargetChoiceHandler
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
-from quorune.semantic_runtime.p2_b3_23_runtime import (
+from quorune.semantic_runtime.mana_casting_rise_saint_runtime import (
     P2_B3_23_ORACLE_IDS,
     RISE_AND_SHINE_ANIMATION_ANNOTATION,
     RISE_AND_SHINE_COUNTER_AMOUNT,

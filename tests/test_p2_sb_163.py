@@ -29,7 +29,7 @@ from quorune.semantic_choices.model import (
     DecisionMapChoice,
     SemanticChoiceError,
 )
-from quorune.semantic_choices.p2_damage_removal_12_choices import (
+from quorune.semantic_choices.damage_removal_12_choices import (
     ReverseTheSandsChoiceHandler,
     WhimsOfTheFatesChoiceHandler,
 )
@@ -38,7 +38,7 @@ from quorune.semantic_runtime.creation_execution import (
     CREATION_INTENT_TYPES,
     execute_creation_intent,
 )
-from quorune.semantic_runtime.p2_damage_removal_02_runtime import (
+from quorune.semantic_runtime.damage_removal_02_runtime import (
     P2_B4_43_INTENT_TYPES,
     P2_B4_43_OPS,
     REVERSE_THE_SANDS_CAPABILITY,

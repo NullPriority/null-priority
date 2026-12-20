@@ -33,7 +33,7 @@ from quorune.semantic_choices.model import (
     SemanticChoicePreparation,
 )
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
-from quorune.semantic_runtime.p2_b4_11_runtime import (
+from quorune.semantic_runtime.draw_library_arcane_bag_runtime import (
     ARCANE_ENDEAVOR_CAST_OP,
     ARCANE_ENDEAVOR_NAME,
     ARCANE_ENDEAVOR_OP,

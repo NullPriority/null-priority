@@ -912,7 +912,7 @@ def _complete_stack_resolution(
         if permanent_gift_promise.recipient is not None:
             card.annotations[GIFT_CARD_PROMISE_FIELD] = permanent_gift_promise.to_dict()
     with (resolving_spell_control(host.state, item) if final_destination == "battlefield" else nullcontext()):
-        from .semantic_runtime.p2_b2_16_runtime import try_exile_spell_for_river_songs_diary
+        from .semantic_runtime.draw_library_reverse_river_runtime import try_exile_spell_for_river_songs_diary
         imprinted = (
             final_destination == "graveyard"
             and try_exile_spell_for_river_songs_diary(host, item=item, card=card)

@@ -58,7 +58,7 @@ from quorune.rules.capabilities import (
 from quorune.rules.p2_b49 import is_valid_doctors_companion_partner
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_runtime import default_semantic_handler_registry
-from quorune.semantic_runtime.p2_static_control_09_runtime import (
+from quorune.semantic_runtime.static_control_09_runtime import (
     P2_B2_22_OPS,
     SUSAN_FOREMAN_CAPABILITY,
     SUSAN_FOREMAN_CHOICE_HANDLER_ID,

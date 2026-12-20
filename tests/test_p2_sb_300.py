@@ -15,7 +15,7 @@ from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerStat
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import AutoContinue, ObjectChoice, ScalarChoice, SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import CREATION_INTENT_TYPES, execute_creation_intent
-from quorune.semantic_runtime.p2_b6_60_runtime import (
+from quorune.semantic_runtime.reanimate_graveyard_scrap_soul_runtime import (
     P2_B6_60_OPS,
     SCRAP_WELDER_CAPABILITY,
     SCRAP_WELDER_EVENT,

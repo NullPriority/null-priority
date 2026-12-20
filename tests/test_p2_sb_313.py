@@ -15,7 +15,7 @@ from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import ObjectChoice, ScalarChoice, SemanticChoiceError
 from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
-from quorune.semantic_runtime.p2_b7_13_runtime import (
+from quorune.semantic_runtime.modal_spells_lorehold_meteor_runtime import (
     LOREHOLD_COMMAND_CAPABILITY,
     LOREHOLD_COMMAND_EVENT,
     LOREHOLD_COMMAND_OP,

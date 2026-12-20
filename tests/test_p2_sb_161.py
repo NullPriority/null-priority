@@ -19,7 +19,7 @@ from quorune.engine import CommanderEngine
 from quorune.model import CardInstance, GameConfig, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
-from quorune.semantic_choices.p2_static_control_01_choices import (
+from quorune.semantic_choices.static_control_01_choices import (
     GwafaHazidBribeChoiceHandler,
     GwafaHazidRestrictionChoiceHandler,
     OathOfDruidsChoiceHandler,
@@ -28,7 +28,7 @@ from quorune.semantic_runtime.creation_execution import (
     CREATION_INTENT_TYPES,
     execute_creation_intent,
 )
-from quorune.semantic_runtime.p2_b4_41_runtime import (
+from quorune.semantic_runtime.static_control_gwafa_oath_runtime import (
     BRIBERY_COUNTER_KIND,
     GWAFA_BRIBE_EVENT,
     GWAFA_BRIBE_FIZZLE_EVENT,

@@ -1338,7 +1338,7 @@ def _continuous_component_source_context(
         state, source, descriptor, resolved_quantity,
     )
     if descriptor.get("handler_id") == "p2.b2.05.knowledge-is-power-anthem.v1":
-        from ..semantic_runtime.p2_draw_library_04_runtime import knowledge_is_power_static_quantity
+        from ..semantic_runtime.draw_library_04_runtime import knowledge_is_power_static_quantity
 
         resolved_quantity = knowledge_is_power_static_quantity(
             state, source, descriptor, resolved_quantity,

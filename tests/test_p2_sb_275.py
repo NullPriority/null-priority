@@ -16,7 +16,7 @@ from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerStat
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
-from quorune.semantic_runtime.p2_b6_35_runtime import (
+from quorune.semantic_runtime.tokens_counters_unseal_elrond_runtime import (
     ELROND_SCRY_EVENT,
     ELROND_SCRY_OP,
     ELROND_STATS_KEY,

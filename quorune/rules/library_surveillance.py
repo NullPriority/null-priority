@@ -359,7 +359,7 @@ def commit_surveil_arrangement(
         changed_objects=[identity.object_id for identity in arrangement.looked],
         changed_players=[player],
     )
-    from ..semantic_runtime.p2_combat_triggers_12_runtime import is_first_surveil_this_turn
+    from ..semantic_runtime.combat_triggers_12_runtime import is_first_surveil_this_turn
 
     host._dispatch_semantic_event(
         "player.surveilled",

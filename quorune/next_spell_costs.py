@@ -83,7 +83,7 @@ def consume_next_spell_rules(host,proposal,card,*,preparing):
     used_uncounterable=bool(read('next_spell_uncounterable',False))
     if not preparing:
         from .continuous_effect_state import consume_continuous_effects
-        from .semantic_runtime.p2_b2_06_runtime import consume_p2_b2_06_next_face_down_cost_reductions
+        from .semantic_runtime.mana_casting_obscuring_panoptic_runtime import consume_p2_b2_06_next_face_down_cost_reductions
         matched=matching_next_spell_cost_reductions(host,proposal.seat,card,proposal.type_line)
         consume_continuous_effects(host.state, tuple(
             effect.effect_id for effect in matched if effect.schema_version in {1, NEXT_ELIGIBLE_FREE_VERSION}

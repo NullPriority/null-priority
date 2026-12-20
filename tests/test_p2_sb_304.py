@@ -15,7 +15,7 @@ from quorune.model import CardInstance, GameConfig, GameState, PlayerState, Stac
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
-from quorune.semantic_runtime.p2_tokens_counters_15_runtime import (
+from quorune.semantic_runtime.tokens_counters_15_runtime import (
     FLASHBACK_EXILE_ANNOTATION,
     LIGHT_UP_THE_NIGHT_DAMAGE_CAPABILITY,
     LIGHT_UP_THE_NIGHT_DAMAGE_HANDLER_ID,

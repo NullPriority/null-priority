@@ -16,7 +16,7 @@ from quorune.carddb import CardDatabase
 from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
-from quorune.semantic_choices.p2_b6_19_choices import (
+from quorune.semantic_choices.mana_casting_kaervek_laughing_choices import (
     KaervekCastCopyChoiceHandler,
     KaervekThePunisherChoiceHandler,
     LaughingJasperFlintChoiceHandler,
@@ -25,7 +25,7 @@ from quorune.semantic_runtime.creation_execution import (
     CREATION_INTENT_TYPES,
     execute_creation_intent,
 )
-from quorune.semantic_runtime.p2_b6_19_runtime import (
+from quorune.semantic_runtime.mana_casting_kaervek_laughing_runtime import (
     JASPER_UPKEEP_CAPABILITY,
     JASPER_EVENT,
     JASPER_NAME,

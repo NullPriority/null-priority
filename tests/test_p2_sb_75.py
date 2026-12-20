@@ -38,7 +38,7 @@ from quorune.rules.capabilities import (
 from quorune.sacrifice_prohibition_model import sacrifice_is_prohibited
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import AutoContinue, SemanticChoiceError, SemanticChoiceRequest
-from quorune.semantic_runtime.p2_static_control_14_runtime import (
+from quorune.semantic_runtime.static_control_14_runtime import (
     GILRAEN_BLINK_OP,
     GILRAEN_CAPABILITY,
     GILRAEN_DELAYED_RETURN_OP,

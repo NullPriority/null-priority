@@ -30,13 +30,13 @@ from quorune.rules.capabilities import (
 )
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
-from quorune.semantic_choices.p2_tokens_counters_14_choices import (
+from quorune.semantic_choices.tokens_counters_14_choices import (
     SentryBotCombatEnergyChoiceHandler,
     SierraFoodSacrificeTargetChoiceHandler,
 )
 from quorune.semantic_runtime import default_semantic_handler_registry
 from quorune.semantic_runtime.context import ReadOnlyHandlerContext
-from quorune.semantic_runtime.p2_tokens_counters_12_runtime import (
+from quorune.semantic_runtime.tokens_counters_12_runtime import (
     P2_B2_53_CAPABILITIES,
     SENTRY_BOT_COMBAT_CAPABILITY,
     SENTRY_BOT_COMBAT_DEPS,

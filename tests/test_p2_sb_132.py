@@ -30,7 +30,7 @@ from quorune.semantic_choices.model import (
     ObjectChoice,
     SemanticChoiceError,
 )
-from quorune.semantic_runtime.p2_b4_12_runtime import (
+from quorune.semantic_runtime.combat_triggers_berserker_chaos_runtime import (
     BERSERKERS_FRENZY_CAPABILITY,
     BERSERKERS_FRENZY_CONTROL_BLOCKS_ANNOTATION,
     BERSERKERS_FRENZY_CONTROL_BLOCKS_STAT,

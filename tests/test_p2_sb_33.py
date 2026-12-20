@@ -48,7 +48,7 @@ from quorune.rules.capabilities import (
 )
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_runtime import default_semantic_handler_registry
-from quorune.semantic_runtime.p2_b2_18_runtime import (
+from quorune.semantic_runtime.tokens_counters_girl_master_runtime import (
     BODY_THIEF_CAPABILITY,
     BODY_THIEF_OP,
     BODY_THIEF_RUNTIME_DEPS,
@@ -475,7 +475,7 @@ class P2Sb33GirlInFireplaceTests(unittest.TestCase):
         )
         _pass_all_priority(session)
 
-        from quorune.semantic_runtime.p2_b2_18_runtime import collect_girl_in_fireplace_combat_damage_triggers
+        from quorune.semantic_runtime.tokens_counters_girl_master_runtime import collect_girl_in_fireplace_combat_damage_triggers
 
         batch: list = []
         collect_girl_in_fireplace_combat_damage_triggers(

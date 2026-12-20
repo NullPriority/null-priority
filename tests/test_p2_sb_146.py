@@ -14,7 +14,7 @@ import unittest
 
 from quorune.model import CardInstance, Event, PlayerState, StackItem
 from quorune.semantic_choices.defaults import _selection_and_replacement_handlers
-from quorune.semantic_choices.p2_damage_removal_07_choices import (
+from quorune.semantic_choices.damage_removal_07_choices import (
     ChanneledForceAdditionalCostChoiceHandler,
     ChanneledForceResolveChoiceHandler,
     CrystallineResonanceCycleCopyChoiceHandler,
@@ -23,7 +23,7 @@ from quorune.semantic_runtime.creation_execution import (
     CREATION_INTENT_TYPES,
     execute_creation_intent,
 )
-from quorune.semantic_runtime.p2_b4_26_runtime import (
+from quorune.semantic_runtime.damage_removal_channeled_crystalline_runtime import (
     CHANNELED_FORCE_COST_OP,
     CHANNELED_FORCE_NAME,
     CHANNELED_FORCE_ORACLE_ID,

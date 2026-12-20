@@ -29,7 +29,7 @@ from quorune.semantic_runtime.creation_execution import (
     CREATION_INTENT_TYPES,
     execute_creation_intent,
 )
-from quorune.semantic_runtime.p2_static_control_10_runtime import (
+from quorune.semantic_runtime.static_control_10_runtime import (
     NECRON_OVERLORD_ACTIVATED_EVENT,
     NECRON_OVERLORD_HANDLER_ID,
     NECRON_OVERLORD_NAME,

@@ -84,7 +84,7 @@ def cascade_trigger_items(
             or card.zone != "stack" or host.state.cards.get(card.object_id) is not card
             or not any(entry is spell for entry in host.state.stack)):
         return ()
-    from .semantic_runtime.p2_static_control_01_runtime import (
+    from .semantic_runtime.static_control_01_runtime import (
         consume_bigger_on_the_inside_cascade_specs,
         pending_bigger_on_the_inside_cascade_count,
     )

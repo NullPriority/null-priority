@@ -41,7 +41,7 @@ from quorune.rules.capabilities import (
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_runtime import default_semantic_handler_registry
 from quorune.semantic_runtime.context import SemanticNodeError
-from quorune.semantic_runtime.p2_mana_casting_02_runtime import (
+from quorune.semantic_runtime.mana_casting_02_runtime import (
     EXTERMINATE_CAPABILITY,
     EXTERMINATE_NAME,
     EXTERMINATE_ORACLE_ID,

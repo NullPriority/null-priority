@@ -66,7 +66,7 @@ def source_land_offer_variants(host,player,card,offer):
             row['label']+=' using '+choice.source_use['source_label']
         variants.append(row)
     if not variants and card.zone == "graveyard":
-        from ..semantic_runtime.p2_static_control_07_runtime import eighth_doctor_land_play_selection
+        from ..semantic_runtime.static_control_07_runtime import eighth_doctor_land_play_selection
         eighth = eighth_doctor_land_play_selection(host, player, card, face_name=offer.get("face"))
         if eighth is not None:
             row = deepcopy(offer)

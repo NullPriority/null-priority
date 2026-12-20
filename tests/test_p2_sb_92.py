@@ -34,13 +34,13 @@ from quorune.semantic_choices.model import (
     SemanticChoiceError,
     SemanticChoiceRequest,
 )
-from quorune.semantic_choices.p2_static_control_07_choices import (
+from quorune.semantic_choices.static_control_07_choices import (
     AnrakyrAttackChoiceHandler,
     ChaosMutationChoiceHandler,
 )
 from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.semantic_runtime.creation_execution import CREATION_INTENT_TYPES
-from quorune.semantic_runtime.p2_static_control_09_runtime import (
+from quorune.semantic_runtime.static_control_09_runtime import (
     ANRAKYR_CAPABILITY,
     ANRAKYR_EVENT,
     ANRAKYR_NAME,

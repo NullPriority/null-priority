@@ -17,7 +17,7 @@ from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
 from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
-from quorune.semantic_choices.p2_modal_spells_01_choices import (
+from quorune.semantic_choices.modal_spells_01_choices import (
     ManholeMissileChoiceHandler,
     ManholeMissileTuckChoiceHandler,
     MikeyMonaCountersChoiceHandler,
@@ -30,7 +30,7 @@ from quorune.semantic_runtime.creation_execution import (
     CREATION_INTENT_TYPES,
     execute_creation_intent,
 )
-from quorune.semantic_runtime.p2_b5_40_runtime import (
+from quorune.semantic_runtime.modal_spells_manhole_mikey_runtime import (
     MANHOLE_MISSILE_OP,
     MANHOLE_MISSILE_ORACLE_ID,
     MANHOLE_MISSILE_TUCK_OP,

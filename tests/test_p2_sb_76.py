@@ -15,7 +15,7 @@ from quorune.model import CardInstance, Event, StackItem
 from quorune.replacement.immutable import FrozenMap
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
-from quorune.semantic_choices.p2_draw_library_01_choices import (
+from quorune.semantic_choices.draw_library_01_choices import (
     P2_B3_16_CHOICE_HANDLERS,
     PleaForPowerWillOfTheCouncilChoiceHandler,
     SailIntoTheWestWillOfTheCouncilChoiceHandler,
@@ -24,7 +24,7 @@ from quorune.semantic_runtime.creation_execution import (
     CREATION_INTENT_TYPES,
     execute_creation_intent,
 )
-from quorune.semantic_runtime.p2_b3_16_runtime import (
+from quorune.semantic_runtime.draw_library_plea_sail_runtime import (
     P2_B3_16_INTENT_TYPES,
     P2_B3_16_OPS,
     P2_B3_16_ORACLE_IDS,

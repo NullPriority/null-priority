@@ -73,15 +73,19 @@ _TARGET_ORACLE_IDS = (BRIMAZ_ORACLE_ID, YAO_GUAI_ORACLE_ID, MIRKO_ORACLE_ID)
 
 def _cloned_registry_with_sb01_trusted() -> CapabilityRegistry:
     raw = read_capability_registry_document(_REGISTRY_PATH)
+    existing_ids = {c["id"] for c in raw["capabilities"]}
     template = next(c for c in raw["capabilities"] if c["id"] == "token.creation.fixed_attacking_definition")
     for cap_id, deps in (
         (BRIMAZ_BLOCK_CAPABILITY, list(BRIMAZ_RUNTIME_DEPS)),
         (YAO_GUAI_CAPABILITY, list(YAO_GUAI_RUNTIME_DEPS)),
         (MIRKO_CAPABILITY, list(MIRKO_RUNTIME_DEPS)),
     ):
+        if cap_id in existing_ids:
+            continue
         row = copy.deepcopy(template)
         row.update(id=cap_id, dependencies=deps, status="trusted", blockers=[])
         raw["capabilities"].append(row)
+        existing_ids.add(cap_id)
     return CapabilityRegistry(raw)
 
 

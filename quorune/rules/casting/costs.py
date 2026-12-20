@@ -192,7 +192,7 @@ def _compiled_payment_mechanics(
             }
         )
     else:
-        from ...semantic_runtime.p2_draw_library_03_runtime import peri_brown_grants_convoke
+        from ...semantic_runtime.draw_library_03_runtime import peri_brown_grants_convoke
         if peri_brown_grants_convoke(host, seat, record, schema=schema):
             mechanics.append({"kind": "convoke", "schema_version": 1})
     for kind in ("delve", "improvise"):

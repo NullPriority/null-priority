@@ -40,7 +40,7 @@ from quorune.semantic_choices.model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
 )
-from quorune.semantic_runtime.p2_b4_10_runtime import (
+from quorune.semantic_runtime.static_control_sigardian_undead_runtime import (
     P2_B4_10_CAPABILITIES,
     P2_B4_10_OPS,
     SIGARDIAN_ZEALOT_CAPABILITY,

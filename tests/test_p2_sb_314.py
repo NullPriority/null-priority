@@ -14,7 +14,7 @@ from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerStat
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
-from quorune.semantic_runtime.p2_static_control_15_runtime import (
+from quorune.semantic_runtime.static_control_15_runtime import (
     PRISMARI_APPRENTICE_CAPABILITY,
     PRISMARI_APPRENTICE_EVENT,
     PRISMARI_APPRENTICE_OP,

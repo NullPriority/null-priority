@@ -44,13 +44,13 @@ from quorune.rules.capabilities import (
     read_capability_registry_document,
 )
 from quorune.semantic_choices import default_semantic_choice_registry
-from quorune.semantic_choices.p2_static_control_03_choices import (
+from quorune.semantic_choices.static_control_03_choices import (
     MedKitModeChoiceHandler,
     MedKitRadAwayTargetChoiceHandler,
     ThreeDogAttackChoiceHandler,
 )
 from quorune.semantic_runtime import default_semantic_handler_registry
-from quorune.semantic_runtime.p2_static_control_05_runtime import (
+from quorune.semantic_runtime.static_control_05_runtime import (
     MED_KIT_ACTIVATE_OP,
     MED_KIT_CAPABILITY,
     MED_KIT_MODES,

@@ -20,13 +20,13 @@ from quorune.engine import CommanderEngine
 from quorune.model import CardInstance, GameConfig, StackItem
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import ObjectChoice, ScalarChoice, SemanticChoiceError
-from quorune.semantic_choices.p2_tokens_counters_07_choices import (
+from quorune.semantic_choices.tokens_counters_07_choices import (
     RideTheAvalancheChoiceHandler,
     RideTheAvalancheTriggerChoiceHandler,
     SongOfInspirationChoiceHandler,
 )
 from quorune.semantic_runtime.creation_execution import CREATION_INTENT_TYPES, execute_creation_intent
-from quorune.semantic_runtime.p2_tokens_counters_06_runtime import (
+from quorune.semantic_runtime.tokens_counters_06_runtime import (
     P2_B4_17_INTENT_TYPES,
     RIDE_THE_AVALANCHE_ANNOTATION,
     RIDE_THE_AVALANCHE_EVENT,

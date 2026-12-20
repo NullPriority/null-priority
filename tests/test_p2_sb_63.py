@@ -33,7 +33,7 @@ from quorune.projection import ProjectionCursor, StateProjector
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
-from quorune.semantic_runtime.p2_b3_03_runtime import (
+from quorune.semantic_runtime.static_control_twelfth_valeyard_runtime import (
     TWELFTH_DOCTOR_COPY_TRIGGER_OP,
     TWELFTH_DOCTOR_DEMONSTRATE_OP,
     TWELFTH_DOCTOR_NAME,

@@ -16,12 +16,12 @@ from typing import Any
 from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
-from quorune.semantic_choices.p2_b5_35_choices import (
+from quorune.semantic_choices.combat_triggers_wisecrack_x_choices import (
     WisecrackChoiceHandler,
     X23DeadlyWeaponChoiceHandler,
 )
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
-from quorune.semantic_runtime.p2_combat_triggers_02_runtime import (
+from quorune.semantic_runtime.combat_triggers_02_runtime import (
     WISECRACK_ATTACKING_DAMAGE,
     WISECRACK_EVENT,
     WISECRACK_NAME,

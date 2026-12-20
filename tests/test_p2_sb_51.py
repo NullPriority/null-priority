@@ -46,7 +46,7 @@ from quorune.rules.source_land_plays import source_land_offer_variants
 from quorune.rules.zone_action_permissions import compiled_land_play_permission, compiled_zone_cast_permission
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_runtime import default_semantic_handler_registry
-from quorune.semantic_runtime.p2_static_control_07_runtime import (
+from quorune.semantic_runtime.static_control_07_runtime import (
     EIGHTH_DOCTOR_CAPABILITY,
     EIGHTH_DOCTOR_LTB_EXILE_ANNOTATION,
     EIGHTH_DOCTOR_NAME,

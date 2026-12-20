@@ -49,7 +49,7 @@ from quorune.rules.capabilities import (
 from quorune.saga_progression import dispatch_saga_chapters, dispatch_saga_entry_chapters
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_runtime import default_semantic_handler_registry
-from quorune.semantic_runtime.p2_bounce_exile_04_runtime import (
+from quorune.semantic_runtime.bounce_exile_04_runtime import (
     HAKBAL_ATTACK_CAPABILITY,
     HAKBAL_ATTACK_DEPS,
     HAKBAL_ATTACK_OP,

@@ -20,11 +20,11 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.projection import ProjectionCursor, StateProjector
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
-from quorune.semantic_choices.p2_tokens_counters_04_choices import (
+from quorune.semantic_choices.tokens_counters_04_choices import (
     GylwainRoleChoiceHandler,
     RetetherAuraAttachChoiceHandler,
 )
-from quorune.semantic_runtime.p2_b3_07_runtime import (
+from quorune.semantic_runtime.tokens_counters_gylwain_retether_runtime import (
     GYLWAIN_ETB_HANDLER_ID,
     GYLWAIN_ETB_OP,
     GYLWAIN_NAME,

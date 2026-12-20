@@ -19,7 +19,7 @@ from quorune.model import CardInstance, GameConfig, PlayerState, StackItem
 from tests.common import resolve_pinned_card_db
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import ObjectChoice, SemanticChoiceError
-from quorune.semantic_choices.p2_damage_removal_18_choices import (
+from quorune.semantic_choices.damage_removal_18_choices import (
     LeoninArbiterIgnoreChoiceHandler,
     MagusOfTheAbyssUpkeepChoiceHandler,
 )
@@ -28,7 +28,7 @@ from quorune.semantic_runtime.creation_execution import (
     CREATION_INTENT_TYPES,
     execute_creation_intent,
 )
-from quorune.semantic_runtime.p2_b4_39_runtime import (
+from quorune.semantic_runtime.damage_removal_leonin_magus_runtime import (
     LEONIN_ARBITER_CAPABILITY,
     LEONIN_ARBITER_EVENT,
     LEONIN_ARBITER_IGNORE_STATS_KEY,

@@ -14,7 +14,7 @@ from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerStat
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
-from quorune.semantic_runtime.p2_damage_removal_10_runtime import (
+from quorune.semantic_runtime.damage_removal_10_runtime import (
     BURN_CAPABILITY,
     BURN_EVENT,
     BURN_EXILE_ANNOTATION,

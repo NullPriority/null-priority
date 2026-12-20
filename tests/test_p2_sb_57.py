@@ -39,7 +39,7 @@ from quorune.rules.capabilities import (
 )
 from quorune.continuous_effect_state import ResolutionEffectSource
 from quorune.semantic_runtime import default_semantic_handler_registry
-from quorune.semantic_runtime.p2_mana_casting_03_runtime import (
+from quorune.semantic_runtime.mana_casting_03_runtime import (
     ASHCLOUD_PHOENIX_CAPABILITY,
     ASHCLOUD_PHOENIX_HANDLER_ID,
     ASHCLOUD_PHOENIX_NAME,

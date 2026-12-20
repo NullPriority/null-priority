@@ -14,7 +14,7 @@ import unittest
 
 from quorune.model import CardInstance, PlayerState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
-from quorune.semantic_choices.p2_static_control_09_choices import (
+from quorune.semantic_choices.static_control_09_choices import (
     NemesisTrapAltCostChoiceHandler,
     NemesisTrapDelayedExileChoiceHandler,
     NemesisTrapResolveChoiceHandler,
@@ -24,7 +24,7 @@ from quorune.semantic_runtime.creation_execution import (
     CREATION_INTENT_TYPES,
     execute_creation_intent,
 )
-from quorune.semantic_runtime.p2_b4_59_runtime import (
+from quorune.semantic_runtime.static_control_nemesis_pollen_runtime import (
     NEMESIS_TRAP_ALT_COST,
     NEMESIS_TRAP_ALT_COST_EVENT,
     NEMESIS_TRAP_ALT_COST_OP,

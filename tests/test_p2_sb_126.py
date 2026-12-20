@@ -31,7 +31,7 @@ from quorune.semantic_choices.model import (
     SemanticChoiceError,
 )
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
-from quorune.semantic_runtime.p2_b4_06_runtime import (
+from quorune.semantic_runtime.tokens_counters_urge_biogenic_runtime import (
     BIOGENIC_DIST_FIRST_1_SECOND_2,
     BIOGENIC_DIST_FIRST_2_SECOND_1,
     BIOGENIC_UPGRADE_DIST_OP,

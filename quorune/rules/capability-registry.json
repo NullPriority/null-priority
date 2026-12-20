@@ -311,35 +311,35 @@
       "first_id": "ability.grant.attack_double_source_counter_power_draw",
       "last_id": "continuous.characteristics.fixed_creature_subtypes_definition",
       "path": "capability-registry-shards/shard-00.json",
-      "sha256": "31666439d44c0ecd6a3399c80b98a8b0aebbba5328fb08db0c6036eb7e048a73"
+      "sha256": "ff5dd5c7bba06708eb2dbe8ed7cca512c5933736de96d04fa25aeb9c4d369b6c"
     },
     {
       "count": 852,
       "first_id": "continuous.characteristics.fixed_nonowner_creature_modifier",
       "last_id": "object.reference.source_attachment_controller",
       "path": "capability-registry-shards/shard-01.json",
-      "sha256": "d0f50a837b6806a810f1d4bd690c8e5874addf13dfdf65af6996c5ee4f0d66fa"
+      "sha256": "75efb8d50dbd151943f6bf7a9a1f47eab178f6c6ffbeca5d5de893e39234f96b"
     },
     {
       "count": 851,
       "first_id": "object.reference.source_attachment_information",
       "last_id": "spell.untap.all_creatures_optional_end_combat",
       "path": "capability-registry-shards/shard-02.json",
-      "sha256": "4ef4f454e94a71e2f4d27cd874da841eaf917a89bc1869baf91765f0ddc53cb2"
+      "sha256": "7c509cbd2f6339b1be431e91ddb65ea759746793f1c4a438d0209e3b7727f55d"
     },
     {
       "count": 851,
       "first_id": "spell.up_to_x_targets_counter_flying_draw",
       "last_id": "trigger.etb.sentry_bot_energy_per_attacker",
       "path": "capability-registry-shards/shard-03.json",
-      "sha256": "6eefc5dbbcf82cf5d7bc740d0cc511b9a96bf7dfe60b9aa4d3855b03d5dfd8c5"
+      "sha256": "f5ba93fcad694567fe8db1bd4023759d058d523c876be85baf5e45e2e1d50d91"
     },
     {
       "count": 851,
       "first_id": "trigger.etb.splinter_leo_choose_one_or_both_distinct_players",
       "last_id": "zone.turn_history.permanent_death",
       "path": "capability-registry-shards/shard-04.json",
-      "sha256": "4e67716920c5f93a80a90f3b1b1ba6c3120616182e5e27c7b46c8ee9611ac826"
+      "sha256": "23e914d739685ad7843658bc0e865a69fbb6766db6239a323a79e8920745843f"
     }
   ],
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829"

@@ -29,7 +29,7 @@ from quorune.semantic_runtime.creation_execution import (
     CREATION_INTENT_TYPES,
     execute_creation_intent,
 )
-from quorune.semantic_runtime.p2_damage_removal_08_runtime import (
+from quorune.semantic_runtime.damage_removal_08_runtime import (
     HEARTLESS_ACT_DESTROY_OP,
     HEARTLESS_ACT_MODE_DESTROY,
     HEARTLESS_ACT_MODE_REMOVE,

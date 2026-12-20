@@ -36,7 +36,7 @@ from quorune.semantic_choices.model import (
     SemanticChoiceError,
     SemanticChoiceRequest,
 )
-from quorune.semantic_runtime.p2_b3_27_runtime import (
+from quorune.semantic_runtime.damage_removal_enter_explosion_runtime import (
     ENTER_THE_GOD_ETERNALS_CAPABILITY,
     ENTER_THE_GOD_ETERNALS_EVENT,
     ENTER_THE_GOD_ETERNALS_NAME,

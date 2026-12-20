@@ -42,7 +42,7 @@ from quorune.rules.capabilities import (
     load_default_capability_registry,
     read_capability_registry_document,
 )
-from quorune.semantic_runtime.p2_static_control_06_runtime import (
+from quorune.semantic_runtime.static_control_06_runtime import (
     BEAST_CAPABILITY,
     BEAST_NAME,
     BEAST_ORACLE_ID,

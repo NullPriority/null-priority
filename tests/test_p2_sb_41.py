@@ -45,7 +45,7 @@ from quorune.rules.capabilities import (
 )
 from quorune.saga_progression import dispatch_saga_chapters
 from quorune.semantic_choices import default_semantic_choice_registry
-from quorune.semantic_runtime.p2_tokens_counters_06_runtime import (
+from quorune.semantic_runtime.tokens_counters_06_runtime import (
     CAVES_CH23_CAPABILITY,
     CAVES_CH23_HANDLER_ID,
     CAVES_CH23_OP,

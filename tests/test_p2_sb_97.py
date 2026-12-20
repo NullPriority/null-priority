@@ -31,7 +31,7 @@ from quorune.model import CardInstance, GameConfig, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import AutoContinue, SemanticChoiceError
-from quorune.semantic_runtime.p2_b3_37_runtime import (
+from quorune.semantic_runtime.bounce_exile_ruinous_number_runtime import (
     P2_B3_37_OPS,
     THEIR_NUMBER_IS_LEGION_CAPABILITY,
     THEIR_NUMBER_IS_LEGION_NAME,

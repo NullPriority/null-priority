@@ -30,7 +30,7 @@ from quorune.semantic_choices.model import (
     SemanticChoicePreparation,
 )
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
-from quorune.semantic_runtime.p2_b4_05_runtime import (
+from quorune.semantic_runtime.reanimate_graveyard_sinister_sudden_runtime import (
     SINISTER_WALTZ_NAME,
     SINISTER_WALTZ_OP,
     SINISTER_WALTZ_ORACLE_ID,

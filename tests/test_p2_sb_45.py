@@ -68,7 +68,7 @@ from quorune.saga_progression import (
     dispatch_saga_chapters,
     represented_chapter_numbers,
 )
-from quorune.semantic_runtime.p2_tokens_counters_13_runtime import (
+from quorune.semantic_runtime.tokens_counters_13_runtime import (
     FLOOD_OF_MARS_CAPABILITY,
     FLOOD_OF_MARS_ISLAND_EFFECT_PREFIX,
     FLOOD_OF_MARS_ORACLE_ID,

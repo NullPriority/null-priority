@@ -456,7 +456,7 @@ class CharacteristicEvaluationHostMixin:
                 and (not card.face_down or ignore_face_down)
                 and not card.is_token and not card.is_spell_copy
                 and not card.annotations.get("copy_overrides") and card.permanent_composition is None):
-            from .semantic_runtime.p2_mana_casting_07_runtime import clara_chosen_color_for_card
+            from .semantic_runtime.mana_casting_07_runtime import clara_chosen_color_for_card
 
             clara_color = clara_chosen_color_for_card(card)
             if clara_color is not None:

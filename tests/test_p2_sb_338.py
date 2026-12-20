@@ -17,7 +17,7 @@ from quorune.model import CardInstance, GameConfig, GameState, PlayerState, Stac
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import ObjectChoice, ScalarChoice, SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
-from quorune.semantic_runtime.p2_b7_38_runtime import (
+from quorune.semantic_runtime.damage_removal_rakdos_dovin_runtime import (
     DOVINS_DISMISSAL_CAPABILITY,
     DOVINS_DISMISSAL_NAME,
     DOVINS_DISMISSAL_OP,

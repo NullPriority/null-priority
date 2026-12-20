@@ -16,7 +16,7 @@ from quorune.semantic_runtime.creation_execution import (
     CREATION_INTENT_TYPES,
     execute_creation_intent,
 )
-from quorune.semantic_runtime.p2_b5_04_runtime import (
+from quorune.semantic_runtime.bounce_exile_genesis_70_runtime import (
     GENESIS_DECLINE_EVENT,
     GENESIS_NAME,
     GENESIS_OP,

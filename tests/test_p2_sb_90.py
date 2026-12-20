@@ -33,12 +33,12 @@ from quorune.model import CardInstance, GameConfig, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
-from quorune.semantic_choices.p2_bounce_exile_03_choices import MuzzioLookXChoiceHandler
+from quorune.semantic_choices.bounce_exile_03_choices import MuzzioLookXChoiceHandler
 from quorune.semantic_runtime.creation_execution import (
     CREATION_INTENT_TYPES,
     execute_creation_intent,
 )
-from quorune.semantic_runtime.p2_b3_30_runtime import (
+from quorune.semantic_runtime.bounce_exile_kayla_muzzio_runtime import (
     KAYLA_EXILE_TOP_OP,
     KAYLA_GRANT_PLAY_OP,
     KAYLA_NAME,

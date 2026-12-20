@@ -29,7 +29,7 @@ from quorune.semantic_runtime.creation_execution import (
     CREATION_INTENT_TYPES,
     execute_creation_intent,
 )
-from quorune.semantic_runtime.p2_tokens_counters_08_runtime import (
+from quorune.semantic_runtime.tokens_counters_08_runtime import (
     ANIMAL_ATTENDANT_NAME,
     ANIMAL_ATTENDANT_OP,
     ANIMAL_ATTENDANT_ORACLE_ID,

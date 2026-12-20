@@ -34,7 +34,7 @@ from quorune.semantic_choices.model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
 )
-from quorune.semantic_runtime.p2_tokens_counters_01_runtime import (
+from quorune.semantic_runtime.tokens_counters_01_runtime import (
     P2_B4_04_OPS,
     PRIEST_OF_THE_BLESSED_GRAF_CAPABILITY,
     PRIEST_OF_THE_BLESSED_GRAF_EVENT,

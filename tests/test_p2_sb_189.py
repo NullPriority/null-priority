@@ -30,7 +30,7 @@ from quorune.model import CardInstance, Event, PlayerState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
-from quorune.semantic_runtime.p2_tokens_counters_14_runtime import (
+from quorune.semantic_runtime.tokens_counters_14_runtime import (
     SHIELDS_UP_EVENT,
     SHIELDS_UP_EXPIRE_EVENT,
     SHIELDS_UP_NAME,

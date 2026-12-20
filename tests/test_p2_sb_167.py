@@ -32,7 +32,7 @@ from quorune.semantic_choices.model import (
     ScalarChoice,
     SemanticChoiceError,
 )
-from quorune.semantic_choices.p2_b4_47_choices import (
+from quorune.semantic_choices.static_control_karmic_seal_choices import (
     KarmicJusticeChoiceHandler,
     SealOfTheGuildpactChooseColorsChoiceHandler,
     SealOfTheGuildpactCostReductionChoiceHandler,
@@ -42,7 +42,7 @@ from quorune.semantic_runtime.creation_execution import (
     CREATION_INTENT_TYPES,
     execute_creation_intent,
 )
-from quorune.semantic_runtime.p2_static_control_08_runtime import (
+from quorune.semantic_runtime.static_control_08_runtime import (
     KARMIC_JUSTICE_CAPABILITY,
     KARMIC_JUSTICE_DECLINED_EVENT,
     KARMIC_JUSTICE_EVENT,

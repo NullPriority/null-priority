@@ -23,7 +23,7 @@ from quorune.model import (
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import ObjectChoice, SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
-from quorune.semantic_runtime.p2_b5_55_runtime import (
+from quorune.semantic_runtime.static_control_lo_pipsqueak_runtime import (
     LO_AND_LI_LIFELINK_STATIC_OP,
     LO_AND_LI_NAME,
     LO_AND_LI_ORACLE_ID,

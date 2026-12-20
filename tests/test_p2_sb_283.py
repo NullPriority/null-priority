@@ -14,7 +14,7 @@ from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerStat
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
-from quorune.semantic_runtime.p2_b6_43_runtime import (
+from quorune.semantic_runtime.combat_triggers_enlarge_crypt_runtime import (
     CRYPT_RATS_CAPABILITY,
     CRYPT_RATS_EVENT,
     CRYPT_RATS_OP,

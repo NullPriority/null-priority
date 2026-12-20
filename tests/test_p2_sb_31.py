@@ -43,7 +43,7 @@ from quorune.semantic_choices.model import SemanticChoiceError, SemanticChoiceFr
 from quorune.semantic_choices.model import SemanticChoiceContinuation
 from quorune.replacement.immutable import FrozenMap
 from quorune.semantic_runtime import default_semantic_handler_registry
-from quorune.semantic_runtime.p2_b2_16_runtime import (
+from quorune.semantic_runtime.draw_library_reverse_river_runtime import (
     DIARY_IMPRINT_ABILITY_PAIR,
     DIARY_IMPRINT_OP,
     DIARY_IMPRINT_TEMPLATE_ID,

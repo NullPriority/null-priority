@@ -15,7 +15,7 @@ from quorune.carddb import CardDatabase
 from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
-from quorune.semantic_runtime.p2_b7_40_runtime import (
+from quorune.semantic_runtime.damage_removal_invoke_savra_runtime import (
     INVOKE_THE_FIREMIND_EVENT,
     INVOKE_THE_FIREMIND_MODE_DAMAGE,
     INVOKE_THE_FIREMIND_MODE_DRAW,

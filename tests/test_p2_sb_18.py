@@ -46,7 +46,7 @@ from quorune.rules.capabilities import (
 from quorune.saga_progression import dispatch_saga_chapters
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_runtime import default_semantic_handler_registry
-from quorune.semantic_runtime.p2_tokens_counters_04_runtime import (
+from quorune.semantic_runtime.tokens_counters_04_runtime import (
     COUNTERPOINT_CAPABILITY,
     COUNTERPOINT_DEPS,
     COUNTERPOINT_OP,

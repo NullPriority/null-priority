@@ -18,7 +18,7 @@ from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
 from quorune.semantic_runtime.context import SemanticNodeError
-from quorune.semantic_runtime.p2_static_control_10_runtime import (
+from quorune.semantic_runtime.static_control_10_runtime import (
     FIRES_FREE_CAST_OP,
     FIRES_FREE_CAST_STATS_KEY,
     FIRES_OF_INVENTION_NAME,
@@ -243,7 +243,7 @@ class TestP2SB329(unittest.TestCase):
         sink = _FakeSink(state, self.card_db)
         registry = default_semantic_choice_registry()
         handler = registry.handler_for_operation(FIRES_FREE_CAST_OP)
-        from quorune.semantic_runtime.p2_static_control_10_runtime import FiresOfInventionFreeCastIntent
+        from quorune.semantic_runtime.static_control_10_runtime import FiresOfInventionFreeCastIntent
 
         bad_intent = FiresOfInventionFreeCastIntent(
             controller="P1",

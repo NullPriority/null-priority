@@ -16,7 +16,7 @@ from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
 from tests.common import resolve_pinned_card_db
-from quorune.semantic_runtime.p2_b5_46_runtime import (
+from quorune.semantic_runtime.draw_library_roku_stand_runtime import (
     ROKUS_MASTERY_EVENT,
     ROKUS_MASTERY_NAME,
     ROKUS_MASTERY_OP,

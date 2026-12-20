@@ -59,11 +59,11 @@ def typed_trigger_participations(host,*,source,controller,event,context,sources=
     result.extend(story_trigger_participations(host,source=source,controller=controller,candidates=candidates,
         source_characteristics=source_characteristics,ability_characteristics=ability_characteristics,
         active_zone=active_zone,prevention_only=prevention_only))
-    from ..semantic_runtime.p2_b2_06_runtime import panoptic_projektor_trigger_participations
+    from ..semantic_runtime.mana_casting_obscuring_panoptic_runtime import panoptic_projektor_trigger_participations
     result.extend(panoptic_projektor_trigger_participations(host,source=source,controller=controller,event=event,
         candidates=candidates,source_characteristics=source_characteristics,active_zone=active_zone,
         prevention_only=prevention_only))
-    from ..semantic_runtime.p2_b2_25_runtime import wayta_damage_trigger_participations
+    from ..semantic_runtime.combat_triggers_wayta_sergeant_runtime import wayta_damage_trigger_participations
     result.extend(wayta_damage_trigger_participations(host,source=source,controller=controller,event=event,
         context=context,candidates=candidates,source_characteristics=source_characteristics,active_zone=active_zone,
         prevention_only=prevention_only))

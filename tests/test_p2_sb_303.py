@@ -11,12 +11,12 @@ from quorune.carddb import CardDatabase
 from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
-from quorune.semantic_choices.p2_damage_removal_16_choices import (
+from quorune.semantic_choices.damage_removal_16_choices import (
     BurningHandsChoiceHandler,
     ConsumingTideChoiceHandler,
 )
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
-from quorune.semantic_runtime.p2_b7_03_runtime import (
+from quorune.semantic_runtime.damage_removal_consuming_burning_runtime import (
     BURNING_HANDS_CAPABILITY,
     BURNING_HANDS_EVENT,
     BURNING_HANDS_HANDLER_ID,
