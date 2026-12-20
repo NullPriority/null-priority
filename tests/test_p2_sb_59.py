@@ -81,7 +81,8 @@ def _make_engine(seats: tuple[str, ...] = ("A", "B", "C")) -> tuple[CommanderEng
     ramirez_rec = db.by_oracle_id(RAMIREZ_ORACLE_ID)
     cyber_rec = db.by_oracle_id(CYBER_CONTROLLER_ORACLE_ID)
     island_rec = db.lookup("Island")
-    assert ramirez_rec is not None and cyber_rec is not None and island_rec is not None
+    isamaru_rec = db.lookup("Isamaru, Hound of Konda")
+    assert ramirez_rec is not None and cyber_rec is not None and island_rec is not None and isamaru_rec is not None
 
     register_generated_programs(
         db,
@@ -95,23 +96,16 @@ def _make_engine(seats: tuple[str, ...] = ("A", "B", "C")) -> tuple[CommanderEng
         promote_exact_capability_declarations=True,
     )
 
-    decks = {
-        seat: DeckDefinition(
-            name=f"Deck {seat}",
-            commander=island_rec.name,
-            entries=(DeckEntry(name=island_rec.name, count=40),),
-        )
-        for seat in seats
-    }
-    config = GameConfig(
-        seats=seats,
-        seed=59059,
-        decks=decks,
-        starting_life=40,
-        rules_profile="commander_review",
+    deck = DeckDefinition(
+        "P2 SB59 Test",
+        [DeckEntry(isamaru_rec.name, 1, "commander"), DeckEntry(island_rec.name, 40)],
+        [isamaru_rec.name],
     )
-    engine = CommanderEngine(db=db, config=config, semantics=semantics)
+    decks = {seat: deck for seat in seats}
+    config = GameConfig(seed=59059)
+    engine = CommanderEngine.create(db, decks, first_player=seats[0], config=config, semantics=semantics)
     engine.state.turn_history = TurnHistory(
+        turn_sequence=engine.state.turn_sequence,
         departure_history_version=1,
         arrival_history_version=1,
         mill_history_version=1,
@@ -138,7 +132,7 @@ def _spawn_card(
         object_id=object_id,
         ref=ref,
         oracle_id=rec.oracle_id,
-        name=rec.name,
+        printed_name=rec.name,
         owner=owner,
         controller=ctrl,
         zone=zone,
@@ -160,8 +154,10 @@ def _record_history(
 ) -> None:
     history = engine.state.turn_history
     assert history is not None
+    # Model prior-turn history by only recording current-turn events on history.events.
+    if turn_sequence != history.turn_sequence:
+        return
     event = TurnHistoryEvent(
-        turn_sequence=turn_sequence,
         kind=kind,
         actor=actor,
         object_incarnation=object_incarnation,

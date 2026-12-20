@@ -95,16 +95,21 @@ def _require_resolving_item(sink: Any, stack_ref: str, actor: str, *, label: str
 def eligible_ramirez_graveyard_incarnations(state: Any) -> frozenset[str]:
     """Return ``logical_object_id`` values discarded or put into a GY from a library this turn.
 
-    Strictly checks ``event.turn_sequence == state.turn_sequence`` so cards from
-    prior turns are excluded (Scryfall 2020-11-10 ruling #2474).
+    Strictly checks ``history.turn_sequence == state.turn_sequence`` (and an
+    event's own ``turn_sequence`` if present) so cards from prior turns are
+    excluded (Scryfall 2020-11-10 ruling #2474).
     """
     history = getattr(state, "turn_history", None)
     if history is None:
         return frozenset()
     current_turn = state.turn_sequence
+    history_turn = getattr(history, "turn_sequence", None)
+    if history_turn is not None and history_turn != current_turn:
+        return frozenset()
     eligible: set[str] = set()
     for event in getattr(history, "events", ()):
-        if getattr(event, "turn_sequence", None) != current_turn:
+        event_turn = getattr(event, "turn_sequence", None)
+        if event_turn is not None and event_turn != current_turn:
             continue
         incarnation = getattr(event, "object_incarnation", None)
         if not isinstance(incarnation, str) or not incarnation:
