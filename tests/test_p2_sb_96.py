@@ -196,7 +196,7 @@ class TestHorusHeresyP2Sb96(unittest.TestCase):
                 "toughness": toughness,
             },
         )
-        engine.state.objects[card.object_id] = card
+        engine.state.cards[card.object_id] = card
         engine.state.players[card.controller].zones["battlefield"].append(card.object_id)
         return card
 
@@ -308,10 +308,10 @@ class TestHorusHeresyP2Sb96(unittest.TestCase):
         )
         self.assertEqual(res["chosen_refs"], (c2.ref,))
         bf_refs = {
-            engine.state.objects[oid].ref
+            engine.state.cards[oid].ref
             for p in engine.state.players.values()
             for oid in p.zones["battlefield"]
-            if oid in engine.state.objects
+            if oid in engine.state.cards
         }
         self.assertIn(c1.ref, bf_refs)
         self.assertNotIn(c2.ref, bf_refs)
@@ -374,7 +374,7 @@ class TestTheRedTerrorP2Sb96(unittest.TestCase):
                 "toughness": "3",
             },
         )
-        engine.state.objects[rt.object_id] = rt
+        engine.state.cards[rt.object_id] = rt
         engine.state.players["P1"].zones["battlefield"].append(rt.object_id)
 
         item = StackItem(stack_id=1, ref="STK-1", label="Advanced Species", kind="trigger", controller="P1")

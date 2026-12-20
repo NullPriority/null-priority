@@ -227,9 +227,9 @@ def _active_players(state: Any) -> tuple[str, ...]:
 
 def _resolve_card(state: Any, entry: Any) -> Any | None:
     if isinstance(entry, str):
-        objects = getattr(state, "objects", None)
-        if isinstance(objects, Mapping):
-            return objects.get(entry)
+        cards = getattr(state, "cards", None)
+        if isinstance(cards, Mapping):
+            return cards.get(entry)
         return None
     return entry
 
