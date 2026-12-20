@@ -13,7 +13,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
-from quorune.model import CardInstance, Event, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.p2_b5_35_choices import (
@@ -57,14 +57,23 @@ def _make_player(seat: str, life: int = 40) -> PlayerState:
 
 
 def _make_state(seats: tuple[str, ...] = ("p1", "p2")) -> GameState:
+    _TEST_CARD_META.clear()
     players = {seat: _make_player(seat) for seat in seats}
     state = GameState(
-        turn_order=list(seats),
+        game_id="test-p2-sb-215",
+        config=GameConfig(seed=42),
         players=players,
+        cards={},
+        deck_names={seat: f"deck-{seat}" for seat in seats},
+        commander_oracle_ids={seat: () for seat in seats},
+        turn_order=list(seats),
         current_turn=None,
         last_normal_turn_player=None,
     )
     return state
+
+
+_TEST_CARD_META: dict[str, dict[str, Any]] = {}
 
 
 def _add_card(
@@ -97,7 +106,7 @@ def _add_card(
     )
     card.counters = dict(counters or {})
     # Store lightweight metadata used by _effective_card_data in _FakeSink
-    card._test_meta = {
+    _TEST_CARD_META[str(object_id)] = {
         "name": printed_name,
         "type_line": type_line,
         "power": power,
@@ -117,7 +126,7 @@ class _FakeSink:
         self._event_seq = 0
 
     def _effective_card_data(self, card: Any) -> dict[str, Any]:
-        meta = getattr(card, "_test_meta", None)
+        meta = _TEST_CARD_META.get(str(getattr(card, "object_id", "")))
         if isinstance(meta, dict):
             return dict(meta)
         return {
