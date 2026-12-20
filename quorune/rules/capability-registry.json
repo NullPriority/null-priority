@@ -294,7 +294,7 @@
       "mechanic_id": "vanishing"
     }
   ],
-  "capability_count": 3808,
+  "capability_count": 3840,
   "effective_date": "2026-11-06",
   "format": "sharded-v1",
   "profiles": [
@@ -302,44 +302,44 @@
     "commander_duel",
     "commander_review"
   ],
-  "registry_version": 1459,
+  "registry_version": 1460,
   "schema_version": 1,
   "shard_count": 5,
   "shards": [
     {
-      "count": 762,
+      "count": 768,
       "first_id": "ability.grant.attack_double_source_counter_power_draw",
-      "last_id": "continuous.ability.public_state_color_grant",
+      "last_id": "continuous.ability.self_cast_haste_and_ward",
       "path": "capability-registry-shards/shard-00.json",
-      "sha256": "f580d4441a9f6f1f2e61cfd61d9af6c70f88ed769ff56178e4b79f53411d76d9"
+      "sha256": "d21a3c16154e91d6a207db8f81dde853dde48af00a23ec1d5737a390bc043dad"
     },
     {
-      "count": 762,
-      "first_id": "continuous.ability.restricted_mana_grant",
-      "last_id": "library.top.source_chosen_creature_type",
+      "count": 768,
+      "first_id": "continuous.ability.spell_payment_grant",
+      "last_id": "life.change.set_total.controlled_creature_toughness",
       "path": "capability-registry-shards/shard-01.json",
-      "sha256": "f09230b6ff054c86cd37cc596167fea1a1cf90e23bfa077412b48d8a2e498523"
+      "sha256": "34d47ff543efe18e0044eb369b26f2bae31bfa3ec31c1ecc596d285e05ac4524"
     },
     {
-      "count": 762,
-      "first_id": "library.visibility.top.static",
-      "last_id": "spell.wheel.discard_hand_draw_four_pump_per_discarded",
+      "count": 768,
+      "first_id": "life.change.set_total.source_charge_counters",
+      "last_id": "spell.x_damage_per_opponent_creature_mutagen_tokens",
       "path": "capability-registry-shards/shard-02.json",
-      "sha256": "2dfbee8e32d65bcda968b1cecad563e82f79bc6eb139aa4435fa9792a8bee2a6"
+      "sha256": "8bd971303346e894b47131322286be8bdf8685cb6d7a583d8a548379b682c2be"
     },
     {
-      "count": 761,
-      "first_id": "spell.wipe.divine_reckoning_apnap_keep_one",
-      "last_id": "trigger.etb_or_attack.search_basic_land_or_named_card_to_hand",
+      "count": 768,
+      "first_id": "spell.x_damage_target_creature.excess_damage_goblin_tokens",
+      "last_id": "trigger.etb_or_attack.flood_counter_add_island",
       "path": "capability-registry-shards/shard-03.json",
-      "sha256": "466387cfa101bd9e1e27e0b4154cec045ab9b113f44c64834f26dcf6e36b12bc"
+      "sha256": "d562e5612ae023343e1f9a7e9b8b32c54f6c0fb083bda07db9e29a8985918fac"
     },
     {
-      "count": 761,
-      "first_id": "trigger.etb_or_attack.target_klingon_or_warrior_gain_flying_eot",
+      "count": 768,
+      "first_id": "trigger.etb_or_attack.opponent_reveal_historic_steal_life_loss",
       "last_id": "zone.turn_history.permanent_death",
       "path": "capability-registry-shards/shard-04.json",
-      "sha256": "9ca297650e4ff73f8edfbc38a680b32614a992be5facdff867837a98bbacf9af"
+      "sha256": "39d21e2f7f945dfbf2d8383a49ca117a6a1b47ccb28f65f6d38cdb63ec773582"
     }
   ],
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829"

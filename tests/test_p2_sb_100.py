@@ -212,7 +212,7 @@ class TestP2SB100WireSpecs(unittest.TestCase):
         self.assertIn(GRELL_PHILOSOPHER_NAME, handler_names)
         self.assertIn(HAUNTED_ONE_NAME, handler_names)
 
-    def test_choice_handlers_registered_in_defaults(self) -> None:
+    def test_choice_handlers_registered_in_defaults_p2_sb_100(self) -> None:
         registry = default_semantic_choice_registry()
         for op in (GRELL_PHILOSOPHER_OP, HAUNTED_ONE_TAP_OP, HAUNTED_ONE_UNDYING_OP):
             self.assertIn(op, P2_B3_40_OPS)

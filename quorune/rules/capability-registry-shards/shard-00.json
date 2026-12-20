@@ -543,6 +543,68 @@
           "Illegal targets, invalid costs, or phased-out/absent sources."
         ],
         "inputs": [
+          "Stage B verified inputs for activated.ashling_the_pilgrim.counter_and_third_resolution_sweep"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for activated.ashling_the_pilgrim.counter_and_third_resolution_sweep"
+        ],
+        "summary": "Stage B verified capability activated.ashling_the_pilgrim.counter_and_third_resolution_sweep (p2_sb_98)."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_98.TestAshlingThePilgrimP2SB98.test_ashling_uses_total_existing_plus_one_counters_on_sweep.",
+      "dependency_fail_closed_status": "passed",
+      "id": "activated.ashling_the_pilgrim.counter_and_third_resolution_sweep",
+      "implementation_components": [
+        "quorune.semantic_runtime.p2_b3_38_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_98.TestAshlingThePilgrimP2SB98.test_ashling_counters_third_resolution_sweep_and_fourth_does_not_repeat.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_ashling_counters_third_resolution_sweep_and_fourth_does_not_repeat",
+        "test_ashling_uses_total_existing_plus_one_counters_on_sweep"
+      ],
+      "multiplayer_tests": [
+        "test_ashling_counters_third_resolution_sweep_and_fourth_does_not_repeat"
+      ],
+      "negative_tests": [
+        "test_ashling_uses_total_existing_plus_one_counters_on_sweep"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_ashling_counters_third_resolution_sweep_and_fourth_does_not_repeat"
+      ],
+      "privacy_tests": [
+        "test_ashling_counters_third_resolution_sweep_and_fourth_does_not_repeat"
+      ],
+      "replay_tests": [
+        "test_ashling_counters_third_resolution_sweep_and_fourth_does_not_repeat"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
           "Stage B verified inputs for activated.azors_gateway.draw_exile_transform"
         ],
         "outputs": [
@@ -953,6 +1015,69 @@
       "replay_tests": [
         "test_p2_wire_sa_34_all_cards_exact_with_caps",
         "test_p2_wire_sa_34_ruling_leitmotif_composer"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
+          "Stage B verified inputs for activated.cryptek.delayed_return_artifact_creature"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for activated.cryptek.delayed_return_artifact_creature"
+        ],
+        "summary": "Stage B verified capability activated.cryptek.delayed_return_artifact_creature (p2_sb_93)."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_93.TestP2SB93.test_cryptek_delayed_return_fizzles_if_target_left_graveyard.",
+      "dependency_fail_closed_status": "passed",
+      "id": "activated.cryptek.delayed_return_artifact_creature",
+      "implementation_components": [
+        "quorune.semantic_runtime.p2_b3_33_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_93.TestP2SB93.test_cryptek_choice_handler_and_delayed_return_lifecycle.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_cryptek_choice_handler_and_delayed_return_lifecycle",
+        "test_cryptek_delayed_return_fizzles_if_target_left_graveyard",
+        "test_cryptek_delayed_trigger_expires_next_turn"
+      ],
+      "multiplayer_tests": [
+        "test_cryptek_choice_handler_and_delayed_return_lifecycle"
+      ],
+      "negative_tests": [
+        "test_cryptek_delayed_return_fizzles_if_target_left_graveyard"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_cryptek_choice_handler_and_delayed_return_lifecycle"
+      ],
+      "privacy_tests": [
+        "test_cryptek_choice_handler_and_delayed_return_lifecycle"
+      ],
+      "replay_tests": [
+        "test_cryptek_choice_handler_and_delayed_return_lifecycle"
       ],
       "required_evidence": [
         "positive",
@@ -2227,6 +2352,79 @@
         "test_p2_wire_sa_50_preserves_already_exact_nodes",
         "test_p2_wire_sa_50_generated_programs_contract",
         "test_p2_wire_sa_50_rulings_tasigur"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Necron Overlord cannot tap itself as one of the X artifacts",
+          "fizzles with no life loss if target opponent is eliminated before resolution"
+        ],
+        "inputs": [
+          "non-negative integer X",
+          "X distinct untapped artifacts controlled by actor other than Necron Overlord",
+          "target active opponent"
+        ],
+        "outputs": [
+          "stack item targeting chosen opponent; on resolution target opponent loses X life if still legal"
+        ],
+        "summary": "Activated ability for Necron Overlord (Relentless March): pay {X}, tap Necron Overlord, tap X other untapped artifacts you control, and target an opponent to lose X life on resolution."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_94.P2Sb94NecronOverlordTests.test_necron_overlord_rejects_self_tap_and_illegal_costs_p2_sb_94.",
+      "dependency_fail_closed_status": "passed",
+      "id": "activated.necron_overlord.tap_x_artifacts_lose_life",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.p2_b3_34",
+        "quorune.semantic_runtime.p2_b3_34_runtime.activate_necron_overlord_ability",
+        "quorune.semantic_runtime.p2_b3_34_runtime.NecronOverlordIntent",
+        "quorune.semantic_runtime.p2_b3_34_runtime.execute_p2_b3_34_intent",
+        "quorune.semantic_runtime.p2_b3_34_runtime.bind_p2_b3_34_effect",
+        "quorune.semantic_choices.p2_b3_34_choices.NecronOverlordChoiceHandler"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_94.P2Sb94NecronOverlordTests.test_necron_overlord_activate_and_resolve_x_2_p2_sb_94.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_nexos_mana_pays_for_necron_overlord_x_cost_p2_sb_94"
+      ],
+      "multiplayer_tests": [
+        "test_necron_overlord_activate_and_resolve_x_2_p2_sb_94"
+      ],
+      "negative_tests": [
+        "test_necron_overlord_rejects_self_tap_and_illegal_costs_p2_sb_94",
+        "test_necron_overlord_fizzles_when_target_eliminated_p2_sb_94"
+      ],
+      "official_rules": [
+        "107.3",
+        "119.3",
+        "602.2",
+        "608.2b"
+      ],
+      "positive_tests": [
+        "test_necron_overlord_activate_and_resolve_x_2_p2_sb_94",
+        "test_necron_overlord_x_zero_allowed_p2_sb_94"
+      ],
+      "privacy_tests": [
+        "test_wire_spec_and_choice_registry_registration_p2_sb_94"
+      ],
+      "replay_tests": [
+        "test_necron_overlord_activate_and_resolve_x_2_p2_sb_94"
       ],
       "required_evidence": [
         "positive",
@@ -29638,6 +29836,69 @@
       ],
       "replay_tests": [
         "test_exterminate_deterministic_replay_hash_p2_sb_49"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
+          "Stage B verified inputs for casting.additional_cost.replicate_tap_untapped_horror"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for casting.additional_cost.replicate_tap_untapped_horror"
+        ],
+        "summary": "Stage B verified capability casting.additional_cost.replicate_tap_untapped_horror (p2_sb_101)."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_101.P2Sb101JourneyToTheLostCityTests.test_roll_1_to_9_no_lands_auto_continues_p2_sb_101.",
+      "dependency_fail_closed_status": "passed",
+      "id": "casting.additional_cost.replicate_tap_untapped_horror",
+      "implementation_components": [
+        "quorune.semantic_runtime.p2_b3_41_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_101.P2Sb101JourneyToTheLostCityTests.test_roll_10_to_19_wolf_token_counts_only_current_exiled_creatures_p2_sb_101.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_roll_10_to_19_wolf_token_counts_only_current_exiled_creatures_p2_sb_101",
+        "test_roll_1_to_9_no_lands_auto_continues_p2_sb_101",
+        "test_roll_1_to_9_optional_land_choice_and_decline_p2_sb_101"
+      ],
+      "multiplayer_tests": [
+        "test_roll_10_to_19_wolf_token_counts_only_current_exiled_creatures_p2_sb_101"
+      ],
+      "negative_tests": [
+        "test_roll_1_to_9_no_lands_auto_continues_p2_sb_101"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_roll_10_to_19_wolf_token_counts_only_current_exiled_creatures_p2_sb_101"
+      ],
+      "privacy_tests": [
+        "test_roll_10_to_19_wolf_token_counts_only_current_exiled_creatures_p2_sb_101"
+      ],
+      "replay_tests": [
+        "test_roll_10_to_19_wolf_token_counts_only_current_exiled_creatures_p2_sb_101"
       ],
       "required_evidence": [
         "positive",
@@ -70375,6 +70636,153 @@
         "test_actual_cremate_ends_threshold_after_activation_without_removing_the_stack_ability",
         "test_actual_wayward_angel_upkeep_trigger_retains_controller_after_threshold_ends",
         "test_all_actual_color_qualified_activations_use_current_legal_targets"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Additional results such as making a spell uncounterable",
+          "Unknown spending contexts",
+          "Variable quantities and unrepresented source-zone restrictions"
+        ],
+        "inputs": [
+          "Closed version4 grant and independent trusted child",
+          "Current effective recipient fragments",
+          "Canonical fixed mana output and spending predicate"
+        ],
+        "outputs": [
+          "Recipient-owned mana activation and automatic source eligibility",
+          "Canonical restricted units and ordinary life/tap costs",
+          "Shared spending legality, rollback and exact replay"
+        ],
+        "summary": "A version4 granted activated fragment carries an independently closed fixed-output mana ability and canonical spending restriction. Current recipient ownership, cost and ability presence use existing activation and mana owners. Produced units retain their restriction independently of the giver."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Verified registry/evidence withdrawals remove the grant, restricted mana or outer query authority; an unrelated Monarch withdrawal preserves lowering. Runtime binding independently requires the new fragment capability.",
+      "dependency_fail_closed_status": "passed",
+      "id": "continuous.ability.restricted_mana_grant",
+      "implementation_components": [
+        "quorune.granted_activation_model.GrantedActivatedAbilitySpec",
+        "quorune.compiler.attached_granted_ability_nodes.attached_granted_ability_plan",
+        "quorune.rules.keyword_runtime_requirements.keyword_runtime_dependencies",
+        "quorune.rules.activation.query._typed_granted_abilities"
+      ],
+      "implementation_mutation_rationale": "Removing the actual recipient activation restriction permits forbidden spending and is killed by original Galazeth.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_actual_galazeth_retains_restricted_units_after_source_departure"
+      ],
+      "multiplayer_tests": [
+        "test_actual_galazeth_retains_restricted_units_after_source_departure"
+      ],
+      "negative_tests": [
+        "test_actual_galazeth_retains_restricted_units_after_source_departure",
+        "test_complete_restricted_grants_and_live_land_subtype_union_queries",
+        "test_runtime_restricted_grant_owner_cannot_be_omitted",
+        "test_verified_restriction_and_inner_mana_owner_withdrawal_fail_closed",
+        "test_versioned_restrictions_preserve_legacy_payloads_and_reject_extra_results"
+      ],
+      "official_rules": [
+        "106.6",
+        "113.2c",
+        "605.3b",
+        "611.3a",
+        "613.1f"
+      ],
+      "positive_tests": [
+        "test_actual_galazeth_retains_restricted_units_after_source_departure",
+        "test_complete_restricted_grants_and_live_land_subtype_union_queries",
+        "test_versioned_restrictions_preserve_legacy_payloads_and_reject_extra_results"
+      ],
+      "privacy_tests": [
+        "test_actual_galazeth_retains_restricted_units_after_source_departure"
+      ],
+      "replay_tests": [
+        "test_actual_galazeth_retains_restricted_units_after_source_departure"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+        ],
+        "inputs": [
+          "Compiled card program node gated by continuous.ability.self_cast_haste_and_ward and its trusted dependencies."
+        ],
+        "outputs": [
+          "Exact trusted compilation and runtime execution verified by test_kw_pw_ward_suppression_transformed_and_cast_helpers."
+        ],
+        "summary": "Hub-verified P2 wiring capability continuous.ability.self_cast_haste_and_ward (KW2_ward_protection_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+      },
+      "blockers": [],
+      "dependencies": [
+        "trigger.keyword.ward.fixed_generic"
+      ],
+      "dependency_fail_closed_rationale": "All dependencies (trigger.keyword.ward.fixed_generic) are trusted and Hub-verified fail-closed gates passed in KW2_ward_protection_capabilities.json.",
+      "dependency_fail_closed_status": "passed",
+      "id": "continuous.ability.self_cast_haste_and_ward",
+      "implementation_components": [
+        "quorune.rules.kw2_ward_grants.permanent_was_cast",
+        "quorune.rules.kw2_ward_grants.tarrasque_conditional_grant",
+        "quorune.rules.kw2_ward_grants.tarrasque_grant_spec",
+        "quorune.compiler.p2_wire_kw_ward.P2_FACE_HANDLERS"
+      ],
+      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_kw_pw_ward_suppression_transformed_and_cast_helpers) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_kw_pw_ward_suppression_transformed_and_cast_helpers"
+      ],
+      "multiplayer_tests": [
+        "test_kw_pw_ward_suppression_transformed_and_cast_helpers"
+      ],
+      "negative_tests": [
+        "test_kw_pw_ward_suppression_transformed_and_cast_helpers"
+      ],
+      "official_rules": [
+        "611.3a",
+        "613.1f",
+        "702.10",
+        "702.21a"
+      ],
+      "positive_tests": [
+        "test_kw_pw_ward_suppression_transformed_and_cast_helpers"
+      ],
+      "privacy_tests": [
+        "test_kw_pw_ward_suppression_transformed_and_cast_helpers"
+      ],
+      "replay_tests": [
+        "test_kw_pw_ward_suppression_transformed_and_cast_helpers"
       ],
       "required_evidence": [
         "positive",

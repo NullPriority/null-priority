@@ -6,6 +6,154 @@
           "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
         ],
         "inputs": [
+          "Compiled card program node gated by trigger.etb_or_attack.opponent_reveal_historic_steal_life_loss and its trusted dependencies."
+        ],
+        "outputs": [
+          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_14_all_cards_exact_with_caps, test_p2_wire_sa_14_fail_closed_without_caps_or_none, test_p2_wire_sa_14_jace_and_jhoira_rules."
+        ],
+        "summary": "Hub-verified P2 wiring capability trigger.etb_or_attack.opponent_reveal_historic_steal_life_loss (P2_wire_sa_14_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+      },
+      "blockers": [],
+      "dependencies": [
+        "library.reveal.announced_permanent_set",
+        "life.change.effect",
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "All dependencies (library.reveal.announced_permanent_set, life.change.effect, trigger.event.normalized_public_action, trigger.placement.apnap) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_14_capabilities.json.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.etb_or_attack.opponent_reveal_historic_steal_life_loss",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_14.compile_jhoira_corsair_faces",
+        "quorune.rules.p2_sa_14.is_historic_permanent_card",
+        "quorune.rules.p2_sa_14.resolve_jhoira_trigger"
+      ],
+      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_14_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_p2_wire_sa_14_all_cards_exact_with_caps",
+        "test_p2_wire_sa_14_jace_and_jhoira_rules"
+      ],
+      "multiplayer_tests": [
+        "test_p2_wire_sa_14_all_cards_exact_with_caps",
+        "test_p2_wire_sa_14_jace_and_jhoira_rules"
+      ],
+      "negative_tests": [
+        "test_p2_wire_sa_14_fail_closed_without_caps_or_none"
+      ],
+      "official_rules": [
+        "202.3",
+        "603.2",
+        "608.2c",
+        "701.14a"
+      ],
+      "positive_tests": [
+        "test_p2_wire_sa_14_all_cards_exact_with_caps",
+        "test_p2_wire_sa_14_jace_and_jhoira_rules"
+      ],
+      "privacy_tests": [
+        "test_p2_wire_sa_14_fail_closed_without_caps_or_none"
+      ],
+      "replay_tests": [
+        "test_p2_wire_sa_14_all_cards_exact_with_caps",
+        "test_p2_wire_sa_14_jace_and_jhoira_rules"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+        ],
+        "inputs": [
+          "Compiled card program node gated by trigger.etb_or_attack.search_basic_land_or_named_card_to_hand and its trusted dependencies."
+        ],
+        "outputs": [
+          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_02_all_cards_exact_with_caps, test_p2_wire_sa_02_fail_closed_without_caps_or_none, test_p2_wire_sa_02_generated_programs, test_p2_wire_sa_02_ruling_captain_kirk_and_scott."
+        ],
+        "summary": "Hub-verified P2 wiring capability trigger.etb_or_attack.search_basic_land_or_named_card_to_hand (P2_wire_sa_02_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+      },
+      "blockers": [],
+      "dependencies": [
+        "library.search.basic_land_after_shuffle_untap",
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "All dependencies (library.search.basic_land_after_shuffle_untap, trigger.event.normalized_public_action, trigger.placement.apnap) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_02_capabilities.json.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.etb_or_attack.search_basic_land_or_named_card_to_hand",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_02.compile_captain_kirk_faces",
+        "quorune.rules.p2_sa_02.is_captain_kirk_searchable_card",
+        "quorune.rules.p2_sa_02.resolve_captain_kirk_search"
+      ],
+      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_02_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_p2_wire_sa_02_ruling_captain_kirk_and_scott"
+      ],
+      "multiplayer_tests": [
+        "test_p2_wire_sa_02_ruling_captain_kirk_and_scott"
+      ],
+      "negative_tests": [
+        "test_p2_wire_sa_02_fail_closed_without_caps_or_none"
+      ],
+      "official_rules": [
+        "603.2",
+        "603.6a",
+        "701.19",
+        "701.20",
+        "701.23"
+      ],
+      "positive_tests": [
+        "test_p2_wire_sa_02_all_cards_exact_with_caps",
+        "test_p2_wire_sa_02_generated_programs",
+        "test_p2_wire_sa_02_ruling_captain_kirk_and_scott"
+      ],
+      "privacy_tests": [
+        "test_p2_wire_sa_02_fail_closed_without_caps_or_none"
+      ],
+      "replay_tests": [
+        "test_p2_wire_sa_02_all_cards_exact_with_caps",
+        "test_p2_wire_sa_02_generated_programs",
+        "test_p2_wire_sa_02_ruling_captain_kirk_and_scott"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+        ],
+        "inputs": [
           "Compiled card program node gated by trigger.etb_or_attack.target_klingon_or_warrior_gain_flying_eot and its trusted dependencies."
         ],
         "outputs": [
@@ -12746,6 +12894,71 @@
     {
       "applicability": {
         "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
+          "Stage B verified inputs for trigger.grell_philosopher.horrors_gain_artifact_abilities"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for trigger.grell_philosopher.horrors_gain_artifact_abilities"
+        ],
+        "summary": "Stage B verified capability trigger.grell_philosopher.horrors_gain_artifact_abilities (p2_sb_100)."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_100.TestGrellPhilosopherSB100.test_fizzles_when_target_artifact_becomes_illegal.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.grell_philosopher.horrors_gain_artifact_abilities",
+      "implementation_components": [
+        "quorune.semantic_runtime.p2_b3_40_runtime.GrellPhilosopherGrantIntent",
+        "quorune.semantic_runtime.p2_b3_40_runtime.execute_p2_b3_40_intent",
+        "quorune.semantic_choices.p2_b3_40_choices.GrellPhilosopherChoiceHandler"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_100.TestGrellPhilosopherSB100.test_choice_handler_prompts_and_validates_opponent_artifacts.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_choice_handler_prompts_and_validates_opponent_artifacts",
+        "test_fizzles_when_target_artifact_becomes_illegal",
+        "test_grants_activated_abilities_to_horrors_only_and_blue_mana_rule"
+      ],
+      "multiplayer_tests": [
+        "test_choice_handler_prompts_and_validates_opponent_artifacts"
+      ],
+      "negative_tests": [
+        "test_fizzles_when_target_artifact_becomes_illegal"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_choice_handler_prompts_and_validates_opponent_artifacts"
+      ],
+      "privacy_tests": [
+        "test_choice_handler_prompts_and_validates_opponent_artifacts"
+      ],
+      "replay_tests": [
+        "test_choice_handler_prompts_and_validates_opponent_artifacts"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
         ],
         "inputs": [
@@ -24669,6 +24882,69 @@
     {
       "applicability": {
         "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
+          "Stage B verified inputs for trigger.sanwell.becomes_tapped_exile_six_cast_vehicle_or_artifact_creature"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for trigger.sanwell.becomes_tapped_exile_six_cast_vehicle_or_artifact_creature"
+        ],
+        "summary": "Whenever Sanwell, Avenger Ace becomes tapped, exile the top six cards of your library. You may cast a Vehicle or artifact creature spell from among them. Then put the rest on the bottom of your library in a random order."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_91.P2Sb91SanwellTests.test_sanwell_tap_exile_cast_vehicle_and_bottom_random_p2_sb_91.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.sanwell.becomes_tapped_exile_six_cast_vehicle_or_artifact_creature",
+      "implementation_components": [
+        "quorune.semantic_runtime.p2_b3_31_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_91.P2Sb91SanwellTests.test_sanwell_prevents_damage_while_artifact_creature_attacking_p2_sb_91.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_sanwell_prevents_damage_while_artifact_creature_attacking_p2_sb_91",
+        "test_sanwell_tap_exile_cast_vehicle_and_bottom_random_p2_sb_91",
+        "test_sanwell_tap_exile_decline_and_no_candidates_p2_sb_91"
+      ],
+      "multiplayer_tests": [
+        "test_sanwell_prevents_damage_while_artifact_creature_attacking_p2_sb_91"
+      ],
+      "negative_tests": [
+        "test_sanwell_tap_exile_cast_vehicle_and_bottom_random_p2_sb_91"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_sanwell_prevents_damage_while_artifact_creature_attacking_p2_sb_91"
+      ],
+      "privacy_tests": [
+        "test_sanwell_prevents_damage_while_artifact_creature_attacking_p2_sb_91"
+      ],
+      "replay_tests": [
+        "test_sanwell_prevents_damage_while_artifact_creature_attacking_p2_sb_91"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
         ],
         "inputs": [
@@ -29398,6 +29674,68 @@
     {
       "applicability": {
         "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
+          "Stage B verified inputs for trigger.triarch_stalker.targeting_relay_choose_opponent"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for trigger.triarch_stalker.targeting_relay_choose_opponent"
+        ],
+        "summary": "Stage B verified capability trigger.triarch_stalker.targeting_relay_choose_opponent (p2_sb_98)."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_98.TestTriarchStalkerP2SB98.test_targeting_relay_multiplayer_choice_overwrite_and_menace.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.triarch_stalker.targeting_relay_choose_opponent",
+      "implementation_components": [
+        "quorune.semantic_runtime.p2_b3_38_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_98.TestTriarchStalkerP2SB98.test_targeting_relay_auto_continues_with_single_opponent.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_targeting_relay_auto_continues_with_single_opponent",
+        "test_targeting_relay_multiplayer_choice_overwrite_and_menace"
+      ],
+      "multiplayer_tests": [
+        "test_targeting_relay_auto_continues_with_single_opponent"
+      ],
+      "negative_tests": [
+        "test_targeting_relay_multiplayer_choice_overwrite_and_menace"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_targeting_relay_auto_continues_with_single_opponent"
+      ],
+      "privacy_tests": [
+        "test_targeting_relay_auto_continues_with_single_opponent"
+      ],
+      "replay_tests": [
+        "test_targeting_relay_auto_continues_with_single_opponent"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "opponents' permanents turned face up",
           "controlled non-creature permanents turned face up",
           "opponents' creatures are not counted in X"
@@ -30350,6 +30688,69 @@
     {
       "applicability": {
         "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
+          "Stage B verified inputs for trigger.upkeep.journey_to_the_lost_city_d20_exile"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for trigger.upkeep.journey_to_the_lost_city_d20_exile"
+        ],
+        "summary": "Stage B verified capability trigger.upkeep.journey_to_the_lost_city_d20_exile (p2_sb_101)."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_101.P2Sb101JourneyToTheLostCityTests.test_roll_1_to_9_no_lands_auto_continues_p2_sb_101.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.upkeep.journey_to_the_lost_city_d20_exile",
+      "implementation_components": [
+        "quorune.semantic_runtime.p2_b3_41_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_101.P2Sb101JourneyToTheLostCityTests.test_roll_10_to_19_wolf_token_counts_only_current_exiled_creatures_p2_sb_101.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_roll_10_to_19_wolf_token_counts_only_current_exiled_creatures_p2_sb_101",
+        "test_roll_1_to_9_no_lands_auto_continues_p2_sb_101",
+        "test_roll_1_to_9_optional_land_choice_and_decline_p2_sb_101"
+      ],
+      "multiplayer_tests": [
+        "test_roll_10_to_19_wolf_token_counts_only_current_exiled_creatures_p2_sb_101"
+      ],
+      "negative_tests": [
+        "test_roll_1_to_9_no_lands_auto_continues_p2_sb_101"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_roll_10_to_19_wolf_token_counts_only_current_exiled_creatures_p2_sb_101"
+      ],
+      "privacy_tests": [
+        "test_roll_10_to_19_wolf_token_counts_only_current_exiled_creatures_p2_sb_101"
+      ],
+      "replay_tests": [
+        "test_roll_10_to_19_wolf_token_counts_only_current_exiled_creatures_p2_sb_101"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "fewer than 4 cards exiled with this Diary incarnation at trigger or resolution time",
           "cards exiled with a prior incarnation of the Diary"
         ],
@@ -30925,6 +31326,72 @@
         "commander_review"
       ],
       "version": 2
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
+          "Stage B verified inputs for trigger.upkeep.out_of_the_tombs_eon_mill"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for trigger.upkeep.out_of_the_tombs_eon_mill"
+        ],
+        "summary": "Stage B verified capability trigger.upkeep.out_of_the_tombs_eon_mill (p2_sb_95)."
+      },
+      "blockers": [],
+      "dependencies": [
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_95.OutOfTheTombsRuntimeTests.test_draw_choice_handler_prompts_when_two_creatures.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.upkeep.out_of_the_tombs_eon_mill",
+      "implementation_components": [
+        "quorune.semantic_runtime.p2_b3_35_runtime.bind_p2_b3_35_effect",
+        "quorune.semantic_runtime.p2_b3_35_runtime.execute_out_of_the_tombs_upkeep_intent"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_95.OutOfTheTombsRuntimeTests.test_bind_custom_effect_dispatch.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_bind_custom_effect_dispatch",
+        "test_draw_choice_handler_prompts_when_two_creatures",
+        "test_draw_replacement_reanimates_or_loses"
+      ],
+      "multiplayer_tests": [
+        "test_bind_custom_effect_dispatch"
+      ],
+      "negative_tests": [
+        "test_draw_choice_handler_prompts_when_two_creatures"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_bind_custom_effect_dispatch"
+      ],
+      "privacy_tests": [
+        "test_bind_custom_effect_dispatch"
+      ],
+      "replay_tests": [
+        "test_bind_custom_effect_dispatch"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
     },
     {
       "applicability": {
