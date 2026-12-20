@@ -21,13 +21,7 @@ CASTER_X_COST_SPELL_NUMBER_FIELD = "caster_x_cost_spell_number"
 
 
 def condition_mentions_first_x_cost_spell(condition: Any) -> bool:
-    if isinstance(condition, Mapping):
-        if condition.get("field") == FIRST_X_COST_SPELL_FIELD:
-            return True
-        return any(condition_mentions_first_x_cost_spell(child) for child in condition.values())
-    if isinstance(condition, (list, tuple)):
-        return any(condition_mentions_first_x_cost_spell(child) for child in condition)
-    return False
+    return _uses_cast_condition_field(condition, FIRST_X_COST_SPELL_FIELD)
 
 
 def first_x_cost_spell_this_turn_holds(host: Any, condition: Any, context: Mapping[str, Any], *, source: Any) -> bool:
@@ -48,6 +42,8 @@ def first_x_cost_spell_this_turn_holds(host: Any, condition: Any, context: Mappi
         history, turn_sequence=host.state.turn_sequence, kind="spell_cast",
     )
     return sum(1 for ev in events if ev.actor == source.controller and ev.has_x_cost is True) == 1
+
+
 SPELL_CAST_KEYWORD_CAPABILITY = "trigger.event.spell_cast_keyword"
 CAST_SPELL_KEYWORDS = frozenset({"flying", "cascade", "infect"})
 SOURCE_KICKED_CAST_CAPABILITY = "trigger.condition.source_spell_kicked"
@@ -87,6 +83,29 @@ class SpellCastEventError(ValueError):
 _TURN_PHASES = frozenset(
     {"beginning", "precombat_main", "combat", "postcombat_main", "ending"}
 )
+_SUPPORTED_SCHEMA_VERSIONS = frozenset(range(1, 11))
+_CAST_IDENTITY_FIELDS = ("card_ref", "object_id", "logical_object_id", "controller", "origin", "stack_ref")
+_COPY_IDENTITY_FIELDS = ("card_ref", "object_id", "logical_object_id", "controller", "stack_ref", "copied_from_stack_ref")
+_CAST_BASE_KEYS = frozenset({
+    "schema_version", "card", "object_id", "logical_object_id", "controller",
+    "player", "from", "to", "types", "stack",
+})
+_CAST_VERSION_KEYS = (
+    (2, ("subtypes", "supertypes", "colors")),
+    (3, ("mana_value", "owner", "active_player", "caster_spell_number", "kicked", "has_x_cost", "has_adventure", "keywords")),
+    (4, ("phase",)),
+    (5, ("targets",)),
+    (6, ("creature_target_controllers",)),
+    (7, ("mana_spent_total",)),
+)
+_COPY_KEYS = frozenset({
+    "schema_version", "card", "object_id", "logical_object_id", "controller",
+    "player", "from", "to", "types", "targets", "stack", "copied_from_stack",
+})
+
+
+def _sha256_context(context: Mapping[str, Any]) -> str:
+    return hashlib.sha256(stable_json(context).encode("utf-8")).hexdigest()
 
 
 def _identity(value: Any, *, field: str) -> str:
@@ -171,133 +190,54 @@ class SpellCastEvent:
     caster_x_cost_spell_number: int | None = None
 
     def __post_init__(self) -> None:
-        if (
-            type(self.schema_version) is not int
-            or self.schema_version not in {1, 2, 3, 4, 5, 6, 7, 8, 9, 10}
-        ):
-            raise SpellCastEventError(
-                "Unsupported normalized spell-cast event schema version"
-            )
-        for field in (
-            "card_ref",
-            "object_id",
-            "logical_object_id",
-            "controller",
-            "origin",
-            "stack_ref",
-        ):
-            object.__setattr__(
-                self,
-                field,
-                _identity(getattr(self, field), field=field),
-            )
+        if type(self.schema_version) is not int or self.schema_version not in _SUPPORTED_SCHEMA_VERSIONS:
+            raise SpellCastEventError("Unsupported normalized spell-cast event schema version")
+        for field in _CAST_IDENTITY_FIELDS:
+            object.__setattr__(self, field, _identity(getattr(self, field), field=field))
         self._validate_payment_facts()
-        object.__setattr__(
-            self,
-            "types",
-            _terms(self.types, field="card types", required=True),
-        )
-        object.__setattr__(
-            self,
-            "subtypes",
-            _terms(self.subtypes, field="subtypes"),
-        )
-        object.__setattr__(
-            self,
-            "supertypes",
-            _terms(self.supertypes, field="supertypes"),
-        )
+        object.__setattr__(self, "types", _terms(self.types, field="card types", required=True))
+        object.__setattr__(self, "subtypes", _terms(self.subtypes, field="subtypes"))
+        object.__setattr__(self, "supertypes", _terms(self.supertypes, field="supertypes"))
         object.__setattr__(self, "colors", _colors(self.colors))
-        if self.schema_version == 1 and (
-            self.subtypes or self.supertypes or self.colors
-        ):
-            raise SpellCastEventError(
-                "Legacy spell-cast events cannot carry v2 characteristics"
-            )
+        if self.schema_version == 1 and (self.subtypes or self.supertypes or self.colors):
+            raise SpellCastEventError("Legacy spell-cast events cannot carry v2 characteristics")
         extended = (
-            self.mana_value,
-            self.owner,
-            self.active_player,
-            self.caster_spell_number,
-            self.kicked,
-            self.has_x_cost,
-            self.has_adventure,
-            self.keywords,
-            self.phase,
-            self.targets,
-            self.creature_target_controllers,
+            self.mana_value, self.owner, self.active_player, self.caster_spell_number,
+            self.kicked, self.has_x_cost, self.has_adventure, self.keywords,
+            self.phase, self.targets, self.creature_target_controllers,
         )
-        if self.schema_version in {1, 2}:
+        if self.schema_version <= 2:
             if any(value is not None for value in extended):
-                raise SpellCastEventError(
-                    "Legacy spell-cast events cannot carry v3 cast facts"
-                )
+                raise SpellCastEventError("Legacy spell-cast events cannot carry v3 cast facts")
             return
-        if (
-            type(self.mana_value) not in {int, float}
-            or not math.isfinite(float(self.mana_value))
-            or float(self.mana_value) < 0
-        ):
-            raise SpellCastEventError(
-                "Spell mana value must be a finite nonnegative number"
-            )
+        if (type(self.mana_value) not in {int, float}
+                or not math.isfinite(float(self.mana_value)) or float(self.mana_value) < 0):
+            raise SpellCastEventError("Spell mana value must be a finite nonnegative number")
         object.__setattr__(self, "mana_value", float(self.mana_value))
         object.__setattr__(self, "owner", _identity(self.owner, field="owner"))
-        object.__setattr__(
-            self,
-            "active_player",
-            _identity(self.active_player, field="active_player"),
-        )
-        if (
-            type(self.caster_spell_number) is not int
-            or self.caster_spell_number <= 0
-        ):
-            raise SpellCastEventError(
-                "Caster spell number must be a positive integer"
-            )
-        if any(
-            type(value) is not bool
-            for value in (self.kicked, self.has_x_cost, self.has_adventure)
-        ):
-            raise SpellCastEventError(
-                "Kicked, X-cost, and Adventure cast facts must be booleans"
-            )
+        object.__setattr__(self, "active_player", _identity(self.active_player, field="active_player"))
+        if type(self.caster_spell_number) is not int or self.caster_spell_number <= 0:
+            raise SpellCastEventError("Caster spell number must be a positive integer")
+        if any(type(value) is not bool for value in (self.kicked, self.has_x_cost, self.has_adventure)):
+            raise SpellCastEventError("Kicked, X-cost, and Adventure cast facts must be booleans")
         if self.keywords is None:
-            raise SpellCastEventError(
-                "Spell keywords must be present in v3 cast facts"
-            )
-        object.__setattr__(
-            self,
-            "keywords",
-            _terms(self.keywords, field="keywords"),
-        )
-        if self.schema_version in {1, 2, 3}:
+            raise SpellCastEventError("Spell keywords must be present in v3 cast facts")
+        object.__setattr__(self, "keywords", _terms(self.keywords, field="keywords"))
+        if self.schema_version <= 3:
             if self.phase is not None:
-                raise SpellCastEventError(
-                    "Legacy cast events cannot carry a phase"
-                )
+                raise SpellCastEventError("Legacy cast events cannot carry a phase")
         else:
             phase = _identity(self.phase, field="phase")
             if phase not in _TURN_PHASES:
-                raise SpellCastEventError(
-                    "Normalized spell-cast phase is unsupported"
-                )
+                raise SpellCastEventError("Normalized spell-cast phase is unsupported")
             object.__setattr__(self, "phase", phase)
-        if self.schema_version in {1, 2, 3, 4}:
+        if self.schema_version <= 4:
             if self.targets is not None:
-                raise SpellCastEventError(
-                    "Legacy cast events cannot carry selected targets"
-                )
+                raise SpellCastEventError("Legacy cast events cannot carry selected targets")
         else:
             if self.targets is None:
-                raise SpellCastEventError(
-                    "Spell targets must be present in v5 cast facts"
-                )
-            object.__setattr__(
-                self,
-                "targets",
-                _references(self.targets, field="targets"),
-            )
+                raise SpellCastEventError("Spell targets must be present in v5 cast facts")
+            object.__setattr__(self, "targets", _references(self.targets, field="targets"))
 
         if self.schema_version < 6:
             if self.creature_target_controllers is not None:
@@ -309,7 +249,7 @@ class SpellCastEvent:
                 _references(self.creature_target_controllers, field="creature target controllers")))))
 
     def _validate_payment_facts(self) -> None:
-        if self.schema_version == 8 or self.schema_version in {9, 10} and self.physical_card is not None:
+        if self.schema_version == 8 or self.schema_version >= 9 and self.physical_card is not None:
             if type(self.physical_card) is not bool:
                 raise SpellCastEventError("Cast physical-card facts must be boolean")
         elif self.physical_card is not None:
@@ -325,8 +265,8 @@ class SpellCastEvent:
                 raise SpellCastEventError("Version-nine cast events require the actual paired Kicker payment")
         elif self.paired_kicker_paid is not None:
             raise SpellCastEventError("Prior cast events cannot carry paired Kicker payment")
-        if self.schema_version in {7, 8, 9, 10}:
-            if type(self.mana_spent_total) is not int or self.mana_spent_total<0:
+        if self.schema_version >= 7:
+            if type(self.mana_spent_total) is not int or self.mana_spent_total < 0:
                 raise SpellCastEventError('Version-seven cast events require actual nonnegative paid mana')
         elif self.mana_spent_total is not None:
             raise SpellCastEventError('Legacy cast events cannot carry paid-mana facts')
@@ -336,7 +276,7 @@ class SpellCastEvent:
         ):
             raise SpellCastEventError("Treasure payment requires its positive share of actual cast mana")
         if self.no_colored_mana_spent is not None and (
-            self.schema_version not in {7, 8, 9, 10} or self.no_colored_mana_spent is not True
+            self.schema_version < 7 or self.no_colored_mana_spent is not True
         ):
             raise SpellCastEventError("No-colored-mana cast fact must be True on version-seven+ events")
         if self.caster_x_cost_spell_number is not None and (
@@ -345,8 +285,9 @@ class SpellCastEvent:
             raise SpellCastEventError("Caster X-cost spell number must be a positive integer")
 
     def to_context(self) -> dict[str, Any]:
-        context = {
-            "schema_version": self.schema_version,
+        version = self.schema_version
+        context: dict[str, Any] = {
+            "schema_version": version,
             "card": self.card_ref,
             "object_id": self.object_id,
             "logical_object_id": self.logical_object_id,
@@ -357,108 +298,65 @@ class SpellCastEvent:
             "types": list(self.types),
             "stack": self.stack_ref,
         }
-        if self.schema_version in {2, 3, 4, 5, 6, 7, 8, 9, 10}:
-            context.update(
-                {
-                    "subtypes": list(self.subtypes),
-                    "supertypes": list(self.supertypes),
-                    "colors": list(self.colors),
-                }
-            )
-        if self.schema_version in {3, 4, 5, 6, 7, 8, 9, 10}:
-            context.update(
-                {
-                    "mana_value": self.mana_value,
-                    "owner": self.owner,
-                    "active_player": self.active_player,
-                    "caster_spell_number": self.caster_spell_number,
-                    "kicked": self.kicked,
-                    "has_x_cost": self.has_x_cost,
-                    "has_adventure": self.has_adventure,
-                    "keywords": list(self.keywords or ()),
-                    **(
-                        {"phase": self.phase}
-                        if self.schema_version in {4, 5, 6, 7, 8, 9, 10}
-                        else {}
-                    ),
-                    **(
-                        {"targets": list(self.targets or ())}
-                        if self.schema_version in {5, 6, 7, 8, 9, 10}
-                        else {}
-                    ),
-                }
-            )
-        if self.schema_version in {6,7, 8, 9, 10}:
+        if version >= 2:
+            context.update({
+                "subtypes": list(self.subtypes),
+                "supertypes": list(self.supertypes),
+                "colors": list(self.colors),
+            })
+        if version >= 3:
+            context.update({
+                "mana_value": self.mana_value,
+                "owner": self.owner,
+                "active_player": self.active_player,
+                "caster_spell_number": self.caster_spell_number,
+                "kicked": self.kicked,
+                "has_x_cost": self.has_x_cost,
+                "has_adventure": self.has_adventure,
+                "keywords": list(self.keywords or ()),
+            })
+        if version >= 4:
+            context["phase"] = self.phase
+        if version >= 5:
+            context["targets"] = list(self.targets or ())
+        if version >= 6:
             context["creature_target_controllers"] = list(self.creature_target_controllers or ())
-        if self.schema_version in {7, 8, 9, 10}:
+        if version >= 7:
             context["mana_spent_total"] = self.mana_spent_total
-        if self.schema_version == 8 or self.schema_version in {9, 10} and self.physical_card is not None:
+        if version == 8 or version >= 9 and self.physical_card is not None:
             context["physical_card"] = self.physical_card
-        if self.schema_version == 10:
+        if version == 10:
             context["kicker_fingerprint"] = self.kicker_fingerprint
-        if self.schema_version == 9:
+        if version == 9:
             context[PAIRED_KICKER_PAID_FIELD] = self.paired_kicker_paid.to_dict()
             context[PAID_PAIRED_KICKER_PRICES] = list(self.paired_kicker_paid.selected_prices)
             if self.paired_kicker_paid.schema_version == 2:
                 context[PAID_PAIRED_KICKER_LINKS] = list(self.paired_kicker_paid.selected_links)
-        if self.treasure_mana_spent is not None:
-            context[TREASURE_MANA_SPENT_FIELD] = self.treasure_mana_spent
-        if self.no_colored_mana_spent is not None:
-            context[NO_COLORED_MANA_SPENT_FIELD] = self.no_colored_mana_spent
-        if self.caster_x_cost_spell_number is not None:
-            context[CASTER_X_COST_SPELL_NUMBER_FIELD] = self.caster_x_cost_spell_number
+        for field, attr in (
+            (TREASURE_MANA_SPENT_FIELD, self.treasure_mana_spent),
+            (NO_COLORED_MANA_SPENT_FIELD, self.no_colored_mana_spent),
+            (CASTER_X_COST_SPELL_NUMBER_FIELD, self.caster_x_cost_spell_number),
+        ):
+            if attr is not None:
+                context[field] = attr
         return context
 
     @classmethod
     def from_context(cls, value: Mapping[str, Any]) -> "SpellCastEvent":
         if not isinstance(value, Mapping):
-            raise SpellCastEventError(
-                "Normalized spell-cast events have a closed schema"
-            )
+            raise SpellCastEventError("Normalized spell-cast events have a closed schema")
         version = value.get("schema_version")
-        expected = {
-            "schema_version",
-            "card",
-            "object_id",
-            "logical_object_id",
-            "controller",
-            "player",
-            "from",
-            "to",
-            "types",
-            "stack",
-        }
-        if version in {2, 3, 4, 5, 6, 7, 8, 9, 10}:
-            expected.update({"subtypes", "supertypes", "colors"})
-        if version in {3, 4, 5, 6, 7, 8, 9, 10}:
-            expected.update(
-                {
-                    "mana_value",
-                    "owner",
-                    "active_player",
-                    "caster_spell_number",
-                    "kicked",
-                    "has_x_cost",
-                    "has_adventure",
-                    "keywords",
-                }
-            )
-            if version in {4, 5, 6, 7, 8, 9, 10}:
-                expected.add("phase")
-            if version in {5, 6, 7, 8, 9, 10}:
-                expected.add("targets")
-        elif version not in {1, 2}:
-            raise SpellCastEventError(
-                "Unsupported normalized spell-cast event schema version"
-            )
-        if version in {6,7, 8, 9, 10}:
-            expected.add("creature_target_controllers")
-        if version in {7, 8, 9, 10}:
-            expected.add("mana_spent_total")
-        if version == 8 or version in {9, 10} and value.get("physical_card") is not None:
+        if version not in _SUPPORTED_SCHEMA_VERSIONS:
+            raise SpellCastEventError("Unsupported normalized spell-cast event schema version")
+        expected = set(_CAST_BASE_KEYS)
+        for min_version, keys in _CAST_VERSION_KEYS:
+            if version >= min_version:
+                expected.update(keys)
+        if version == 8 or version >= 9 and value.get("physical_card") is not None:
             expected.add("physical_card")
         if version == 10:
             expected.add("kicker_fingerprint")
+        paired = None
         if version == 9:
             expected.update({PAIRED_KICKER_PAID_FIELD, PAID_PAIRED_KICKER_PRICES})
             try:
@@ -470,43 +368,28 @@ class SpellCastEvent:
                 links = value.get(PAID_PAIRED_KICKER_LINKS)
                 if not isinstance(links, (list, tuple)) or tuple(links) != paired.selected_links:
                     raise SpellCastEventError("Derived paired Kicker links disagree with actual payment")
-        if version in {7, 8, 9, 10} and value.get(TREASURE_MANA_SPENT_FIELD) is not None:
+        if version >= 7 and value.get(TREASURE_MANA_SPENT_FIELD) is not None:
             expected.add(TREASURE_MANA_SPENT_FIELD)
-        if version in {7, 8, 9, 10} and value.get(NO_COLORED_MANA_SPENT_FIELD) is not None:
+        if version >= 7 and value.get(NO_COLORED_MANA_SPENT_FIELD) is not None:
             expected.add(NO_COLORED_MANA_SPENT_FIELD)
         if value.get(CASTER_X_COST_SPELL_NUMBER_FIELD) is not None:
             expected.add(CASTER_X_COST_SPELL_NUMBER_FIELD)
         if set(value) != expected:
-            raise SpellCastEventError(
-                "Normalized spell-cast events have a closed schema"
-            )
+            raise SpellCastEventError("Normalized spell-cast events have a closed schema")
         if value["player"] != value["controller"]:
-            raise SpellCastEventError(
-                "Spell-cast player and controller must agree"
-            )
+            raise SpellCastEventError("Spell-cast player and controller must agree")
         if value["to"] != "stack":
-            raise SpellCastEventError(
-                "Normalized spell-cast events must describe the stack move"
-            )
+            raise SpellCastEventError("Normalized spell-cast events must describe the stack move")
         arrays = {
-            "types": value["types"],
-            "subtypes": value.get("subtypes", ()),
-            "supertypes": value.get("supertypes", ()),
-            "colors": value.get("colors", ()),
-            "keywords": value.get("keywords", ()),
-            "targets": value.get("targets", ()),
-            "creature_target_controllers": value.get("creature_target_controllers", ()),
+            key: value.get(key, ())
+            for key in ("types", "subtypes", "supertypes", "colors", "keywords", "targets", "creature_target_controllers")
         }
         if any(not isinstance(item, (list, tuple)) for item in arrays.values()):
-            raise SpellCastEventError(
-                "Spell-cast characteristics must be arrays"
-            )
+            raise SpellCastEventError("Spell-cast characteristics must be arrays")
         if version == 9:
             prices = value[PAID_PAIRED_KICKER_PRICES]
             if not isinstance(prices, (list, tuple)) or tuple(prices) != paired.selected_prices:
                 raise SpellCastEventError("Derived paired Kicker prices disagree with actual payment")
-        else:
-            paired = None
         return cls(
             schema_version=version,
             paired_kicker_paid=paired,
@@ -528,30 +411,20 @@ class SpellCastEvent:
             kicked=value.get("kicked"),
             has_x_cost=value.get("has_x_cost"),
             has_adventure=value.get("has_adventure"),
-            keywords=(
-                tuple(arrays["keywords"])
-                if version in {3, 4, 5, 6, 7, 8, 9, 10}
-                else None
-            ),
+            keywords=tuple(arrays["keywords"]) if version >= 3 else None,
             phase=value.get("phase"),
-            creature_target_controllers=tuple(arrays["creature_target_controllers"]) if version in {6,7, 8, 9, 10} else None,
-            mana_spent_total=value.get('mana_spent_total'),
+            creature_target_controllers=tuple(arrays["creature_target_controllers"]) if version >= 6 else None,
+            mana_spent_total=value.get("mana_spent_total"),
             physical_card=value.get("physical_card"),
             treasure_mana_spent=value.get(TREASURE_MANA_SPENT_FIELD),
             no_colored_mana_spent=value.get(NO_COLORED_MANA_SPENT_FIELD),
             caster_x_cost_spell_number=value.get(CASTER_X_COST_SPELL_NUMBER_FIELD),
-            targets=(
-                tuple(arrays["targets"])
-                if version in {5, 6, 7, 8, 9, 10}
-                else None
-            ),
+            targets=tuple(arrays["targets"]) if version >= 5 else None,
         )
 
     @property
     def fingerprint(self) -> str:
-        return hashlib.sha256(
-            stable_json(self.to_context()).encode("utf-8")
-        ).hexdigest()
+        return _sha256_context(self.to_context())
 
 
 @dataclass(frozen=True, slots=True)
@@ -570,32 +443,11 @@ class SpellCopyEvent:
 
     def __post_init__(self) -> None:
         if type(self.schema_version) is not int or self.schema_version != 1:
-            raise SpellCastEventError(
-                "Unsupported normalized spell-copy event schema version"
-            )
-        for field in (
-            "card_ref",
-            "object_id",
-            "logical_object_id",
-            "controller",
-            "stack_ref",
-            "copied_from_stack_ref",
-        ):
-            object.__setattr__(
-                self,
-                field,
-                _identity(getattr(self, field), field=field),
-            )
-        object.__setattr__(
-            self,
-            "types",
-            _terms(self.types, field="copy card types", required=True),
-        )
-        object.__setattr__(
-            self,
-            "targets",
-            _references(self.targets, field="copy targets"),
-        )
+            raise SpellCastEventError("Unsupported normalized spell-copy event schema version")
+        for field in _COPY_IDENTITY_FIELDS:
+            object.__setattr__(self, field, _identity(getattr(self, field), field=field))
+        object.__setattr__(self, "types", _terms(self.types, field="copy card types", required=True))
+        object.__setattr__(self, "targets", _references(self.targets, field="copy targets"))
 
     def to_context(self) -> dict[str, Any]:
         return {
@@ -615,38 +467,14 @@ class SpellCopyEvent:
 
     @classmethod
     def from_context(cls, value: Mapping[str, Any]) -> "SpellCopyEvent":
-        expected = {
-            "schema_version",
-            "card",
-            "object_id",
-            "logical_object_id",
-            "controller",
-            "player",
-            "from",
-            "to",
-            "types",
-            "targets",
-            "stack",
-            "copied_from_stack",
-        }
-        if not isinstance(value, Mapping) or set(value) != expected:
-            raise SpellCastEventError(
-                "Normalized spell-copy events have a closed schema"
-            )
+        if not isinstance(value, Mapping) or set(value) != _COPY_KEYS:
+            raise SpellCastEventError("Normalized spell-copy events have a closed schema")
         if value["player"] != value["controller"]:
-            raise SpellCastEventError(
-                "Spell-copy player and controller must agree"
-            )
+            raise SpellCastEventError("Spell-copy player and controller must agree")
         if value["from"] != "stack" or value["to"] != "stack":
-            raise SpellCastEventError(
-                "Normalized spell-copy events must describe stack creation"
-            )
-        if not isinstance(value["types"], (list, tuple)) or not isinstance(
-            value["targets"], (list, tuple)
-        ):
-            raise SpellCastEventError(
-                "Spell-copy types and targets must be arrays"
-            )
+            raise SpellCastEventError("Normalized spell-copy events must describe stack creation")
+        if not isinstance(value["types"], (list, tuple)) or not isinstance(value["targets"], (list, tuple)):
+            raise SpellCastEventError("Spell-copy types and targets must be arrays")
         return cls(
             schema_version=value["schema_version"],
             card_ref=value["card"],
@@ -661,9 +489,7 @@ class SpellCopyEvent:
 
     @property
     def fingerprint(self) -> str:
-        return hashlib.sha256(
-            stable_json(self.to_context()).encode("utf-8")
-        ).hexdigest()
+        return _sha256_context(self.to_context())
 
 
 def cast_creature_target_controllers(host: Any, item: Any) -> tuple[str, ...]:
@@ -945,22 +771,31 @@ def off_turn_cast_damage_effect():
             OFF_TURN_CAST_DAMAGE_FIELD: 1}
 
 
-def off_turn_cast_damage_program_dependencies(program):
+def _validate_single_off_turn_program(program, *, condition, effect, error_message: str, effect_check) -> None:
     from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
     from ..replacement.immutable import FrozenMap
 
-    if (OFF_TURN_CAST_DAMAGE_CAPABILITY not in program.capability_dependencies
-            and not any(OFF_TURN_CAST_DAMAGE_FIELD in effect for effect in program.effects)):
-        return ()
     if ((program.event, program.active_zone) != ("spell.cast", "battlefield")
-            or FrozenMap(program.event_condition or {}) != FrozenMap(off_turn_cast_condition())
+            or FrozenMap(program.event_condition or {}) != FrozenMap(condition)
             or program.target_schema is not None or program.cost_schema is not None or program.handlers
             or program.trigger_limit is not None or len(program.effects) != 1
             or not {CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition"} <= set(program.coverage)
-            or type(program.effects[0].get(OFF_TURN_CAST_DAMAGE_FIELD)) is not int
-            or type(program.effects[0].get("amount")) is not int
-            or FrozenMap(program.effects[0]) != FrozenMap(off_turn_cast_damage_effect())):
-        raise SpellCastEventError("Off-turn caster damage requires the original intervening condition and four damage to the committed caster")
+            or not effect_check(program.effects[0])
+            or FrozenMap(program.effects[0]) != FrozenMap(effect)):
+        raise SpellCastEventError(error_message)
+
+
+def off_turn_cast_damage_program_dependencies(program):
+    if (OFF_TURN_CAST_DAMAGE_CAPABILITY not in program.capability_dependencies
+            and not any(OFF_TURN_CAST_DAMAGE_FIELD in effect for effect in program.effects)):
+        return ()
+    _validate_single_off_turn_program(
+        program,
+        condition=off_turn_cast_condition(),
+        effect=off_turn_cast_damage_effect(),
+        error_message="Off-turn caster damage requires the original intervening condition and four damage to the committed caster",
+        effect_check=lambda eff: type(eff.get(OFF_TURN_CAST_DAMAGE_FIELD)) is int and type(eff.get("amount")) is int,
+    )
     return OFF_TURN_CAST_DAMAGE_DEPENDENCIES
 
 
@@ -1002,21 +837,19 @@ def off_turn_cast_draw_effect():
 
 
 def off_turn_cast_draw_program_dependencies(program):
-    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
-    from ..replacement.immutable import FrozenMap
-
     if not any(OFF_TURN_CAST_DRAW_FIELD in effect for effect in program.effects):
         return ()
-    if ((program.event, program.active_zone) != ("spell.cast", "battlefield")
-            or FrozenMap(program.event_condition or {}) != FrozenMap(off_turn_cast_condition())
-            or program.target_schema is not None or program.cost_schema is not None or program.handlers
-            or program.trigger_limit is not None or len(program.effects) != 1
-            or not {CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition"} <= set(program.coverage)
-            or type(program.effects[0].get(OFF_TURN_CAST_DRAW_FIELD)) is not int
-            or type(program.effects[0].get("count")) is not int
-            or program.effects[0].get("private") is not True
-            or FrozenMap(program.effects[0]) != FrozenMap(off_turn_cast_draw_effect())):
-        raise SpellCastEventError("Off-turn caster draw requires the original intervening condition and one private draw")
+    _validate_single_off_turn_program(
+        program,
+        condition=off_turn_cast_condition(),
+        effect=off_turn_cast_draw_effect(),
+        error_message="Off-turn caster draw requires the original intervening condition and one private draw",
+        effect_check=lambda eff: (
+            type(eff.get(OFF_TURN_CAST_DRAW_FIELD)) is int
+            and type(eff.get("count")) is int
+            and eff.get("private") is True
+        ),
+    )
     return OFF_TURN_CAST_DRAW_DEPENDENCIES
 
 
@@ -1065,20 +898,16 @@ def off_turn_opponent_token_effect():
 
 
 def _off_turn_opponent_token_program_dependencies(program):
-    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
-    from ..replacement.immutable import FrozenMap
-
     if (OFF_TURN_OPPONENT_TOKEN_CAPABILITY not in program.capability_dependencies
             and program.provenance.get("template_id") != OFF_TURN_OPPONENT_TOKEN_TEMPLATE):
         return ()
-    if ((program.event, program.active_zone) != ("spell.cast", "battlefield")
-            or FrozenMap(program.event_condition or {}) != FrozenMap(off_turn_opponent_token_condition())
-            or program.target_schema is not None or program.cost_schema is not None or program.handlers
-            or program.trigger_limit is not None or len(program.effects) != 1
-            or not {CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition"} <= set(program.coverage)
-            or type(program.effects[0].get("quantity")) is not int
-            or FrozenMap(program.effects[0]) != FrozenMap(off_turn_opponent_token_effect())):
-        raise SpellCastEventError("Off-turn opponent tokens need the exact original opposing cast and fixed result")
+    _validate_single_off_turn_program(
+        program,
+        condition=off_turn_opponent_token_condition(),
+        effect=off_turn_opponent_token_effect(),
+        error_message="Off-turn opponent tokens need the exact original opposing cast and fixed result",
+        effect_check=lambda eff: type(eff.get("quantity")) is int,
+    )
     return OFF_TURN_OPPONENT_TOKEN_DEPENDENCIES
 
 
@@ -1195,60 +1024,54 @@ def recheck_shortfall(context, controller):
             and amount == context[SHORTFALL_FIELD] and occurrence["stack"] == context.get("stack"))
 
 
+def _require_single_cast_deps(program, subscriptions, checks):
+    for fn, error_message in checks:
+        if deps := fn(program):
+            if subscriptions is not None:
+                raise SpellCastEventError(error_message)
+            return deps
+    return None
+
+
 def spell_cast_event_runtime_dependencies(program, subscriptions) -> tuple[str, ...]:
-    if dependencies := shortfall_dependencies(program):
-        if subscriptions is not None:
-            raise SpellCastEventError("Cast shortfall requires one original cast subscription")
-        return dependencies
-    if off_turn_token := _off_turn_opponent_token_program_dependencies(program):
-        if subscriptions is not None:
-            raise SpellCastEventError("Off-turn opponent tokens need exactly one original cast subscription")
-        return off_turn_token
-    if off_turn := off_turn_cast_damage_program_dependencies(program):
-        if subscriptions is not None:
-            raise SpellCastEventError("Off-turn caster damage needs one original cast subscription")
-        return off_turn
-    if off_turn_draw := off_turn_cast_draw_program_dependencies(program):
-        if subscriptions is not None:
-            raise SpellCastEventError("Off-turn caster draw needs one original cast subscription")
-        return off_turn_draw
+    if deps := _require_single_cast_deps(program, subscriptions, (
+        (shortfall_dependencies, "Cast shortfall requires one original cast subscription"),
+        (_off_turn_opponent_token_program_dependencies, "Off-turn opponent tokens need exactly one original cast subscription"),
+        (off_turn_cast_damage_program_dependencies, "Off-turn caster damage needs one original cast subscription"),
+        (off_turn_cast_draw_program_dependencies, "Off-turn caster draw needs one original cast subscription"),
+    )):
+        return deps
     from .affected_player_discard_capability_shapes import casting_player_discard_program_dependencies
 
-    if casting_player_discard := casting_player_discard_program_dependencies(program):
-        if subscriptions is not None:
-            raise SpellCastEventError("Casting-player discard needs its one ordinary cast subscription")
-        return casting_player_discard
+    if deps := _require_single_cast_deps(program, subscriptions, (
+        (casting_player_discard_program_dependencies, "Casting-player discard needs its one ordinary cast subscription"),
+    )):
+        return deps
     from .amass_capability_shapes import cast_amass_runtime_dependencies
     from .treasure_paid_cast import treasure_cast_dependencies
     from .paired_kicker_triggers import paired_kicker_trigger_program_dependencies
     from .discover_capability_shapes import (
         CAST_CREATURE_DISCOVER_CAPABILITY, CAST_CREATURE_DISCOVER_MECHANIC, cast_creature_discover_dependencies,
     )
-
-    if treasure := treasure_cast_dependencies(program, subscriptions):
-        return treasure
-    if paired := paired_kicker_trigger_program_dependencies(program, subscriptions):
-        return paired
-
-    if amass := cast_amass_runtime_dependencies(program, subscriptions):
-        return amass
     from .cast_spell_color_counters import runtime_dependencies as spell_color_counter_dependencies
 
-    if colors := spell_color_counter_dependencies(program, subscriptions):
-        return colors
+    for fn in (
+        treasure_cast_dependencies,
+        paired_kicker_trigger_program_dependencies,
+        cast_amass_runtime_dependencies,
+        spell_color_counter_dependencies,
+    ):
+        if deps := fn(program, subscriptions):
+            return deps
 
     from .legendary_hand_reveal import legendary_hand_reveal_dependencies
     from .opponent_land_prefix import opponent_land_prefix_dependencies
 
-    if legendary_reveal := legendary_hand_reveal_dependencies(program):
-        if subscriptions is not None:
-            raise SpellCastEventError("The legendary prefix needs one original normalized cast")
-        return legendary_reveal
-
-    if prefix := opponent_land_prefix_dependencies(program):
-        if subscriptions is not None:
-            raise SpellCastEventError("The opponent prefix needs one original controlled cast occurrence")
-        return prefix
+    if deps := _require_single_cast_deps(program, subscriptions, (
+        (legendary_hand_reveal_dependencies, "The legendary prefix needs one original normalized cast"),
+        (opponent_land_prefix_dependencies, "The opponent prefix needs one original controlled cast occurrence"),
+    )):
+        return deps
     condition = program.event_condition
     if (ENTRY_NUMBER_CAST_CAPABILITY in program.capability_dependencies
             or _uses_cast_condition_field(condition, ENTRY_NUMBER_CAST_FIELD)):
