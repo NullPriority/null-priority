@@ -1,0 +1,81 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b6-09-giant-opportunity",
+      "card_name": "Giant Opportunity",
+      "face_name": "Giant Opportunity",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "You may sacrifice two Foods. If you do, create a 7/7 green Giant creature token. Otherwise, create three Food tokens."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b6-09-giant-opportunity-v1",
+          "effects": [
+            {
+              "op": "p2_b6_09_giant_opportunity",
+              "p2_b6_09_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-09",
+            "cr-111-10b",
+            "cr-608-2d",
+            "cr-701-17"
+          ],
+          "capability_deps": [
+            "spell.giant_opportunity.optional_sac_two_foods_giant_or_three_foods"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via GiantOpportunityChoiceHandler, GiantOpportunitySacrificeChoiceHandler, and GiantOpportunityIntent: controller may sacrifice two Foods they control to create a 7/7 green Giant creature token; otherwise creates three Food tokens."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b6-09-heir-of-the-ancient-fang",
+      "card_name": "Heir of the Ancient Fang",
+      "face_name": "Heir of the Ancient Fang",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "This creature enters with a +1/+1 counter on it if you control a modified creature."
+          },
+          "node_index": 0,
+          "kind": "replacement_effect",
+          "active_zone": "battlefield",
+          "event": "enter_battlefield",
+          "template_id": "p2-b6-09-heir-of-the-ancient-fang-v1",
+          "effects": [
+            {
+              "op": "p2_b6_09_heir_of_the_ancient_fang",
+              "p2_b6_09_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-09",
+            "cr-122-1a",
+            "cr-614-1c",
+            "cr-700-9"
+          ],
+          "capability_deps": [
+            "replacement.heir_of_the_ancient_fang.enters_with_counter_if_modified"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via HeirOfTheAncientFangChoiceHandler and HeirOfTheAncientFangIntent: enters the battlefield with a +1/+1 counter on it if its controller controls a modified creature per CR 700.9."
+        }
+      ]
+    }
+  ]
+}
