@@ -132,13 +132,14 @@ class P2Sb141RegistrationTests(unittest.TestCase):
             self.assertNotIn("oracle_text_hash", handler)
 
         handlers = load_p2_wire_spec_handlers()
-        names = {h.card_name for h in handlers}
+        names = {name for h in handlers for name in h.face_names}
         self.assertIn(PYROMANCERS_GOGGLES_NAME, names)
         self.assertIn(RECONSTRUCT_HISTORY_NAME, names)
 
         choice_reg = default_semantic_choice_registry()
+        ops = set(choice_reg.operations())
         for op in P2_B4_21_OPS:
-            self.assertIn(op, choice_reg)
+            self.assertIn(op, ops)
 
         for intent_cls in P2_B4_21_INTENT_TYPES:
             self.assertIn(intent_cls, CREATION_INTENT_TYPES)
@@ -185,7 +186,7 @@ class P2Sb141PyromancersGogglesTests(unittest.TestCase):
             type_line="Legendary Artifact",
         )
         choice_reg = default_semantic_choice_registry()
-        mana_handler = choice_reg[PYROMANCERS_GOGGLES_MANA_OP]
+        mana_handler = choice_reg.handler_for_operation(PYROMANCERS_GOGGLES_MANA_OP)
         raw_effect = {
             "op": PYROMANCERS_GOGGLES_MANA_OP,
             "p2_b4_21_version": 1,
@@ -249,7 +250,7 @@ class P2Sb141PyromancersGogglesTests(unittest.TestCase):
         # Resolve delayed copy trigger with a new target.
         trigger_item = engine.state.stack[-1]
         self.assertEqual(trigger_item.kind, "triggered_ability")
-        copy_handler = choice_reg[PYROMANCERS_GOGGLES_COPY_OP]
+        copy_handler = choice_reg.handler_for_operation(PYROMANCERS_GOGGLES_COPY_OP)
         copy_effect = trigger_item.context["effects"][0]
         copy_prep = copy_handler.prepare(copy_effect, SimpleNamespace(state=engine.state, actor="p1"))
         self.assertIsNotNone(copy_prep.request)
@@ -342,8 +343,8 @@ class P2Sb141ReconstructHistoryTests(unittest.TestCase):
             owner="p1",
             controller="p1",
             zone="graveyard",
-            name="Sol Ring",
-            oracle_id="6ad8011d-3471-4369-9d68-b51c967a7e0a",
+            name="Static Orb",
+            oracle_id="0004ebd0-dfd6-4276-b4a6-de0003e94237",
             type_line="Artifact",
         )
         ench = _add_card(
@@ -353,8 +354,8 @@ class P2Sb141ReconstructHistoryTests(unittest.TestCase):
             owner="p1",
             controller="p1",
             zone="graveyard",
-            name="Test Enchantment",
-            oracle_id="00000000-0000-0000-0000-000000000001",
+            name="Food Fight",
+            oracle_id="00571e7f-4e40-4a07-a529-34580e942338",
             type_line="Enchantment",
         )
         inst = _add_card(
@@ -364,8 +365,8 @@ class P2Sb141ReconstructHistoryTests(unittest.TestCase):
             owner="p1",
             controller="p1",
             zone="graveyard",
-            name="Lightning Bolt",
-            oracle_id="4457ed35-7c10-48c8-9776-456485fdf070",
+            name="Veil of Summer",
+            oracle_id="002965be-a36f-4a09-9ce0-c6535bca1703",
             type_line="Instant",
         )
         sorc = _add_card(
@@ -375,8 +376,8 @@ class P2Sb141ReconstructHistoryTests(unittest.TestCase):
             owner="p1",
             controller="p1",
             zone="graveyard",
-            name="Test Sorcery",
-            oracle_id="00000000-0000-0000-0000-000000000002",
+            name="Road of Return",
+            oracle_id="0007c283-5b7a-4c00-9ca1-b455c8dff8c3",
             type_line="Sorcery",
         )
         pw = _add_card(
@@ -386,9 +387,9 @@ class P2Sb141ReconstructHistoryTests(unittest.TestCase):
             owner="p1",
             controller="p1",
             zone="graveyard",
-            name="Test Planeswalker",
-            oracle_id="00000000-0000-0000-0000-000000000003",
-            type_line="Legendary Planeswalker",
+            name="Tamiyo, Compleated Sage",
+            oracle_id="021b4745-4a15-462c-a6b0-2dee1dc9d196",
+            type_line="Legendary Planeswalker — Tamiyo",
         )
         opp_art = _add_card(
             engine,
@@ -397,8 +398,8 @@ class P2Sb141ReconstructHistoryTests(unittest.TestCase):
             owner="p2",
             controller="p2",
             zone="graveyard",
-            name="Opponent Artifact",
-            oracle_id="00000000-0000-0000-0000-000000000004",
+            name="Weakstone",
+            oracle_id="004584f8-fd89-4a3e-9782-c117dbe1532b",
             type_line="Artifact",
         )
 
@@ -411,7 +412,7 @@ class P2Sb141ReconstructHistoryTests(unittest.TestCase):
         self.assertNotIn(opp_art.ref, candidates["artifact"])
 
         choice_reg = default_semantic_choice_registry()
-        handler = choice_reg[RECONSTRUCT_HISTORY_OP]
+        handler = choice_reg.handler_for_operation(RECONSTRUCT_HISTORY_OP)
         raw_effect = {
             "op": RECONSTRUCT_HISTORY_OP,
             "p2_b4_21_version": 1,
@@ -461,7 +462,7 @@ class P2Sb141ReconstructHistoryTests(unittest.TestCase):
             type_line="Sorcery",
         )
         choice_reg = default_semantic_choice_registry()
-        handler = choice_reg[RECONSTRUCT_HISTORY_OP]
+        handler = choice_reg.handler_for_operation(RECONSTRUCT_HISTORY_OP)
         raw_effect = {
             "op": RECONSTRUCT_HISTORY_OP,
             "p2_b4_21_version": 1,
