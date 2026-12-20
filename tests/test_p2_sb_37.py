@@ -87,6 +87,7 @@ from quorune.semantic_runtime.p2_b2_21_runtime import (
 from quorune.semantics import SemanticProgram, SemanticRegistry
 from quorune.session import CommanderSession
 from quorune.trigger_processing import begin_pending_trigger_batch, enqueue_trigger_batch
+from quorune.turn_priority_model import PriorityWindowHolds
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -612,7 +613,12 @@ class P2Sb37NyssaEngineTests(unittest.TestCase):
         self.assertIn(opp_c1.ref, legal_targets)
         self.assertIn(opp_c2.ref, legal_targets)
 
-        res = session.act("pilot:A", {"action_id": "choose", "targets": [opp_c1.ref, opp_c2.ref]})
+        holds = {"A": PriorityWindowHolds(steps=(), preserve_empty=True)}
+        res = session.act(
+            "pilot:A",
+            {"action_id": "choose", "targets": [opp_c1.ref, opp_c2.ref]},
+            priority_window_holds=holds,
+        )
         self.assertTrue(res.ok, res.summary)
         # Reflexive trigger is now on the stack; opponents may respond before resolution.
         self.assertTrue(eng.state.stack)
@@ -686,7 +692,17 @@ class P2Sb37NyssaEngineTests(unittest.TestCase):
         self._enqueue_nyssa_attack_trigger_p2_sb_37(session, nyssa)
         _pass_all_priority_p2_sb_37(session)
         self.assertTrue(session.act("pilot:A", {"action_id": "choose", "artifacts": [art3.ref]}).ok)
-        self.assertTrue(session.act("pilot:A", {"action_id": "choose", "targets": [opp_c.ref]}).ok)
+        holds = {"A": PriorityWindowHolds(steps=(), preserve_empty=True)}
+        self.assertTrue(
+            session.act(
+                "pilot:A",
+                {"action_id": "choose", "targets": [opp_c.ref]},
+                priority_window_holds=holds,
+            ).ok
+        )
+        # Confirm reflexive trigger is live on the stack before target leaves.
+        self.assertTrue(eng.state.stack)
+        self.assertEqual(eng.state.stack[-1].targets, [opp_c.ref])
         # Remove the only target before resolution
         eng.state.players["B"].zones["battlefield"].remove(opp_c.object_id)
         opp_c.zone = "graveyard"
