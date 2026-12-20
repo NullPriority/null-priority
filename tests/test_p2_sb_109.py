@@ -111,13 +111,13 @@ def _add_card(
         ref=ref,
         oracle_id=rec.oracle_id,
         printed_name=rec.name,
+        owner=owner,
+        controller=owner,
+        zone=zone,
+        tapped=tapped,
         marked_damage=0,
         annotations=ann,
     )
-    inst.owner = owner
-    inst.controller = owner
-    inst.zone = zone
-    inst.tapped = tapped
     engine.state.cards[oid] = inst
     engine.state.players[owner].zones.setdefault(zone, []).append(oid)
     return inst
