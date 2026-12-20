@@ -341,6 +341,9 @@ def _commit_permitted_untap(host, card, *, actor, reason):
         return False
     card.tapped = False
     record_source_transition(host, card, previous_tapped=True)
+    if card.annotations.get("zygon_copy_watchers"):
+        from .semantic_runtime.p2_b3_06_runtime import sync_zygon_copy_links
+        sync_zygon_copy_links(host)
     return True
 
 
