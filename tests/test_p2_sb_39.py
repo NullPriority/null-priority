@@ -663,12 +663,16 @@ class P2Sb39SergeantJohnBentonTests(unittest.TestCase):
         ev = next(e for e in engine.state.events if e.code == "sergeant_john_benton.share_intelligence")
         self.assertEqual(["A", "B"], ev.details["draw_order"])
 
-        # Privacy: B's hand cards remain hidden from A's projection packet.
+        # Privacy: opponent B exposes only hand_n (no hand/zones contents) to A.
         pkt_a = StateProjector(engine.card_db, engine.state).packet("pilot:A", ProjectionCursor())
-        b_hand_view = pkt_a["state"]["players"]["B"]["zones"]["hand"]
-        if isinstance(b_hand_view, dict) and "cards" in b_hand_view:
-            for entry in b_hand_view["cards"]:
-                self.assertFalse(entry.get("known_to_viewer", False))
+        b_pkt = pkt_a["state"]["players"]["B"]
+        self.assertNotIn("hand", b_pkt)
+        self.assertEqual(hand_b_before + 3, b_pkt["hand_n"])
+        pkt_a_json = json.dumps(pkt_a, default=str)
+        for oid in engine.state.players["B"].zones["hand"]:
+            card_b = engine.state.cards[oid]
+            self.assertNotIn(card_b.ref, pkt_a_json)
+            self.assertNotIn(oid, pkt_a_json)
 
     def test_ignores_noncombat_creature_and_zero_damage_p2_sb_39(self) -> None:
         session, _ = _build_session(self.db, seed=3922)
