@@ -498,9 +498,9 @@ def _execute_valiant_endeavor(
         destroyed_refs = [str(card.ref) for card in to_destroy]
         move_sim = getattr(owner_helper, "move_cards_simultaneously", None)
         if callable(move_sim):
+            changes = [(oid, "graveyard") for oid in oids]
             move_sim(
-                oids,
-                "graveyard",
+                changes,
                 destination_controllers=dest_controllers,
                 reason=VALIANT_ENDEAVOR_NAME,
             )
