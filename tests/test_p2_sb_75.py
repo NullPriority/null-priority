@@ -53,6 +53,7 @@ from quorune.semantic_runtime.p2_b3_15_runtime import (
     HITHLAIN_ROPE_STATIC_CAPABILITY,
     P2_B3_15_OPS,
     bind_p2_b3_15_effect,
+    execute_p2_b3_15_intent,
 )
 from quorune.semantics import SemanticProgram, SemanticRegistry
 from quorune.zone_trigger_events import ZoneTransitionKind
@@ -222,7 +223,7 @@ def _run_choice_op(
         intents = (*prep.preparation_intents, *completion.intents)
     results = []
     for intent in intents:
-        results.append(engine.execute_semantic_intent(intent))
+        results.append(execute_p2_b3_15_intent(engine, intent))
     return prep, results
 
 
@@ -256,7 +257,7 @@ class P2Sb75GilraenTests(unittest.TestCase):
             name=GILRAEN_NAME,
             owner="A",
         )
-        ally_rec = self.db.by_name("Isamaru, Hound of Konda")
+        ally_rec = self.db.lookup("Isamaru, Hound of Konda")
         ally = _put_card_on_battlefield(
             engine,
             object_id="obj-ally",
@@ -301,7 +302,7 @@ class P2Sb75GilraenTests(unittest.TestCase):
             name=GILRAEN_NAME,
             owner="A",
         )
-        ally_rec = self.db.by_name("Isamaru, Hound of Konda")
+        ally_rec = self.db.lookup("Isamaru, Hound of Konda")
         ally = _put_card_on_battlefield(
             engine,
             object_id="obj-ally",
@@ -359,7 +360,7 @@ class P2Sb75GilraenTests(unittest.TestCase):
             name=GILRAEN_NAME,
             owner="A",
         )
-        ally_rec = self.db.by_name("Isamaru, Hound of Konda")
+        ally_rec = self.db.lookup("Isamaru, Hound of Konda")
         tok = _put_card_on_battlefield(
             engine,
             object_id="obj-token",
@@ -395,7 +396,7 @@ class P2Sb75GilraenTests(unittest.TestCase):
             name=GILRAEN_NAME,
             owner="A",
         )
-        ally_rec = self.db.by_name("Isamaru, Hound of Konda")
+        ally_rec = self.db.lookup("Isamaru, Hound of Konda")
         borrowed = _put_card_on_battlefield(
             engine,
             object_id="obj-borrowed",
@@ -445,7 +446,7 @@ class P2Sb75HithlainRopeTests(unittest.TestCase):
             )
         )
         # Ordinary card is not prohibited.
-        other_rec = self.db.by_name("Plains")
+        other_rec = self.db.lookup("Plains")
         plains = _put_card_on_battlefield(
             engine,
             object_id="obj-plains-bf",
@@ -479,7 +480,7 @@ class P2Sb75HithlainRopeTests(unittest.TestCase):
             name=HITHLAIN_ROPE_NAME,
             owner="A",
         )
-        plains_rec = self.db.by_name("Plains")
+        plains_rec = self.db.lookup("Plains")
         basic = _put_card_in_library(
             engine,
             object_id="obj-basic-plains",

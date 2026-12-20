@@ -56,20 +56,21 @@ from .model import (
 
 
 def _query_object_by_ref(query: Any, ref: str) -> Any | None:
-    if hasattr(query, "object_by_ref"):
-        return query.object_by_ref(ref)
-    for seat in getattr(query, "active_seats", ()):
-        for row in query.objects_in_zone(seat, "battlefield"):
-            if str(getattr(row, "ref", "")) == ref:
-                return row
+    if hasattr(query, "object"):
+        found = query.object(ref)
+        if found is not None:
+            return found
+    for row in query.objects(zones=("battlefield",)):
+        if str(getattr(row, "ref", "")) == ref:
+            return row
     return None
 
 
 def _basic_land_candidates(query: Any, actor: str) -> dict[str, str]:
-    rows = query.objects_in_zone(actor, "library")
+    rows = query.objects(zones=("library",), owner=actor)
     out: dict[str, str] = {}
     for row in rows:
-        if is_basic_land_row(row):
+        if row.owner == actor and is_basic_land_row(row):
             out[str(row.ref)] = str(row.logical_object_id)
     return out
 
