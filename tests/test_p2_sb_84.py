@@ -121,29 +121,23 @@ def _place_card(
     state = engine.state
     oid = f"obj_{len(state.cards) + 1}"
     ref = f"c{len(state.cards) + 1}"
+    ctrl = controller or owner
     card = CardInstance(
         object_id=oid,
         ref=ref,
         oracle_id=rec.oracle_id,
         printed_name=rec.name,
         owner=owner,
-        controller=controller or owner,
+        controller=ctrl,
         zone=zone,
     )
     if counters:
         card.counters.update(counters)
     state.cards[oid] = card
-    player = state.players[owner]
-    if zone == "library":
-        player.library.append(oid)
-    elif zone == "graveyard":
-        player.graveyard.append(oid)
-    elif zone == "hand":
-        player.hand.append(oid)
-    elif zone == "exile":
-        state.exile.append(oid)
+    if zone in {"library", "graveyard", "hand", "exile"}:
+        state.players[owner].zones[zone].append(oid)
     elif zone == "battlefield":
-        state.battlefield.append(oid)
+        state.players[ctrl].zones["battlefield"].append(oid)
     return card
 
 
@@ -170,7 +164,7 @@ class _FakeQuery:
         rows = []
         state = self._engine.state
         if owner is not None and zones == ("library",):
-            for oid in state.players[owner].library:
+            for oid in state.players[owner].zones["library"]:
                 card = state.cards[oid]
                 rows.append(_FakeQueryRow(card, self._db.by_oracle_id(card.oracle_id)))
             return rows
@@ -209,18 +203,16 @@ class _FakeSink:
             c for c in self.state.cards.values() if c.ref == intent.object_ref
         )
         old_zone = card.zone
-        if old_zone == "library":
-            self.state.players[card.owner].library.remove(card.object_id)
-        elif old_zone == "graveyard":
-            self.state.players[card.owner].graveyard.remove(card.object_id)
+        if old_zone in {"library", "graveyard"}:
+            self.state.players[card.owner].zones[old_zone].remove(card.object_id)
         elif old_zone == "battlefield":
-            self.state.battlefield.remove(card.object_id)
+            self.state.players[card.controller].zones["battlefield"].remove(card.object_id)
         card.zone = intent.destination
         card.zone_change_counter += 1
         if intent.destination == "battlefield":
-            self.state.battlefield.append(card.object_id)
+            self.state.players[card.controller].zones["battlefield"].append(card.object_id)
         elif intent.destination == "graveyard":
-            self.state.players[card.owner].graveyard.append(card.object_id)
+            self.state.players[card.owner].zones["graveyard"].append(card.object_id)
         self.moves.append((card.ref, intent.destination))
 
     def change_control(self, object_id: str, new_controller: str, *, reason: str) -> None:
@@ -375,7 +367,7 @@ class P2Sb84ExpandTheSphereTests(unittest.TestCase):
 
     def test_expand_the_sphere_one_land_proliferates_once_p2_sb_84(self) -> None:
         engine = _build_engine(self.db)
-        engine.state.players["A"].library.clear()
+        engine.state.players["A"].zones["library"].clear()
         # Library bottom -> top: 5 nonlands + 1 Forest on top.
         nonlands = [
             _place_card(
@@ -413,7 +405,7 @@ class P2Sb84ExpandTheSphereTests(unittest.TestCase):
         self.assertEqual(result["proliferate_count"], 1)
         self.assertEqual(forest.zone, "battlefield")
         self.assertTrue(forest.tapped)
-        self.assertEqual(len(engine.state.players["A"].library), len(nonlands))
+        self.assertEqual(len(engine.state.players["A"].zones["library"]), len(nonlands))
 
         # Now bind the chained proliferate effect and verify remaining == 1.
         item = StackItem(
@@ -443,7 +435,7 @@ class P2Sb84ExpandTheSphereTests(unittest.TestCase):
 
     def test_expand_the_sphere_zero_lands_proliferates_twice_p2_sb_84(self) -> None:
         engine = _build_engine(self.db)
-        engine.state.players["A"].library.clear()
+        engine.state.players["A"].zones["library"].clear()
         for _ in range(6):
             _place_card(
                 engine, self.db, owner="A", controller="A", name="Sol Ring", zone="library"
@@ -493,7 +485,7 @@ class P2Sb84ExpandTheSphereTests(unittest.TestCase):
 
     def test_expand_the_sphere_rejects_nonland_selection_p2_sb_84(self) -> None:
         engine = _build_engine(self.db)
-        engine.state.players["A"].library.clear()
+        engine.state.players["A"].zones["library"].clear()
         sol_ring = _place_card(
             engine, self.db, owner="A", controller="A", name="Sol Ring", zone="library"
         )

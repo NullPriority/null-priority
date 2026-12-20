@@ -520,7 +520,11 @@ def _execute_expand_the_sphere(
             )
 
         player = sink.state.players.get(intent.actor)
-        lib = getattr(player, "library", None)
+        lib = (
+            player.zones.get("library")
+            if player is not None and isinstance(getattr(player, "zones", None), Mapping)
+            else getattr(player, "library", None)
+        )
         if isinstance(lib, list):
             rest_set = set(rest_ids)
             remaining_top = [oid for oid in lib if oid not in rest_set]
