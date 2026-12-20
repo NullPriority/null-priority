@@ -266,11 +266,14 @@ def compile_theater_of_horrors_faces(
     capability_registry: Any,
     capability_profile: str,
 ) -> tuple[OracleFaceIR, ...]:
-    # Theater of Horrors intentionally overrides its first two nodes even when
-    # the base compiler marks them exact with linked-exile-play templates.
+    # Preserve native exact lowerable linked-exile-play nodes for Theater of Horrors
+    # so live upkeep exile and gated play/cast continue working end to end.
     updated: list[OracleFaceIR] = []
     for face in faces:
         if face.face_name != THEATER_OF_HORRORS_NAME or len(face.nodes) != 3:
+            updated.append(face)
+            continue
+        if all(face.nodes[idx].exact and face.nodes[idx].lowerable for idx in (0, 1)):
             updated.append(face)
             continue
         if any(

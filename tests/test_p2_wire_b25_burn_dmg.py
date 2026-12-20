@@ -30,7 +30,7 @@ from quorune.compiler.p2_wire_b25_burn_dmg import (
     WILDFIRE_DEVILS_TEMPLATE_ID,
 )
 from quorune.oracle_ir import compile_oracle_card, generated_programs
-from quorune.rules.capabilities import CapabilityRegistry
+from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.p2_b25_burn_dmg import (
     TheaterOfHorrorsState,
     apply_damage_modifiers_in_order,
@@ -167,25 +167,30 @@ class TestP2WireB25BurnDmgCompiler(unittest.TestCase):
             )
             self.assertEqual(ir.status, "exact", msg=f"{name}: {ir.material_residuals}")
             self.assertEqual(ir.material_residuals, (), msg=name)
-            templates = {
-                node.template_id
-                for face in ir.faces
-                for node in face.nodes
-                if node.template_id in expected_templates[name]
-            }
-            self.assertEqual(templates, expected_templates[name], msg=name)
-            for face in ir.faces:
-                self.assertTrue(face.exact, msg=name)
-                self.assertEqual(face.residuals, (), msg=name)
-                for node in face.nodes:
-                    if node.template_id in expected_templates[name]:
-                        self.assertFalse(node.lowerable, msg=f"{name}: {node.template_id}")
-                        self.assertTrue(node.exact, msg=f"{name}: {node.template_id}")
-                        self.assertEqual(
-                            node.capability_dependencies,
-                            (P2_B25_BURN_DMG_CAPABILITIES[name],),
-                            msg=name,
-                        )
+            if name == THEATER_OF_HORRORS_NAME:
+                # Preserves native exact lowerable linked-exile-play nodes.
+                self.assertTrue(ir.faces[0].nodes[0].exact and ir.faces[0].nodes[0].lowerable)
+                self.assertTrue(ir.faces[0].nodes[1].exact and ir.faces[0].nodes[1].lowerable)
+            else:
+                templates = {
+                    node.template_id
+                    for face in ir.faces
+                    for node in face.nodes
+                    if node.template_id in expected_templates[name]
+                }
+                self.assertEqual(templates, expected_templates[name], msg=name)
+                for face in ir.faces:
+                    self.assertTrue(face.exact, msg=name)
+                    self.assertEqual(face.residuals, (), msg=name)
+                    for node in face.nodes:
+                        if node.template_id in expected_templates[name]:
+                            self.assertFalse(node.lowerable, msg=f"{name}: {node.template_id}")
+                            self.assertTrue(node.exact, msg=f"{name}: {node.template_id}")
+                            self.assertEqual(
+                                node.capability_dependencies,
+                                (P2_B25_BURN_DMG_CAPABILITIES[name],),
+                                msg=name,
+                            )
             programs = generated_programs(
                 self.catalog,
                 record,
@@ -246,9 +251,28 @@ class TestP2WireB25BurnDmgCompiler(unittest.TestCase):
             )
 
     def test_p2_wire_b25_burn_dmg_fail_closed_missing_capability(self) -> None:
+        from quorune.rules.linked_exile_play import LINKED_EXILE_PLAY_CAPABILITY
+
         for name, oid in P2_B25_BURN_DMG_WIRED_ORACLE_IDS.items():
-            cap_id = P2_B25_BURN_DMG_CAPABILITIES[name]
-            reg_missing = _registry_without_cap(cap_id)
+            if name == THEATER_OF_HORRORS_NAME:
+                raw = read_capability_registry_document(
+                    Path(__file__).resolve().parents[1] / "quorune" / "rules" / "capability-registry.json"
+                )
+                removed = {LINKED_EXILE_PLAY_CAPABILITY}
+                changed = True
+                while changed:
+                    changed = False
+                    for entry in raw["capabilities"]:
+                        if entry["id"] not in removed and removed.intersection(entry.get("dependencies", ())):
+                            removed.add(entry["id"])
+                            changed = True
+                raw["capabilities"] = [entry for entry in raw["capabilities"] if entry["id"] not in removed]
+                reg_missing = CapabilityRegistry(raw, _owns_document=True)
+                reg_missing.mark_evidence_verified(load_default_capability_registry().evidence_fingerprint)
+                cap_id = LINKED_EXILE_PLAY_CAPABILITY
+            else:
+                cap_id = P2_B25_BURN_DMG_CAPABILITIES[name]
+                reg_missing = _registry_without_cap(cap_id)
             record = self.catalog.by_oracle_id(oid)
             ir = compile_oracle_card(
                 record,

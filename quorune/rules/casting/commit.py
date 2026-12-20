@@ -933,22 +933,11 @@ def _release_process_draw_holds(
         elif outcome == "reversed":
             card.revealed_to = []
     if outcome == "completed" and pending_events:
-        deferred_event_names_by_key: dict[tuple[str, str], set[str]] = {}
-        for hold, event, _context in pending_events:
-            deferred_event_names_by_key.setdefault(
-                (hold.object_id, hold.logical_object_id), set()
-            ).add(event)
         dispatch = getattr(host, "_dispatch_semantic_event", None)
         if callable(dispatch):
             for hold, event, context in pending_events:
                 if (hold.object_id, hold.logical_object_id) in released_revealed_keys:
                     dispatch(event, copy.deepcopy(context))
-        if isinstance(cards, Mapping):
-            for hold_key in released_revealed_keys:
-                if deferred_event_names_by_key.get(hold_key) == {_MIRACLE_DISPATCH_EVENT}:
-                    card = cards.get(hold_key[0])
-                    if card is not None and getattr(card, "logical_object_id", None) == hold_key[1]:
-                        card.revealed_to = []
 
 
 @contextmanager

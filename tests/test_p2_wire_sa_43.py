@@ -82,12 +82,36 @@ _WIRED_CAP_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
 )
 
 
+def _strip_cap_and_dependents(caps: list[dict[str, object]], cap_id: str) -> list[dict[str, object]]:
+    removed = {cap_id}
+    changed = True
+    while changed:
+        changed = False
+        for entry in caps:
+            eid = str(entry["id"])
+            if eid not in removed and removed.intersection(entry.get("dependencies", ())):  # type: ignore[arg-type]
+                removed.add(eid)
+                changed = True
+    return [entry for entry in caps if str(entry["id"]) not in removed]
+
+
+def _registry_without_cap(cap_id: str) -> CapabilityRegistry:
+    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
+    raw["capabilities"] = _strip_cap_and_dependents(list(raw["capabilities"]), cap_id)
+    registry = CapabilityRegistry(raw, _owns_document=True)
+    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
+    return registry
+
+
 def _registry_with_fragment_caps(*, status: str = "trusted") -> CapabilityRegistry:
     raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    caps = list(raw["capabilities"])
-    existing_ids = {entry["id"] for entry in caps}
+    caps = [dict(entry) for entry in raw["capabilities"]]
+    by_id = {entry["id"]: entry for entry in caps}
+    existing_ids = set(by_id)
     for card_name, cap_id, deps in _WIRED_CAP_SPECS:
         if cap_id in existing_ids:
+            if status != "trusted":
+                by_id[cap_id]["status"] = status
             continue
         entry: dict[str, object] = {
             "id": cap_id,
@@ -185,7 +209,7 @@ class P2WireSa43Tests(unittest.TestCase):
             card = self.db.lookup(card_name)
             ir_missing = compile_oracle_card(
                 card,
-                capability_registry=self.reg_without_cap,
+                capability_registry=_registry_without_cap(cap_id),
                 capability_profile="commander_review",
             )
             self.assertNotEqual(ir_missing.status, "exact", msg=card_name)

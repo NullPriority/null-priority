@@ -115,6 +115,22 @@ def _registry_with_fragment_caps(base: CapabilityRegistry) -> CapabilityRegistry
     return reg
 
 
+def _registry_without_cap(base: CapabilityRegistry, cap_id: str) -> CapabilityRegistry:
+    raw = _load_raw_registry()
+    removed = {cap_id}
+    changed = True
+    while changed:
+        changed = False
+        for entry in raw["capabilities"]:
+            if entry["id"] not in removed and removed.intersection(entry.get("dependencies", ())):
+                removed.add(entry["id"])
+                changed = True
+    raw["capabilities"] = [entry for entry in raw["capabilities"] if entry["id"] not in removed]
+    reg = CapabilityRegistry(raw)
+    reg.mark_evidence_verified(base.evidence_fingerprint)
+    return reg
+
+
 class P2WireSA67Tests(unittest.TestCase):
     def setUp(self) -> None:
         self.db = CardDatabase(PINNED_DB)
@@ -149,25 +165,25 @@ class P2WireSA67Tests(unittest.TestCase):
     def test_p2_wire_sa_67_fail_closed_without_caps_or_none(self) -> None:
         for card_name, expected_nodes in EXPECTED_WIRED.items():
             card = self.db.lookup(card_name)
-            ir_missing = compile_oracle_card(
-                card,
-                capability_registry=self.base_reg,
-                capability_profile=PROFILE,
-            )
             ir_none = compile_oracle_card(
                 card,
                 capability_registry=None,
                 capability_profile=PROFILE,
             )
-            self.assertNotEqual(ir_missing.status, "exact")
             self.assertNotEqual(ir_none.status, "exact")
-            missing_blockers = {
-                b for f in ir_missing.faces for r in f.residuals for b in r.blockers
-            }
             none_blockers = {
                 b for f in ir_none.faces for r in f.residuals for b in r.blockers
             }
             for _idx, cap_id in expected_nodes:
+                ir_missing = compile_oracle_card(
+                    card,
+                    capability_registry=_registry_without_cap(self.base_reg, cap_id),
+                    capability_profile=PROFILE,
+                )
+                self.assertNotEqual(ir_missing.status, "exact", msg=f"{card_name}:{cap_id}")
+                missing_blockers = {
+                    b for f in ir_missing.faces for r in f.residuals for b in r.blockers
+                }
                 self.assertIn(f"capability:missing:{cap_id}", missing_blockers)
                 self.assertIn(f"capability:{cap_id}", none_blockers)
 
