@@ -1,0 +1,116 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b4-04-priest-of-the-blessed-graf",
+      "card_name": "Priest of the Blessed Graf",
+      "face_name": "Priest of the Blessed Graf",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "At the beginning of your end step, create X 1/1 white Spirit creature tokens with flying, where X is the number of opponents who control more lands than you."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "step.begin",
+          "event_condition": {
+            "all": [
+              {
+                "field": "player",
+                "op": "eq",
+                "value": "$source.controller"
+              },
+              {
+                "field": "step",
+                "op": "eq",
+                "value": "end_step"
+              }
+            ]
+          },
+          "template_id": "p2-b4-04-priest-of-the-blessed-graf-v1",
+          "effects": [
+            {
+              "op": "p2_b4_04_priest_of_the_blessed_graf",
+              "p2_b4_04_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-04",
+            "cr-513-1-end-step",
+            "cr-603-handling-triggered-abilities",
+            "cr-111-tokens"
+          ],
+          "capability_deps": [
+            "trigger.priest_of_the_blessed_graf.end_step_spirit_tokens",
+            "token.creation.fixed_definition",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via PriestOfTheBlessedGrafChoiceHandler and PriestOfTheBlessedGrafIntent: at resolution counts active opponents who control more lands than the controller and creates that many 1/1 white Spirit creature tokens with flying."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b4-04-promise-of-bunrei",
+      "card_name": "Promise of Bunrei",
+      "face_name": "Promise of Bunrei",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "When a creature you control dies, sacrifice this enchantment. If you do, create four 1/1 colorless Spirit creature tokens."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.dies",
+          "event_condition": {
+            "all": [
+              {
+                "field": "types",
+                "op": "contains_any",
+                "value": [
+                  "creature"
+                ]
+              },
+              {
+                "field": "controller",
+                "op": "eq",
+                "value": "$source.controller"
+              }
+            ]
+          },
+          "template_id": "p2-b4-04-promise-of-bunrei-v1",
+          "effects": [
+            {
+              "op": "p2_b4_04_promise_of_bunrei",
+              "p2_b4_04_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-04",
+            "cr-603-handling-triggered-abilities",
+            "cr-701-17-sacrifice",
+            "cr-111-tokens"
+          ],
+          "capability_deps": [
+            "trigger.promise_of_bunrei.sacrifice_create_four_spirits",
+            "token.creation.fixed_definition",
+            "trigger.event.normalized_zone_change",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via PromiseOfBunreiChoiceHandler and PromiseOfBunreiIntent: sacrifices the source enchantment if still controlled on the battlefield and, if sacrificed, creates four 1/1 colorless Spirit creature tokens."
+        }
+      ]
+    }
+  ]
+}
