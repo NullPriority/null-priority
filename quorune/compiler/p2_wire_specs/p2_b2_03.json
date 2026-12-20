@@ -1,0 +1,230 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b2-03-vault-112-sadistic-simulation",
+      "card_name": "Vault 112: Sadistic Simulation",
+      "face_name": "Vault 112: Sadistic Simulation",
+      "expected_node_count": 3,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "III — Pay any amount of {E}. If you paid one or more {E} this way, shuffle your library, then exile that many cards from the top. You may play one of those cards without paying its mana cost."
+          },
+          "node_index": 2,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "saga.chapter.3",
+          "template_id": "p2-b2-03-vault-112-chapter-3-v1",
+          "effects": [
+            {
+              "op": "p2_b2_03_vault_112_chapter_3",
+              "p2_b2_03_version": 1,
+              "stage": "pay"
+            }
+          ],
+          "mechanics": [
+            "p2-b2-03",
+            "trigger-event-saga-chapter",
+            "cr-714-sagas",
+            "cr-118-9-without-paying-mana-cost",
+            "cr-701-20-shuffle"
+          ],
+          "capability_deps": [
+            "saga.vault_112.pay_energy_shuffle_exile_play_one_free",
+            "counter.producer.saga_lore",
+            "library.shuffle.fixed_controller",
+            "zone.exile.fixed_top_resolving_play",
+            "trigger.placement.apnap"
+          ],
+          "runtime_coverage": [
+            "current_ability_fragment_required",
+            "saga_chapter_dispatch",
+            "apnap_trigger_placement"
+          ],
+          "lowerable": true,
+          "reason": "Vault 112 chapter III wired via Vault112Chapter3ChoiceHandler and Vault112PayShuffleExileIntent / Vault112PlayExiledFreeIntent; awaiting trust promotion of saga.vault_112.pay_energy_shuffle_exile_play_one_free."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b2-03-vault-11-voters-dilemma",
+      "card_name": "Vault 11: Voter's Dilemma",
+      "face_name": "Vault 11: Voter's Dilemma",
+      "expected_node_count": 3,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "I — For each opponent, you create a 1/1 white Human Soldier creature token."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "saga.chapter.1",
+          "template_id": "p2-b2-03-vault-11-chapter-1-v1",
+          "effects": [
+            {
+              "op": "p2_b2_03_vault_11_chapter_1",
+              "p2_b2_03_version": 1,
+              "name": "Human Soldier",
+              "characteristics": {
+                "type_line": "Token Creature — Human Soldier",
+                "colors": [
+                  "W"
+                ],
+                "power": "1",
+                "toughness": "1",
+                "keywords": []
+              }
+            }
+          ],
+          "mechanics": [
+            "p2-b2-03",
+            "trigger-event-saga-chapter",
+            "cr-714-sagas",
+            "cr-111-tokens"
+          ],
+          "capability_deps": [
+            "saga.vault_11.chapter_one_opponent_soldier_tokens",
+            "counter.producer.saga_lore",
+            "token.creation.fixed_definition",
+            "trigger.placement.apnap"
+          ],
+          "runtime_coverage": [
+            "current_ability_fragment_required",
+            "saga_chapter_dispatch",
+            "apnap_trigger_placement"
+          ],
+          "lowerable": true,
+          "reason": "Vault 11 chapter I wired via Vault11ChapterOneHandler; awaiting trust promotion of saga.vault_11.chapter_one_opponent_soldier_tokens."
+        },
+        {
+          "match": {
+            "exact_material": "II, III — Each player secretly votes for up to one creature, then those votes are revealed. If no creature got votes, each player draws a card. Otherwise, destroy each creature with the most votes or tied for most votes."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "saga.chapter.2",
+          "template_id": "p2-b2-03-vault-11-chapter-2-v1",
+          "effects": [
+            {
+              "op": "p2_b2_03_vault_11_secret_vote",
+              "p2_b2_03_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b2-03",
+            "trigger-event-saga-chapter",
+            "cr-714-sagas",
+            "cr-701-38-voting"
+          ],
+          "capability_deps": [
+            "saga.vault_11.secret_vote_creatures_draw_or_destroy",
+            "counter.producer.saga_lore",
+            "zone.draw.library_to_hand",
+            "permanent.destroy.effect",
+            "trigger.placement.apnap"
+          ],
+          "runtime_coverage": [
+            "current_ability_fragment_required",
+            "saga_chapter_dispatch",
+            "apnap_trigger_placement"
+          ],
+          "lowerable": true,
+          "reason": "Vault 11 chapter II wired via Vault11SecretVoteChoiceHandler (simultaneous hidden ballots); awaiting trust promotion of saga.vault_11.secret_vote_creatures_draw_or_destroy."
+        },
+        {
+          "match": {
+            "exact_material": "II, III — Each player secretly votes for up to one creature, then those votes are revealed. If no creature got votes, each player draws a card. Otherwise, destroy each creature with the most votes or tied for most votes."
+          },
+          "node_index": 2,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "saga.chapter.3",
+          "template_id": "p2-b2-03-vault-11-chapter-3-v1",
+          "effects": [
+            {
+              "op": "p2_b2_03_vault_11_secret_vote",
+              "p2_b2_03_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b2-03",
+            "trigger-event-saga-chapter",
+            "cr-714-sagas",
+            "cr-701-38-voting"
+          ],
+          "capability_deps": [
+            "saga.vault_11.secret_vote_creatures_draw_or_destroy",
+            "counter.producer.saga_lore",
+            "zone.draw.library_to_hand",
+            "permanent.destroy.effect",
+            "trigger.placement.apnap"
+          ],
+          "runtime_coverage": [
+            "current_ability_fragment_required",
+            "saga_chapter_dispatch",
+            "apnap_trigger_placement"
+          ],
+          "lowerable": true,
+          "reason": "Vault 11 chapter III wired via Vault11SecretVoteChoiceHandler (simultaneous hidden ballots); awaiting trust promotion of saga.vault_11.secret_vote_creatures_draw_or_destroy."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b2-03-counterpoint",
+      "card_name": "Counterpoint",
+      "face_name": "Counterpoint",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Counter target spell. You may cast a creature, instant, sorcery, or planeswalker spell from your graveyard with mana value less than or equal to that spell's mana value without paying its mana cost."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "target_schema": {
+            "zones": [
+              "stack"
+            ],
+            "categories": [
+              "spell"
+            ],
+            "source_exclusion": true,
+            "count": 1
+          },
+          "template_id": "p2-b2-03-counterpoint-v1",
+          "effects": [
+            {
+              "op": "p2_b2_03_counterpoint",
+              "p2_b2_03_version": 1,
+              "stage": "counter",
+              "stack": "$target.0"
+            }
+          ],
+          "mechanics": [
+            "p2-b2-03",
+            "cr-701-6-counter",
+            "cr-118-9-without-paying-mana-cost",
+            "cr-202-3e-x-mana-value"
+          ],
+          "capability_deps": [
+            "spell.counter_then_free_cast_graveyard_mv_le",
+            "stack.counter.effect"
+          ],
+          "lowerable": true,
+          "reason": "Counterpoint wired via CounterpointChoiceHandler and CounterpointCastGraveyardFreeIntent; awaiting trust promotion of spell.counter_then_free_cast_graveyard_mv_le."
+        }
+      ]
+    }
+  ]
+}

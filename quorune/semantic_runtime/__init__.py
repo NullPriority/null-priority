@@ -448,6 +448,7 @@ def default_semantic_handler_registry() -> SemanticHandlerRegistry:
     from .p2_b1_15_runtime import P2_B1_15_HANDLERS
     from .p2_b1_14_runtime import CybershipCybermanHandler, PrydwenKnightTokenHandler
     from .p2_b1_25_runtime import P2_B1_25_HANDLERS
+    from .p2_b2_03_runtime import P2_B2_03_HANDLERS
     registry = SemanticHandlerRegistry(
         (
             BrimazBlockTokenHandler(),
@@ -461,6 +462,7 @@ def default_semantic_handler_registry() -> SemanticHandlerRegistry:
             *P2_B1_25_HANDLERS,
             PrydwenKnightTokenHandler(),
             CybershipCybermanHandler(),
+            *P2_B2_03_HANDLERS,
             GraveyardRecyclingHandler(),
             LookRandomHandCardHandler(),
             AnnouncedUnblockablePower2Handler(),

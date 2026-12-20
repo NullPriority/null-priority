@@ -464,7 +464,15 @@ def _selection_and_replacement_handlers():
         SteamboatEtbExileChoiceHandler,
     )
     from .p2_b1_25_choices import PerceptionBobbleheadChoiceHandler
+    from .p2_b2_03_choices import (
+        CounterpointChoiceHandler,
+        Vault112Chapter3ChoiceHandler,
+        Vault11SecretVoteChoiceHandler,
+    )
     return (
+        Vault112Chapter3ChoiceHandler(),
+        Vault11SecretVoteChoiceHandler(),
+        CounterpointChoiceHandler(),
         SynthAttackExileChoiceHandler(),
         PerceptionBobbleheadChoiceHandler(),
         PlayerCounterAllocationHandler(),

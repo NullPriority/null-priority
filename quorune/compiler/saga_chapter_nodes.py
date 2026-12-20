@@ -243,6 +243,22 @@ def _special_chapter_body(
             vault_101 = _vault_101_aura_or_equipment(parsed.body)
             if vault_101 is not None:
                 prepared, children, grant_dependencies = vault_101
+            else:
+                from ..semantic_runtime.p2_b2_03_runtime import (
+                    VAULT_11_VOTE_BODY,
+                    VAULT_11_VOTE_CAPABILITY,
+                    VAULT_11_VOTE_DEPS,
+                    VAULT_11_VOTE_OP,
+                )
+                if " ".join(parsed.body.split()) == VAULT_11_VOTE_BODY:
+                    prepared = (
+                        "p2-b2-03-vault-11-secret-vote-v1",
+                        ({"op": VAULT_11_VOTE_OP, "p2_b2_03_version": 1},),
+                        None,
+                        ("p2-b2-03",),
+                    )
+                    children = ()
+                    grant_dependencies = (VAULT_11_VOTE_CAPABILITY, *VAULT_11_VOTE_DEPS)
     if prepared is None and printed_saga and chapter_set_closed and parsed.chapters == (4,):
         from ..native_rules import native
         from ..ring_model import RING_MECHANIC

@@ -279,6 +279,13 @@ def _with_committed_quantity_followup(host, completion, intent, index, result, *
                 validate_loyalty_removal_impulse(followup)
             except (TypeError, ValueError, KeyError) as exc:
                 raise SemanticChoiceError(str(exc)) from exc
+    from ..semantic_runtime.p2_b2_03_runtime import VAULT_112_CH3_OP, Vault112PayShuffleExileIntent
+    if isinstance(intent, Vault112PayShuffleExileIntent):
+        allowed_parent = (
+            effect.get("op") == VAULT_112_CH3_OP
+            and len(result.effects) <= 1
+            and all(f.get("op") == VAULT_112_CH3_OP and f.get("stage") == "play" for f in result.effects)
+        )
     if not allowed_parent or index != len(completion.intents) - 1:
         raise SemanticChoiceError("A committed result follow-up needs its exact final typed parent")
     return replace(completion, prepend_effects=(*result.effects, *completion.prepend_effects))

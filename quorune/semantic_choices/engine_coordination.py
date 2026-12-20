@@ -1015,6 +1015,16 @@ class SemanticChoiceCoordinationMixin:
         if effect.get('op') == BUDGETED_RESOLVING_CAST:
             from ..rules.budgeted_resolving_cast import options
             return options(self,item=stack_item,actor=actor,effect=effect)
+        from ..semantic_runtime.p2_b2_03_runtime import (
+            COUNTERPOINT_OP,
+            VAULT_112_CH3_OP,
+            counterpoint_cast_options,
+            vault112_play_options,
+        )
+        if effect.get("op") == VAULT_112_CH3_OP and effect.get("stage") == "play":
+            return vault112_play_options(self, item=stack_item, actor=actor, effect=effect)
+        if effect.get("op") == COUNTERPOINT_OP and effect.get("stage") == "cast":
+            return counterpoint_cast_options(self, item=stack_item, actor=actor, effect=effect)
         from ..drawing.captured_hand import CAPTURED_DRAW_CAST_FIELD
         from ..bounded_hand_cast_model import BOUNDED_HAND_CAST_FIELD
         from ..rules.ripple import uses_revealed_library_cast
