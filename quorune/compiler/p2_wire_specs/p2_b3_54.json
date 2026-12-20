@@ -1,0 +1,97 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b3-54-goblin-archaeologist",
+      "card_name": "Goblin Archaeologist",
+      "face_name": "Goblin Archaeologist",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "{R}, {T}: Flip a coin. If you win the flip, destroy target artifact and untap this creature. If you lose the flip, sacrifice this creature."
+          },
+          "node_index": 0,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": "activate",
+          "template_id": "p2-b3-54-goblin-archaeologist-activate-v1",
+          "effects": [
+            {
+              "op": "p2_b3_54_goblin_archaeologist_activate",
+              "p2_b3_54_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-54",
+            "cr-602-1",
+            "cr-701-7",
+            "cr-701-17",
+            "cr-705-1"
+          ],
+          "capability_deps": [
+            "activation.goblin_archaeologist.coin_flip_destroy_artifact_or_sacrifice"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via GoblinArchaeologistChoiceHandler and GoblinArchaeologistIntent: flips a coin; on win, destroys target artifact and untaps Goblin Archaeologist; on loss, sacrifices Goblin Archaeologist."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b3-54-goblin-kaboomist",
+      "card_name": "Goblin Kaboomist",
+      "face_name": "Goblin Kaboomist",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "At the beginning of your upkeep, create a colorless artifact token named Land Mine with \"{R}, Sacrifice this token: This token deals 2 damage to target attacking creature without flying.\" Then flip a coin. If you lose the flip, this creature deals 2 damage to itself."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "step.begin",
+          "event_condition": {
+            "all": [
+              {
+                "field": "player",
+                "op": "eq",
+                "value": "$source.controller"
+              },
+              {
+                "field": "step",
+                "op": "eq",
+                "value": "upkeep"
+              }
+            ]
+          },
+          "template_id": "p2-b3-54-goblin-kaboomist-upkeep-v1",
+          "effects": [
+            {
+              "op": "p2_b3_54_goblin_kaboomist_upkeep",
+              "p2_b3_54_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-54",
+            "cr-111-1",
+            "cr-120-1",
+            "cr-603-2",
+            "cr-705-1"
+          ],
+          "capability_deps": [
+            "trigger.goblin_kaboomist.upkeep_land_mine_coin_flip"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via GoblinKaboomistUpkeepChoiceHandler and GoblinKaboomistUpkeepIntent: creates a colorless artifact token named Land Mine with \"{R}, Sacrifice this token: This token deals 2 damage to target attacking creature without flying.\" then flips a coin; on loss, Goblin Kaboomist deals 2 damage to itself."
+        }
+      ]
+    }
+  ]
+}
