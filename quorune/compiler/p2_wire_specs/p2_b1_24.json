@@ -1,0 +1,107 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b1-24-lonis-cryptozoologist",
+      "card_name": "Lonis, Cryptozoologist",
+      "face_name": "Lonis, Cryptozoologist",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "{T}, Sacrifice X Clues: Target opponent reveals the top X cards of their library. You may put a nonland permanent card with mana value X or less from among them onto the battlefield under your control. That player puts the rest on the bottom of their library in a random order."
+          },
+          "node_index": 1,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "preserve_fields": [
+            "cost",
+            "event"
+          ],
+          "target_schema": {
+            "zones": [
+              "player"
+            ],
+            "categories": [
+              "player"
+            ],
+            "player_relation": "opponent",
+            "count": 1
+          },
+          "template_id": "p2-b1-24-lonis-sac-x-clues-reveal-put-v1",
+          "effects": [
+            {
+              "op": "p2_b1_24_lonis_sac_x_clues_reveal_put",
+              "p2_b1_24_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b1-24",
+            "cr-111-tokens",
+            "cr-202-3-mana-value",
+            "cr-602-2-activated-abilities",
+            "cr-608-2b-illegal-targets",
+            "cr-701-16-investigate",
+            "cr-701-17-sacrifice"
+          ],
+          "capability_deps": [
+            "activation.sac_x_clues.reveal_put_nonland_permanent",
+            "keyword_action.investigate.fixed",
+            "library.shuffle.fixed_controller",
+            "target.revalidate_resolution"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via activate_lonis_ability, LonisRevealPutChoiceHandler, and LonisRevealPutIntent; awaiting trust promotion of activation.sac_x_clues.reveal_put_nonland_permanent."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b1-24-serene-sleuth",
+      "card_name": "Serene Sleuth",
+      "face_name": "Serene Sleuth",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "At the beginning of combat on your turn, investigate for each goaded creature you control. Then each creature you control is no longer goaded."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "preserve_fields": [
+            "event",
+            "event_condition",
+            "mechanics"
+          ],
+          "template_id": "p2-b1-24-serene-sleuth-combat-investigate-ungoad-v1",
+          "effects": [
+            {
+              "op": "p2_b1_24_serene_sleuth_combat_investigate_ungoad",
+              "p2_b1_24_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b1-24",
+            "cr-111-tokens",
+            "cr-507-beginning-of-combat",
+            "cr-603-handling-triggered-abilities",
+            "cr-701-15-goad",
+            "cr-701-16-investigate"
+          ],
+          "capability_deps": [
+            "trigger.beginning_combat.investigate_per_goaded_then_ungoad",
+            "keyword_action.investigate.fixed",
+            "token.creation.fixed_definition",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via SereneSleuthCombatHandler and SereneSleuthCombatIntent; awaiting trust promotion of trigger.beginning_combat.investigate_per_goaded_then_ungoad."
+        }
+      ]
+    }
+  ]
+}

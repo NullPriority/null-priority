@@ -463,7 +463,9 @@ def _selection_and_replacement_handlers():
         SteamboatAttackExileChoiceHandler,
         SteamboatEtbExileChoiceHandler,
     )
+    from .p2_b1_24_choices import LonisRevealPutChoiceHandler
     return (
+        LonisRevealPutChoiceHandler(),
         SynthAttackExileChoiceHandler(),
         PlayerCounterAllocationHandler(),
         VoyageExileChoiceHandler(),
