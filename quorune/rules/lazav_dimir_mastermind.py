@@ -7,6 +7,7 @@ import copy
 from typing import Any
 
 from ..errors import GameRuleError
+from .scope_store_common import card_by_id_or_ref, source_card_from_item
 
 
 CAPABILITY = "trigger.graveyard.optional_self_copy_with_exceptions"
@@ -43,35 +44,6 @@ def effect_spec() -> dict[str, object]:
     return {"op": "move_if_in_zone", MARKER_FIELD: 1}
 
 
-def _card_by_ref(host, ref: str | None):
-    if type(ref) is not str or not ref:
-        return None
-    card = host.state.cards.get(ref)
-    if card is not None:
-        return card
-    for candidate in host.state.cards.values():
-        if candidate.ref == ref:
-            return candidate
-    return None
-
-
-def _source_card(host, item):
-    ctx = item.context if isinstance(getattr(item, "context", None), Mapping) else {}
-    for key in ("source_object_id", "source_id"):
-        oid = ctx.get(key)
-        if type(oid) is str and oid:
-            card = host.state.cards.get(oid)
-            if card is not None:
-                return card
-    item_oid = getattr(item, "card_object_id", None)
-    if type(item_oid) is str and item_oid:
-        card = host.state.cards.get(item_oid)
-        if card is not None:
-            return card
-    source_ref = getattr(item, "source", None) or ctx.get("source_ref") or ctx.get("source")
-    return _card_by_ref(host, source_ref)
-
-
 def _target_graveyard_card(host, item):
     ctx = item.context if isinstance(getattr(item, "context", None), Mapping) else {}
     for key in ("card_object_id", "object_id", "target_object_id", "subject_object_id"):
@@ -83,11 +55,11 @@ def _target_graveyard_card(host, item):
     for key in ("card_ref", "card", "target_ref", "subject_ref"):
         ref = ctx.get(key)
         if type(ref) is str and ref:
-            card = _card_by_ref(host, ref)
+            card = card_by_id_or_ref(host, ref)
             if card is not None:
                 return card
     if getattr(item, "targets", None):
-        card = _card_by_ref(host, item.targets[0])
+        card = card_by_id_or_ref(host, item.targets[0])
         if card is not None:
             return card
     return None
@@ -229,7 +201,7 @@ def prepare_lazav_copy(
     """Prepare or execute Lazav's optional graveyard-creature copy trigger."""
     del instruction_pointer
     ctx = item.context if isinstance(getattr(item, "context", None), Mapping) else {}
-    source_card = _source_card(host, item)
+    source_card = source_card_from_item(host, item)
     copied_card = _target_graveyard_card(host, item)
 
     if source_card is None or source_card.zone != "battlefield":

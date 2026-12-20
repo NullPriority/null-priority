@@ -6,6 +6,8 @@ from collections import Counter
 from collections.abc import Mapping
 from enum import StrEnum
 
+from .scope_store_common import decode_enum_scopes, load_turn_scopes, store_turn_scopes
+
 
 CAST_CASCADE_OPERATION = "grant_cast_cascade"
 CAST_CASCADE_CAPABILITY = "casting.ability.temporary_cascade_grant"
@@ -40,9 +42,7 @@ _EFFECT_SCOPES = (
 
 
 def _decode_scopes(raw) -> tuple[CastCascadeScope, ...]:
-    if not isinstance(raw, (list, tuple)) or not raw or any(type(value) is not str for value in raw):
-        raise ValueError("Cast Cascade grants require closed spell scopes")
-    scopes = tuple(CastCascadeScope(value) for value in raw)
+    scopes = decode_enum_scopes(raw, CastCascadeScope, error_message="Cast Cascade grants require closed spell scopes")
     if CastCascadeScope.ANNOUNCED in scopes:
         raise ValueError("Static Cascade cannot be stored as a player window")
     return scopes
@@ -79,28 +79,10 @@ def is_closed_cast_cascade_program(program):
     return bool(required) and set(required) <= set(program.capability_dependencies)
 
 
-def _active_scopes(stats, turn_sequence) -> tuple[CastCascadeScope, ...]:
-    if CAST_CASCADE_WINDOW not in stats:
-        return ()
-    value = stats[CAST_CASCADE_WINDOW]
-    if (not isinstance(value, Mapping) or set(value) != {"schema_version", "turn_sequence", "scopes"}
-            or type(value["schema_version"]) is not int or value["schema_version"] != 1
-            or type(value["turn_sequence"]) is not int or not 0 <= value["turn_sequence"] <= turn_sequence):
-        raise ValueError("Temporary Cascade window is malformed")
-    scopes = _decode_scopes(value["scopes"])
-    return scopes if value["turn_sequence"] == turn_sequence else ()
-
-
-def _store_scopes(stats, turn_sequence, scopes):
-    if scopes:
-        stats[CAST_CASCADE_WINDOW] = {"schema_version": 1, "turn_sequence": turn_sequence,
-                                    "scopes": [scope.value for scope in scopes]}
-    else:
-        expire_cast_cascade_grants(stats)
-
-
 def grant_cast_cascade(stats, turn_sequence, scopes):
-    _store_scopes(stats, turn_sequence, (*_active_scopes(stats, turn_sequence), *scopes))
+    active = load_turn_scopes(stats, turn_sequence, field=CAST_CASCADE_WINDOW,
+                              window_error="Temporary Cascade window is malformed", decode_scopes=_decode_scopes)
+    store_turn_scopes(stats, turn_sequence, (*active, *scopes), field=CAST_CASCADE_WINDOW)
 
 
 def expire_cast_cascade_grants(stats):
@@ -109,7 +91,9 @@ def expire_cast_cascade_grants(stats):
 
 def reserve_cast_cascade_grants(host, proposal) -> tuple[CastCascadeScope, ...]:
     """Read matching instances before payment, keeping the player window intact."""
-    active = _active_scopes(host.state.players[proposal.seat].stats, host.state.turn_sequence)
+    active = load_turn_scopes(host.state.players[proposal.seat].stats, host.state.turn_sequence,
+                              field=CAST_CASCADE_WINDOW, window_error="Temporary Cascade window is malformed",
+                              decode_scopes=_decode_scopes)
     from ..semantic_runtime.battlefield_cascade_grants import announcement_grant_count
 
     static = (CastCascadeScope.ANNOUNCED,) * announcement_grant_count(host, proposal)
@@ -124,14 +108,15 @@ def commit_cast_cascade_grants(stats, turn_sequence, reserved):
     reserved = tuple(scope for scope in reserved if scope is not CastCascadeScope.ANNOUNCED)
     if not reserved:
         return
-    active = _active_scopes(stats, turn_sequence)
+    active = load_turn_scopes(stats, turn_sequence, field=CAST_CASCADE_WINDOW,
+                              window_error="Temporary Cascade window is malformed", decode_scopes=_decode_scopes)
     if Counter(reserved) - Counter(active):
         raise ValueError("A reserved Cascade grant changed before cast completion")
     remaining = list(active)
     for scope in reserved:
         if scope is not CastCascadeScope.HAND:
             remaining.remove(scope)
-    _store_scopes(stats, turn_sequence, remaining)
+    store_turn_scopes(stats, turn_sequence, remaining, field=CAST_CASCADE_WINDOW)
 
 
 def announced_cascade_context(reserved):

@@ -6,6 +6,8 @@ from collections import Counter
 from collections.abc import Mapping
 from enum import StrEnum
 
+from .scope_store_common import decode_enum_scopes, load_turn_scopes, store_turn_scopes
+
 
 NEXT_CAST_PROTECTION_OPERATION = "next_spell_uncounterable"
 NEXT_CAST_PROTECTION_CAPABILITY = "stack.counter.prohibition.next_cast"
@@ -62,32 +64,16 @@ def is_closed_next_cast_protection_program(program):
     return bool(required) and set(required) <= set(program.capability_dependencies)
 
 
-def _active_scopes(stats, turn_sequence) -> tuple[NextCastProtectionScope, ...]:
-    if NEXT_CAST_PROTECTION_WINDOW not in stats:
-        return ()
-    value = stats[NEXT_CAST_PROTECTION_WINDOW]
-    if (not isinstance(value, Mapping) or set(value) != {"schema_version", "turn_sequence", "scopes"}
-            or type(value["schema_version"]) is not int or value["schema_version"] != 1
-            or type(value["turn_sequence"]) is not int or not 0 <= value["turn_sequence"] <= turn_sequence):
-        raise ValueError("Next-cast protection window is malformed")
-    scopes = value["scopes"]
-    if (not isinstance(scopes, (list, tuple)) or not scopes or any(type(scope) is not str for scope in scopes)
-            or tuple(scopes) != tuple(sorted(scopes))):
-        raise ValueError("Next-cast protection scopes must be ordered")
-    decoded = tuple(NextCastProtectionScope(scope) for scope in scopes)
-    return decoded if value["turn_sequence"] == turn_sequence else ()
-
-
-def _store_scopes(stats, turn_sequence, scopes):
-    if scopes:
-        stats[NEXT_CAST_PROTECTION_WINDOW] = {"schema_version": 1, "turn_sequence": turn_sequence,
-            "scopes": sorted(scope.value for scope in scopes)}
-    else:
-        expire_next_cast_protection(stats)
+def _decode_protection_scopes(raw) -> tuple[NextCastProtectionScope, ...]:
+    return decode_enum_scopes(raw, NextCastProtectionScope,
+                              error_message="Next-cast protection scopes must be ordered", require_sorted=True)
 
 
 def grant_next_cast_protection(stats, turn_sequence, scope: NextCastProtectionScope):
-    _store_scopes(stats, turn_sequence, (*_active_scopes(stats, turn_sequence), scope))
+    active = load_turn_scopes(stats, turn_sequence, field=NEXT_CAST_PROTECTION_WINDOW,
+                              window_error="Next-cast protection window is malformed",
+                              decode_scopes=_decode_protection_scopes)
+    store_turn_scopes(stats, turn_sequence, (*active, scope), field=NEXT_CAST_PROTECTION_WINDOW, sort=True)
 
 
 def expire_next_cast_protection(stats):
@@ -95,7 +81,10 @@ def expire_next_cast_protection(stats):
 
 
 def reserve_next_cast_protection(host, proposal) -> tuple[NextCastProtectionScope, ...]:
-    active = _active_scopes(host.state.players[proposal.seat].stats, host.state.turn_sequence)
+    active = load_turn_scopes(host.state.players[proposal.seat].stats, host.state.turn_sequence,
+                              field=NEXT_CAST_PROTECTION_WINDOW,
+                              window_error="Next-cast protection window is malformed",
+                              decode_scopes=_decode_protection_scopes)
     if not active:
         return ()
     types, _, _ = host._type_parts(proposal.type_line)
@@ -105,13 +94,15 @@ def reserve_next_cast_protection(host, proposal) -> tuple[NextCastProtectionScop
 def commit_next_cast_protection(stats, turn_sequence, reserved):
     if not reserved:
         return
-    active = _active_scopes(stats, turn_sequence)
+    active = load_turn_scopes(stats, turn_sequence, field=NEXT_CAST_PROTECTION_WINDOW,
+                              window_error="Next-cast protection window is malformed",
+                              decode_scopes=_decode_protection_scopes)
     if Counter(reserved) - Counter(active):
         raise ValueError("A reserved counter protection changed before cast completion")
     remaining = list(active)
     for scope in reserved:
         remaining.remove(scope)
-    _store_scopes(stats, turn_sequence, remaining)
+    store_turn_scopes(stats, turn_sequence, remaining, field=NEXT_CAST_PROTECTION_WINDOW, sort=True)
 
 
 def announced_protection_context(reserved):
