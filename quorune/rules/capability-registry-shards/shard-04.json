@@ -15148,6 +15148,82 @@
     {
       "applicability": {
         "exclusions": [
+          "Opponent-cast spells, spell copies created on the stack, retargeted spells, more than three targets, non-land targets, shroud lands, and opponent-controlled lands."
+        ],
+        "inputs": [
+          "Anthousa source ref, controller, triggering cast spell ref, current turn sequence, and up to three controlled legal land target refs."
+        ],
+        "outputs": [
+          "Animates the chosen still-legal lands into 2/2 Warrior creatures that remain lands until end of turn, resolves before the triggering spell, deduplicates per spell, and honors summoning sickness."
+        ],
+        "summary": "Anthousa, Setessan Hero triggers Heroic once per cast spell you cast that targets Anthousa to animate up to three target lands you control into 2/2 Warrior creatures until end of turn while remaining lands."
+      },
+      "blockers": [],
+      "dependencies": [
+        "trigger.effect.fixed_event",
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "Rejects more than three targets, opponent lands, shroud lands, copies, and retargeted spells in tests.test_attack_bounce_cost_and_heroic_land_animation.AttackBounceCostAndHeroicLandAnimationTests.test_anthousa_rejects_excess_and_illegal_targets.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.heroic_animate_up_to_three_controlled_lands",
+      "implementation_components": [
+        "quorune.semantic_runtime.attack_bounce_cost_and_heroic_land_animation.AnthousaHeroicIntent",
+        "quorune.semantic_runtime.attack_bounce_cost_and_heroic_land_animation.execute_attack_bounce_cost_and_heroic_land_animation_intent",
+        "quorune.semantic_choices.attack_bounce_cost_and_heroic_land_animation.AnthousaHeroicChoiceHandler"
+      ],
+      "implementation_mutation_rationale": "Verified by tests.test_attack_bounce_cost_and_heroic_land_animation.AttackBounceCostAndHeroicLandAnimationTests.test_anthousa_deduplicates_multi_target_and_ignores_copies_and_retarget.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_anthousa_summoning_sickness_and_eot_expiry",
+        "test_anthousa_deduplicates_multi_target_and_ignores_copies_and_retarget"
+      ],
+      "multiplayer_tests": [
+        "test_anthousa_ignores_opponent_spell_and_opponent_lands"
+      ],
+      "negative_tests": [
+        "test_anthousa_rejects_excess_and_illegal_targets",
+        "test_anthousa_deduplicates_multi_target_and_ignores_copies_and_retarget"
+      ],
+      "official_rules": [
+        "302.6",
+        "514.2",
+        "603.2",
+        "603.3",
+        "608.2b",
+        "611.2c",
+        "613.1d",
+        "613.4b",
+        "707.10a"
+      ],
+      "positive_tests": [
+        "test_anthousa_animates_up_to_three_lands_as_2_2_warriors",
+        "test_anthousa_interactive_prepare_and_complete"
+      ],
+      "privacy_tests": [
+        "test_anthousa_ignores_opponent_spell_and_opponent_lands"
+      ],
+      "replay_tests": [
+        "test_anthousa_animates_up_to_three_lands_as_2_2_warriors"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
         ],
         "inputs": [
@@ -35600,6 +35676,80 @@
         "test_p2_wire_sa_35_all_cards_exact_with_caps",
         "test_p2_wire_sa_35_preserves_exact_nodes_and_cards",
         "test_p2_wire_sa_35_ruling_lorehold_archivist_prepare"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Does not trigger on turn 1 when no previous turn exists, does not compare net life change, and creates at most one Soldier token regardless of how much life was lost."
+        ],
+        "inputs": [
+          "Upkeep step start, controller previous-turn life-loss ledger or previous-turn player_lost_life/player_damaged history events."
+        ],
+        "outputs": [
+          "Exactly one 1/1 white Soldier creature token with summoning sickness when controller lost any life during the previous turn."
+        ],
+        "summary": "First Response upkeep intervening-if trigger that creates a 1/1 white Soldier creature token if you lost life during the entire previous turn (including damage, regardless of net life gain)."
+      },
+      "blockers": [],
+      "dependencies": [
+        "trigger.effect.fixed_event",
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "First Response rejects turn 1, opponent-only life loss, and stale two-turns-ago life loss in tests.test_upkeep_life_loss_token_and_color_anthem.UpkeepLifeLossTokenAndColorAnthemTests.test_first_response_does_not_trigger_on_turn_one_or_without_life_loss.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.upkeep.if_lost_life_last_turn_soldier_token",
+      "implementation_components": [
+        "quorune.semantic_runtime.upkeep_life_loss_token_and_color_anthem.execute_first_response_upkeep_token",
+        "quorune.semantic_runtime.upkeep_life_loss_token_and_color_anthem.player_lost_life_last_turn",
+        "quorune.semantic_choices.upkeep_life_loss_token_and_color_anthem.FirstResponseChoiceHandler"
+      ],
+      "implementation_mutation_rationale": "Net-life comparison or missing single-token cap is killed by tests.test_upkeep_life_loss_token_and_color_anthem.UpkeepLifeLossTokenAndColorAnthemTests.test_first_response_triggers_despite_net_life_gain_last_turn and test_first_response_creates_one_soldier_token_with_summoning_sickness.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_first_response_reads_turn_history_damage_as_life_loss"
+      ],
+      "multiplayer_tests": [
+        "test_first_response_multiplayer_and_replay_determinism"
+      ],
+      "negative_tests": [
+        "test_first_response_does_not_trigger_on_turn_one_or_without_life_loss"
+      ],
+      "official_rules": [
+        "111.1",
+        "111.2",
+        "119.3",
+        "120.3",
+        "302.6",
+        "503.1",
+        "603.2",
+        "603.4"
+      ],
+      "positive_tests": [
+        "test_choice_handlers_register_and_roundtrip_auto_continue",
+        "test_first_response_creates_one_soldier_token_with_summoning_sickness",
+        "test_first_response_triggers_despite_net_life_gain_last_turn"
+      ],
+      "privacy_tests": [
+        "test_first_response_multiplayer_and_replay_determinism"
+      ],
+      "replay_tests": [
+        "test_first_response_multiplayer_and_replay_determinism"
       ],
       "required_evidence": [
         "positive",

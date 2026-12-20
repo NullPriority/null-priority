@@ -294,7 +294,7 @@
       "mechanic_id": "vanishing"
     }
   ],
-  "capability_count": 4302,
+  "capability_count": 4314,
   "effective_date": "2026-11-06",
   "format": "sharded-v1",
   "profiles": [
@@ -302,44 +302,44 @@
     "commander_duel",
     "commander_review"
   ],
-  "registry_version": 1474,
+  "registry_version": 1475,
   "schema_version": 1,
   "shard_count": 5,
   "shards": [
     {
-      "count": 861,
+      "count": 863,
       "first_id": "ability.grant.attack_double_source_counter_power_draw",
-      "last_id": "continuous.characteristics.leveler_bands",
+      "last_id": "continuous.characteristics.linked_exile_creature",
       "path": "capability-registry-shards/shard-00.json",
-      "sha256": "79b2c017c179adeea152e29019a28addd5d78c27dd0af75164e0dec10fccdddd"
+      "sha256": "f4216463f4d84c44b145cc875a949c4e73789d7b6096e85698dc01bb5985c3e2"
     },
     {
-      "count": 861,
-      "first_id": "continuous.characteristics.linked_entry_color_protection",
-      "last_id": "p2.sa_44.planetary_annihilation_keep_six_lands_and_damage",
+      "count": 863,
+      "first_id": "continuous.characteristics.off_battlefield_self_creature",
+      "last_id": "p2.sa_53.pia_nalaar_energy_combat_vehicle",
       "path": "capability-registry-shards/shard-01.json",
-      "sha256": "71856db706425c23635e7c41687d51bebe621c75e202ba4e9f9186e1ec07e7e6"
+      "sha256": "fb652a5e14ece90ce5808b359cf0625217ef07b62f6c6e5480bcb0dd41f31f66"
     },
     {
-      "count": 860,
-      "first_id": "p2.sa_44.solar_array_mana_next_artifact_sunburst",
-      "last_id": "spell.turn_order_choose_creature_you_dont_control_destroy",
+      "count": 863,
+      "first_id": "p2.sa_53.prophet_of_the_scarab_etb_zombie_draw",
+      "last_id": "spell.turn_face_up_then_power_damage_each_other_creature",
       "path": "capability-registry-shards/shard-02.json",
-      "sha256": "dc610c25e2aaff4dcc058910379f963304184f564e88a26c7c136e181fd442a7"
+      "sha256": "e5b1cc4130d681126138bfbab81c3a8bba977adef8538517fe55220afb437299"
     },
     {
-      "count": 860,
-      "first_id": "spell.turn_watcher.opponent_nontoken_creature_etb_token_copy",
+      "count": 863,
+      "first_id": "spell.turn_order_choose_creature_you_dont_control_destroy",
       "last_id": "trigger.etb.reveal_top_five_land_to_bf_rest_graveyard",
       "path": "capability-registry-shards/shard-03.json",
-      "sha256": "224e3bfc8927486beabc30a0e0c9e29783334bd2507c8cedccbb651c2feba430"
+      "sha256": "e87b069bd451d34d059b3daabec8044e84af15e8d421abbdd3cf5643ae13261a"
     },
     {
-      "count": 860,
+      "count": 862,
       "first_id": "trigger.etb.royal_guard_legendary_indestructible_while_controlled",
       "last_id": "zone.turn_history.permanent_death",
       "path": "capability-registry-shards/shard-04.json",
-      "sha256": "8d22c400568c007120eee39ed7403235c5efe4f19ac5a139549e05fbc2804a30"
+      "sha256": "4797a11c7b4b22470716b3faa344c4f412e584454245cb864aec5b2c977781a8"
     }
   ],
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829"

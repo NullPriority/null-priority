@@ -78829,6 +78829,155 @@
         "commander_review"
       ],
       "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Other sources",
+          "Unrelated or stale choices",
+          "Free-form color or quality queries"
+        ],
+        "inputs": [
+          "Current source incarnation and copy form",
+          "Exact same-face choice and protective program"
+        ],
+        "outputs": [
+          "One source-specific, current color protection fragment"
+        ],
+        "summary": "The current source gains typed protection from its own linked entry choice."
+      },
+      "blockers": [],
+      "dependencies": [
+        "protection.typed.debt",
+        "zone.entry.public_designation"
+      ],
+      "dependency_fail_closed_rationale": "The original self-protection clauses require their exact same-face color choice and trusted runtime envelope.",
+      "dependency_fail_closed_status": "passed",
+      "id": "continuous.characteristics.linked_entry_color_protection",
+      "implementation_components": [
+        "quorune.semantic_runtime.chosen_characteristics.LinkedColorProtectionHandler",
+        "quorune.rules.chosen_color_target_shapes.current_linked_entry_color"
+      ],
+      "implementation_mutation_rationale": "Omitting the typed protection producer removes the color-quality fragment from the registered live component.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_native_protectors_keep_separate_choices_for_targets_and_global_damage",
+        "test_already_present_color_choice_cannot_feed_a_copied_definition"
+      ],
+      "multiplayer_tests": [
+        "test_native_protectors_keep_separate_choices_for_targets_and_global_damage"
+      ],
+      "negative_tests": [
+        "test_color_protection_needs_a_unique_same_face_entry_and_exact_runtime_binding",
+        "test_already_present_color_choice_cannot_feed_a_copied_definition"
+      ],
+      "official_rules": [
+        "607.2d",
+        "607.5",
+        "613.1f",
+        "614.12a",
+        "702.16b",
+        "702.16e",
+        "702.16f"
+      ],
+      "positive_tests": [
+        "test_native_protectors_keep_separate_choices_for_targets_and_global_damage"
+      ],
+      "privacy_tests": [
+        "test_native_protectors_keep_separate_choices_for_targets_and_global_damage"
+      ],
+      "replay_tests": [
+        "test_native_protectors_keep_separate_choices_for_targets_and_global_damage",
+        "test_already_present_color_choice_cannot_feed_a_copied_definition"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "face-down exile",
+          "departed or unrelated exile incarnations"
+        ],
+        "inputs": [
+          "the source's own ability-paired, currently face-up exiled creatures"
+        ],
+        "outputs": [
+          "creature subtypes and current base power/toughness of the latest matching creature card"
+        ],
+        "summary": "The original linked public exile supplies the source's current creature subtypes and base stats."
+      },
+      "blockers": [],
+      "dependencies": [
+        "zone.exile.linked_ability_pair",
+        "permanent.exile.effect"
+      ],
+      "dependency_fail_closed_rationale": "The source pair stays partial without its linked characteristics owner.",
+      "dependency_fail_closed_status": "passed",
+      "id": "continuous.characteristics.linked_exile_creature",
+      "implementation_components": [
+        "quorune.compiler.linked_exile_characteristics.paired_linked_exile_characteristics",
+        "quorune.semantic_runtime.linked_exile_characteristics.LinkedExileCharacteristicsHandler",
+        "quorune.rules.linked_exile_characteristics.face_up_characteristic_links",
+        "quorune.rules.linked_exile_characteristics.resolve_linked_exile_characteristics"
+      ],
+      "implementation_mutation_rationale": "Removing the exact pair producer leaves the original incomplete.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_original_duplicant_adopts_only_the_public_link_and_reverts_after_its_departure"
+      ],
+      "multiplayer_tests": [
+        "test_original_duplicant_adopts_only_the_public_link_and_reverts_after_its_departure"
+      ],
+      "negative_tests": [
+        "test_linked_exile_layer_requires_the_complete_source_pair",
+        "test_original_duplicant_adopts_only_the_public_link_and_reverts_after_its_departure"
+      ],
+      "official_rules": [
+        "208.4",
+        "400.7",
+        "607.2a",
+        "611.3a",
+        "613.1d",
+        "613.4b"
+      ],
+      "positive_tests": [
+        "test_original_duplicant_adopts_only_the_public_link_and_reverts_after_its_departure"
+      ],
+      "privacy_tests": [
+        "test_original_duplicant_adopts_only_the_public_link_and_reverts_after_its_departure"
+      ],
+      "replay_tests": [
+        "test_original_duplicant_adopts_only_the_public_link_and_reverts_after_its_departure"
+      ],
+      "required_evidence": [
+        "positive",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay",
+        "negative"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
     }
   ]
 }

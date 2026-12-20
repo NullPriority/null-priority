@@ -6,6 +6,76 @@
           "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
         ],
         "inputs": [
+          "Compiled card program node gated by spell.turn_order_choose_creature_you_dont_control_destroy and its trusted dependencies."
+        ],
+        "outputs": [
+          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_57_all_cards_exact_with_caps, test_p2_wire_sa_57_fail_closed_without_caps_or_none, test_p2_wire_sa_57_ruling_sadistic_shell_game_turn_order."
+        ],
+        "summary": "Hub-verified P2 wiring capability spell.turn_order_choose_creature_you_dont_control_destroy (P2_wire_sa_57_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+      },
+      "blockers": [],
+      "dependencies": [
+        "permanent.destroy.effect"
+      ],
+      "dependency_fail_closed_rationale": "All dependencies (permanent.destroy.effect) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_57_capabilities.json.",
+      "dependency_fail_closed_status": "passed",
+      "id": "spell.turn_order_choose_creature_you_dont_control_destroy",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_57.compile_sadistic_shell_game_faces",
+        "quorune.rules.p2_sa_57.turn_order_starting_with_next_opponent",
+        "quorune.rules.p2_sa_57.resolve_sadistic_shell_game"
+      ],
+      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_57_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_p2_wire_sa_57_ruling_sadistic_shell_game_turn_order"
+      ],
+      "multiplayer_tests": [
+        "test_p2_wire_sa_57_ruling_sadistic_shell_game_turn_order"
+      ],
+      "negative_tests": [
+        "test_p2_wire_sa_57_fail_closed_without_caps_or_none"
+      ],
+      "official_rules": [
+        "101.4",
+        "608.2c",
+        "608.2d",
+        "701.8a",
+        "701.8b"
+      ],
+      "positive_tests": [
+        "test_p2_wire_sa_57_all_cards_exact_with_caps",
+        "test_p2_wire_sa_57_ruling_sadistic_shell_game_turn_order"
+      ],
+      "privacy_tests": [
+        "test_p2_wire_sa_57_fail_closed_without_caps_or_none"
+      ],
+      "replay_tests": [
+        "test_p2_wire_sa_57_all_cards_exact_with_caps",
+        "test_p2_wire_sa_57_ruling_sadistic_shell_game_turn_order"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+        ],
+        "inputs": [
           "Compiled card program node gated by spell.turn_watcher.opponent_nontoken_creature_etb_token_copy and its trusted dependencies."
         ],
         "outputs": [
@@ -8942,6 +9012,75 @@
         "test_p2_wire_sa_04_handlers_discovered",
         "test_p2_wire_sa_04_all_cards_exact_with_caps",
         "test_p2_wire_sa_04_ruling_extraction_integrant_multi_block"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Non-enchantment permanents, phased-out enchantments, opponent-controlled enchantments, and skipping payment across distinct combats."
+        ],
+        "inputs": [
+          "Floodtide Serpent source ref, attacking controller, current turn sequence and combat index, and controlled enchantments on the battlefield."
+        ],
+        "outputs": [
+          "Returns the chosen enchantment to its owner's hand and marks the attack cost paid only for the current combat, or blocks the attack if declined or unpaid."
+        ],
+        "summary": "Floodtide Serpent cannot be declared as an attacker unless its controller returns an enchantment they control to its owner's hand during each combat in which it attacks."
+      },
+      "blockers": [],
+      "dependencies": [
+        "zone.return.fixed_event_departure_owner_hand"
+      ],
+      "dependency_fail_closed_rationale": "Rejects non-enchantments, phased-out permanents, opponent-controlled enchantments, and empty choice responses in tests.test_attack_bounce_cost_and_heroic_land_animation.AttackBounceCostAndHeroicLandAnimationTests.test_floodtide_rejects_non_enchantment_and_phased_out.",
+      "dependency_fail_closed_status": "passed",
+      "id": "static.attack_cost.return_controlled_enchantment_to_hand",
+      "implementation_components": [
+        "quorune.semantic_runtime.attack_bounce_cost_and_heroic_land_animation.FloodtideSerpentAttackCostIntent",
+        "quorune.semantic_runtime.attack_bounce_cost_and_heroic_land_animation.execute_attack_bounce_cost_and_heroic_land_animation_intent",
+        "quorune.semantic_choices.attack_bounce_cost_and_heroic_land_animation.FloodtideSerpentAttackCostChoiceHandler"
+      ],
+      "implementation_mutation_rationale": "Verified by tests.test_attack_bounce_cost_and_heroic_land_animation.AttackBounceCostAndHeroicLandAnimationTests.test_floodtide_requires_payment_each_combat.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_floodtide_requires_payment_each_combat"
+      ],
+      "multiplayer_tests": [
+        "test_floodtide_returns_stolen_enchantment_to_owners_hand"
+      ],
+      "negative_tests": [
+        "test_floodtide_cannot_attack_without_enchantment",
+        "test_floodtide_rejects_non_enchantment_and_phased_out"
+      ],
+      "official_rules": [
+        "118.12",
+        "400.7",
+        "508.1d",
+        "508.1h"
+      ],
+      "positive_tests": [
+        "test_floodtide_bounces_enchantment_and_allows_attack",
+        "test_floodtide_interactive_prepare_and_complete"
+      ],
+      "privacy_tests": [
+        "test_floodtide_returns_stolen_enchantment_to_owners_hand"
+      ],
+      "replay_tests": [
+        "test_floodtide_bounces_enchantment_and_allows_attack"
       ],
       "required_evidence": [
         "positive",
@@ -46436,6 +46575,76 @@
         "test_p2_wire_sa_37_all_cards_exact_with_caps",
         "test_p2_wire_sa_37_preserves_exact_nodes_untouched",
         "test_p2_wire_sa_37_rulings_tomik_warsinger_zimone_bebop"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "noncombat damage and zero prevented damage do not return the permanent",
+          "if the source died, phased out, left the battlefield, or changed object incarnation before resolution, it is not returned"
+        ],
+        "inputs": [
+          "triggered combat-damage event sourced by Leyline Phantom",
+          "damage amount and combat damage flag",
+          "optional expected object_id for CR 400.7 incarnation check"
+        ],
+        "outputs": [
+          "returns the surviving permanent to its owner's hand and clears tapped/marked_damage",
+          "deterministic event log entry recording owner, controller, and return reason"
+        ],
+        "summary": "When this creature deals combat damage, return it to its owner's hand if it survived combat and remains the same phased-in permanent on the battlefield (Leyline Phantom)."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Self-contained mandatory self-bounce trigger handler with no unregistered capability dependencies; noncombat, zero-damage, dead, phased-out, or changed-incarnation sources fail closed without moving any card.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.combat_damage.return_self_to_owners_hand",
+      "implementation_components": [
+        "quorune.semantic_runtime.nonartifact_destroy_mill_and_combat_bounce",
+        "quorune.semantic_choices.nonartifact_destroy_mill_and_combat_bounce",
+        "quorune.compiler.p2_wire_specs.nonartifact_destroy_mill_and_combat_bounce"
+      ],
+      "implementation_mutation_rationale": "Verifies combat damage > 0, battlefield presence, phased-in state, and CR 400.7 object identity before moving the permanent to its owner's hand (not controller's hand).",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_leyline_phantom_does_not_return_if_died_noncombat_or_zero_damage"
+      ],
+      "multiplayer_tests": [
+        "test_leyline_phantom_returns_to_owners_hand_when_surviving_combat"
+      ],
+      "negative_tests": [
+        "test_leyline_phantom_does_not_return_if_died_noncombat_or_zero_damage"
+      ],
+      "official_rules": [
+        "400.7",
+        "510.2",
+        "603.2",
+        "603.3"
+      ],
+      "positive_tests": [
+        "test_wire_spec_structure_and_choice_registration",
+        "test_leyline_phantom_returns_to_owners_hand_when_surviving_combat"
+      ],
+      "privacy_tests": [
+        "test_leyline_phantom_returns_to_owners_hand_when_surviving_combat"
+      ],
+      "replay_tests": [
+        "test_leyline_phantom_replay_and_handler_complete_smoke"
       ],
       "required_evidence": [
         "positive",

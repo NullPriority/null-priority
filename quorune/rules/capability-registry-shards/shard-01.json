@@ -3,155 +3,6 @@
     {
       "applicability": {
         "exclusions": [
-          "Other sources",
-          "Unrelated or stale choices",
-          "Free-form color or quality queries"
-        ],
-        "inputs": [
-          "Current source incarnation and copy form",
-          "Exact same-face choice and protective program"
-        ],
-        "outputs": [
-          "One source-specific, current color protection fragment"
-        ],
-        "summary": "The current source gains typed protection from its own linked entry choice."
-      },
-      "blockers": [],
-      "dependencies": [
-        "protection.typed.debt",
-        "zone.entry.public_designation"
-      ],
-      "dependency_fail_closed_rationale": "The original self-protection clauses require their exact same-face color choice and trusted runtime envelope.",
-      "dependency_fail_closed_status": "passed",
-      "id": "continuous.characteristics.linked_entry_color_protection",
-      "implementation_components": [
-        "quorune.semantic_runtime.chosen_characteristics.LinkedColorProtectionHandler",
-        "quorune.rules.chosen_color_target_shapes.current_linked_entry_color"
-      ],
-      "implementation_mutation_rationale": "Omitting the typed protection producer removes the color-quality fragment from the registered live component.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_native_protectors_keep_separate_choices_for_targets_and_global_damage",
-        "test_already_present_color_choice_cannot_feed_a_copied_definition"
-      ],
-      "multiplayer_tests": [
-        "test_native_protectors_keep_separate_choices_for_targets_and_global_damage"
-      ],
-      "negative_tests": [
-        "test_color_protection_needs_a_unique_same_face_entry_and_exact_runtime_binding",
-        "test_already_present_color_choice_cannot_feed_a_copied_definition"
-      ],
-      "official_rules": [
-        "607.2d",
-        "607.5",
-        "613.1f",
-        "614.12a",
-        "702.16b",
-        "702.16e",
-        "702.16f"
-      ],
-      "positive_tests": [
-        "test_native_protectors_keep_separate_choices_for_targets_and_global_damage"
-      ],
-      "privacy_tests": [
-        "test_native_protectors_keep_separate_choices_for_targets_and_global_damage"
-      ],
-      "replay_tests": [
-        "test_native_protectors_keep_separate_choices_for_targets_and_global_damage",
-        "test_already_present_color_choice_cannot_feed_a_copied_definition"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "face-down exile",
-          "departed or unrelated exile incarnations"
-        ],
-        "inputs": [
-          "the source's own ability-paired, currently face-up exiled creatures"
-        ],
-        "outputs": [
-          "creature subtypes and current base power/toughness of the latest matching creature card"
-        ],
-        "summary": "The original linked public exile supplies the source's current creature subtypes and base stats."
-      },
-      "blockers": [],
-      "dependencies": [
-        "zone.exile.linked_ability_pair",
-        "permanent.exile.effect"
-      ],
-      "dependency_fail_closed_rationale": "The source pair stays partial without its linked characteristics owner.",
-      "dependency_fail_closed_status": "passed",
-      "id": "continuous.characteristics.linked_exile_creature",
-      "implementation_components": [
-        "quorune.compiler.linked_exile_characteristics.paired_linked_exile_characteristics",
-        "quorune.semantic_runtime.linked_exile_characteristics.LinkedExileCharacteristicsHandler",
-        "quorune.rules.linked_exile_characteristics.face_up_characteristic_links",
-        "quorune.rules.linked_exile_characteristics.resolve_linked_exile_characteristics"
-      ],
-      "implementation_mutation_rationale": "Removing the exact pair producer leaves the original incomplete.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_original_duplicant_adopts_only_the_public_link_and_reverts_after_its_departure"
-      ],
-      "multiplayer_tests": [
-        "test_original_duplicant_adopts_only_the_public_link_and_reverts_after_its_departure"
-      ],
-      "negative_tests": [
-        "test_linked_exile_layer_requires_the_complete_source_pair",
-        "test_original_duplicant_adopts_only_the_public_link_and_reverts_after_its_departure"
-      ],
-      "official_rules": [
-        "208.4",
-        "400.7",
-        "607.2a",
-        "611.3a",
-        "613.1d",
-        "613.4b"
-      ],
-      "positive_tests": [
-        "test_original_duplicant_adopts_only_the_public_link_and_reverts_after_its_departure"
-      ],
-      "privacy_tests": [
-        "test_original_duplicant_adopts_only_the_public_link_and_reverts_after_its_departure"
-      ],
-      "replay_tests": [
-        "test_original_duplicant_adopts_only_the_public_link_and_reverts_after_its_departure"
-      ],
-      "required_evidence": [
-        "positive",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay",
-        "negative"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
           "Battlefield recipients",
           "Other objects",
           "Unbounded numeric terms",
@@ -79067,6 +78918,318 @@
       "replay_tests": [
         "test_p2_wire_sa_44_all_six_cards_exact",
         "test_p2_wire_sa_44_planetary_annihilation_rules"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+        ],
+        "inputs": [
+          "Compiled card program node gated by p2.sa_44.solar_array_mana_next_artifact_sunburst and its trusted dependencies."
+        ],
+        "outputs": [
+          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_44_all_six_cards_exact, test_p2_wire_sa_44_fail_closed_missing_cap_and_none_registry, test_p2_wire_sa_44_solar_array_rulings."
+        ],
+        "summary": "Hub-verified P2 wiring capability p2.sa_44.solar_array_mana_next_artifact_sunburst (P2_wire_sa_44_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+      },
+      "blockers": [],
+      "dependencies": [
+        "counter.producer.sunburst",
+        "mana.activated.fixed_output"
+      ],
+      "dependency_fail_closed_rationale": "All dependencies (counter.producer.sunburst, mana.activated.fixed_output) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_44_capabilities.json.",
+      "dependency_fail_closed_status": "passed",
+      "id": "p2.sa_44.solar_array_mana_next_artifact_sunburst",
+      "implementation_components": [
+        "quorune.rules.p2_sa_44.solar_array_activate_mana",
+        "quorune.rules.p2_sa_44.solar_array_consume_on_spell_cast",
+        "quorune.compiler.p2_wire_sa_44.compile_solar_array_faces"
+      ],
+      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_44_fail_closed_missing_cap_and_none_registry) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_p2_wire_sa_44_solar_array_rulings"
+      ],
+      "multiplayer_tests": [
+        "test_p2_wire_sa_44_solar_array_rulings"
+      ],
+      "negative_tests": [
+        "test_p2_wire_sa_44_fail_closed_missing_cap_and_none_registry"
+      ],
+      "official_rules": [
+        "105.1",
+        "106.1a",
+        "603.7",
+        "605.1a",
+        "702.44a",
+        "702.44b",
+        "702.44c"
+      ],
+      "positive_tests": [
+        "test_p2_wire_sa_44_all_six_cards_exact",
+        "test_p2_wire_sa_44_solar_array_rulings"
+      ],
+      "privacy_tests": [
+        "test_p2_wire_sa_44_fail_closed_missing_cap_and_none_registry"
+      ],
+      "replay_tests": [
+        "test_p2_wire_sa_44_all_six_cards_exact",
+        "test_p2_wire_sa_44_solar_array_rulings"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+        ],
+        "inputs": [
+          "Compiled card program node gated by p2.sa_44.soul_of_windgrace_etb_or_attack_land_return and its trusted dependencies."
+        ],
+        "outputs": [
+          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_44_all_six_cards_exact, test_p2_wire_sa_44_already_exact_nodes_untouched, test_p2_wire_sa_44_generated_programs, test_p2_wire_sa_44_fail_closed_missing_cap_and_none_registry, test_p2_wire_sa_44_soul_of_windgrace_rulings."
+        ],
+        "summary": "Hub-verified P2 wiring capability p2.sa_44.soul_of_windgrace_etb_or_attack_land_return (P2_wire_sa_44_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+      },
+      "blockers": [],
+      "dependencies": [
+        "trigger.event.normalized_public_action",
+        "trigger.event.normalized_zone_change",
+        "trigger.placement.apnap",
+        "zone.entry.tapped_state"
+      ],
+      "dependency_fail_closed_rationale": "All dependencies (trigger.event.normalized_public_action, trigger.event.normalized_zone_change, trigger.placement.apnap, zone.entry.tapped_state) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_44_capabilities.json.",
+      "dependency_fail_closed_status": "passed",
+      "id": "p2.sa_44.soul_of_windgrace_etb_or_attack_land_return",
+      "implementation_components": [
+        "quorune.rules.p2_sa_44.soul_of_windgrace_trigger_count",
+        "quorune.rules.p2_sa_44.soul_of_windgrace_resolve_land_return",
+        "quorune.compiler.p2_wire_sa_44.compile_soul_of_windgrace_faces"
+      ],
+      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_44_fail_closed_missing_cap_and_none_registry) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_p2_wire_sa_44_soul_of_windgrace_rulings"
+      ],
+      "multiplayer_tests": [
+        "test_p2_wire_sa_44_soul_of_windgrace_rulings"
+      ],
+      "negative_tests": [
+        "test_p2_wire_sa_44_fail_closed_missing_cap_and_none_registry"
+      ],
+      "official_rules": [
+        "110.5b",
+        "404.1",
+        "508.4",
+        "603.6a",
+        "608.2d"
+      ],
+      "positive_tests": [
+        "test_p2_wire_sa_44_all_six_cards_exact",
+        "test_p2_wire_sa_44_already_exact_nodes_untouched",
+        "test_p2_wire_sa_44_generated_programs",
+        "test_p2_wire_sa_44_soul_of_windgrace_rulings"
+      ],
+      "privacy_tests": [
+        "test_p2_wire_sa_44_fail_closed_missing_cap_and_none_registry"
+      ],
+      "replay_tests": [
+        "test_p2_wire_sa_44_all_six_cards_exact",
+        "test_p2_wire_sa_44_already_exact_nodes_untouched",
+        "test_p2_wire_sa_44_generated_programs",
+        "test_p2_wire_sa_44_soul_of_windgrace_rulings"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+        ],
+        "inputs": [
+          "Compiled card program node gated by p2.sa_44.tekuthal_proliferate_twice_and_indestructible and its trusted dependencies."
+        ],
+        "outputs": [
+          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_44_all_six_cards_exact, test_p2_wire_sa_44_already_exact_nodes_untouched, test_p2_wire_sa_44_generated_programs, test_p2_wire_sa_44_fail_closed_missing_cap_and_none_registry, test_p2_wire_sa_44_tekuthal_rulings."
+        ],
+        "summary": "Hub-verified P2 wiring capability p2.sa_44.tekuthal_proliferate_twice_and_indestructible (P2_wire_sa_44_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+      },
+      "blockers": [],
+      "dependencies": [
+        "activation.selected_counter_removal.any_kind",
+        "counter.characteristic.keyword",
+        "counter.producer.fixed_effect",
+        "counter.producer.proliferate",
+        "permanent.indestructible.ordinary"
+      ],
+      "dependency_fail_closed_rationale": "All dependencies (activation.selected_counter_removal.any_kind, counter.characteristic.keyword, counter.producer.fixed_effect, counter.producer.proliferate, permanent.indestructible.ordinary) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_44_capabilities.json.",
+      "dependency_fail_closed_status": "passed",
+      "id": "p2.sa_44.tekuthal_proliferate_twice_and_indestructible",
+      "implementation_components": [
+        "quorune.rules.p2_sa_44.tekuthal_proliferate_count",
+        "quorune.rules.p2_sa_44.tekuthal_proliferate_step",
+        "quorune.rules.p2_sa_44.tekuthal_activate_indestructible",
+        "quorune.compiler.p2_wire_sa_44.compile_tekuthal_faces"
+      ],
+      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_44_fail_closed_missing_cap_and_none_registry) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_p2_wire_sa_44_tekuthal_rulings"
+      ],
+      "multiplayer_tests": [
+        "test_p2_wire_sa_44_tekuthal_rulings"
+      ],
+      "negative_tests": [
+        "test_p2_wire_sa_44_fail_closed_missing_cap_and_none_registry"
+      ],
+      "official_rules": [
+        "107.4f",
+        "122.1b",
+        "614.1a",
+        "614.5",
+        "701.34a",
+        "701.34b",
+        "704.5q"
+      ],
+      "positive_tests": [
+        "test_p2_wire_sa_44_all_six_cards_exact",
+        "test_p2_wire_sa_44_already_exact_nodes_untouched",
+        "test_p2_wire_sa_44_generated_programs",
+        "test_p2_wire_sa_44_tekuthal_rulings"
+      ],
+      "privacy_tests": [
+        "test_p2_wire_sa_44_fail_closed_missing_cap_and_none_registry"
+      ],
+      "replay_tests": [
+        "test_p2_wire_sa_44_all_six_cards_exact",
+        "test_p2_wire_sa_44_already_exact_nodes_untouched",
+        "test_p2_wire_sa_44_generated_programs",
+        "test_p2_wire_sa_44_tekuthal_rulings"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+        ],
+        "inputs": [
+          "Compiled card program node gated by p2.sa_53.pia_nalaar_energy_combat_vehicle and its trusted dependencies."
+        ],
+        "outputs": [
+          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_53_handlers_discovered, test_p2_wire_sa_53_all_six_cards_exact, test_p2_wire_sa_53_fail_closed_missing_cap_and_none, test_p2_wire_sa_53_generated_programs, test_p2_wire_sa_53_pia_nalaar_rulings."
+        ],
+        "summary": "Hub-verified P2 wiring capability p2.sa_53.pia_nalaar_energy_combat_vehicle (P2_wire_sa_53_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+      },
+      "blockers": [],
+      "dependencies": [
+        "activation.crew.fixed_power",
+        "cost.energy.fixed_resolution_payment",
+        "token.creation.fixed_vehicle_crew",
+        "trigger.event.normalized_damage",
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "All dependencies (activation.crew.fixed_power, cost.energy.fixed_resolution_payment, token.creation.fixed_vehicle_crew, trigger.event.normalized_damage, trigger.placement.apnap) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_53_capabilities.json.",
+      "dependency_fail_closed_status": "passed",
+      "id": "p2.sa_53.pia_nalaar_energy_combat_vehicle",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_53.compile_pia_nalaar_faces",
+        "quorune.rules.p2_sa_53.pia_nalaar_combat_damage_energy",
+        "quorune.rules.p2_sa_53.pia_nalaar_end_step_energy_to_vehicle"
+      ],
+      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_53_fail_closed_missing_cap_and_none) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_p2_wire_sa_53_pia_nalaar_rulings"
+      ],
+      "multiplayer_tests": [
+        "test_p2_wire_sa_53_pia_nalaar_rulings"
+      ],
+      "negative_tests": [
+        "test_p2_wire_sa_53_fail_closed_missing_cap_and_none"
+      ],
+      "official_rules": [
+        "107.14",
+        "111.1",
+        "122.1",
+        "301.7",
+        "510.2",
+        "513.1",
+        "603.2",
+        "702.122a"
+      ],
+      "positive_tests": [
+        "test_p2_wire_sa_53_handlers_discovered",
+        "test_p2_wire_sa_53_all_six_cards_exact",
+        "test_p2_wire_sa_53_generated_programs",
+        "test_p2_wire_sa_53_pia_nalaar_rulings"
+      ],
+      "privacy_tests": [
+        "test_p2_wire_sa_53_fail_closed_missing_cap_and_none"
+      ],
+      "replay_tests": [
+        "test_p2_wire_sa_53_handlers_discovered",
+        "test_p2_wire_sa_53_all_six_cards_exact",
+        "test_p2_wire_sa_53_generated_programs",
+        "test_p2_wire_sa_53_pia_nalaar_rulings"
       ],
       "required_evidence": [
         "positive",
