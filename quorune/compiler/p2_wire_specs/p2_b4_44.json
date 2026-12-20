@@ -1,0 +1,85 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b4-44-awaken-the-sky-tyrant",
+      "card_name": "Awaken the Sky Tyrant",
+      "face_name": "Awaken the Sky Tyrant",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "When a source an opponent controls deals damage to you, sacrifice this enchantment. If you do, create a 5/5 red Dragon creature token with flying."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "damage.dealt",
+          "template_id": "p2-b4-44-awaken-sky-tyrant-v1",
+          "effects": [
+            {
+              "op": "p2_b4_44_awaken_sky_tyrant",
+              "p2_b4_44_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-44",
+            "cr-111-3",
+            "cr-120-3",
+            "cr-400-7",
+            "cr-603-2",
+            "cr-603-12",
+            "cr-701-17a"
+          ],
+          "capability_deps": [
+            "trigger.damage_to_you.sacrifice_for_dragon_token"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via AwakenSkyTyrantChoiceHandler and AwakenSkyTyrantIntent: when a source an opponent controls deals damage to its controller, sacrifices Awaken the Sky Tyrant (CR 400.7-checked against source object_id) and, if sacrificed, creates a 5/5 red Dragon creature token with flying."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b4-44-biomantic-mastery",
+      "card_name": "Biomantic Mastery",
+      "face_name": "Biomantic Mastery",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Draw a card for each creature target player controls, then draw a card for each creature another target player controls."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b4-44-biomantic-mastery-v1",
+          "effects": [
+            {
+              "op": "p2_b4_44_biomantic_mastery",
+              "p2_b4_44_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-44",
+            "cr-115-3",
+            "cr-121-1",
+            "cr-121-2",
+            "cr-608-2b"
+          ],
+          "capability_deps": [
+            "spell.draw_for_two_distinct_target_players_creatures"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via BiomanticMasteryChoiceHandler and BiomanticMasteryIntent: selects two distinct target players (CR 115.3) and sequentially has the spell's controller draw a card for each creature the first legal target player controls, then draw a card for each creature the second legal target player controls (CR 608.2b)."
+        }
+      ]
+    }
+  ]
+}
