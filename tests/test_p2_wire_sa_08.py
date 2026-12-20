@@ -138,7 +138,15 @@ def _registry_with_fragment_caps() -> CapabilityRegistry:
 
 def _registry_without_cap(cap_id: str) -> CapabilityRegistry:
     raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    raw["capabilities"] = [entry for entry in raw["capabilities"] if entry["id"] != cap_id]
+    removed = {cap_id}
+    changed = True
+    while changed:
+        changed = False
+        for entry in raw["capabilities"]:
+            if entry["id"] not in removed and removed.intersection(entry.get("dependencies", ())):
+                removed.add(entry["id"])
+                changed = True
+    raw["capabilities"] = [entry for entry in raw["capabilities"] if entry["id"] not in removed]
     registry = CapabilityRegistry(raw, _owns_document=True)
     registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
     return registry

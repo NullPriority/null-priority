@@ -68,11 +68,11 @@ class FamTailP1ManaTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertEqual((), node.residual_ids)
                 self.assertEqual((RETENTION_CAPABILITY,), node.capability_dependencies)
                 self.assertEqual(expected_mode, node.handlers[0]["mode"])
-                if name == "Horizon Stone":
+                if name in ("Horizon Stone", "Ozai, the Phoenix King"):
                     self.assertEqual("exact", ir.status)
                     self.assertEqual(0, len(ir.material_residuals))
                 else:
-                    # Remaining single residual is the separate ability on the card (unspent-mana threshold / main-phase reveal).
+                    # Remaining single residual is the separate ability on the card (main-phase reveal).
                     self.assertEqual(1, len(ir.material_residuals), ir.material_residuals)
 
     def test_fam_tail_p1_mana_negative_guards(self):

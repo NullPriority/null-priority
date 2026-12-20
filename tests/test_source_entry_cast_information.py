@@ -524,7 +524,7 @@ class SourceCastGuardNativeTests(unittest.TestCase):
                 else:
                     target=H.add(self,engine,'Generic Bound Body',seat='B',ref='HAND_GUARD_TARGET')
                     discovery=H.add(self,engine,'Daring Discovery',zone='hand');self.closed(discovery)
-                    action=H.ready(self,session,discovery,{'R':2,'C':4});H.checkpoint(self,session)
+                    action=H.ready(self,session,discovery,{'R':1,'C':4});H.checkpoint(self,session)
                     self.assertTrue(session.act('pilot:A',{'action_id':action['id'],'targets':[target.ref],'pay':'auto'}).ok)
                     self.assertIsNotNone(H.resolve(self,session))
                     self.assertEqual('exile',engine.state.cards[coal.object_id].zone)

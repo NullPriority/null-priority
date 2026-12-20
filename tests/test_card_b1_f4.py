@@ -156,15 +156,15 @@ class Batch1F4Tests(unittest.TestCase):
             with self.subTest(line=rejected):
                 self.assertFalse(parse_declaration_restriction_line(rejected).exact)
 
-        # Combat Calligrapher's static line compiles exact while its attack trigger remains explicit.
+        # Combat Calligrapher now compiles exact with both static and trigger capabilities promoted.
         record = self.db.lookup("Combat Calligrapher")
         ir = compile_oracle_card(record, capability_registry=self.registry)
         static_nodes = [n for n in ir.faces[0].nodes if n.kind == "static_ability"]
         self.assertEqual(len(static_nodes), 1)
         self.assertTrue(static_nodes[0].exact)
         self.assertEqual(static_nodes[0].template_id, "global-source-controller-attack-v1")
-        self.assertEqual(len(ir.faces[0].residuals), 1)
-        self.assertEqual(ir.faces[0].residuals[0].kind, "dependency_contract")
+        self.assertEqual(ir.status, "exact", ir.faces[0].residuals)
+        self.assertEqual(len(ir.faces[0].residuals), 0)
         self.assertIn("token.creation.attacker_declared_defender", ir.faces[0].nodes[2].capability_dependencies)
 
     def test_self_entry_equipment_attachment_pronoun_matches_cloud(self) -> None:
@@ -190,7 +190,9 @@ class Batch1F4Tests(unittest.TestCase):
         self.assertEqual(etb_node.effects[0]["target"], "$source.zone_object")
         self.assertEqual(etb_node.effects[0]["source"], "$target_group.target_0")
         self.assertIn("attachment.action.targeted_equipment", etb_node.capability_dependencies)
-        self.assertEqual(len(ir.faces[0].residuals), 1)
+        # Cloud, Ex-SOLDIER's attack trigger is now promoted exact as well.
+        self.assertEqual(ir.status, "exact", ir.faces[0].residuals)
+        self.assertEqual(len(ir.faces[0].residuals), 0)
 
     def test_barret_wallace_compiler_and_runtime_binding(self) -> None:
         from dataclasses import replace
@@ -476,15 +478,12 @@ class Batch1F4Tests(unittest.TestCase):
         self.assertTrue(static.exact)
         self.assertEqual(static.template_id, "global-source-controller-attack-v1")
         trig = next(n for n in ir.faces[0].nodes if n.kind == "triggered_ability")
-        self.assertEqual(trig.template_id, "fixed-typed-effect-direct-player-attack-v1")
+        self.assertEqual(trig.template_id, "combat-calligrapher-inkling-attack-trigger-v1")
         self.assertEqual(
             set(trig.capability_dependencies),
             {
                 addt.CAPABILITY,
-                "combat.block.flying",
-                "token.creation.fixed_definition",
-                "trigger.effect.fixed_event",
-                "trigger.event.direct_player_attack",
+                "token.creation.combat_calligrapher_inkling_attack",
                 "trigger.event.normalized_public_action",
                 "trigger.placement.apnap",
             },

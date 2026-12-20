@@ -178,11 +178,6 @@ class WholeHandDiscardRuntimeTests(unittest.TestCase):
         boundaries = (
             ('Rasputin Dreamweaver', 'counter.placement.quantity_replacement',
              ('residual.replacement.damage-prevention',)),
-            ('Rotating Fireplace', 'mana.production.public_quantity',
-             ('capability.zone.entry.tapped_state',
-              'capability.counter.producer.fixed_self_entry',
-              'residual.activated_effect.unparsed-time-travel-activate',
-              'residual.activated_effect.ordered-effect-composition')),
             ('The Flame of Keld', 'zone.discard.whole_hand',
              ('residual.card_form.ordinary-saga-chapter-event-binding',)),
             ('Chandra Ablaze', 'zone.discard.whole_hand',
@@ -208,6 +203,20 @@ class WholeHandDiscardRuntimeTests(unittest.TestCase):
                 self.assertFalse(binding['strict_capability_ready'])
                 self.assertFalse(binding['compatible_ready'])
                 self.assertIn('trust_basis:unresolved', binding['blockers'])
+
+        # Rotating Fireplace's time-travel sibling is now promoted exact (time-travel-v1).
+        rf_record = self.db.lookup('Rotating Fireplace')
+        rf_ir = compile_oracle_card(rf_record, capability_registry=self.registry,
+                                    capability_profile='commander_review')
+        self.assertEqual('exact', rf_ir.status, rf_ir.material_residuals)
+        rf_deps = {cap for face in rf_ir.faces for node in face.nodes for cap in node.capability_dependencies}
+        self.assertLessEqual({
+            'mana.production.public_quantity',
+            'zone.entry.tapped_state',
+            'counter.producer.fixed_self_entry',
+            'keyword_action.time_travel',
+            'counter.producer.time_travel',
+        }, rf_deps)
 
     def test_actual_wits_end_revalidates_departed_player_without_discarding_survivors(self):
         session = self.session(285013)

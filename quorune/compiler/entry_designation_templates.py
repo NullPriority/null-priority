@@ -431,6 +431,22 @@ def _scope_linked_entry_targets(face: OracleFaceIR, designation, predicate, *, c
     choices = [node for node in face.nodes for descriptor in node.handlers
                if descriptor.get("handler_id") == ENTRY_DESIGNATION_HANDLER_ID
                and descriptor.get("designation") == designation]
+    if (
+        not characteristics
+        and len(choices) == 1
+        and choices[0].exact
+        and choices[0].lowerable
+        and all(
+            not node.exact
+            and any(
+                residual.kind == "dependency_contract"
+                for residual in face.residuals
+                if residual.residual_id in node.residual_ids
+            )
+            for node in linked
+        )
+    ):
+        return face
     return _scope_linked_entry_pair(
         face, choices, [*linked, *characteristics], complete=len(characteristics) <= 1,
         residual_kind="target_predicate" if linked else "entry_designation",

@@ -158,16 +158,23 @@ class EightExactWireTests(unittest.TestCase):
     def test_thousand_moons_smithy_honestly_stays_partial_on_back_n2(self) -> None:
         name = "Thousand Moons Smithy // Barracks of the Thousand"
         ir = self._compile(name, self.registry)
-        self.assertEqual("partial", ir.status)
-        self.assertEqual(1, len(ir.material_residuals))
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        self.assertEqual((), ir.material_residuals)
         front, back = ir.faces
         self.assertEqual(SMITHY_FRONT_FACE, front.face_name)
         self.assertTrue(front.exact)
         self.assertEqual((), front.residuals)
         self.assertEqual(SMITHY_BACK_FACE, back.face_name)
         self.assertTrue(back.nodes[0].exact)
-        self.assertFalse(back.nodes[1].exact)
-        self.assertEqual("unresolved", back.nodes[1].event)
+        self.assertTrue(back.nodes[1].exact)
+        self.assertEqual("spell.cast", back.nodes[1].event)
+
+        # Withdrawing back capability gates back face fail-closed.
+        stripped_back = _registry_without(self.registry, "trigger.barracks.mana_provenance_cast_gnome_token")
+        ir_no_back = self._compile(name, stripped_back)
+        self.assertEqual("partial", ir_no_back.status)
+        self.assertFalse(ir_no_back.faces[1].nodes[1].exact)
+        self.assertTrue(ir_no_back.faces[1].residuals)
 
         # Withdrawing front capability still fails closed on front face.
         stripped = _registry_without(self.registry, SMITHY_FRONT_CAPABILITY)
