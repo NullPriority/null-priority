@@ -1,0 +1,128 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b3-49-obscura-charm",
+      "card_name": "Obscura Charm",
+      "face_name": "Obscura Charm",
+      "expected_node_count": 4,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Choose one \u2014"
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b3-49-obscura-charm-v1",
+          "effects": [
+            {
+              "op": "p2_b3_49_obscura_charm",
+              "p2_b3_49_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-49",
+            "cr-700-2",
+            "cr-701-5",
+            "cr-701-7"
+          ],
+          "capability_deps": [
+            "spell.obscura_charm.modal"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ObscuraCharmChoiceHandler and ObscuraCharmIntent: choose one of return multicolored permanent card (MV<=3) from graveyard tapped, counter instant/sorcery spell, or destroy creature/planeswalker (MV<=3)."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b3-49-parnesse-the-subtle-brush",
+      "card_name": "Parnesse, the Subtle Brush",
+      "face_name": "Parnesse, the Subtle Brush",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever you or a permanent you control becomes the target of a spell or ability an opponent controls, counter that spell or ability unless that player pays 4 life."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "object.targeted",
+          "event_condition": {
+            "op": "and",
+            "conditions": [
+              {
+                "field": "controller",
+                "op": "neq",
+                "value": "$controller"
+              }
+            ]
+          },
+          "template_id": "p2-b3-49-parnesse-tax-trigger-v1",
+          "effects": [
+            {
+              "op": "p2_b3_49_parnesse_tax_trigger",
+              "p2_b3_49_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-49",
+            "cr-119-4",
+            "cr-603-2",
+            "cr-701-5"
+          ],
+          "capability_deps": [
+            "trigger.parnesse.target_tax_counter_unless_pay_4_life"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ParnesseTaxTriggerChoiceHandler and ParnesseTaxIntent: whenever you or a permanent you control becomes the target of an opponent's spell or ability, counter it unless that player pays 4 life."
+        },
+        {
+          "match": {
+            "exact_material": "Whenever you copy a spell, up to one target opponent may also copy that spell. They may choose new targets for that copy."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "spell.copy",
+          "event_condition": {
+            "op": "and",
+            "conditions": [
+              {
+                "field": "controller",
+                "op": "eq",
+                "value": "$controller"
+              }
+            ]
+          },
+          "template_id": "p2-b3-49-parnesse-copy-trigger-v1",
+          "effects": [
+            {
+              "op": "p2_b3_49_parnesse_copy_trigger",
+              "p2_b3_49_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-49",
+            "cr-603-2",
+            "cr-707-10"
+          ],
+          "capability_deps": [
+            "trigger.parnesse.copy_spell_share_with_opponent"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ParnesseCopyTriggerChoiceHandler and ParnesseCopyIntent: whenever you copy a spell, up to one target opponent may also copy that spell and choose new targets."
+        }
+      ]
+    }
+  ]
+}
