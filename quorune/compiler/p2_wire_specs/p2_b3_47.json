@@ -1,0 +1,85 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b3-47-jailbreak",
+      "card_name": "Jailbreak",
+      "face_name": "Jailbreak",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Return target permanent card in an opponent's graveyard to the battlefield under their control. When that permanent enters, return up to one target permanent card with equal or lesser mana value from your graveyard to the battlefield."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b3-47-jailbreak-v1",
+          "effects": [
+            {
+              "op": "p2_b3_47_jailbreak",
+              "p2_b3_47_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-47",
+            "cr-110-4a",
+            "cr-603-12"
+          ],
+          "capability_deps": [
+            "spell.jailbreak.opponent_reanimate_reflexive_return"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via JailbreakChoiceHandler, JailbreakReflexiveChoiceHandler, and Jailbreak intents: returns target permanent card in an opponent's graveyard to the battlefield under their control, then triggers a reflexive choice to return up to one target permanent card with equal or lesser mana value from your graveyard to the battlefield."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b3-47-kamiz-obscura-oculus",
+      "card_name": "Kamiz, Obscura Oculus",
+      "face_name": "Kamiz, Obscura Oculus",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever you attack, target attacking creature can't be blocked this turn. It connives. Then choose another attacking creature with lesser power. That creature gains double strike until end of turn."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "player.attacks",
+          "event_condition": {
+            "field": "player",
+            "op": "eq",
+            "value": "$source.controller"
+          },
+          "template_id": "p2-b3-47-kamiz-obscura-oculus-attack-v1",
+          "effects": [
+            {
+              "op": "p2_b3_47_kamiz_attack",
+              "p2_b3_47_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-47",
+            "cr-508-3d-player-attacks",
+            "cr-701-50",
+            "cr-702-4"
+          ],
+          "capability_deps": [
+            "trigger.kamiz_obscura_oculus.attack_unblockable_connive_double_strike"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via KamizAttackChoiceHandler, KamizConniveDiscardChoiceHandler, KamizDoubleStrikeChoiceHandler, and Kamiz intents: target attacking creature can't be blocked this turn and connives, then another attacking creature with lesser power gains double strike until end of turn."
+        }
+      ]
+    }
+  ]
+}
