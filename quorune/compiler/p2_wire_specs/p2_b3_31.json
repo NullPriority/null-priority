@@ -1,0 +1,115 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b3-31-sanwell-avenger-ace",
+      "card_name": "Sanwell, Avenger Ace",
+      "face_name": "Sanwell, Avenger Ace",
+      "expected_node_count": 2,
+      "require_siblings_exact": true,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "As long as an artifact creature you control is attacking, prevent all damage that would be dealt to Sanwell."
+          },
+          "node_index": 0,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "continuous",
+          "template_id": "p2-b3-31-sanwell-prevent-damage-v1",
+          "effects": [
+            {
+              "op": "p2_b3_31_sanwell_prevent_damage",
+              "p2_b3_31_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b3-31",
+            "cr-615-1-prevention-effect",
+            "cr-508-1k-attacking-creature"
+          ],
+          "capability_deps": [
+            "replacement.damage.sanwell_prevent_while_artifact_creature_attacking"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via sanwell_should_prevent_damage and resolve_sanwell_damage_prevention; prevents all preventable damage that would be dealt to Sanwell while its controller controls an attacking artifact creature."
+        },
+        {
+          "match": {
+            "exact_material": "Whenever Sanwell becomes tapped, exile the top six cards of your library. You may cast a Vehicle or artifact creature spell from among them. Then put the rest on the bottom of your library in a random order."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "permanent.tap",
+          "event_condition": {
+            "field": "card",
+            "op": "eq",
+            "value": "$source.ref"
+          },
+          "template_id": "p2-b3-31-sanwell-tap-exile-v1",
+          "effects": [
+            {
+              "op": "p2_b3_31_sanwell_tap_exile",
+              "p2_b3_31_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-31",
+            "cr-603-2-triggered-ability",
+            "cr-406-exile",
+            "cr-601-2-cast-spell",
+            "cr-701-20-shuffle-bottom-random"
+          ],
+          "capability_deps": [
+            "trigger.sanwell.becomes_tapped_exile_six_cast_vehicle_or_artifact_creature"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via SanwellTapExileChoiceHandler and SanwellTapExileIntent; exiles the top six cards of controller's library, optionally casts a Vehicle or artifact creature spell from among them, and puts the rest on the bottom in a deterministic random order."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b3-31-terisiares-devastation",
+      "card_name": "Terisiare's Devastation",
+      "face_name": "Terisiare's Devastation",
+      "expected_node_count": 1,
+      "require_siblings_exact": true,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "You lose X life and create X tapped Powerstone tokens. Then all creatures get -1/-1 until end of turn for each artifact you control."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b3-31-terisiares-devastation-v1",
+          "effects": [
+            {
+              "op": "p2_b3_31_terisiares_devastation",
+              "p2_b3_31_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-31",
+            "cr-107-3-x-value",
+            "cr-119-4-lose-life",
+            "cr-111-10g-powerstone-token",
+            "cr-611-2c-lock-in-creatures",
+            "cr-613-4c-layer-7c-pt-modifier"
+          ],
+          "capability_deps": [
+            "spell.terisiares_devastation.lose_life_powerstones_minus_pt"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via TerisiaresDevastationIntent; controller loses X life and creates X tapped Powerstone tokens, then all creatures currently on the battlefield get -1/-1 until end of turn for each artifact the controller controls (including newly created Powerstones)."
+        }
+      ]
+    }
+  ]
+}
