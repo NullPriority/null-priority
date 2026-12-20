@@ -257,12 +257,16 @@ class TestDanseMacabreP2Sb133(unittest.TestCase):
             {"op": DANSE_MACABRE_OP, "p2_b4_13_version": 1, "player": "$controller"},
         )
         self.assertIsNotNone(bound)
-        ctx = SimpleNamespace(state=engine.state, actor="P1")
+        ctx = SimpleNamespace(
+            state=engine.state,
+            actor="P1",
+            _effective_card_data=engine._effective_card_data,
+        )
 
         # Step 1: P1 chooses its nontoken creature
         prep1 = handler.prepare(bound, ctx)
         self.assertIsNotNone(prep1.request)
-        self.assertEqual(prep1.request.chooser, "P1")
+        self.assertEqual(prep1.request.public_context["choosing_player"], "P1")
         self.assertIsInstance(prep1.request.choice, ObjectChoice)
         comp1 = handler.complete(prep1.continuation_effect, {"sacrifice": [p1_bear.ref]}, ctx)
         self.assertEqual(comp1.intents, ())
@@ -271,7 +275,7 @@ class TestDanseMacabreP2Sb133(unittest.TestCase):
         # Step 2: P2 has only a token -> skipped automatically; P3 chooses!
         prep2 = handler.prepare(comp1.prepend_effects[0], ctx)
         self.assertIsNotNone(prep2.request)
-        self.assertEqual(prep2.request.chooser, "P3")
+        self.assertEqual(prep2.request.public_context["choosing_player"], "P3")
         self.assertEqual(prep2.request.choice.candidates, (p3_bear.ref,))
 
         comp2 = handler.complete(prep2.continuation_effect, {"sacrifice": [p3_bear.ref]}, ctx)
@@ -293,7 +297,7 @@ class TestDanseMacabreP2Sb133(unittest.TestCase):
         # Step 3: Return phase (band 1-14 -> mandatory 1 creature card)
         prep3 = handler.prepare(comp2.prepend_effects[0], ctx)
         self.assertIsNotNone(prep3.request)
-        self.assertEqual(prep3.request.chooser, "P1")
+        self.assertEqual(prep3.request.public_context["controller"], "P1")
         self.assertEqual(prep3.request.choice.minimum, 1)
         self.assertEqual(prep3.request.choice.maximum, 1)
         self.assertFalse(prep3.request.choice.optional)
@@ -360,7 +364,11 @@ class TestDanseMacabreP2Sb133(unittest.TestCase):
         self.assertEqual(receipt["total"], 15)
         self.assertEqual(receipt["outcome_band"], "15+")
 
-        ctx = SimpleNamespace(state=engine.state, actor="P1")
+        ctx = SimpleNamespace(
+            state=engine.state,
+            actor="P1",
+            _effective_card_data=engine._effective_card_data,
+        )
         prep = handler.prepare(
             {
                 "op": DANSE_MACABRE_OP,
@@ -402,7 +410,11 @@ class TestDanseMacabreP2Sb133(unittest.TestCase):
             item,
             {"op": DANSE_MACABRE_OP, "p2_b4_13_version": 1, "player": "$controller"},
         )
-        ctx = SimpleNamespace(state=engine.state, actor="P1")
+        ctx = SimpleNamespace(
+            state=engine.state,
+            actor="P1",
+            _effective_card_data=engine._effective_card_data,
+        )
         prep = handler.prepare(bound, ctx)
         self.assertIsNone(prep.request)
         self.assertEqual(len(prep.preparation_intents), 1)
@@ -434,7 +446,11 @@ class TestDivinersPortentP2Sb133(unittest.TestCase):
         )
         self.assertLessEqual(bound["_total"], 14)
 
-        ctx = SimpleNamespace(state=engine.state, actor="P1")
+        ctx = SimpleNamespace(
+            state=engine.state,
+            actor="P1",
+            _effective_card_data=engine._effective_card_data,
+        )
         prep = handler.prepare(bound, ctx)
         self.assertIsNone(prep.request)
         self.assertEqual(prep.auto_continue.prepend_effects, ())
@@ -472,7 +488,11 @@ class TestDivinersPortentP2Sb133(unittest.TestCase):
         self.assertEqual(bound["_hand_count"], hand_before)
         self.assertGreaterEqual(bound["_total"], 15)
 
-        ctx = SimpleNamespace(state=engine.state, actor="P1")
+        ctx = SimpleNamespace(
+            state=engine.state,
+            actor="P1",
+            _effective_card_data=engine._effective_card_data,
+        )
         prep = handler.prepare(bound, ctx)
         self.assertIsNone(prep.request)
         self.assertIsInstance(prep.auto_continue, AutoContinue)
@@ -515,7 +535,11 @@ class TestDivinersPortentP2Sb133(unittest.TestCase):
             item,
             {"op": DIVINERS_PORTENT_OP, "p2_b4_13_version": 1, "player": "$controller"},
         )
-        ctx = SimpleNamespace(state=engine.state, actor="P1")
+        ctx = SimpleNamespace(
+            state=engine.state,
+            actor="P1",
+            _effective_card_data=engine._effective_card_data,
+        )
         prep = handler.prepare(bound, ctx)
         self.assertIsNone(prep.request)
         self.assertEqual(prep.auto_continue.prepend_effects, ())

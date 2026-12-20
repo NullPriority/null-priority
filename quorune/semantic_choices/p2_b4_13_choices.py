@@ -207,7 +207,6 @@ class DanseMacabreChoiceHandler:
                             optional=False,
                             visibility="public",
                         ),
-                        chooser=player,
                         public_context=FrozenMap(
                             {
                                 "card_name": DANSE_MACABRE_NAME,
@@ -336,7 +335,6 @@ class DanseMacabreChoiceHandler:
                     optional=optional,
                     visibility="public",
                 ),
-                chooser=actor,
                 public_context=FrozenMap(
                     {
                         "card_name": DANSE_MACABRE_NAME,
