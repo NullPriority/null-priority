@@ -200,9 +200,9 @@ class TestP2Sb181(unittest.TestCase):
             self.assertIn(intent_cls, CREATION_INTENT_TYPES)
 
         handlers = load_p2_wire_spec_handlers()
-        handler_ids = {h.handler_id for h in handlers}
-        self.assertIn("p2-b5-01-scattering-stroke", handler_ids)
-        self.assertIn("p2-b5-01-vengeful-rebirth", handler_ids)
+        face_names = {name for h in handlers for name in h.face_names}
+        self.assertIn(SCATTERING_STROKE_NAME, face_names)
+        self.assertIn(VENGEFUL_REBIRTH_NAME, face_names)
 
     def test_compile_oracle_cards_p2_sb_181(self) -> None:
         for name, expected_oid, expected_tpl, expected_cap in (
