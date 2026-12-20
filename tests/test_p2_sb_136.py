@@ -95,12 +95,13 @@ def _make_engine(seed: int = 42) -> CommanderEngine:
     deck = DeckDefinition(
         name="Test Deck",
         entries=[
+            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
             DeckEntry("Plains", 49, "mainboard"),
             DeckEntry("Mountain", 48, "mainboard"),
             DeckEntry(RECKLESS_ENDEAVOR_NAME, 1, "mainboard"),
             DeckEntry(REVIVIFY_NAME, 1, "mainboard"),
         ],
-        commanders=[DeckEntry("Grizzly Bears", 1, "commander")],
+        commanders=("Isamaru, Hound of Konda",),
     )
     decks = {"p1": deck, "p2": deck}
     return CommanderEngine.create(
@@ -171,9 +172,9 @@ class TestP2Sb136(unittest.TestCase):
             self.assertNotIn("oracle_text_hash", handler)
 
         handlers = load_p2_wire_spec_handlers()
-        handler_ids = {h.handler_id for h in handlers}
-        self.assertIn("p2-b4-16-reckless-endeavor", handler_ids)
-        self.assertIn("p2-b4-16-revivify", handler_ids)
+        loaded_faces = set().union(*(h.face_names for h in handlers))
+        self.assertIn(RECKLESS_ENDEAVOR_NAME, loaded_faces)
+        self.assertIn(REVIVIFY_NAME, loaded_faces)
 
         db = CardDatabase(resolve_pinned_card_db())
         sem_reg = SemanticRegistry()
