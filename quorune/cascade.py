@@ -84,8 +84,15 @@ def cascade_trigger_items(
             or card.zone != "stack" or host.state.cards.get(card.object_id) is not card
             or not any(entry is spell for entry in host.state.stack)):
         return ()
+    from .semantic_runtime.p2_b1_16_runtime import (
+        consume_bigger_on_the_inside_cascade_specs,
+        pending_bigger_on_the_inside_cascade_count,
+    )
+
     specs = compiled_cascade_specs(host, card)
+    has_bigger_grants = pending_bigger_on_the_inside_cascade_count(host, spell.controller) > 0
     has_grants = bool(announced_cascade_instances(spell.context)
+                      or has_bigger_grants
                       or host.semantics.programs_for_event(CASCADE_GRANT_EVENT)
                       or conditional_stack_cascade_programs(host, card))
     if not specs and not has_grants:
@@ -98,6 +105,7 @@ def cascade_trigger_items(
         specs += first_exile_cascade_specs_after_payment(host, spell)
         specs += first_treasure_cascade_specs_after_payment(host, spell, treasure_spent=treasure_spent)
         specs += first_controller_cast_cascade_specs_after_payment(host, spell)
+        specs += consume_bigger_on_the_inside_cascade_specs(host, spell)
     if not specs:
         return ()
     from .rules.stack_controller_payment_cost import stack_mana_value

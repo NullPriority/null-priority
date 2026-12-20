@@ -1,0 +1,168 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b1-16-nerd-rage",
+      "card_name": "Nerd Rage",
+      "face_name": "Nerd Rage",
+      "expected_node_count": 3,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Enchanted creature has \"You have no maximum hand size\" and \"Whenever this creature attacks, if you have ten or more cards in hand, it gets +10/+10 until end of turn.\""
+          },
+          "node_index": 2,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "continuous",
+          "template_id": "p2-b1-16-nerd-rage-granted-abilities-v1",
+          "effects": [],
+          "mechanics": [
+            "p2-b1-16",
+            "cr-303-4-auras",
+            "cr-402-2-maximum-hand-size",
+            "cr-603-4-intervening-if",
+            "cr-613-layer-6",
+            "cr-613-layer-7c"
+          ],
+          "capability_deps": [
+            "aura.nerd_rage.grant_no_max_hand_and_attack_buff",
+            "attachment.aura.simple_object",
+            "hand.cleanup.no_maximum",
+            "trigger.event.normalized_self_attack",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via nerd_rage_no_max_hand_size_rules, collect_nerd_rage_attack_triggers, and NerdRageAttackBuffHandler; awaiting trust promotion of aura.nerd_rage.grant_no_max_hand_and_attack_buff."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b1-16-overencumbered",
+      "card_name": "Overencumbered",
+      "face_name": "Overencumbered",
+      "expected_node_count": 3,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "When this Aura enters, enchanted opponent creates a Clue token, a Food token, and a Junk token."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "permanent.enter.self",
+          "event_condition": {
+            "field": "card",
+            "op": "eq",
+            "value": "$source.ref"
+          },
+          "template_id": "p2-b1-16-overencumbered-etb-tokens-v1",
+          "effects": [
+            {
+              "op": "p2_b1_16_overencumbered_etb_tokens",
+              "p2_b1_16_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b1-16",
+            "cr-111-10-predefined-tokens",
+            "cr-303-4-auras",
+            "cr-603-handling-triggered-abilities"
+          ],
+          "capability_deps": [
+            "aura.overencumbered.etb_clue_food_junk_tokens",
+            "attachment.aura.typed_restriction",
+            "token.creation.fixed_definition",
+            "trigger.event.normalized_zone_change",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via OverencumberedEtbTokensHandler; awaiting trust promotion of aura.overencumbered.etb_clue_food_junk_tokens."
+        },
+        {
+          "match": {
+            "exact_material": "At the beginning of combat on enchanted opponent's turn, that player may pay {1} for each artifact they control. If they don't, creatures can't attack this combat."
+          },
+          "node_index": 2,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "step.begin",
+          "event_condition": {
+            "all": [
+              {
+                "field": "source_attached_player",
+                "op": "eq",
+                "value": "$context.player"
+              },
+              {
+                "field": "step",
+                "op": "eq",
+                "value": "beginning_combat"
+              }
+            ]
+          },
+          "template_id": "p2-b1-16-overencumbered-begin-combat-tax-v1",
+          "effects": [
+            {
+              "op": "p2_b1_16_overencumbered_begin_combat_tax",
+              "p2_b1_16_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b1-16",
+            "cr-303-4-auras",
+            "cr-507-beginning-of-combat",
+            "cr-508-1c-attack-restrictions",
+            "cr-603-handling-triggered-abilities"
+          ],
+          "capability_deps": [
+            "aura.overencumbered.begin_combat_artifact_tax_or_no_attacks",
+            "attachment.aura.typed_restriction",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via OverencumberedCombatTaxChoiceHandler and overencumbered_blocks_combat_attacks; awaiting trust promotion of aura.overencumbered.begin_combat_artifact_tax_or_no_attacks."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b1-16-bigger-on-the-inside",
+      "card_name": "Bigger on the Inside",
+      "face_name": "Bigger on the Inside",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Enchanted permanent has \"{T}: Target player adds two mana of any one color. The next spell they cast this turn has cascade.\""
+          },
+          "node_index": 1,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "continuous",
+          "template_id": "p2-b1-16-bigger-on-the-inside-granted-ability-v1",
+          "effects": [],
+          "mechanics": [
+            "p2-b1-16",
+            "cr-303-4-auras",
+            "cr-605-1a-not-mana-ability",
+            "cr-702-85-cascade"
+          ],
+          "capability_deps": [
+            "aura.bigger_on_the_inside.grant_tap_target_player_mana_and_next_cascade",
+            "attachment.aura.typed_restriction",
+            "trigger.keyword.cascade",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via bigger_on_the_inside_granted_abilities, BiggerOnTheInsideColorChoiceHandler, and cascade_trigger_items; awaiting trust promotion of aura.bigger_on_the_inside.grant_tap_target_player_mana_and_next_cascade."
+        }
+      ]
+    }
+  ]
+}

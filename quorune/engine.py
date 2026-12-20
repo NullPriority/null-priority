@@ -2376,6 +2376,8 @@ class CommanderEngine(
             changed_objects.append(card.object_id)
         previous = self.state.combat
         self.state.combat = previous.fresh()
+        from .semantic_runtime.p2_b1_16_runtime import clear_overencumbered_combat_lock
+        clear_overencumbered_combat_lock(self.state)
         self._log(
             None,
             "combat.end",
@@ -5351,6 +5353,19 @@ class CommanderEngine(
         tuple[tuple[CardInstance, str, str], ...],
     ]:
         from .rules.counter_bound_attack import counter_bound_attack_options
+        from .semantic_runtime.p2_b1_16_runtime import overencumbered_blocks_combat_attacks
+
+        if overencumbered_blocks_combat_attacks(self.state):
+            return (
+                DeclarationProblem(
+                    domains={},
+                    requirements=(),
+                    restrictions=(),
+                    costed_options=frozenset(),
+                ),
+                (),
+                (),
+            )
 
         sides = self._combat_sides()
         seats = sides.attacking if sides.shared else (active,)

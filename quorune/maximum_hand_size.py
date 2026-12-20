@@ -401,6 +401,8 @@ def _current_hand_size_rules(host: MaximumHandSizeHost, seat: str):
         # original relative order inside that tie, including copied grants.
         for created, spec in sorted(local_rules, key=lambda row: row[0]):
             rows.append((max(source.zone_timestamp, created), spec))
+    from .semantic_runtime.p2_b1_16_runtime import nerd_rage_no_max_hand_size_rules
+    rows.extend(nerd_rage_no_max_hand_size_rules(host, seat))
     return tuple(rows)
 
 

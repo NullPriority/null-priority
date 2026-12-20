@@ -382,6 +382,9 @@ def _bind_original_occurrence_result(host, item, raw_effect):
         from .p2_b1_24_runtime import P2_B1_24_OPS, bind_p2_b1_24_effect
         if raw_effect.get("op") in P2_B1_24_OPS:
             bound = bind_p2_b1_24_effect(host, item, raw_effect)
+        from .p2_b1_16_runtime import P2_B1_16_OPS, bind_p2_b1_16_effect
+        if raw_effect.get("op") in P2_B1_16_OPS:
+            bound = bind_p2_b1_16_effect(host, item, raw_effect)
             if bound is not None:
                 return item, bound
     except (TypeError, ValueError, KeyError) as exc:
