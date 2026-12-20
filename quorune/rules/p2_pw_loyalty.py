@@ -38,7 +38,7 @@ from ..loyalty_usage import (
     committed_loyalty_uses,
     loyalty_usage_after_payment,
 )
-from .p2_common import normalize_tokens
+from .p2_common import normalize_tokens, split_type_line
 
 FAMILY_ID = "p2-pw-loyalty"
 SCHEMA_VERSION = 1
@@ -254,10 +254,6 @@ RESIDUAL_ABILITY_SPECS: tuple[LoyaltyAbilitySpec, ...] = (
 # Internal helpers (pure, deterministic, host-compatible)
 # ---------------------------------------------------------------------------
 
-def _normalize_types(values: Iterable[str] | None) -> frozenset[str]:
-    return normalize_tokens(values) if values else frozenset()
-
-
 def _card_types(host: Any, card: Any) -> frozenset[str]:
     """Read effective card types from host/engine if available, otherwise from card attributes."""
     if host is not None:
@@ -265,24 +261,21 @@ def _card_types(host: Any, card: Any) -> frozenset[str]:
             try:
                 parts = host._effective_type_parts(card)
                 if parts:
-                    return _normalize_types(parts[0])
+                    return normalize_tokens(parts[0])
             except Exception:
                 pass
         if hasattr(host, "_effective_card_data"):
             try:
                 data = host._effective_card_data(card)
-                tl = str(data.get("type_line") or "")
-                left = tl.split("—", 1)[0].split("-", 1)[0]
-                if left.strip():
-                    return _normalize_types(left.split())
+                left = split_type_line(str(data.get("type_line") or ""))[0]
+                if left:
+                    return left
             except Exception:
                 pass
     raw_types = getattr(card, "card_types", None) or getattr(card, "types", None)
     if raw_types:
-        return _normalize_types(raw_types)
-    tl = str(getattr(card, "type_line", "") or "")
-    left = tl.split("—", 1)[0].split("-", 1)[0]
-    return _normalize_types(left.split())
+        return normalize_tokens(raw_types)
+    return split_type_line(str(getattr(card, "type_line", "") or ""))[0]
 
 
 def _card_mana_value(host: Any, card: Any) -> int:
@@ -368,10 +361,6 @@ def _live_players(state: Any) -> tuple[str, ...]:
         seat for seat, player in state.players.items()
         if getattr(player, "in_game", True)
     )
-
-
-def _opponents_of(state: Any, seat: str) -> tuple[str, ...]:
-    return tuple(p for p in _live_players(state) if p != seat)
 
 
 def _find_card_by_ref(state: Any, ref: str) -> Any | None:
@@ -841,7 +830,7 @@ class JaceUltimateSession:
 
 
 def is_nonland_card(card_types: Iterable[str]) -> bool:
-    return "land" not in _normalize_types(card_types)
+    return "land" not in normalize_tokens(card_types)
 
 
 def project_jace_ultimate_search_library(
@@ -1101,7 +1090,7 @@ def resolve_nahiri_exile(
 # ---------------------------------------------------------------------------
 
 def nahiri_tutor_eligible(card_types: Iterable[str]) -> bool:
-    types = _normalize_types(card_types)
+    types = normalize_tokens(card_types)
     return "artifact" in types or "creature" in types
 
 
@@ -1199,7 +1188,7 @@ class NissaLookSession:
 
 
 def nissa_zero_eligible(card_types: Iterable[str], mana_value: int, loyalty_counters: int) -> bool:
-    types = _normalize_types(card_types)
+    types = normalize_tokens(card_types)
     if "land" in types:
         return True
     if "creature" in types and mana_value <= max(0, loyalty_counters):
