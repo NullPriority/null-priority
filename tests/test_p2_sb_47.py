@@ -36,6 +36,7 @@ from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
 from quorune.model import CardInstance, GameConfig, IdentitySnapshot
 from quorune.oracle_ir import compile_oracle_card
+from quorune.permissions import CapabilityManager
 from quorune.projection import ProjectionCursor, StateProjector
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import (
@@ -422,6 +423,7 @@ class P2Sb47Vault87Tests(unittest.TestCase):
 
         # Chapter II: +1/+1 counter and Mutant subtype in addition to Bear
         _add_lore_and_dispatch_p2_sb_47(eng, eng.state.cards[vault.object_id], 2)
+        _pass_priority_until_non_priority_or_empty_p2_sb_47(session)
         dec = session.state.pending_decision
         self.assertIsNotNone(dec)
         self.assertEqual(dec.kind, "semantic.choice")
@@ -522,8 +524,12 @@ class P2Sb47Vault87Tests(unittest.TestCase):
         for run in range(2):
             if run == 1:
                 eng.state = copy.deepcopy(snap)
-                eng.permissions.state = eng.state
+                eng.permissions = CapabilityManager(eng.state)
             _add_lore_and_dispatch_p2_sb_47(eng, eng.state.cards[vault.object_id], 2)
+            _pass_priority_until_non_priority_or_empty_p2_sb_47(session)
+            dec = session.state.pending_decision
+            self.assertIsNotNone(dec)
+            self.assertEqual(dec.kind, "semantic.choice")
             res = session.act("pilot:A", {"action_id": "choose", "cards": [a_bear.ref]})
             self.assertTrue(res.ok, res.summary)
             _pass_priority_until_non_priority_or_empty_p2_sb_47(session)
@@ -543,7 +549,7 @@ class P2Sb47ConniveConcoctTests(unittest.TestCase):
         b_bear = _add_card_p2_sb_47(eng, "Grizzly Bears", "B", "battlefield")
         b_angel = _add_card_p2_sb_47(eng, "Serra Angel", "B", "battlefield")
         cc = _add_card_p2_sb_47(eng, CONNIVE_CONCOCT_NAME, "A", "hand")
-        _grant_mana_p2_sb_47(eng, "A", {"C": 2, "U": 2})
+        _grant_mana_p2_sb_47(eng, "A", {"C": 3, "U": 2, "B": 1})
         _refresh_priority_p2_sb_47(session, "A")
 
         connive_offer = _split_offer_p2_sb_47(session, "A", cc.ref, CONNIVE_FACE_NAME)
@@ -648,7 +654,7 @@ class P2Sb47ConniveConcoctTests(unittest.TestCase):
         for run in range(2):
             if run == 1:
                 eng.state = copy.deepcopy(snap)
-                eng.permissions.state = eng.state
+                eng.permissions = CapabilityManager(eng.state)
             concoct_offer = _split_offer_p2_sb_47(session, "A", cc.ref, CONCOCT_FACE_NAME)
             res = session.act("pilot:A", {"action_id": concoct_offer["id"], "pay": "auto"})
             self.assertTrue(res.ok, res.summary)
