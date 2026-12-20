@@ -158,7 +158,6 @@ def _put_card_on_battlefield(
         controller=ctrl,
         zone="battlefield",
         is_token=is_token,
-        is_card_object=not is_token,
         known_to=list(engine.state.turn_order),
         revealed_to=list(engine.state.turn_order),
     )
@@ -185,7 +184,6 @@ def _put_card_in_library(
         controller=owner,
         zone="library",
         is_token=False,
-        is_card_object=True,
         known_to=[],
         revealed_to=[],
     )
