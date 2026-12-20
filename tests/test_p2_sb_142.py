@@ -52,18 +52,20 @@ def _make_engine(seed: int = 142):
     deck_a = DeckDefinition(
         name="p2-sb-142-a",
         entries=[
+            DeckEntry("Ruxa, Patient Professor", 1, "commander"),
             DeckEntry("Revival Experiment", 1, "mainboard"),
             DeckEntry("Forest", 10, "mainboard"),
             DeckEntry("Swamp", 10, "mainboard"),
         ],
-        commanders=[DeckEntry("Ruxa, Patient Professor", 1, "commander")],
+        commanders=("Ruxa, Patient Professor",),
     )
     deck_b = DeckDefinition(
         name="p2-sb-142-b",
         entries=[
+            DeckEntry("Ruxa, Patient Professor", 1, "commander"),
             DeckEntry("Forest", 10, "mainboard"),
         ],
-        commanders=[DeckEntry("Ruxa, Patient Professor", 1, "commander")],
+        commanders=("Ruxa, Patient Professor",),
     )
     return CommanderEngine.create(
         db,
