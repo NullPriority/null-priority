@@ -4,6 +4,7 @@ from dataclasses import fields, replace
 
 from .loop_transcript import public_effect_events
 from .model import GameState
+from .rules.object_continuation import CAST_COST_PROVENANCE_FIELD, CastCostProvenance, ObjectContinuationError
 from .stack_resolution_authority_model import permanent_entry_counter
 from .util import stable_json
 
@@ -31,6 +32,34 @@ def public_recast_cycle_outcome(
         return None
     stack_counter = prior.zone_change_counter + 2
     returned_counter = permanent_entry_counter(stack_counter, after.permanent_entry_identity_version)
+    prior_annotations = {k: v for k, v in prior.annotations.items() if k != CAST_COST_PROVENANCE_FIELD}
+    current_annotations = {k: v for k, v in current.annotations.items() if k != CAST_COST_PROVENANCE_FIELD}
+    has_prior_prov = CAST_COST_PROVENANCE_FIELD in prior.annotations
+    has_current_prov = CAST_COST_PROVENANCE_FIELD in current.annotations
+    if has_prior_prov != has_current_prov or prior_annotations != current_annotations:
+        return None
+    before_prov = after_prov = None
+    if has_prior_prov:
+        try:
+            before_prov = CastCostProvenance.from_dict(prior.annotations[CAST_COST_PROVENANCE_FIELD])
+            after_prov = CastCostProvenance.from_dict(current.annotations[CAST_COST_PROVENANCE_FIELD])
+        except ObjectContinuationError:
+            return None
+        stack_inc = f"{object_id}@{stack_counter}"
+        if (
+            not before_prov.binding.matches_current(
+                object_id=object_id, zone="battlefield", logical_object_id=prior.logical_object_id,
+            )
+            or not after_prov.binding.matches_current(
+                object_id=object_id, zone="battlefield", logical_object_id=current.logical_object_id,
+            )
+            or after_prov.binding.origin_logical_object_id != stack_inc
+            or after_prov.cast_origin != "graveyard"
+            or after_prov.caster != seat
+            or after_prov.origin_owner != prior.owner
+            or replace(after_prov, binding=before_prov.binding, stack_ref=before_prov.stack_ref) != before_prov
+        ):
+            return None
     if (
         prior.zone != "battlefield" or prior.face_down or prior.phased_out
         or prior.is_token or prior.owner != seat or prior.controller != seat
@@ -42,6 +71,7 @@ def public_recast_cycle_outcome(
         or replace(
             current, zone_change_counter=prior.zone_change_counter, zone_timestamp=prior.zone_timestamp,
             acquired_control_timestamp=prior.acquired_control_timestamp,
+            annotations=prior.annotations,
         ) != prior
     ):
         return None
@@ -77,6 +107,7 @@ def public_recast_cycle_outcome(
         != (prior.ref, "battlefield", "graveyard", "activated ability cost")
         or payment.get("cost_objects") != [prior.ref]
         or (cast.get("object"), cast.get("from")) != (prior.ref, "graveyard")
+        or (after_prov is not None and after_prov.stack_ref != cast.get("stack"))
         or resolution.get("stack") != cast.get("stack") or resolution.get("destination") != "battlefield"
         or resolution.get("effects") != []
     ):

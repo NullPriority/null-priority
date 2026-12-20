@@ -9,7 +9,27 @@ from .loop_rule_closure import fixed_loop_activation
 from .loop_shortcut import _RecastCycle
 from .permissions import current_turn_controller
 from .rules.evidence import _capability_validation_snapshot
+from .rules.object_continuation import (
+    CAST_COST_PROVENANCE_FIELD,
+    CastCostProvenance,
+    ObjectContinuationError,
+    carry_cast_cost_provenance,
+)
 from .stack_resolution_authority_model import permanent_entry_counter
+
+
+def _valid_cast_cost_provenance(card, value) -> bool:
+    if card.zone != "battlefield":
+        return False
+    try:
+        provenance = CastCostProvenance.from_dict(value)
+    except ObjectContinuationError:
+        return False
+    return provenance.binding.matches_current(
+        object_id=card.object_id,
+        zone=card.zone,
+        logical_object_id=card.logical_object_id,
+    )
 
 
 def _closed_recast(engine, seat, card, source, payment, cast):
@@ -49,7 +69,10 @@ def _closed_recast(engine, seat, card, source, payment, cast):
         if candidate.zone == "battlefield" and (
             candidate.face_down or candidate.phased_out or candidate.is_token
             or any(
-                key != "last_permanent_activation" or value != [candidate.logical_object_id, state.turn_sequence]
+                not (
+                    (key == "last_permanent_activation" and value == [candidate.logical_object_id, state.turn_sequence])
+                    or (key == CAST_COST_PROVENANCE_FIELD and _valid_cast_cost_provenance(candidate, value))
+                )
                 for key, value in candidate.annotations.items()
             )
             or candidate.attachments or candidate.attached_to or candidate.active_face is not None
@@ -110,8 +133,41 @@ def _project_recasts(session, before, seat, object_id, extra, holds):
         cast_history = cast_history.note_cast(caster=seat, names=(card.printed_name,))
     state.spell_resolution_name_ledger = replace(ledger, cast_history=cast_history)
     state.timestamp_sequence += 3 * extra
+    last_counter = card.zone_change_counter + cycle_step * (extra - 1)
     card.zone_change_counter += cycle_step * extra
     card.zone_timestamp = card.acquired_control_timestamp = state.timestamp_sequence
+    if CAST_COST_PROVENANCE_FIELD in card.annotations:
+        try:
+            existing = CastCostProvenance.from_dict(card.annotations[CAST_COST_PROVENANCE_FIELD])
+        except ObjectContinuationError:
+            return False
+        stack_step = interval.refs.get("S", 0)
+        if not existing.stack_ref.startswith("S") or not existing.stack_ref[1:].isdecimal() or stack_step <= 0:
+            return False
+        new_stack_ref = f"S{int(existing.stack_ref[1:]) + stack_step * extra}"
+        try:
+            rebound = carry_cast_cost_provenance(
+                object_id=object_id,
+                origin_zone="stack",
+                destination_zone="battlefield",
+                origin_logical_id=f"{object_id}@{last_counter + 2}",
+                destination_logical_id=card.logical_object_id,
+                is_permanent_spell=True,
+                caster=existing.caster,
+                cast_origin=existing.cast_origin,
+                origin_owner=existing.origin_owner,
+                stack_ref=new_stack_ref,
+                declared_costs=dict(existing.declared_costs),
+                mana_spent=dict(existing.mana_spent_by_type),
+                treasure_mana_spent=existing.treasure_mana_spent,
+                is_spell_copy=existing.is_spell_copy,
+                identity_version=state.permanent_entry_identity_version,
+            )
+        except ObjectContinuationError:
+            return False
+        if rebound is None:
+            return False
+        card.annotations[CAST_COST_PROVENANCE_FIELD] = rebound.to_dict()
     return interval.reopen(
         session.engine, seat, extra, holds, summary=f"Repeated the approved sacrifice and recast {extra} times.",
         details={"object": card.ref, "repeats": extra}, changed_players=[seat], changed_objects=[object_id],
