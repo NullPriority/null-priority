@@ -112,7 +112,7 @@ def _place_on_battlefield(
     ref: str,
     object_id: str,
 ) -> CardInstance:
-    rec = db.by_name(card_name)
+    rec = db.lookup(card_name)
     assert rec is not None, f"Missing card in pinned DB: {card_name}"
     card = CardInstance(
         object_id=object_id,
@@ -139,7 +139,7 @@ def _add_basic_lands_to_library(
     count: int,
     prefix: str,
 ) -> list[CardInstance]:
-    rec = db.by_name(land_name)
+    rec = db.lookup(land_name)
     assert rec is not None
     added: list[CardInstance] = []
     for idx in range(count):
@@ -185,7 +185,7 @@ class P2Sb139Tests(unittest.TestCase):
 
     def test_wild_endeavor_two_stage_choice_and_resolution_p2_sb_139(self) -> None:
         db, engine = _make_engine(seed=139)
-        self.assertEqual(db.by_name(WILD_ENDEAVOR_NAME).oracle_id, WILD_ENDEAVOR_ORACLE_ID)
+        self.assertEqual(db.lookup(WILD_ENDEAVOR_NAME).oracle_id, WILD_ENDEAVOR_ORACLE_ID)
 
         added_lands = _add_basic_lands_to_library(
             engine, db, owner="P1", land_name="Forest", count=4, prefix="we-forest"
@@ -280,7 +280,7 @@ class P2Sb139Tests(unittest.TestCase):
 
     def test_geometric_nexus_charge_trigger_and_fractal_activation_p2_sb_139(self) -> None:
         db, engine = _make_engine(seed=140)
-        self.assertEqual(db.by_name(GEOMETRIC_NEXUS_NAME).oracle_id, GEOMETRIC_NEXUS_ORACLE_ID)
+        self.assertEqual(db.lookup(GEOMETRIC_NEXUS_NAME).oracle_id, GEOMETRIC_NEXUS_ORACLE_ID)
 
         nexus = _place_on_battlefield(
             engine,
