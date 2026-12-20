@@ -260,6 +260,8 @@ def _pass_priority_or_answer(session: CommanderSession, answers: list[tuple[str,
             begin_pending_trigger_batch(engine)
             if engine.state.pending_decision is None:
                 engine._grant_priority(engine.state.active_player)
+                if engine.state.pending_decision is None and not engine.state.pending_trigger_batches:
+                    engine._issue_priority(engine.state.active_player)
             continue
         dec = session.state.pending_decision
         if dec is None:
