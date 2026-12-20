@@ -202,7 +202,7 @@ class TestP2Sb148(unittest.TestCase):
         self.assertEqual(ea_node.active_zone, "stack")
         self.assertEqual(ea_node.template_id, EVER_AFTER_TEMPLATE_ID)
         self.assertTrue(ea_node.lowerable)
-        self.assertIn(EVER_AFTER_CAPABILITY, ea_node.capability_deps)
+        self.assertIn(EVER_AFTER_CAPABILITY, ea_node.capability_closure)
 
         nm_node = nm_ir.faces[0].nodes[0]
         self.assertEqual(nm_node.kind, "triggered_ability")
@@ -210,12 +210,12 @@ class TestP2Sb148(unittest.TestCase):
         self.assertEqual(nm_node.event, "creature.attacks")
         self.assertEqual(nm_node.template_id, NASCENT_METAMORPH_TEMPLATE_ID)
         self.assertTrue(nm_node.lowerable)
-        self.assertIn(NASCENT_METAMORPH_CAPABILITY, nm_node.capability_deps)
+        self.assertIn(NASCENT_METAMORPH_CAPABILITY, nm_node.capability_closure)
 
     def test_registry_and_intent_registration_p2_sb_148(self) -> None:
         registry = default_semantic_choice_registry()
-        ea_handler = registry.get(EVER_AFTER_OP)
-        nm_handler = registry.get(NASCENT_METAMORPH_OP)
+        ea_handler = registry.handler_for_operation(EVER_AFTER_OP)
+        nm_handler = registry.handler_for_operation(NASCENT_METAMORPH_OP)
         self.assertIsInstance(ea_handler, EverAfterChoiceHandler)
         self.assertIsInstance(nm_handler, NascentMetamorphChoiceHandler)
         self.assertEqual(ea_handler.handler_id, EVER_AFTER_HANDLER_ID)
