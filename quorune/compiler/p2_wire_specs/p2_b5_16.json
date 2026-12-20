@@ -1,0 +1,109 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b5-16-helicarrier-strike",
+      "card_name": "Helicarrier Strike",
+      "face_name": "Helicarrier Strike",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Teamwork 2"
+          },
+          "node_index": 0,
+          "kind": "static_ability",
+          "active_zone": "stack",
+          "template_id": "p2-b5-16-helicarrier-strike-teamwork-v1",
+          "effects": [
+            {
+              "op": "p2_b5_16_helicarrier_strike_teamwork",
+              "p2_b5_16_version": 1,
+              "threshold": 2,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-16",
+            "cr-118-8",
+            "cr-601-2b",
+            "cr-601-2h"
+          ],
+          "capability_deps": [
+            "keyword.teamwork.additional_tap_cost"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via TeamworkDeclaration (quorune/rules/casting/additional_tap_costs.py): optional additional cost allowing the caster to tap any number of untapped creatures they control with total power 2 or more when casting Helicarrier Strike."
+        },
+        {
+          "match": {
+            "exact_material": "Helicarrier Strike deals 2 damage to target attacking or blocking creature. If this spell was cast using teamwork, it deals 4 damage to that creature instead."
+          },
+          "node_index": 1,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b5-16-helicarrier-strike-v1",
+          "effects": [
+            {
+              "op": "p2_b5_16_helicarrier_strike",
+              "p2_b5_16_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-16",
+            "cr-115-1",
+            "cr-120-3",
+            "cr-608-2b"
+          ],
+          "capability_deps": [
+            "spell.helicarrier_strike.teamwork_combat_damage"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via HelicarrierStrikeChoiceHandler and HelicarrierStrikeIntent: chooses target attacking or blocking creature on the battlefield; deals 2 damage, or 4 damage instead if the spell was cast using teamwork (verified via immutable TeamworkDeclaration recorded at cast time)."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b5-16-mister-hyde-monster-within",
+      "card_name": "Mister Hyde, Monster Within",
+      "face_name": "Mister Hyde, Monster Within",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "At the beginning of your upkeep, choose one \u2014\n\u2022 Put a +1/+1 counter on Mister Hyde.\n\u2022 Remove a counter from a creature you control. If you do, draw a card."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "step.upkeep.begin",
+          "template_id": "p2-b5-16-mister-hyde-upkeep-v1",
+          "effects": [
+            {
+              "op": "p2_b5_16_mister_hyde_upkeep",
+              "p2_b5_16_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-16",
+            "cr-122-1",
+            "cr-603-3",
+            "cr-700-2"
+          ],
+          "capability_deps": [
+            "trigger.upkeep.mister_hyde_modal_counter_or_draw"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via MisterHydeUpkeepChoiceHandler, MisterHydeRemoveCounterChoiceHandler, and MisterHydeUpkeepIntent: at the beginning of controller's upkeep, choose either to put a +1/+1 counter on Mister Hyde, or to remove a counter from a creature they control and draw a card if they do."
+        }
+      ]
+    }
+  ]
+}
