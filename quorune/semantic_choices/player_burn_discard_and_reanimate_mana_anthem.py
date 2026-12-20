@@ -406,7 +406,12 @@ class TorrentOfSoulsChoiceHandler:
             if "mana_spent_counts" in effect
             else getattr(item, "mana_spent_counts", None)
         )
-        is_copy = bool(effect.get("is_copy") or getattr(item, "is_copy", False))
+        item_ctx = getattr(item, "context", None)
+        is_copy = bool(
+            effect.get("is_copy")
+            or getattr(item, "is_copy", False)
+            or (isinstance(item_ctx, Mapping) and item_ctx.get("is_copy"))
+        )
         spent_black, spent_red, normalized_counts = evaluate_torrent_mana_spent(
             raw_mana_spent, is_copy=is_copy
         )

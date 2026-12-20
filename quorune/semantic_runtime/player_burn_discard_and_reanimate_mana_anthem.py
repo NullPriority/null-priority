@@ -314,6 +314,13 @@ def _ensure_state_stats_list(state: Any, key: str) -> list[dict[str, Any]]:
             bucket = []
             stats[key] = bucket
         return bucket
+    annotations = getattr(state, "annotations", None)
+    if isinstance(annotations, dict):
+        bucket = annotations.get(key)
+        if not isinstance(bucket, list):
+            bucket = []
+            annotations[key] = bucket
+        return bucket
     return _ensure_stats_list(state, key)
 
 
@@ -323,6 +330,12 @@ def _mana_spent_mapping(
     """Normalize mana spent representation into uppercase symbol -> int count."""
     counts: dict[str, int] = {}
     if raw is None:
+        return counts
+    amounts_attr = getattr(raw, "amounts", None)
+    if isinstance(amounts_attr, (tuple, list)) and len(amounts_attr) == 6:
+        for color, amount in zip("WUBRGC", amounts_attr):
+            if isinstance(amount, int) and not isinstance(amount, bool) and amount > 0:
+                counts[color] = counts.get(color, 0) + amount
         return counts
     if isinstance(raw, Mapping):
         for k, v in raw.items():
@@ -527,6 +540,8 @@ def torrent_of_souls_power_bonus_for_turn(
         return 0
     stats = getattr(state, "stats", None)
     if not isinstance(stats, Mapping):
+        stats = getattr(state, "annotations", None)
+    if not isinstance(stats, Mapping):
         return 0
     grants = stats.get(TORRENT_OF_SOULS_ANTHEM_KEY) or ()
     turn = _state_turn_sequence(host_or_query) if turn_sequence is None else turn_sequence
@@ -551,6 +566,8 @@ def has_torrent_of_souls_haste(
     if state is None or not card_ref:
         return False
     stats = getattr(state, "stats", None)
+    if not isinstance(stats, Mapping):
+        stats = getattr(state, "annotations", None)
     if not isinstance(stats, Mapping):
         return False
     grants = stats.get(TORRENT_OF_SOULS_ANTHEM_KEY) or ()
@@ -867,7 +884,11 @@ def bind_player_burn_discard_and_reanimate_mana_anthem_effect(
         if "mana_spent_counts" not in bound:
             bound["mana_spent_counts"] = getattr(item, "mana_spent_counts", None)
         if "is_copy" not in bound:
-            bound["is_copy"] = bool(getattr(item, "is_copy", False))
+            item_ctx = getattr(item, "context", None)
+            bound["is_copy"] = bool(
+                getattr(item, "is_copy", False)
+                or (isinstance(item_ctx, Mapping) and item_ctx.get("is_copy"))
+            )
         if "turn_sequence" not in bound:
             bound["turn_sequence"] = _state_turn_sequence(host)
     return bound

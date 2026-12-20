@@ -17,6 +17,7 @@ from quorune.rules.capabilities import (
     DEFAULT_CAPABILITY_REGISTRY,
     read_capability_registry_document,
 )
+from quorune.spell_mana_counts import MANA_TYPES, SpellManaSpentCounts
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.player_burn_discard_and_reanimate_mana_anthem import (
     BlightningChoiceHandler,
@@ -153,6 +154,15 @@ def _stack_item(
     mana_spent_counts: dict[str, int] | None = None,
     is_copy: bool = False,
 ) -> StackItem:
+    normalized_mana: SpellManaSpentCounts | None = None
+    if isinstance(mana_spent_counts, dict):
+        normalized_mana = SpellManaSpentCounts(
+            object_id=ref,
+            logical_object_id=ref,
+            amounts=tuple(int(mana_spent_counts.get(c, 0)) for c in MANA_TYPES),
+        )
+    elif isinstance(mana_spent_counts, SpellManaSpentCounts):
+        normalized_mana = mana_spent_counts
     item = StackItem(
         stack_id=f"stack-{ref}",
         ref=ref,
@@ -162,10 +172,9 @@ def _stack_item(
         card_object_id=ref,
         source_object_id=ref,
         targets=(),
-        context={},
-        mana_spent_counts=mana_spent_counts,
+        context={"is_copy": True} if is_copy else {},
+        mana_spent_counts=normalized_mana,
     )
-    item.is_copy = is_copy
     return item
 
 
