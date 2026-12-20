@@ -1,0 +1,128 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "sa-39-heroes-in-a-half-shell",
+      "source": "p2_wire_sa_39",
+      "card_name": "Heroes in a Half Shell",
+      "face_name": "Heroes in a Half Shell",
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever one or more Mutants, Ninjas, and/or Turtles you control deal combat damage to a player, put a +1/+1 counter on each of those creatures and draw a card."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "damage.dealt.batch",
+          "event_condition": {
+            "all": [
+              {
+                "field": "target_kind",
+                "op": "eq",
+                "value": "player"
+              },
+              {
+                "field": "combat",
+                "op": "truthy",
+                "value": true
+              },
+              {
+                "field": "source_controller",
+                "op": "eq",
+                "value": "$source.controller"
+              },
+              {
+                "field": "source_subtypes_any",
+                "op": "eq",
+                "value": [
+                  "mutant",
+                  "ninja",
+                  "turtle"
+                ]
+              }
+            ]
+          },
+          "template_id": "heroes-half-shell-combat-damage-batch-v1",
+          "effects": [
+            {
+              "op": "heroes_half_shell_batch_counters_draw",
+              "heroes_half_shell_combat_damage_batch_version": 1,
+              "counter": "+1/+1",
+              "draw": 1
+            }
+          ],
+          "mechanics": [
+            "heroes-half-shell-combat-damage-batch",
+            "cr-510-combat-damage-step",
+            "cr-603-handling-triggered-abilities"
+          ],
+          "capability_deps": [
+            "trigger.combat_damage.mutant_ninja_turtle_batch_counters_draw",
+            "trigger.event.normalized_damage",
+            "trigger.placement.apnap",
+            "counter.producer.fixed_effect",
+            "trigger.event.normalized_card_draw"
+          ],
+          "lowerable": false,
+          "reason": "Heroes in a Half Shell requires per-player combat damage batching for controlled Mutants, Ninjas, and/or Turtles with +1/+1 counters and card draw."
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-39-irma-part-time-mutant",
+      "source": "p2_wire_sa_39",
+      "card_name": "Irma, Part-Time Mutant",
+      "face_name": "Irma, Part-Time Mutant",
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "At the beginning of combat on your turn, Irma becomes a copy of up to one other target creature you control, except her name is Irma, Part-Time Mutant and she has this ability. Then put a +1/+1 counter on her."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "step.begin",
+          "event_condition": {
+            "all": [
+              {
+                "field": "player",
+                "op": "eq",
+                "value": "$source.controller"
+              },
+              {
+                "field": "step",
+                "op": "eq",
+                "value": "beginning_combat"
+              }
+            ]
+          },
+          "template_id": "irma-part-time-mutant-combat-copy-v1",
+          "effects": [
+            {
+              "op": "irma_combat_begin_copy_and_counter",
+              "irma_part_time_mutant_combat_copy_version": 1,
+              "retained_name": "Irma, Part-Time Mutant",
+              "retains_self_ability": true,
+              "counter": "+1/+1",
+              "optional_target": true
+            }
+          ],
+          "mechanics": [
+            "irma-part-time-mutant-combat-copy",
+            "cr-603-handling-triggered-abilities",
+            "cr-707-copying-objects"
+          ],
+          "capability_deps": [
+            "trigger.combat_begin.self_copy_target_name_retain_counter",
+            "trigger.placement.apnap",
+            "counter.producer.fixed_effect",
+            "continuous.resolution.controlled_permanent_copy_artifact_exception"
+          ],
+          "lowerable": false,
+          "reason": "Irma, Part-Time Mutant requires optional targeted self-copying retaining name and triggered ability followed by placing a +1/+1 counter on resolution."
+        }
+      ]
+    }
+  ]
+}
