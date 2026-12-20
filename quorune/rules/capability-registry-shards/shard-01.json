@@ -3,756 +3,6 @@
     {
       "applicability": {
         "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
-        ],
-        "inputs": [
-          "Compiled card program node gated by continuous.attached.ward_and_restricted_five_mana and its trusted dependencies."
-        ],
-        "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_kw_pw_ward_keyword_parts_and_fail_closed_catalog_gaps."
-        ],
-        "summary": "Hub-verified P2 wiring capability continuous.attached.ward_and_restricted_five_mana (KW2_ward_protection_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
-      },
-      "blockers": [],
-      "dependencies": [
-        "trigger.keyword.ward.fixed_generic"
-      ],
-      "dependency_fail_closed_rationale": "All dependencies (trigger.keyword.ward.fixed_generic) are trusted and Hub-verified fail-closed gates passed in KW2_ward_protection_capabilities.json.",
-      "dependency_fail_closed_status": "passed",
-      "id": "continuous.attached.ward_and_restricted_five_mana",
-      "implementation_components": [
-        "quorune.rules.kw2_ward_grants.leyline_immersion_grant_spec",
-        "quorune.compiler.p2_wire_kw_ward.P2_FACE_HANDLERS"
-      ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_kw_pw_ward_keyword_parts_and_fail_closed_catalog_gaps) verify missing registry or capability gates reject cleanly.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_kw_pw_ward_keyword_parts_and_fail_closed_catalog_gaps"
-      ],
-      "multiplayer_tests": [
-        "test_kw_pw_ward_keyword_parts_and_fail_closed_catalog_gaps"
-      ],
-      "negative_tests": [
-        "test_kw_pw_ward_keyword_parts_and_fail_closed_catalog_gaps"
-      ],
-      "official_rules": [
-        "605.1a",
-        "611.3a",
-        "613.1f",
-        "702.21a"
-      ],
-      "positive_tests": [
-        "test_kw_pw_ward_keyword_parts_and_fail_closed_catalog_gaps"
-      ],
-      "privacy_tests": [
-        "test_kw_pw_ward_keyword_parts_and_fail_closed_catalog_gaps"
-      ],
-      "replay_tests": [
-        "test_kw_pw_ward_keyword_parts_and_fail_closed_catalog_gaps"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
-        ],
-        "inputs": [
-          "Compiled card program node gated by continuous.aura.enchanted_land_two_mana_outlaw_only and its trusted dependencies."
-        ],
-        "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_71_discreet_retreat_exact_and_fail_closed, test_p2_wire_sa_71_discreet_retreat_rulings."
-        ],
-        "summary": "Hub-verified P2 wiring capability continuous.aura.enchanted_land_two_mana_outlaw_only (P2_wire_sa_71_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
-      },
-      "blockers": [],
-      "dependencies": [
-        "mana.activated.color_set"
-      ],
-      "dependency_fail_closed_rationale": "All dependencies (mana.activated.color_set) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_71_capabilities.json.",
-      "dependency_fail_closed_status": "passed",
-      "id": "continuous.aura.enchanted_land_two_mana_outlaw_only",
-      "implementation_components": [
-        "quorune.rules.p2_sa_71.can_spend_discreet_retreat_mana",
-        "quorune.compiler.p2_wire_sa_71.compile_discreet_retreat_faces"
-      ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_71_discreet_retreat_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_p2_wire_sa_71_discreet_retreat_rulings"
-      ],
-      "multiplayer_tests": [
-        "test_p2_wire_sa_71_discreet_retreat_rulings"
-      ],
-      "negative_tests": [
-        "test_p2_wire_sa_71_discreet_retreat_exact_and_fail_closed"
-      ],
-      "official_rules": [
-        "106.6",
-        "106.12",
-        "613.1f",
-        "700.12",
-        "700.12a"
-      ],
-      "positive_tests": [
-        "test_p2_wire_sa_71_discreet_retreat_rulings"
-      ],
-      "privacy_tests": [
-        "test_p2_wire_sa_71_discreet_retreat_exact_and_fail_closed"
-      ],
-      "replay_tests": [
-        "test_p2_wire_sa_71_discreet_retreat_rulings"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
-        ],
-        "inputs": [
-          "Compiled card program node gated by continuous.aura.noncommander_control_pump_owner_only_block and its trusted dependencies."
-        ],
-        "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_lifelink_curses_all_seven_cards_exact_with_caps, test_p2_wire_lifelink_curses_fail_closed_without_registry_and_without_cap, test_p2_wire_lifelink_curses_archnemesis_and_become_the_pilot_rulings."
-        ],
-        "summary": "Hub-verified P2 wiring capability continuous.aura.noncommander_control_pump_owner_only_block (P2_wire_lifelink_curses_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
-      },
-      "blockers": [],
-      "dependencies": [
-        "attachment.aura.typed_restriction",
-        "continuous.control.attached_source"
-      ],
-      "dependency_fail_closed_rationale": "All dependencies (attachment.aura.typed_restriction, continuous.control.attached_source) are trusted and Hub-verified fail-closed gates passed in P2_wire_lifelink_curses_capabilities.json.",
-      "dependency_fail_closed_status": "passed",
-      "id": "continuous.aura.noncommander_control_pump_owner_only_block",
-      "implementation_components": [
-        "quorune.rules.p2_lifelink_curses.is_legal_become_the_pilot_target",
-        "quorune.rules.p2_lifelink_curses.become_the_pilot_static_effects",
-        "quorune.rules.p2_lifelink_curses.can_block_piloted_creature",
-        "quorune.compiler.p2_wire_lifelink_curses.compile_become_the_pilot_faces"
-      ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_lifelink_curses_fail_closed_without_registry_and_without_cap) verify missing registry or capability gates reject cleanly.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_p2_wire_lifelink_curses_archnemesis_and_become_the_pilot_rulings"
-      ],
-      "multiplayer_tests": [
-        "test_p2_wire_lifelink_curses_archnemesis_and_become_the_pilot_rulings"
-      ],
-      "negative_tests": [
-        "test_p2_wire_lifelink_curses_fail_closed_without_registry_and_without_cap"
-      ],
-      "official_rules": [
-        "303.4",
-        "509.1b",
-        "613.1b",
-        "613.4c"
-      ],
-      "positive_tests": [
-        "test_p2_wire_lifelink_curses_all_seven_cards_exact_with_caps",
-        "test_p2_wire_lifelink_curses_archnemesis_and_become_the_pilot_rulings"
-      ],
-      "privacy_tests": [
-        "test_p2_wire_lifelink_curses_fail_closed_without_registry_and_without_cap"
-      ],
-      "replay_tests": [
-        "test_p2_wire_lifelink_curses_all_seven_cards_exact_with_caps",
-        "test_p2_wire_lifelink_curses_archnemesis_and_become_the_pilot_rulings"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "type-setting effects",
-          "conditional or restricted object sets",
-          "dependency interactions that alter the source text",
-          "effects that remove abilities or land types"
-        ],
-        "inputs": [
-          "active battlefield source",
-          "all phased-in land objects",
-          "one named basic land type",
-          "source timestamp"
-        ],
-        "outputs": [
-          "typed layer-4 subtype addition",
-          "preserved existing land subtypes and rules text",
-          "intrinsic basic-land-type mana ability"
-        ],
-        "summary": "Apply the exact additive wording that gives every land one named basic land type in layer 4, preserving its existing types and rules text and deriving the corresponding intrinsic mana ability."
-      },
-      "blockers": [],
-      "dependencies": [],
-      "dependency_fail_closed_rationale": "This bounded additive type effect has no capability dependency beyond the shared continuous-effect evaluator.",
-      "dependency_fail_closed_status": "not_applicable",
-      "id": "continuous.basic_land_type.add_all_lands",
-      "implementation_components": [
-        "quorune.semantic_runtime.continuous_components.AddBasicLandTypeHandler",
-        "quorune.card_programs.runtime.collect_card_program_continuous_effects",
-        "quorune.continuous_effects.evaluate_continuous_effects",
-        "CommanderEngine._activated_abilities"
-      ],
-      "implementation_mutation_rationale": "test_basic_land_type_intrinsic_mana_mutant_is_killed removes the layer-4 subtype addition and the black-mana legality assertion rejects the survivor.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_additive_basic_land_type_preserves_existing_types_text_and_mana"
-      ],
-      "multiplayer_tests": [
-        "test_basic_land_type_component_applies_to_every_players_lands"
-      ],
-      "negative_tests": [
-        "test_basic_land_type_component_rejects_malformed_descriptors"
-      ],
-      "official_rules": [
-        "305.6",
-        "305.7",
-        "613.1d"
-      ],
-      "positive_tests": [
-        "test_urborg_adds_swamp_and_intrinsic_black_mana_to_darksteel_citadel"
-      ],
-      "privacy_tests": [],
-      "replay_tests": [
-        "test_urborg_intrinsic_black_mana_replays_exactly"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "Other recipient predicates",
-          "Nonbasic subtype replacement",
-          "Type removal and unknown dynamic conditions"
-        ],
-        "inputs": [
-          "Version2 immutable scope and canonical basic subtypes",
-          "Current source controller and nontoken creature query"
-        ],
-        "outputs": [
-          "Land card-type and basic subtype addition in layer4",
-          "Ordinary intrinsic mana before layer6 changes",
-          "Current token/controller contrasts and canonical replay"
-        ],
-        "summary": "Version2 basic-type addition makes the current controller's nontoken creatures lands with specified basic land subtypes in addition to their types. The existing layer4 owner emits card-type and subtype additions; later ability removal cannot retroactively end the earlier layer."
-      },
-      "blockers": [],
-      "dependencies": [],
-      "dependency_fail_closed_rationale": "Verified edited registry/evidence withdraws the creature addition owner. Runtime binding infers version2 ownership independently of declarations.",
-      "dependency_fail_closed_status": "passed",
-      "id": "continuous.basic_land_type.creature_addition",
-      "implementation_components": [
-        "quorune.basic_type_addition_model.BasicTypeAdditionSpec",
-        "quorune.semantic_runtime.basic_type_addition.ScopedBasicTypeAdditionHandler",
-        "quorune.compiler.basic_type_addition_templates.scoped_basic_type_addition_handler"
-      ],
-      "implementation_mutation_rationale": "Omitting actual Land card-type addition is killed by the original Ashaya/Toxicrene interaction.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_actual_ashaya_type_layer_continues_after_toxicrene_removes_its_abilities"
-      ],
-      "multiplayer_tests": [
-        "test_actual_ashaya_type_layer_continues_after_toxicrene_removes_its_abilities"
-      ],
-      "negative_tests": [
-        "test_actual_ashaya_type_layer_continues_after_toxicrene_removes_its_abilities",
-        "test_runtime_composite_owner_cannot_be_omitted",
-        "test_verified_composite_and_inner_owner_withdrawal_fail_closed_with_unrelated_control",
-        "test_versioned_creature_land_addition_preserves_old_scope_and_requires_its_owner"
-      ],
-      "official_rules": [
-        "205.1b",
-        "305.6",
-        "613.1d",
-        "613.1f",
-        "613.6",
-        "613.7"
-      ],
-      "positive_tests": [
-        "test_actual_ashaya_type_layer_continues_after_toxicrene_removes_its_abilities",
-        "test_versioned_creature_land_addition_preserves_old_scope_and_requires_its_owner"
-      ],
-      "privacy_tests": [
-        "test_actual_ashaya_type_layer_continues_after_toxicrene_removes_its_abilities"
-      ],
-      "replay_tests": [
-        "test_actual_ashaya_type_layer_continues_after_toxicrene_removes_its_abilities"
-      ],
-      "required_evidence": [
-        "interaction",
-        "multiplayer",
-        "negative",
-        "positive",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "basic-type setting and printed-ability loss",
-          "source-state conditions",
-          "nonland card-type addition",
-          "land animation",
-          "unsupported independent siblings"
-        ],
-        "inputs": [
-          "source-pinned full sentence",
-          "fixed scope and distinct basic-type vector",
-          "source controller or reciprocal same-incarnation attachment",
-          "source layer-four ability participation"
-        ],
-        "outputs": [
-          "one additive layer-four type effect",
-          "current basic intrinsic mana derived by the shared owner",
-          "preserved card types, supertypes, other subtypes, rules text and source lifetime"
-        ],
-        "summary": "Add one fixed basic land type or every basic land type to all lands, controller lands, or a current attached land in layer4 while preserving other types and abilities; source participation precedes later ability removal."
-      },
-      "blockers": [],
-      "dependencies": [
-        "mana.intrinsic.basic_land_type"
-      ],
-      "dependency_fail_closed_rationale": "The new addition capability and intrinsic-mana owner must both close before source admission.",
-      "dependency_fail_closed_status": "passed",
-      "id": "continuous.basic_land_type.fixed_addition",
-      "implementation_components": [
-        "quorune.basic_type_addition_model.BasicTypeAdditionSpec",
-        "quorune.compiler.basic_type_addition_templates.scoped_basic_type_addition_handler",
-        "quorune.semantic_runtime.basic_type_addition.ScopedBasicTypeAdditionHandler",
-        "quorune.card_programs.runtime.collect_card_program_continuous_effects",
-        "quorune.characteristic_evaluation_host.CharacteristicEvaluationHostMixin._static_component_keys_at_layer"
-      ],
-      "implementation_mutation_rationale": "An admission-preserving lowerer omission is killed by actual Prismatic Omen type and mana assertions.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_actual_nylea_presence_survives_recipient_humble_and_ends_with_source",
-        "test_actual_prismatic_omen_preserves_other_types_and_printed_mana",
-        "test_actual_stormtide_type_effect_precedes_source_humble"
-      ],
-      "multiplayer_tests": [
-        "test_actual_prismatic_omen_preserves_other_types_and_printed_mana"
-      ],
-      "negative_tests": [
-        "test_actual_nylea_presence_survives_recipient_humble_and_ends_with_source",
-        "test_scoped_additions_are_closed_typed_and_source_spanned"
-      ],
-      "official_rules": [
-        "305.6",
-        "305.7",
-        "400.7",
-        "611.3a",
-        "611.3b",
-        "613.1d",
-        "613.6"
-      ],
-      "positive_tests": [
-        "test_actual_prismatic_omen_preserves_other_types_and_printed_mana",
-        "test_originals_close_only_with_all_siblings_supported",
-        "test_scoped_additions_are_closed_typed_and_source_spanned"
-      ],
-      "privacy_tests": [
-        "test_actual_prismatic_omen_preserves_other_types_and_printed_mana"
-      ],
-      "replay_tests": [
-        "test_actual_nylea_presence_survives_recipient_humble_and_ends_with_source",
-        "test_actual_prismatic_omen_preserves_other_types_and_printed_mana",
-        "test_actual_stormtide_type_effect_precedes_source_humble"
-      ],
-      "required_evidence": [
-        "interaction",
-        "multiplayer",
-        "negative",
-        "positive",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "conditional source effects",
-          "general card-type setting or land animation",
-          "color changes outside the explicit colorless Forest conversion",
-          "unrepresented dependency cycles or selectors",
-          "independent unsupported siblings"
-        ],
-        "inputs": [
-          "full source-spanned fixed sentence",
-          "typed basic-type vector and fixed land scope",
-          "current source and reciprocal attachment identity",
-          "current Basic supertype exclusion",
-          "prospective battlefield source-component state",
-          "one current global basic-land subtype predicate",
-          "one ordinary enchanted permanent for bounded colorless Forest conversion"
-        ],
-        "outputs": [
-          "preserved nonland types, supertypes, name, color and stats",
-          "only new basic land subtypes and intrinsic mana",
-          "printed ability loss honored by current and prospective consumers",
-          "only Land/Forest and no colors for the explicit permanent conversion, preserving supertypes/name/control and later granted abilities"
-        ],
-        "summary": "Set one or more fixed basic land subtypes in layer4 for nonbasic lands, controller lands, or one current attached land; remove old land subtypes and printed/copiable abilities before deriving intrinsic mana and later ability grants. Fixed global basic-subtype predicates and one colorless Forest conversion of an ordinary attached permanent reuse the same setting owner. Per-object pure type applicability dependencies preserve current scopes independently of timestamps."
-      },
-      "blockers": [],
-      "dependencies": [
-        "mana.intrinsic.basic_land_type",
-        "state_query.permanent.public_state_predicate"
-      ],
-      "dependency_fail_closed_rationale": "The new addition capability and intrinsic-mana owner must both close before source admission.",
-      "dependency_fail_closed_status": "passed",
-      "id": "continuous.basic_land_type.fixed_setting",
-      "implementation_components": [
-        "quorune.basic_type_setting_model.BasicTypeSettingSpec",
-        "quorune.compiler.basic_type_setting_templates.fixed_basic_type_setting_handler",
-        "quorune.semantic_runtime.basic_type_setting.FixedBasicTypeSettingHandler",
-        "quorune.continuous_effects.evaluate_continuous_effects",
-        "quorune.characteristic_evaluation_host.CharacteristicEvaluationHostMixin._prospective_static_component_keys",
-        "quorune.object_predicate.ObjectQuerySpec",
-        "quorune.object_query.object_matches_query",
-        "quorune.continuous_type_dependencies.bind_type_applicability_dependencies"
-      ],
-      "implementation_mutation_rationale": "test_setting_omission_is_killed_by_actual_blood_moon_entry preserves admission while omitting the live setting, and is detected by the original Vivid Creek entry result. Fresh whole-original producer, lowerer and type-applicability dependency omissions fail complete admission or exact mana/type/dependency consequences.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_actual_blood_moon_removes_nonbasic_entry_replacements_before_land_play",
-        "test_actual_magus_type_setting_survives_later_humble_and_ends_on_departure",
-        "test_actual_moon_urborg_dependency_is_independent_of_timestamp",
-        "test_actual_seas_removes_printed_mana_and_indestructible_and_source_loss_restores",
-        "test_actual_song_converts_foreign_creature_to_only_colorless_forest_and_restores",
-        "test_actual_conversion_and_glaciers_change_all_mountains_and_keep_full_upkeep_price",
-        "test_song_turns_an_aura_into_unattached_land_then_restored_aura_dies",
-        "test_declining_conversion_upkeep_sacrifices_source_and_restores_mountain",
-        "test_partial_upkeep_mana_cannot_pay_conversion_and_rejection_is_atomic",
-        "test_basic_subtype_scope_depends_on_an_effect_that_creates_its_applicability",
-        "test_explicit_type_dependency_cycle_keeps_timestamp_fallback",
-        "test_song_replaces_printed_types_and_abilities_but_keeps_supertypes_and_later_grants"
-      ],
-      "multiplayer_tests": [
-        "test_actual_blood_moon_removes_nonbasic_entry_replacements_before_land_play",
-        "test_actual_song_converts_foreign_creature_to_only_colorless_forest_and_restores",
-        "test_actual_conversion_and_glaciers_change_all_mountains_and_keep_full_upkeep_price",
-        "test_song_turns_an_aura_into_unattached_land_then_restored_aura_dies",
-        "test_declining_conversion_upkeep_sacrifices_source_and_restores_mountain",
-        "test_partial_upkeep_mana_cannot_pay_conversion_and_rejection_is_atomic"
-      ],
-      "negative_tests": [
-        "test_actual_blood_moon_removes_nonbasic_entry_replacements_before_land_play",
-        "test_actual_moon_urborg_dependency_is_independent_of_timestamp",
-        "test_all_setting_originals_require_complete_sibling_admission",
-        "test_nonbasic_query_is_supertype_based_and_preserves_older_serialization",
-        "test_extended_setting_codec_and_whole_sentence_grammar_preserve_old_shapes",
-        "test_runtime_setting_owner_is_required_after_full_original_compilation",
-        "test_verified_setting_and_intrinsic_mana_withdrawals_block_all_three_originals",
-        "test_unrelated_attached_type_setter_creates_no_dependency_for_this_object",
-        "test_partial_upkeep_mana_cannot_pay_conversion_and_rejection_is_atomic"
-      ],
-      "official_rules": [
-        "205.3i",
-        "305.6",
-        "305.7",
-        "305.8",
-        "400.7",
-        "613.1d",
-        "613.8",
-        "614.12"
-      ],
-      "positive_tests": [
-        "test_actual_blood_moon_removes_nonbasic_entry_replacements_before_land_play",
-        "test_actual_seas_removes_printed_mana_and_indestructible_and_source_loss_restores",
-        "test_all_setting_originals_require_complete_sibling_admission",
-        "test_setting_removes_only_land_subtypes_and_printed_abilities_before_intrinsic_mana",
-        "test_actual_song_converts_foreign_creature_to_only_colorless_forest_and_restores",
-        "test_complete_conversion_and_glaciers_register_their_upkeep_and_global_type_siblings",
-        "test_basic_subtype_scope_depends_on_an_effect_that_creates_its_applicability",
-        "test_actual_conversion_and_glaciers_change_all_mountains_and_keep_full_upkeep_price",
-        "test_extended_setting_codec_and_whole_sentence_grammar_preserve_old_shapes",
-        "test_song_turns_an_aura_into_unattached_land_then_restored_aura_dies",
-        "test_declining_conversion_upkeep_sacrifices_source_and_restores_mountain",
-        "test_song_replaces_printed_types_and_abilities_but_keeps_supertypes_and_later_grants",
-        "test_unrelated_attached_type_setter_creates_no_dependency_for_this_object",
-        "test_partial_upkeep_mana_cannot_pay_conversion_and_rejection_is_atomic",
-        "test_explicit_type_dependency_cycle_keeps_timestamp_fallback"
-      ],
-      "privacy_tests": [
-        "test_actual_blood_moon_removes_nonbasic_entry_replacements_before_land_play",
-        "test_actual_song_converts_foreign_creature_to_only_colorless_forest_and_restores",
-        "test_actual_conversion_and_glaciers_change_all_mountains_and_keep_full_upkeep_price",
-        "test_song_turns_an_aura_into_unattached_land_then_restored_aura_dies",
-        "test_declining_conversion_upkeep_sacrifices_source_and_restores_mountain"
-      ],
-      "replay_tests": [
-        "test_actual_blood_moon_removes_nonbasic_entry_replacements_before_land_play",
-        "test_actual_magus_type_setting_survives_later_humble_and_ends_on_departure",
-        "test_actual_moon_urborg_dependency_is_independent_of_timestamp",
-        "test_actual_seas_removes_printed_mana_and_indestructible_and_source_loss_restores",
-        "test_actual_song_converts_foreign_creature_to_only_colorless_forest_and_restores",
-        "test_actual_conversion_and_glaciers_change_all_mountains_and_keep_full_upkeep_price",
-        "test_song_turns_an_aura_into_unattached_land_then_restored_aura_dies",
-        "test_declining_conversion_upkeep_sacrifices_source_and_restores_mountain",
-        "test_partial_upkeep_mana_cannot_pay_conversion_and_rejection_is_atomic"
-      ],
-      "required_evidence": [
-        "interaction",
-        "multiplayer",
-        "negative",
-        "positive",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 2
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
-        ],
-        "inputs": [
-          "Compiled card program node gated by continuous.cast_grant.creature_spells_offspring_two and its trusted dependencies."
-        ],
-        "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_62_zinnia_exact_and_fail_closed, test_p2_wire_sa_62_zinnia_rulings."
-        ],
-        "summary": "Hub-verified P2 wiring capability continuous.cast_grant.creature_spells_offspring_two (P2_wire_sa_62_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
-      },
-      "blockers": [],
-      "dependencies": [
-        "token.creation.fixed_definition",
-        "continuous.ability.fixed_query_keyword_grant"
-      ],
-      "dependency_fail_closed_rationale": "All dependencies (token.creation.fixed_definition, continuous.ability.fixed_query_keyword_grant) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_62_capabilities.json.",
-      "dependency_fail_closed_status": "passed",
-      "id": "continuous.cast_grant.creature_spells_offspring_two",
-      "implementation_components": [
-        "quorune.rules.p2_sa_62.evaluate_zinnia_offspring_cast",
-        "quorune.rules.p2_sa_62.resolve_zinnia_offspring_token",
-        "quorune.compiler.p2_wire_sa_62.compile_zinnia_valleys_voice_faces"
-      ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_62_zinnia_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_p2_wire_sa_62_zinnia_rulings"
-      ],
-      "multiplayer_tests": [
-        "test_p2_wire_sa_62_zinnia_rulings"
-      ],
-      "negative_tests": [
-        "test_p2_wire_sa_62_zinnia_exact_and_fail_closed"
-      ],
-      "official_rules": [
-        "111.1",
-        "601.2",
-        "601.2b",
-        "601.2f",
-        "702.175a",
-        "702.175b",
-        "707.2",
-        "707.9b"
-      ],
-      "positive_tests": [
-        "test_p2_wire_sa_62_zinnia_rulings"
-      ],
-      "privacy_tests": [
-        "test_p2_wire_sa_62_zinnia_exact_and_fail_closed"
-      ],
-      "replay_tests": [
-        "test_p2_wire_sa_62_zinnia_rulings"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "conditional or chosen definitions",
-          "other-object definitions",
-          "color-identity exceptions"
-        ],
-        "inputs": [
-          "one source-spanned unconditional self definition",
-          "the exact source or copied incarnation",
-          "existing layer and copy facts"
-        ],
-        "outputs": [
-          "copiable all-zone definition",
-          "one characteristic-defining layer-five set-colors effect"
-        ],
-        "summary": "An unconditional printed source-self definition sets all five colors through an all-zone typed characteristic-defining fragment, before ordinary layer-five effects."
-      },
-      "blockers": [],
-      "dependencies": [],
-      "dependency_fail_closed_rationale": "The fixed definition is a dependency-free value delegated to the existing evaluator. A canonically verified withdrawal prevents complete original admission and stripping the registered component authority fails runtime binding.",
-      "dependency_fail_closed_status": "not_applicable",
-      "id": "continuous.characteristics.all_colors_definition",
-      "implementation_components": [
-        "quorune.all_colors.AllColorsCharacteristicDefinitionSpec",
-        "quorune.compiler.all_colors_definitions.all_colors_definition_handler",
-        "quorune.characteristic_evaluation.evaluate_card_characteristics"
-      ],
-      "implementation_mutation_rationale": "Fresh Courier admission detects omitted compiler definition lowering. A colorless-base all-zone/layer witness kills omission of the actual definition operation; a native Leyline cast kills omitted live layer-five emission.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_actual_ability_loss_does_not_undo_an_earlier_layer_color_definition",
-        "test_actual_clone_copies_the_all_zone_definition_and_color_changes_override_it",
-        "test_actual_later_entrant_receives_live_colors_and_bounce_ends_the_setting",
-        "test_actual_leyline_cast_colors_only_controlled_nonlands_and_retains_basic_mana",
-        "test_actual_opening_leyline_is_optional_private_and_enters_before_the_first_turn",
-        "test_actual_sphinx_retains_flying_and_only_rejects_monocolored_sources",
-        "test_current_control_and_timestamps_preserve_live_nonland_scope",
-        "test_definition_codec_all_zones_and_layer_order_are_independent_of_printed_color_data"
-      ],
-      "multiplayer_tests": [
-        "test_actual_courier_cast_has_complete_admission_and_all_five_colors",
-        "test_actual_leyline_cast_colors_only_controlled_nonlands_and_retains_basic_mana",
-        "test_actual_opening_leyline_is_optional_private_and_enters_before_the_first_turn",
-        "test_current_control_and_timestamps_preserve_live_nonland_scope"
-      ],
-      "negative_tests": [
-        "test_actual_courier_cast_has_complete_admission_and_all_five_colors",
-        "test_actual_sphinx_retains_flying_and_only_rejects_monocolored_sources",
-        "test_current_control_and_timestamps_preserve_live_nonland_scope",
-        "test_definition_codec_all_zones_and_layer_order_are_independent_of_printed_color_data",
-        "test_verified_definition_withdrawal_and_stripped_component_minimum_reject"
-      ],
-      "official_rules": [
-        "105.1",
-        "105.2",
-        "604.3",
-        "604.3a",
-        "613.1e",
-        "613.3",
-        "613.6"
-      ],
-      "positive_tests": [
-        "test_actual_ability_loss_does_not_undo_an_earlier_layer_color_definition",
-        "test_actual_clone_copies_the_all_zone_definition_and_color_changes_override_it",
-        "test_actual_courier_cast_has_complete_admission_and_all_five_colors",
-        "test_actual_sphinx_retains_flying_and_only_rejects_monocolored_sources",
-        "test_definition_codec_all_zones_and_layer_order_are_independent_of_printed_color_data"
-      ],
-      "privacy_tests": [
-        "test_actual_courier_cast_has_complete_admission_and_all_five_colors",
-        "test_actual_leyline_cast_colors_only_controlled_nonlands_and_retains_basic_mana",
-        "test_actual_opening_leyline_is_optional_private_and_enters_before_the_first_turn"
-      ],
-      "replay_tests": [
-        "test_actual_ability_loss_does_not_undo_an_earlier_layer_color_definition",
-        "test_actual_clone_copies_the_all_zone_definition_and_color_changes_override_it",
-        "test_actual_courier_cast_has_complete_admission_and_all_five_colors",
-        "test_actual_later_entrant_receives_live_colors_and_bounce_ends_the_setting",
-        "test_actual_leyline_cast_colors_only_controlled_nonlands_and_retains_basic_mana",
-        "test_actual_opening_leyline_is_optional_private_and_enters_before_the_first_turn",
-        "test_actual_sphinx_retains_flying_and_only_rejects_monocolored_sources",
-        "test_current_control_and_timestamps_preserve_live_nonland_scope"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
           "Basic land types and intrinsic basic mana",
           "Subtype additions to other lands"
         ],
@@ -75485,6 +74735,1819 @@
         "test_actual_diamond_keeps_priority_and_cannot_pay_for_a_spell_being_announced",
         "test_actual_diamond_accepts_an_empty_hand_and_produces_one_color",
         "test_actual_diamond_replacement_resume_keeps_the_whole_private_cost_sealed"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+        ],
+        "inputs": [
+          "Compiled card program node gated by mana.activated.wubrg_no_generic_spend and its trusted dependencies."
+        ],
+        "outputs": [
+          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_42_all_cards_exact_with_caps, test_p2_wire_sa_42_fail_closed_without_caps_or_none, test_p2_wire_sa_42_ruling_jegantha_companion_and_mana."
+        ],
+        "summary": "Hub-verified P2 wiring capability mana.activated.wubrg_no_generic_spend (P2_wire_sa_42_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+      },
+      "blockers": [],
+      "dependencies": [
+        "mana.activated.fixed_output",
+        "mana.activated.restricted_fixed_output",
+        "mana.activated.typed_spend_rules"
+      ],
+      "dependency_fail_closed_rationale": "All dependencies (mana.activated.fixed_output, mana.activated.restricted_fixed_output, mana.activated.typed_spend_rules) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_42_capabilities.json.",
+      "dependency_fail_closed_status": "passed",
+      "id": "mana.activated.wubrg_no_generic_spend",
+      "implementation_components": [
+        "quorune.rules.p2_sa_42.jegantha_mana_output",
+        "quorune.rules.p2_sa_42.jegantha_mana_can_pay_symbol",
+        "quorune.compiler.p2_wire_sa_42.compile_jegantha_faces"
+      ],
+      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_42_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_p2_wire_sa_42_ruling_jegantha_companion_and_mana"
+      ],
+      "multiplayer_tests": [
+        "test_p2_wire_sa_42_ruling_jegantha_companion_and_mana"
+      ],
+      "negative_tests": [
+        "test_p2_wire_sa_42_fail_closed_without_caps_or_none"
+      ],
+      "official_rules": [
+        "106.1a",
+        "106.6",
+        "107.3a",
+        "107.4b",
+        "605.1a"
+      ],
+      "positive_tests": [
+        "test_p2_wire_sa_42_all_cards_exact_with_caps",
+        "test_p2_wire_sa_42_ruling_jegantha_companion_and_mana"
+      ],
+      "privacy_tests": [
+        "test_p2_wire_sa_42_fail_closed_without_caps_or_none"
+      ],
+      "replay_tests": [
+        "test_p2_wire_sa_42_all_cards_exact_with_caps",
+        "test_p2_wire_sa_42_ruling_jegantha_companion_and_mana"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "type-setting effects outside the represented continuous-effect evaluator",
+          "unrepresented layer-6 ability addition or removal dependencies",
+          "mana-production replacement and trigger effects",
+          "arbitrary rule or resolving-effect payment windows"
+        ],
+        "inputs": [
+          "source-pinned face type line",
+          "current effective land card type and basic land subtypes",
+          "current source-cost availability",
+          "selected intrinsic basic land type",
+          "layer-ordered current type, removal, and grant effects"
+        ],
+        "outputs": [
+          "face-pinned immutable intrinsic mana declarations",
+          "one distinct advertised ability per current represented basic land subtype",
+          "immediate stackless mana-pool result",
+          "replayable activation command"
+        ],
+        "summary": "Compile printed basic-land-type declarations and materialize current intrinsic mana after type changes within characteristic evaluation, before layer-six ability removal or grants. Discover and activate only the surviving typed abilities. Repeated evaluation replaces only evaluator-owned intrinsic descriptors; reserved caller-supplied IDs remain invalid."
+      },
+      "blockers": [],
+      "dependencies": [
+        "activation.tap_untap_cost.haste"
+      ],
+      "dependency_fail_closed_rationale": "Trusted CardProgram compilation closes over the shared tap-source cost capability and fails before promotion when either capability is blocked.",
+      "dependency_fail_closed_status": "passed",
+      "id": "mana.intrinsic.basic_land_type",
+      "implementation_components": [
+        "quorune.characteristic_evaluation.evaluate_card_characteristics",
+        "quorune.compiler.activated_mana_nodes.activated_oracle_node",
+        "quorune.compiler.card_form_rules.compile_intrinsic_basic_land_mana_forms",
+        "quorune.continuous_effects.evaluate_continuous_effects",
+        "quorune.intrinsic_basic_land_mana.IntrinsicBasicLandManaSpec",
+        "quorune.intrinsic_land_abilities.intrinsic_land_mana_abilities",
+        "quorune.mana_activation.complete_mana_activation",
+        "quorune.rules.activation.query.activated_abilities"
+      ],
+      "implementation_mutation_rationale": "Existing compiler/type-omission mutations remain covered. Reintroducing intrinsic mana immediately after ability removal is killed by actual fully admitted Humble/Dryad Arbor offers and activation rejection. Omitting ephemeral provenance is killed by repeated evaluation of the same characteristic state.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_actual_cleanup_restores_current_forest_and_added_swamp_mana",
+        "test_actual_clone_copies_land_type_but_not_the_source_ability_removal",
+        "test_actual_copy_retains_announced_x_without_another_cast",
+        "test_actual_countered_x_spell_creates_no_tokens_or_mana_refund",
+        "test_actual_humble_removes_dryad_intrinsic_mana_and_rejects_activation",
+        "test_actual_zero_and_two_land_creatures_keep_costs_sickness_haste_and_intrinsic_mana",
+        "test_explicit_later_mana_grant_survives_without_recreating_intrinsic",
+        "test_intrinsic_basic_land_mana_uses_live_effective_land_types",
+        "test_repeated_ability_removal_never_revives_intrinsic_mana"
+      ],
+      "multiplayer_tests": [
+        "test_actual_copy_retains_announced_x_without_another_cast",
+        "test_actual_countered_x_spell_creates_no_tokens_or_mana_refund",
+        "test_actual_humble_removes_dryad_intrinsic_mana_and_rejects_activation",
+        "test_actual_zero_and_two_land_creatures_keep_costs_sickness_haste_and_intrinsic_mana",
+        "test_intrinsic_basic_land_mana_offer_submission_and_replay_are_controller_scoped"
+      ],
+      "negative_tests": [
+        "test_actual_clone_copies_land_type_but_not_the_source_ability_removal",
+        "test_actual_countered_x_spell_creates_no_tokens_or_mana_refund",
+        "test_actual_humble_removes_dryad_intrinsic_mana_and_rejects_activation",
+        "test_actual_zero_and_two_land_creatures_keep_costs_sickness_haste_and_intrinsic_mana",
+        "test_intrinsic_basic_land_mana_rejects_malformed_descriptors_and_near_misses",
+        "test_original_has_complete_normal_whole_card_admission",
+        "test_repeated_ability_removal_never_revives_intrinsic_mana",
+        "test_repeated_evaluation_preserves_printed_abilities_and_rejects_reserved_spoof"
+      ],
+      "official_rules": [
+        "305.6",
+        "305.7",
+        "605.1a",
+        "605.2",
+        "605.3a",
+        "605.3b",
+        "613.1d",
+        "613.1f"
+      ],
+      "positive_tests": [
+        "test_actual_cleanup_restores_current_forest_and_added_swamp_mana",
+        "test_actual_copy_retains_announced_x_without_another_cast",
+        "test_actual_countered_x_spell_creates_no_tokens_or_mana_refund",
+        "test_actual_zero_and_two_land_creatures_keep_costs_sickness_haste_and_intrinsic_mana",
+        "test_intrinsic_basic_land_mana_compiler_binds_type_line_and_reminder",
+        "test_original_has_complete_normal_whole_card_admission",
+        "test_repeated_evaluation_rebuilds_only_evaluator_owned_intrinsic_mana",
+        "test_type_changes_precede_intrinsic_mana_and_later_ability_loss"
+      ],
+      "privacy_tests": [
+        "test_actual_copy_retains_announced_x_without_another_cast",
+        "test_actual_countered_x_spell_creates_no_tokens_or_mana_refund",
+        "test_actual_humble_removes_dryad_intrinsic_mana_and_rejects_activation",
+        "test_actual_zero_and_two_land_creatures_keep_costs_sickness_haste_and_intrinsic_mana"
+      ],
+      "replay_tests": [
+        "test_actual_cleanup_restores_current_forest_and_added_swamp_mana",
+        "test_actual_clone_copies_land_type_but_not_the_source_ability_removal",
+        "test_actual_copy_retains_announced_x_without_another_cast",
+        "test_actual_countered_x_spell_creates_no_tokens_or_mana_refund",
+        "test_actual_humble_removes_dryad_intrinsic_mana_and_rejects_activation",
+        "test_actual_zero_and_two_land_creatures_keep_costs_sickness_haste_and_intrinsic_mana",
+        "test_intrinsic_basic_land_mana_offer_submission_and_replay_are_controller_scoped"
+      ],
+      "required_evidence": [
+        "interaction",
+        "multiplayer",
+        "negative",
+        "positive",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 3
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Non-black costs",
+          "Payments exceeding payable life"
+        ],
+        "inputs": [
+          "Live battlefield K'rrik provider",
+          "Spell or activated ability cost containing {B}"
+        ],
+        "outputs": [
+          "Repeatable {B} -> 2 life payment variants respecting life cap",
+          "Exact replay"
+        ],
+        "summary": "Allow paying 2 life instead of each {B} in spell and activated ability costs while the source permanent is on the battlefield."
+      },
+      "blockers": [],
+      "dependencies": [
+        "casting.additional_cost.fixed_life_payment"
+      ],
+      "dependency_fail_closed_rationale": "Requires casting.additional_cost.fixed_life_payment and conditionally registers the handler.",
+      "dependency_fail_closed_status": "passed",
+      "id": "mana.payment.black_to_phyrexian_life",
+      "implementation_components": [
+        "quorune.rules.optional_life_cost_model.BlackToPhyrexianLifeSpec",
+        "quorune.rules.casting.optional_life_costs.black_to_phyrexian_life_providers",
+        "quorune.semantic_runtime.optional_life_costs.BlackToPhyrexianLifeHandler"
+      ],
+      "implementation_mutation_rationale": "Spec and handler mutants fail closed; life cap and non-black spell negatives are verified.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_fam_static_p1_krrik_spell_instant_and_multi_b_plus_trigger_replay",
+        "test_fam_static_p1_krrik_activated_ability_b_to_life_replay"
+      ],
+      "multiplayer_tests": [
+        "test_fam_static_p1_krrik_all_four_b_and_life_cap_replay"
+      ],
+      "negative_tests": [
+        "test_fam_static_p1_krrik_spec_and_handler_mutants",
+        "test_fam_static_p1_krrik_negatives_and_non_black_spells"
+      ],
+      "official_rules": [
+        "107.4f",
+        "118.3b",
+        "118.8",
+        "119.4",
+        "119.8",
+        "601.2f",
+        "601.2h",
+        "602.2b"
+      ],
+      "positive_tests": [
+        "test_fam_static_p1_krrik_default_fail_closed_and_synth_exact",
+        "test_fam_static_p1_krrik_spell_instant_and_multi_b_plus_trigger_replay",
+        "test_fam_static_p1_krrik_all_four_b_and_life_cap_replay",
+        "test_fam_static_p1_krrik_activated_ability_b_to_life_replay"
+      ],
+      "privacy_tests": [
+        "test_fam_static_p1_krrik_spell_instant_and_multi_b_plus_trigger_replay"
+      ],
+      "replay_tests": [
+        "test_fam_static_p1_krrik_spell_instant_and_multi_b_plus_trigger_replay",
+        "test_fam_static_p1_krrik_all_four_b_and_life_cap_replay",
+        "test_fam_static_p1_krrik_activated_ability_b_to_life_replay"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "other printed timing or result shapes"
+        ],
+        "inputs": [
+          "Current battlefield components or the resolving magecraft trigger",
+          "The pool and its production restrictions, snow and duration metadata"
+        ],
+        "outputs": [
+          "Preserved pool entries, equivalent colorless entries on loss, or the existing ordinal result"
+        ],
+        "summary": "Current static abilities preserve red or green mana for their controller, preserve all pools across step boundaries, or convert a controller's otherwise lost mana to colorless. Existing magecraft results retain their own timing."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Current trusted component or exact trigger is mandatory.",
+      "dependency_fail_closed_status": "passed",
+      "id": "mana.pool.static_color_retention",
+      "implementation_components": [
+        "quorune.rules.step_mana_retention.current_mana_retention",
+        "quorune.semantic_runtime.step_mana_retention.StepManaRetentionHandler"
+      ],
+      "implementation_mutation_rationale": "Modified source wording loses its complete typed admission.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "tests.test_event_spell_copy.MagecraftRummageOrdinalTests.test_ashling_retained_red_keeps_spend_restrictions_without_reviving_expired_duration"
+      ],
+      "multiplayer_tests": [],
+      "negative_tests": [
+        "tests.test_event_spell_copy.MagecraftRummageOrdinalTests.test_ashling_second_result_uses_source_lki_and_retention_ends_on_departure"
+      ],
+      "official_rules": [
+        "106.4",
+        "500.4",
+        "611.3b"
+      ],
+      "positive_tests": [
+        "tests.test_event_spell_copy.MagecraftRummageOrdinalTests.test_ashling_counts_actual_copies_and_retains_red_through_the_step"
+      ],
+      "privacy_tests": [],
+      "replay_tests": [
+        "tests.test_event_spell_copy.MagecraftRummageOrdinalTests.test_ashling_counts_actual_copies_and_retains_red_through_the_step"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "unrelated colors and turns"
+        ],
+        "inputs": [
+          "original resolving spell and live typed state"
+        ],
+        "outputs": [
+          "actual red mana or current-turn retention"
+        ],
+        "summary": "Retain all red mana across intermediate step boundaries of the current turn."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "The registered spell requires its exact fight target roles and independent retention instruction.",
+      "dependency_fail_closed_status": "passed",
+      "id": "mana.pool.turn_color_retention",
+      "implementation_components": [
+        "quorune.rules.turn_retained_resolution_mana.apply_turn_pool_red",
+        "quorune.mana_provenance.clear_step_mana"
+      ],
+      "implementation_mutation_rationale": "Removing either capability or changing the role prevents strict binding.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_agni_kai_excess_reads_committed_damage_and_retains_the_pool"
+      ],
+      "multiplayer_tests": [],
+      "negative_tests": [
+        "test_agni_kai_prevention_or_illegal_rival_still_retains_existing_red"
+      ],
+      "official_rules": [
+        "106.4",
+        "500.4",
+        "514.2"
+      ],
+      "positive_tests": [
+        "test_agni_kai_excess_reads_committed_damage_and_retains_the_pool"
+      ],
+      "privacy_tests": [],
+      "replay_tests": [
+        "test_agni_kai_prevention_or_illegal_rival_still_retains_existing_red"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "unselected cards",
+          "another player's hand",
+          "cards removed from hand by spell announcement"
+        ],
+        "inputs": [
+          "one tap activation",
+          "private selected artifact incarnations"
+        ],
+        "outputs": [
+          "public knowledge for the selected cards",
+          "two colorless mana per revealed card"
+        ],
+        "summary": "Reveal the selected current artifacts from the controller's hand and immediately produce two colorless mana per card."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Withdrawal leaves the closed hand reveal mana ability unresolved.",
+      "dependency_fail_closed_status": "passed",
+      "id": "mana.production.artifact_hand_reveal",
+      "implementation_components": [
+        "quorune.rules.hand_artifact_mana.select_artifact_hand_mana_cards",
+        "quorune.rules.hand_artifact_mana.commit_artifact_hand_mana_reveal",
+        "quorune.compiler.artifact_hand_mana_nodes.artifact_hand_mana_activated_node",
+        "quorune.mana_activation.complete_mana_activation"
+      ],
+      "implementation_mutation_rationale": "Omitting the revealed result prevents the selected cards from funding mana.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_cast_payment_uses_private_offered_refs_after_placing_the_spell",
+        "test_explicit_mana_steps_and_failed_payment_share_the_same_rollback",
+        "test_tap_multiplier_scales_the_real_reveal_result",
+        "test_assist_uses_public_eligibility_and_keeps_helper_selections_private",
+        "test_another_ordinary_activation_can_use_the_offered_artifact_payment"
+      ],
+      "multiplayer_tests": [
+        "test_real_priority_reveal_selects_current_artifacts_without_stack_or_undo",
+        "test_cast_payment_uses_private_offered_refs_after_placing_the_spell",
+        "test_assist_uses_public_eligibility_and_keeps_helper_selections_private"
+      ],
+      "negative_tests": [
+        "test_supported_shape_and_capability_withdrawal",
+        "test_cast_payment_uses_private_offered_refs_after_placing_the_spell",
+        "test_explicit_mana_steps_and_failed_payment_share_the_same_rollback"
+      ],
+      "official_rules": [
+        "601.2g",
+        "601.2h",
+        "605.1a",
+        "605.3b",
+        "701.20a",
+        "701.20b"
+      ],
+      "positive_tests": [
+        "test_real_priority_reveal_selects_current_artifacts_without_stack_or_undo",
+        "test_zero_cards_is_a_legal_tap_without_a_reveal",
+        "test_cast_payment_uses_private_offered_refs_after_placing_the_spell"
+      ],
+      "privacy_tests": [
+        "test_real_priority_reveal_selects_current_artifacts_without_stack_or_undo",
+        "test_cast_payment_uses_private_offered_refs_after_placing_the_spell",
+        "test_assist_uses_public_eligibility_and_keeps_helper_selections_private"
+      ],
+      "replay_tests": [
+        "test_real_priority_reveal_selects_current_artifacts_without_stack_or_undo",
+        "test_cast_payment_uses_private_offered_refs_after_placing_the_spell",
+        "test_explicit_mana_steps_and_failed_payment_share_the_same_rollback",
+        "test_assist_uses_public_eligibility_and_keeps_helper_selections_private"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay",
+        "privacy",
+        "multiplayer"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "prepayment quantity authority",
+          "colorless as a chosen color"
+        ],
+        "inputs": [
+          "one chosen ordinary color and an exact generic-two tap payment"
+        ],
+        "outputs": [
+          "that color from its current controlled-battlefield devotion"
+        ],
+        "summary": "The mana activation pays its exact price and counts current devotion to the issued color."
+      },
+      "blockers": [],
+      "dependencies": [
+        "mana.production.public_quantity"
+      ],
+      "dependency_fail_closed_rationale": "The chosen-color output fails admission without its specific activation capability.",
+      "dependency_fail_closed_status": "passed",
+      "id": "mana.production.chosen_color_devotion",
+      "implementation_components": [
+        "quorune.devotion.current_devotion",
+        "quorune.compiler.public_quantity_mana.chosen_devotion_mana_template",
+        "quorune.public_quantity_mana_runtime.select_public_quantity_mana",
+        "quorune.public_quantity_mana_abilities.compile_public_quantity_activated_mana_ability"
+      ],
+      "implementation_mutation_rationale": "Dropping the exact price validator admits an otherwise rejected cost.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_original_nykthos_pays_its_cost_for_selected_current_devotion_and_replays"
+      ],
+      "multiplayer_tests": [
+        "test_original_nykthos_pays_its_cost_for_selected_current_devotion_and_replays"
+      ],
+      "negative_tests": [
+        "test_original_nykthos_pays_its_cost_for_selected_current_devotion_and_replays",
+        "test_chosen_devotion_mana_keeps_its_price_and_seals_color_authority"
+      ],
+      "official_rules": [
+        "106.1a",
+        "107.1b",
+        "602.2b",
+        "605.1a",
+        "605.3b",
+        "700.5"
+      ],
+      "positive_tests": [
+        "test_original_nykthos_pays_its_cost_for_selected_current_devotion_and_replays"
+      ],
+      "privacy_tests": [
+        "test_original_nykthos_pays_its_cost_for_selected_current_devotion_and_replays"
+      ],
+      "replay_tests": [
+        "test_original_nykthos_pays_its_cost_for_selected_current_devotion_and_replays"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "attempted but prevented destruction, lands, larger mana values, other colors, and a submitted quantity or controller"
+        ],
+        "inputs": [
+          "the original fixed simultaneous destruction instruction and committed replacement transaction",
+          "the resolving controller"
+        ],
+        "outputs": [
+          "one mana per actual destruction, independently black or green",
+          "no mana choice for zero actual destructions"
+        ],
+        "summary": "Use the number of actual destructions of nonland permanents with mana value two or less for one exact black-green mana allocation."
+      },
+      "blockers": [],
+      "dependencies": [
+        "mana.production.fixed_resolution_choice",
+        "mana.production.variable_resolution_choice",
+        "permanent.destroy.result_quantity",
+        "state_query.permanent.mana_value_filter"
+      ],
+      "dependency_fail_closed_rationale": "The typed result must come from the exact resolved destruction set and preserve the existing allocation owner.",
+      "dependency_fail_closed_status": "passed",
+      "id": "mana.production.committed_destruction_allocation",
+      "implementation_components": [
+        "quorune.compiler.destruction_followup_templates.committed_black_green_mana_template",
+        "quorune.rules.destruction_result_model.DestructionFollowup",
+        "quorune.destruction_sets.resolve_destruction_set",
+        "quorune.variable_resolution_mana_model.VariableResolutionManaChoiceSpec"
+      ],
+      "implementation_mutation_rationale": "Removing the real lowering or the separately required committed count invalidates the original complete program.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_actual_destruction_redirected_to_exile_still_counts_each_permanent",
+        "test_actual_regeneration_and_indestructible_reduce_the_count_before_mixed_mana"
+      ],
+      "multiplayer_tests": [
+        "test_actual_regeneration_and_indestructible_reduce_the_count_before_mixed_mana"
+      ],
+      "negative_tests": [
+        "test_actual_regeneration_and_indestructible_reduce_the_count_before_mixed_mana",
+        "test_actual_zero_committed_destructions_skip_the_choice_and_mana",
+        "test_whole_original_requires_exact_scope_colors_and_committed_authority"
+      ],
+      "official_rules": [
+        "106.4",
+        "400.7",
+        "608.2c",
+        "608.2d",
+        "701.7a",
+        "701.7b",
+        "701.19a",
+        "614.6"
+      ],
+      "positive_tests": [
+        "test_actual_regeneration_and_indestructible_reduce_the_count_before_mixed_mana"
+      ],
+      "privacy_tests": [],
+      "replay_tests": [
+        "test_actual_regeneration_and_indestructible_reduce_the_count_before_mixed_mana",
+        "test_actual_destruction_redirected_to_exile_still_counts_each_permanent",
+        "test_actual_zero_committed_destructions_skip_the_choice_and_mana"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "additional casting costs, other colors, other permanent kinds, uncommitted selections and malformed historic wire data"
+        ],
+        "inputs": [
+          "the printed zero-inclusive controlled land selection",
+          "one exact original public incarnation per selected land",
+          "the preserved committed departure count"
+        ],
+        "outputs": [
+          "one stock colorless mana result from the resolving spell",
+          "the same available payment pool for later actions"
+        ],
+        "summary": "Scale an ordinary colorless resolution mana instruction by actually committed land sacrifices."
+      },
+      "blockers": [],
+      "dependencies": [
+        "choice.affected_player.any_number_committed_sacrifice",
+        "mana.production.fixed_resolution"
+      ],
+      "dependency_fail_closed_rationale": "Exact land domain, revision two mana result and complete actual departure evidence are required.",
+      "dependency_fail_closed_status": "passed",
+      "id": "mana.production.committed_land_sacrifice",
+      "implementation_components": [
+        "quorune.compiler.affected_player_sacrifice_templates.any_number_sacrifice_template",
+        "quorune.rules.any_number_sacrifice.resolve_any_number_sacrifice_followup",
+        "quorune.rules.any_number_sacrifice.any_number_sacrifice_runtime_dependencies",
+        "quorune.rules.counted_sacrifice_tokens.committed_sacrifice_count",
+        "quorune.semantic_runtime.counted_sacrifice_token_intent.CountedSacrificeQuantityIntent"
+      ],
+      "implementation_mutation_rationale": "Missing independent mana quantity authority fails the complete printed card while preserving existing other outcomes.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_actual_redirected_lands_fund_another_actual_cast_without_tapping_the_spare_land"
+      ],
+      "multiplayer_tests": [
+        "test_actual_redirected_lands_fund_another_actual_cast_without_tapping_the_spare_land"
+      ],
+      "negative_tests": [
+        "test_actual_zero_and_eleven_are_both_legal_resolution_quantities",
+        "test_complete_source_requires_the_exact_lands_color_and_independent_authority"
+      ],
+      "official_rules": [
+        "106.3",
+        "106.4",
+        "107.1c",
+        "608.2c",
+        "614.6",
+        "701.21a"
+      ],
+      "positive_tests": [
+        "test_actual_redirected_lands_fund_another_actual_cast_without_tapping_the_spare_land",
+        "test_actual_zero_and_eleven_are_both_legal_resolution_quantities"
+      ],
+      "privacy_tests": [],
+      "replay_tests": [
+        "test_actual_redirected_lands_fund_another_actual_cast_without_tapping_the_spare_land",
+        "test_actual_zero_and_eleven_are_both_legal_resolution_quantities"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Other quantities or selectors, colorless or mixed allocations, other costs, hidden zones, unrelated controllers and unsupported material siblings"
+        ],
+        "inputs": [
+          "authorized current source and its retained canonical type",
+          "the current activating controller and their controlled creature scope",
+          "closed generic-two tap price and one ordinary color"
+        ],
+        "outputs": [
+          "same live quantity for direct action offers and during-payment modes",
+          "one committed colored output after exact input and tap, including zero",
+          "normal deterministic payment and replay"
+        ],
+        "summary": "The exact generic-two tap mana ability chooses one ordinary color and adds the current number of controlled creatures matching the original source’s retained creature type."
+      },
+      "blockers": [],
+      "dependencies": [
+        "mana.production.public_quantity",
+        "zone.entry.public_designation"
+      ],
+      "dependency_fail_closed_rationale": "Exact version-two scope and fixed cost are independently established. Withdrawal removes the new producer while retaining earlier quantity routes.",
+      "dependency_fail_closed_status": "passed",
+      "id": "mana.production.controlled_chosen_creature_type",
+      "implementation_components": [
+        "quorune.compiler.public_quantity_mana.chosen_subtype_mana_template",
+        "quorune.public_quantity_mana_abilities.PublicQuantityActivatedManaAbilitySpec",
+        "quorune.public_quantity_mana_runtime.public_quantity_mana_amount",
+        "quorune.mana_ability_runtime.typed_mana_modes_for_abilities",
+        "quorune.mana_activation.complete_mana_plan_activations"
+      ],
+      "implementation_mutation_rationale": "A post-tap amount change fails the selected payment plan atomically. Genuine verified withdrawal rejects the complete original.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_paid_city_rechecks_current_matching_creatures_in_its_exact_color_choice",
+        "test_real_cast_pays_with_the_exact_priced_city_mode_manually_and_automatically"
+      ],
+      "multiplayer_tests": [
+        "test_paid_city_rechecks_current_matching_creatures_in_its_exact_color_choice",
+        "test_real_cast_pays_with_the_exact_priced_city_mode_manually_and_automatically"
+      ],
+      "negative_tests": [
+        "test_exact_descriptor_and_activation_price_have_independent_scope",
+        "test_paid_city_rechecks_current_matching_creatures_in_its_exact_color_choice",
+        "test_paid_city_remains_available_with_zero_matching_creatures",
+        "test_real_cast_pays_with_the_exact_priced_city_mode_manually_and_automatically"
+      ],
+      "official_rules": [
+        "106.1a",
+        "109.5",
+        "205.3m",
+        "601.2g",
+        "602.2b",
+        "605.1a",
+        "605.3a",
+        "605.3b",
+        "605.3c",
+        "607.2d",
+        "608.2h"
+      ],
+      "positive_tests": [
+        "test_exact_descriptor_and_activation_price_have_independent_scope",
+        "test_paid_city_rechecks_current_matching_creatures_in_its_exact_color_choice",
+        "test_paid_city_remains_available_with_zero_matching_creatures",
+        "test_real_cast_pays_with_the_exact_priced_city_mode_manually_and_automatically"
+      ],
+      "privacy_tests": [
+        "test_paid_city_rechecks_current_matching_creatures_in_its_exact_color_choice"
+      ],
+      "replay_tests": [
+        "test_paid_city_rechecks_current_matching_creatures_in_its_exact_color_choice",
+        "test_paid_city_remains_available_with_zero_matching_creatures",
+        "test_real_cast_pays_with_the_exact_priced_city_mode_manually_and_automatically"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Additional costs",
+          "Other statistics or comparisons",
+          "Private zone observations",
+          "Mixed or colorless output",
+          "Spells and triggers"
+        ],
+        "inputs": [
+          "Unrestricted source tap",
+          "A live controlled creature effective-power predicate",
+          "One ordinary color"
+        ],
+        "outputs": [
+          "One chosen color below the bound",
+          "Two mana of that same color at or above the bound"
+        ],
+        "summary": "An ordinary source tap adds one mana of a chosen ordinary color, or adds two mana of that one color when a currently controlled creature meets the printed effective-power minimum."
+      },
+      "blockers": [],
+      "dependencies": [
+        "mana.production.public_quantity",
+        "quantity_expression.live_qualified_creature_count"
+      ],
+      "dependency_fail_closed_rationale": "Withdrawing the closed effective-power mana capability restores a material residual.",
+      "dependency_fail_closed_status": "passed",
+      "id": "mana.production.controlled_creature_power_threshold",
+      "implementation_components": [
+        "quorune.compiler.public_quantity_mana.controlled_creature_power_mana_template",
+        "quorune.public_quantity_mana_model._is_controlled_creature_power_threshold",
+        "quorune.public_quantity_mana_runtime.public_quantity_mana_amount",
+        "quorune.public_quantity_mana_abilities._ordinary_source_tap_mana_price"
+      ],
+      "implementation_mutation_rationale": "Removing the bounded output production restores the original material residual.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "tests.test_public_quantity_mana.ControlledPowerManaRuntimeTests.test_power_mana_uses_live_controlled_power_for_the_offered_and_paid_amount",
+        "tests.test_public_quantity_mana.ControlledPowerManaRuntimeTests.test_power_mana_funds_a_native_double_color_cast_when_its_source_qualifies"
+      ],
+      "multiplayer_tests": [
+        "tests.test_public_quantity_mana.ControlledPowerManaRuntimeTests.test_power_mana_uses_live_controlled_power_for_the_offered_and_paid_amount",
+        "tests.test_public_quantity_mana.ControlledPowerManaRuntimeTests.test_power_mana_does_not_offer_a_new_source_and_pays_one_without_a_match"
+      ],
+      "negative_tests": [
+        "tests.test_public_quantity_mana.ControlledPowerManaRuntimeTests.test_power_mana_uses_live_controlled_power_for_the_offered_and_paid_amount",
+        "tests.test_public_quantity_mana.ControlledPowerManaRuntimeTests.test_power_mana_does_not_offer_a_new_source_and_pays_one_without_a_match",
+        "tests.test_public_quantity_mana.ControlledPowerManaRuntimeTests.test_power_mana_demotes_if_lowering_or_the_exact_capability_is_removed"
+      ],
+      "official_rules": [
+        "106.1a",
+        "106.4",
+        "110.2",
+        "302.6",
+        "601.2g",
+        "602.2b",
+        "605.1a",
+        "605.3b",
+        "613.4",
+        "614.1a",
+        "702.26b"
+      ],
+      "positive_tests": [
+        "tests.test_public_quantity_mana.ControlledPowerManaRuntimeTests.test_power_mana_uses_live_controlled_power_for_the_offered_and_paid_amount",
+        "tests.test_public_quantity_mana.ControlledPowerManaRuntimeTests.test_power_mana_does_not_offer_a_new_source_and_pays_one_without_a_match",
+        "tests.test_public_quantity_mana.ControlledPowerManaRuntimeTests.test_power_mana_funds_a_native_double_color_cast_when_its_source_qualifies"
+      ],
+      "privacy_tests": [
+        "tests.test_public_quantity_mana.ControlledPowerManaRuntimeTests.test_power_mana_uses_live_controlled_power_for_the_offered_and_paid_amount"
+      ],
+      "replay_tests": [
+        "tests.test_public_quantity_mana.ControlledPowerManaRuntimeTests.test_power_mana_uses_live_controlled_power_for_the_offered_and_paid_amount",
+        "tests.test_public_quantity_mana.ControlledPowerManaRuntimeTests.test_power_mana_does_not_offer_a_new_source_and_pays_one_without_a_match",
+        "tests.test_public_quantity_mana.ControlledPowerManaRuntimeTests.test_power_mana_funds_a_native_double_color_cast_when_its_source_qualifies"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "additional activation costs",
+          "player color choices",
+          "phased-out or uncontrolled creatures",
+          "cast or triggered mana"
+        ],
+        "inputs": [
+          "mandatory source tap",
+          "fixed same-color output",
+          "live controlled battlefield creatures"
+        ],
+        "outputs": [
+          "one or two mana of the one printed color"
+        ],
+        "summary": "An ordinary source-tap mana ability produces one mana of one color or two of that same color when the current controlled creature count meets its fixed threshold."
+      },
+      "blockers": [],
+      "dependencies": [
+        "mana.production.public_quantity"
+      ],
+      "dependency_fail_closed_rationale": "The full clause and source tap are closed, with live amount inferred independently during binding.",
+      "dependency_fail_closed_status": "passed",
+      "id": "mana.production.controlled_creature_threshold",
+      "implementation_components": [
+        "quorune.compiler.public_quantity_mana.controlled_creature_threshold_mana_template",
+        "quorune.public_quantity_mana_model.ControlledCreatureThresholdManaAmount",
+        "quorune.public_quantity_mana_runtime.public_quantity_mana_amount",
+        "quorune.public_quantity_mana_abilities._ordinary_source_tap_mana_price"
+      ],
+      "implementation_mutation_rationale": "Capability withdrawal and unsupported output, threshold relation or price fail exact binding.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_actual_threshold_mana_counts_tokens_and_funds_an_ordinary_cast",
+        "test_actual_threshold_mana_falls_to_one_after_a_creature_phases_out"
+      ],
+      "multiplayer_tests": [
+        "test_actual_threshold_mana_falls_to_one_after_a_creature_phases_out"
+      ],
+      "negative_tests": [
+        "test_threshold_mana_requires_the_exact_output_and_tap_price",
+        "test_actual_threshold_mana_falls_to_one_after_a_creature_phases_out"
+      ],
+      "official_rules": [
+        "106.1",
+        "106.5",
+        "110.2",
+        "605.1a",
+        "605.3b",
+        "702.26b"
+      ],
+      "positive_tests": [
+        "test_actual_threshold_mana_counts_tokens_and_funds_an_ordinary_cast",
+        "test_actual_threshold_mana_falls_to_one_after_a_creature_phases_out"
+      ],
+      "privacy_tests": [],
+      "replay_tests": [
+        "test_actual_threshold_mana_counts_tokens_and_funds_an_ordinary_cast",
+        "test_actual_threshold_mana_falls_to_one_after_a_creature_phases_out"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "printed-name checks or arbitrary similarly named lands",
+          "foreign controllers, phased land, a missing required subtype, private zones",
+          "additional costs, colored output, alternative bundles, Workshop’s Metalcraft, or Saga chapters"
+        ],
+        "inputs": [
+          "ordinary untargeted source tap",
+          "two separate current controlled land-subtype queries",
+          "effective type-layer and phase information"
+        ],
+        "outputs": [
+          "one compulsory colorless bundle in ordinary direct activation and automatic payment",
+          "no stack object or additional choice"
+        ],
+        "summary": "A source tap gives one colorless. Controlling at least one land with each of the two distinct printed Urza land subtype combinations changes the mandatory output to its printed two or three colorless."
+      },
+      "blockers": [],
+      "dependencies": [
+        "mana.production.public_quantity"
+      ],
+      "dependency_fail_closed_rationale": "The complete source tap and runtime subtype predicates use the existing public activated mana and payment owners.",
+      "dependency_fail_closed_status": "passed",
+      "id": "mana.production.controlled_land_subtype_pair",
+      "implementation_components": [
+        "quorune.compiler.public_quantity_mana.controlled_land_subtype_pair_mana_template",
+        "quorune.public_quantity_mana_model.ControlledLandSubtypePairManaAmount",
+        "quorune.public_quantity_mana_abilities.compile_public_quantity_activated_mana_ability",
+        "quorune.public_quantity_mana_runtime.public_quantity_mana_amount"
+      ],
+      "implementation_mutation_rationale": "tests.test_controlled_land_subtype_pair_mana.ControlledLandSubtypePairManaTests.test_all_three_originals_require_their_exact_typed_price_and_lands",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_actual_missing_foreign_phased_factory_or_changed_helper_yields_one",
+        "test_actual_automatic_cast_uses_enhanced_tower_while_both_helpers_are_tapped"
+      ],
+      "multiplayer_tests": [
+        "test_actual_missing_foreign_phased_factory_or_changed_helper_yields_one"
+      ],
+      "negative_tests": [
+        "test_all_three_originals_require_their_exact_typed_price_and_lands",
+        "test_actual_missing_foreign_phased_factory_or_changed_helper_yields_one"
+      ],
+      "official_rules": [
+        "205.3i",
+        "305.6",
+        "305.7",
+        "605.1a",
+        "605.3a",
+        "605.3b",
+        "613.1d",
+        "702.26b"
+      ],
+      "positive_tests": [
+        "test_actual_complete_trio_produces_mandatory_two_two_three_and_rejects_allocations"
+      ],
+      "privacy_tests": [],
+      "replay_tests": [
+        "test_actual_complete_trio_produces_mandatory_two_two_three_and_rejects_allocations",
+        "test_actual_automatic_cast_uses_enhanced_tower_while_both_helpers_are_tapped"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Land arrival effects",
+          "Another seat's or past turn's plays",
+          "Legacy histories without completeness",
+          "Additional costs, targeting and free choice of output"
+        ],
+        "inputs": [
+          "Verified land-play journal and its acting seat",
+          "Two distinct fixed single-mana outputs"
+        ],
+        "outputs": [
+          "One typed current mana mode",
+          "Shared explicit activation, payment and land color authority"
+        ],
+        "summary": "A fixed tap-only mana activation uses the acting player's committed current-turn land-play fact to replace its sole output."
+      },
+      "blockers": [],
+      "dependencies": [
+        "mana.activated.fixed_output"
+      ],
+      "dependency_fail_closed_rationale": "An exact descriptor, matching catalog, closed tap price and versioned land-play facts anchor the native output.",
+      "dependency_fail_closed_status": "passed",
+      "id": "mana.production.current_turn_land_play",
+      "implementation_components": [
+        "quorune.land_play_mana_model.LandPlayManaOutput",
+        "quorune.turn_history.record_committed_land_play",
+        "quorune.turn_history.land_played_this_turn",
+        "quorune.compiler.land_play_mana_nodes.land_play_activated_mana_node",
+        "quorune.semantic_runtime.mana_abilities.LandPlayActivatedManaHandler",
+        "quorune.semantic_runtime.activated_abilities.land_play_mana_runtime_dependencies",
+        "quorune.mana_ability_runtime.mana_modes_for_ability"
+      ],
+      "implementation_mutation_rationale": "Holding the initial mana color after an actual land play fails the native black output witness.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_put_land_does_not_change_mana_but_actual_play_funds_black_spell",
+        "test_previous_turn_and_an_opponents_land_play_keep_the_current_output_blue"
+      ],
+      "multiplayer_tests": [
+        "test_previous_turn_and_an_opponents_land_play_keep_the_current_output_blue"
+      ],
+      "negative_tests": [
+        "test_committed_fact_is_current_player_scoped_and_legacy_shape_preserved",
+        "test_compiler_rejects_partial_clauses_targets_and_competing_prices",
+        "test_legacy_history_omits_new_facts_and_any_unsealed_mana_offer",
+        "test_pinned_preflight_and_mismatched_catalog_guard"
+      ],
+      "official_rules": [
+        "106.7",
+        "109.5",
+        "305.1",
+        "305.2",
+        "305.4",
+        "605.1a",
+        "605.3a",
+        "605.3b"
+      ],
+      "positive_tests": [
+        "test_actual_blue_and_black_activation_follow_the_playing_controller_not_owner"
+      ],
+      "privacy_tests": [
+        "test_actual_blue_and_black_activation_follow_the_playing_controller_not_owner"
+      ],
+      "replay_tests": [
+        "test_put_land_does_not_change_mana_but_actual_play_funds_black_spell",
+        "test_previous_turn_and_an_opponents_land_play_keep_the_current_output_blue",
+        "test_legacy_history_omits_new_facts_and_any_unsealed_mana_offer"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Noncreature costs, stale identities and unrestricted spending"
+        ],
+        "inputs": [
+          "Controlled creature incarnation, committed zone payment and its last-known mana value",
+          "One chosen ordinary color"
+        ],
+        "outputs": [
+          "Creature-only mana retaining the cost receipt"
+        ],
+        "summary": "Pay the selected creature exile and add one plus the mana value of the new public exile object or its last-known battlefield value, restricted to creature spells."
+      },
+      "blockers": [],
+      "dependencies": [
+        "mana.activated.fixed_output",
+        "activation.selected_zone_change.fixed",
+        "zone.change.destination_replacement"
+      ],
+      "dependency_fail_closed_rationale": "Independent runtime binding rejected withdrawal of the exact declared capability from the original pinned program in both immutable catalogs.",
+      "dependency_fail_closed_status": "passed",
+      "id": "mana.production.exile_controlled_creature_value_plus_one",
+      "implementation_components": [
+        "quorune.rules.exile_creature_value_mana",
+        "quorune.semantic_runtime.exile_creature_value_mana.ExileCreatureValueManaHandler"
+      ],
+      "implementation_mutation_rationale": "The original card tests detected removal or modification of the identified compiler or rules component.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_c267_creature_exile_quote_is_paid_before_restricted_mana_and_replayed",
+        "test_c267_exact_source_and_native_grammar_mutation",
+        "test_c267_mana_reads_the_new_public_object_when_a_physical_copy_is_exiled",
+        "test_c267_native_quote_rejects_duplicates_color_and_noncreature"
+      ],
+      "multiplayer_tests": [
+        "test_c267_exact_source_and_native_grammar_mutation",
+        "test_c267_creature_exile_quote_is_paid_before_restricted_mana_and_replayed",
+        "test_c267_native_quote_rejects_duplicates_color_and_noncreature"
+      ],
+      "negative_tests": [
+        "test_c267_exact_source_and_native_grammar_mutation",
+        "test_c267_creature_exile_quote_is_paid_before_restricted_mana_and_replayed",
+        "test_c267_native_quote_rejects_duplicates_color_and_noncreature"
+      ],
+      "official_rules": [
+        "106.3",
+        "118.11",
+        "118.3",
+        "202.3",
+        "400.7j",
+        "602.2",
+        "605.1a",
+        "605.3b",
+        "608.2h"
+      ],
+      "positive_tests": [
+        "test_c267_creature_exile_quote_is_paid_before_restricted_mana_and_replayed",
+        "test_c267_exact_source_and_native_grammar_mutation",
+        "test_c267_mana_reads_the_new_public_object_when_a_physical_copy_is_exiled",
+        "test_c267_native_quote_rejects_duplicates_color_and_noncreature"
+      ],
+      "privacy_tests": [
+        "test_c267_exact_source_and_native_grammar_mutation",
+        "test_c267_creature_exile_quote_is_paid_before_restricted_mana_and_replayed",
+        "test_c267_native_quote_rejects_duplicates_color_and_noncreature"
+      ],
+      "replay_tests": [
+        "test_c267_creature_exile_quote_is_paid_before_restricted_mana_and_replayed",
+        "test_c267_exact_source_and_native_grammar_mutation",
+        "test_c267_mana_reads_the_new_public_object_when_a_physical_copy_is_exiled",
+        "test_c267_native_quote_rejects_duplicates_color_and_noncreature"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "unrelated colors and turns"
+        ],
+        "inputs": [
+          "original resolving spell and live typed state"
+        ],
+        "outputs": [
+          "actual red mana or current-turn retention"
+        ],
+        "summary": "Add red from the original opposing fighter's actual excess damage."
+      },
+      "blockers": [],
+      "dependencies": [
+        "damage.creature_power.fixed_interaction",
+        "mana.production.fixed_resolution"
+      ],
+      "dependency_fail_closed_rationale": "The registered spell requires its exact fight target roles and independent retention instruction.",
+      "dependency_fail_closed_status": "passed",
+      "id": "mana.production.fight_excess_red",
+      "implementation_components": [
+        "quorune.rules.fight_excess_damage.prepare_fight_excess_target",
+        "quorune.rules.fight_excess_damage.settle_fight_excess_red",
+        "quorune.excess_damage.committed_recipient_excess",
+        "quorune.excess_damage.excess_for_incarnation",
+        "rust/rules-runtime/src/committed_damage_riders.rs"
+      ],
+      "implementation_mutation_rationale": "Removing either capability or changing the role prevents strict binding.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_agni_kai_excess_reads_committed_damage_and_retains_the_pool"
+      ],
+      "multiplayer_tests": [],
+      "negative_tests": [
+        "test_agni_kai_prevention_or_illegal_rival_still_retains_existing_red"
+      ],
+      "official_rules": [
+        "120.10",
+        "608.2c",
+        "701.14a",
+        "701.14b"
+      ],
+      "positive_tests": [
+        "test_agni_kai_excess_reads_committed_damage_and_retains_the_pool"
+      ],
+      "privacy_tests": [],
+      "replay_tests": [
+        "test_agni_kai_prevention_or_illegal_rival_still_retains_existing_red"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Other counter kinds, non-first main phases, other sources or recipients, and amounts not actually removed"
+        ],
+        "inputs": [
+          "One sealed controller first-main occurrence and the original source incarnation",
+          "The charge-counter removal’s committed amount"
+        ],
+        "outputs": [
+          "One ordinary public allocation across any five colors with the exact actual quantity",
+          "No allocation if the original source or all its charge counters are gone"
+        ],
+        "summary": "The original artifact’s first-main trigger removes its current charge counters and allocates exactly one mana of any chosen color per actual removed counter."
+      },
+      "blockers": [],
+      "dependencies": [
+        "counter.removal.fixed_effect",
+        "mana.production.fixed_resolution",
+        "mana.production.variable_resolution_choice",
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "The complete first-main trigger, original battlefield source incarnation, exact charge counter and actual committed removal result are independently required.",
+      "dependency_fail_closed_status": "passed",
+      "id": "mana.production.first_main_removed_charge_counters",
+      "implementation_components": [
+        "quorune.compiler.scheduled_player_triggers.scheduled_player_result",
+        "quorune.rules.first_main_charge_removal_mana.bind_first_main_charge_mana",
+        "quorune.rules.first_main_charge_removal_mana.mana_after_charge_removal",
+        "quorune.semantic_runtime.counter_removal_handlers.execute_counter_removal"
+      ],
+      "implementation_mutation_rationale": "Changing the native counter-result wording, the exact counter name, or the typed receipt version rejects the claimed result.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_coalition_relic_removes_charge_before_allocating_different_colors_and_checks_departure"
+      ],
+      "multiplayer_tests": [
+        "test_coalition_relic_removes_charge_before_allocating_different_colors_and_checks_departure"
+      ],
+      "negative_tests": [
+        "test_coalition_relic_kills_wrong_counter_and_receipt_version_mutations"
+      ],
+      "official_rules": [
+        "106.3",
+        "122.1",
+        "505.1",
+        "603.2b",
+        "608.2c",
+        "609.3"
+      ],
+      "positive_tests": [
+        "test_coalition_relic_removes_charge_before_allocating_different_colors_and_checks_departure"
+      ],
+      "privacy_tests": [],
+      "replay_tests": [
+        "test_coalition_relic_removes_charge_before_allocating_different_colors_and_checks_departure"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "variable or chosen-color output",
+          "conditional self-replacements including Threshold",
+          "unrepresented sibling effects or spending restrictions",
+          "runtime Oracle interpretation"
+        ],
+        "inputs": [
+          "complete fixed symbol-bundle grammar",
+          "resolving controller",
+          "independently compiled trigger and additional costs",
+          "Known fixed-symbol output as an independently closed ordered or optional component; library-moving activations retain ordinary stack timing under pinned605.1a",
+          "the original targeted normal stack ability and its verified third ordinal"
+        ],
+        "outputs": [
+          "canonical colored or colorless mana after resolution",
+          "typed spending restriction on every produced unit",
+          "one fixed red bundle for the resolving controller when the relevant branch applies"
+        ],
+        "summary": "Fixed one-to-ten-symbol mana bundles through ordinary spell, entry-trigger and loyalty-ability timing, including canonical typed spending restrictions. The closed third-activation form supports four mandatory red or the selected optional eight red through the ordinary source-bound mana owner."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Omitting fixed resolution mana capability blocks exact effect admission.",
+      "dependency_fail_closed_status": "passed",
+      "id": "mana.production.fixed_resolution",
+      "implementation_components": [
+        "quorune.compiler.fixed_resolution_mana.fixed_resolution_mana_effect_template",
+        "quorune.effect_runtime.state_and_permissions._apply_mana",
+        "quorune.rules.fixed_effect_clause_shapes.closed_effect_component_capabilities",
+        "quorune.rules.fixed_resolution_mana_shapes.fixed_resolution_mana_capabilities",
+        "quorune.rules.fixed_resolution_mana_shapes.fixed_resolution_mana_runtime_dependencies",
+        "quorune.ability_resolution_ordinal.validate_third_ability_result"
+      ],
+      "implementation_mutation_rationale": "Omitting the registered mana effect fails an actual Dark Ritual cast and final pool. Removing the fixed bundle component or descriptor-owned runtime inference is killed by exact composition and stripped-owner witnesses.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_actual_arni_chapter_two_no_target_resolves_but_lost_target_counters_all_results",
+        "test_actual_carnival_uses_enchantment_controller_for_own_and_foreign_creature_entries",
+        "test_actual_channel_suns_adds_all_five_colors_and_replays",
+        "test_actual_culling_sacrifice_is_paid_but_countered_spell_produces_no_mana",
+        "test_actual_dark_ritual_uses_stack_and_adds_exact_black_bundle_then_replays",
+        "test_actual_egg_activation_is_counterable_and_is_not_an_automatic_mana_source",
+        "test_actual_eggs_pay_sacrifice_then_add_both_colors_and_private_draw_on_resolution",
+        "test_actual_entry_mana_uses_stack_and_survives_source_departure",
+        "test_actual_flamekin_copy_counts_only_for_its_source_and_offers_the_third_bonus_once",
+        "test_actual_geosurge_restricted_mana_rejects_instant_and_pays_creature",
+        "test_actual_loyalty_mana_uses_stack_and_counter_cost_then_replays",
+        "test_actual_novelist_treasure_trigger_waits_on_stack_and_keeps_red_after_source_departure",
+        "test_actual_radha_optional_attack_mana_waits_for_choice_and_expires_before_blockers",
+        "test_actual_rapturous_draw_discard_precedes_one_fixed_resolution_mana_bundle",
+        "test_actual_revolt_entry_checks_departure_history",
+        "test_actual_seeker_beholds_excludes_an_illegal_target_and_adds_mandatory_red_on_the_third"
+      ],
+      "multiplayer_tests": [
+        "test_actual_arni_chapter_two_no_target_resolves_but_lost_target_counters_all_results",
+        "test_actual_carnival_uses_enchantment_controller_for_own_and_foreign_creature_entries",
+        "test_actual_dark_ritual_uses_stack_and_adds_exact_black_bundle_then_replays",
+        "test_actual_egg_activation_is_counterable_and_is_not_an_automatic_mana_source",
+        "test_actual_eggs_pay_sacrifice_then_add_both_colors_and_private_draw_on_resolution",
+        "test_actual_entry_mana_uses_stack_and_survives_source_departure",
+        "test_actual_novelist_treasure_trigger_waits_on_stack_and_keeps_red_after_source_departure",
+        "test_actual_radha_optional_attack_mana_waits_for_choice_and_expires_before_blockers",
+        "test_actual_rapturous_draw_discard_precedes_one_fixed_resolution_mana_bundle"
+      ],
+      "negative_tests": [
+        "test_actual_arni_chapter_two_no_target_resolves_but_lost_target_counters_all_results",
+        "test_actual_carnival_uses_enchantment_controller_for_own_and_foreign_creature_entries",
+        "test_actual_culling_sacrifice_is_paid_but_countered_spell_produces_no_mana",
+        "test_actual_egg_activation_is_counterable_and_is_not_an_automatic_mana_source",
+        "test_actual_eggs_pay_sacrifice_then_add_both_colors_and_private_draw_on_resolution",
+        "test_actual_flamekin_copy_counts_only_for_its_source_and_offers_the_third_bonus_once",
+        "test_actual_geosurge_restricted_mana_rejects_instant_and_pays_creature",
+        "test_actual_novelist_treasure_trigger_waits_on_stack_and_keeps_red_after_source_departure",
+        "test_actual_radha_optional_attack_mana_waits_for_choice_and_expires_before_blockers",
+        "test_actual_rapturous_draw_discard_precedes_one_fixed_resolution_mana_bundle",
+        "test_actual_revolt_entry_checks_departure_history",
+        "test_actual_seeker_beholds_excludes_an_illegal_target_and_adds_mandatory_red_on_the_third",
+        "test_dynamic_restricted_and_malformed_mana_remain_closed",
+        "test_fixed_mana_components_compose_with_owned_ordered_and_optional_results",
+        "test_restricted_bundle_allows_each_spell_type_but_no_ability_payment",
+        "test_runtime_fixed_mana_component_owner_is_inferred_without_annotations",
+        "test_verified_mana_owner_withdrawal_rejects_composition_and_keeps_ordinary_draw"
+      ],
+      "official_rules": [
+        "106.1",
+        "106.3",
+        "106.4",
+        "106.7",
+        "106.8",
+        "605.1",
+        "605.4",
+        "601.2",
+        "608.2c",
+        "118.8"
+      ],
+      "positive_tests": [
+        "test_actual_arni_chapter_two_no_target_resolves_but_lost_target_counters_all_results",
+        "test_actual_carnival_uses_enchantment_controller_for_own_and_foreign_creature_entries",
+        "test_actual_channel_suns_adds_all_five_colors_and_replays",
+        "test_actual_culling_sacrifice_is_paid_but_countered_spell_produces_no_mana",
+        "test_actual_dark_ritual_uses_stack_and_adds_exact_black_bundle_then_replays",
+        "test_actual_egg_activation_is_counterable_and_is_not_an_automatic_mana_source",
+        "test_actual_eggs_pay_sacrifice_then_add_both_colors_and_private_draw_on_resolution",
+        "test_actual_entry_mana_uses_stack_and_survives_source_departure",
+        "test_actual_flamekin_copy_counts_only_for_its_source_and_offers_the_third_bonus_once",
+        "test_actual_geosurge_restricted_mana_rejects_instant_and_pays_creature",
+        "test_actual_loyalty_mana_uses_stack_and_counter_cost_then_replays",
+        "test_actual_novelist_treasure_trigger_waits_on_stack_and_keeps_red_after_source_departure",
+        "test_actual_radha_optional_attack_mana_waits_for_choice_and_expires_before_blockers",
+        "test_actual_rapturous_draw_discard_precedes_one_fixed_resolution_mana_bundle",
+        "test_actual_revolt_entry_checks_departure_history",
+        "test_actual_seeker_beholds_excludes_an_illegal_target_and_adds_mandatory_red_on_the_third",
+        "test_complete_third_resolution_originals_keep_their_fixed_prices_prefixes_and_results",
+        "test_fixed_mana_components_compose_with_owned_ordered_and_optional_results",
+        "test_fixed_symbol_bundles_are_closed_separate_outputs",
+        "test_restricted_bundle_allows_each_spell_type_but_no_ability_payment"
+      ],
+      "privacy_tests": [
+        "test_actual_eggs_pay_sacrifice_then_add_both_colors_and_private_draw_on_resolution",
+        "test_actual_entry_mana_uses_stack_and_survives_source_departure",
+        "test_actual_rapturous_draw_discard_precedes_one_fixed_resolution_mana_bundle"
+      ],
+      "replay_tests": [
+        "test_actual_arni_chapter_two_no_target_resolves_but_lost_target_counters_all_results",
+        "test_actual_carnival_uses_enchantment_controller_for_own_and_foreign_creature_entries",
+        "test_actual_channel_suns_adds_all_five_colors_and_replays",
+        "test_actual_culling_sacrifice_is_paid_but_countered_spell_produces_no_mana",
+        "test_actual_dark_ritual_uses_stack_and_adds_exact_black_bundle_then_replays",
+        "test_actual_egg_activation_is_counterable_and_is_not_an_automatic_mana_source",
+        "test_actual_eggs_pay_sacrifice_then_add_both_colors_and_private_draw_on_resolution",
+        "test_actual_entry_mana_uses_stack_and_survives_source_departure",
+        "test_actual_flamekin_copy_counts_only_for_its_source_and_offers_the_third_bonus_once",
+        "test_actual_geosurge_restricted_mana_rejects_instant_and_pays_creature",
+        "test_actual_loyalty_mana_uses_stack_and_counter_cost_then_replays",
+        "test_actual_novelist_treasure_trigger_waits_on_stack_and_keeps_red_after_source_departure",
+        "test_actual_radha_optional_attack_mana_waits_for_choice_and_expires_before_blockers",
+        "test_actual_rapturous_draw_discard_precedes_one_fixed_resolution_mana_bundle",
+        "test_actual_revolt_entry_checks_departure_history",
+        "test_actual_seeker_beholds_excludes_an_illegal_target_and_adds_mandatory_red_on_the_third"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 3
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "colorless as a color",
+          "variable production and unrepresented spending restrictions",
+          "dynamic output color sets",
+          "guessed mana-ability stack classification",
+          "independently unsupported sibling material"
+        ],
+        "inputs": [
+          "closed fixed one-color or combination output",
+          "locked resolving parent/source and controller",
+          "principal-authorized color or exact total vector",
+          "The printed spend rule on the selection and its resumed intent"
+        ],
+        "outputs": [
+          "ordinary mana production with exact colors and amount",
+          "once-only ordered consequences and private replayable choice",
+          "Every chosen mana unit carries the same restriction"
+        ],
+        "summary": "A fixed positive resolution output chooses one of five colors or an exact allocation among colors through the existing mana intent owner. A combination of two or four colored units can be restricted to Dragon spells."
+      },
+      "blockers": [],
+      "dependencies": [
+        "mana.production.fixed_resolution"
+      ],
+      "dependency_fail_closed_rationale": "Closed new payload and fine-grained runtime minimum bind exact amount/color domain, parent payer and source; canonical withdrawal rejects independently of evidence freshness.",
+      "dependency_fail_closed_status": "passed",
+      "id": "mana.production.fixed_resolution_choice",
+      "implementation_components": [
+        "quorune.resolution_mana_model.ResolutionManaChoiceSpec",
+        "quorune.compiler.fixed_resolution_mana.fixed_resolution_mana_effect_template",
+        "quorune.semantic_choices.resolution_mana.prepare_resolution_mana",
+        "quorune.semantic_choices.resolution_mana.complete_resolution_mana",
+        "quorune.card_programs.resolution_mana_overlay.shadowed_reviewed_resolution_mana_keys"
+      ],
+      "implementation_mutation_rationale": "Fresh native Manamorphose full effect and spend witness kills omitted produced mana despite a following draw.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_actual_sentinel_entry_chooses_each_color_and_can_spend_the_result",
+        "test_actual_manamorphose_allocates_then_draws_exactly_once_and_spends_mana",
+        "test_invalid_partial_unknown_and_colorless_allocations_roll_back",
+        "test_actual_landfall_uses_stack_and_locked_controller_after_source_returns_to_hand",
+        "test_actual_vestige_enters_tapped_and_retains_normal_colorless_ability",
+        "test_foreign_land_does_not_trigger_and_real_stifle_counters_own_land_trigger",
+        "test_actual_greed_preserves_control_untap_haste_then_adds_one_chosen_color",
+        "test_actual_trailblazer_retains_power_trigger_and_mana_entry_result"
+      ],
+      "multiplayer_tests": [
+        "test_actual_sentinel_entry_chooses_each_color_and_can_spend_the_result",
+        "test_actual_manamorphose_allocates_then_draws_exactly_once_and_spends_mana",
+        "test_invalid_partial_unknown_and_colorless_allocations_roll_back",
+        "test_actual_landfall_uses_stack_and_locked_controller_after_source_returns_to_hand",
+        "test_actual_vestige_enters_tapped_and_retains_normal_colorless_ability",
+        "test_foreign_land_does_not_trigger_and_real_stifle_counters_own_land_trigger",
+        "test_actual_greed_preserves_control_untap_haste_then_adds_one_chosen_color",
+        "test_actual_trailblazer_retains_power_trigger_and_mana_entry_result"
+      ],
+      "negative_tests": [
+        "test_originals_have_normal_complete_admission_and_independent_runtime_minimum",
+        "test_closed_payloads_colors_and_existing_fixed_symbol_bundles_are_distinct",
+        "test_independent_siblings_and_genuine_activation_rules_remain_held",
+        "test_actual_sentinel_entry_chooses_each_color_and_can_spend_the_result",
+        "test_actual_manamorphose_allocates_then_draws_exactly_once_and_spends_mana",
+        "test_invalid_partial_unknown_and_colorless_allocations_roll_back",
+        "test_actual_landfall_uses_stack_and_locked_controller_after_source_returns_to_hand",
+        "test_actual_vestige_enters_tapped_and_retains_normal_colorless_ability",
+        "test_current_land_entry_views_require_exact_source_and_preserve_legacy_payloads",
+        "test_foreign_land_does_not_trigger_and_real_stifle_counters_own_land_trigger",
+        "test_actual_greed_preserves_control_untap_haste_then_adds_one_chosen_color",
+        "test_actual_trailblazer_retains_power_trigger_and_mana_entry_result"
+      ],
+      "official_rules": [
+        "106.1a",
+        "106.1b",
+        "106.3",
+        "106.4",
+        "605.1a",
+        "605.1b",
+        "608.2d"
+      ],
+      "positive_tests": [
+        "test_originals_have_normal_complete_admission_and_independent_runtime_minimum",
+        "test_closed_payloads_colors_and_existing_fixed_symbol_bundles_are_distinct",
+        "test_independent_siblings_and_genuine_activation_rules_remain_held",
+        "test_actual_sentinel_entry_chooses_each_color_and_can_spend_the_result",
+        "test_actual_manamorphose_allocates_then_draws_exactly_once_and_spends_mana",
+        "test_invalid_partial_unknown_and_colorless_allocations_roll_back",
+        "test_actual_landfall_uses_stack_and_locked_controller_after_source_returns_to_hand",
+        "test_actual_vestige_enters_tapped_and_retains_normal_colorless_ability",
+        "test_current_land_entry_views_require_exact_source_and_preserve_legacy_payloads",
+        "test_foreign_land_does_not_trigger_and_real_stifle_counters_own_land_trigger",
+        "test_actual_greed_preserves_control_untap_haste_then_adds_one_chosen_color",
+        "test_actual_trailblazer_retains_power_trigger_and_mana_entry_result"
+      ],
+      "privacy_tests": [
+        "test_actual_sentinel_entry_chooses_each_color_and_can_spend_the_result",
+        "test_actual_manamorphose_allocates_then_draws_exactly_once_and_spends_mana",
+        "test_invalid_partial_unknown_and_colorless_allocations_roll_back",
+        "test_actual_landfall_uses_stack_and_locked_controller_after_source_returns_to_hand",
+        "test_actual_vestige_enters_tapped_and_retains_normal_colorless_ability",
+        "test_foreign_land_does_not_trigger_and_real_stifle_counters_own_land_trigger",
+        "test_actual_greed_preserves_control_untap_haste_then_adds_one_chosen_color",
+        "test_actual_trailblazer_retains_power_trigger_and_mana_entry_result"
+      ],
+      "replay_tests": [
+        "test_actual_sentinel_entry_chooses_each_color_and_can_spend_the_result",
+        "test_actual_manamorphose_allocates_then_draws_exactly_once_and_spends_mana",
+        "test_invalid_partial_unknown_and_colorless_allocations_roll_back",
+        "test_actual_landfall_uses_stack_and_locked_controller_after_source_returns_to_hand",
+        "test_actual_vestige_enters_tapped_and_retains_normal_colorless_ability",
+        "test_foreign_land_does_not_trigger_and_real_stifle_counters_own_land_trigger",
+        "test_actual_greed_preserves_control_untap_haste_then_adds_one_chosen_color",
+        "test_actual_trailblazer_retains_power_trigger_and_mana_entry_result"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Unrepresented source scopes and effects"
+        ],
+        "inputs": [
+          "One exact original typed semantic component",
+          "An exact upkeep player or the dying creature's controller",
+          "A current artifact count and nonartifact spell prohibition"
+        ],
+        "outputs": [
+          "Canonical rule application",
+          "A source-specific mana lot expiring at cleanup",
+          "Each produced unit retains both the restriction and turn duration"
+        ],
+        "summary": "A controlled spell cast or the source's own attack triggers production of one red mana retained until cleanup. Upkeep and self-death triggers can also grant a fixed retained bundle to their controller or the upkeep player. A controller upkeep can produce one colorless unit for each artifact that player controls."
+      },
+      "blockers": [],
+      "dependencies": [
+        "mana.production.fixed_resolution",
+        "trigger.event.normalized_public_action"
+      ],
+      "dependency_fail_closed_rationale": "Changing original event or zone invalidates the exact bound component.",
+      "dependency_fail_closed_status": "passed",
+      "id": "mana.production.fixed_resolution_turn_retained",
+      "implementation_components": [
+        "quorune.compiler.fixed_resolution_mana.fixed_resolution_mana_effect_template",
+        "quorune.rules.turn_retained_resolution_mana.program_dependencies",
+        "quorune.mana_provenance.clear_step_mana"
+      ],
+      "implementation_mutation_rationale": "Altered event and provider scope fail the compiler-to-runtime witness.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_actual_birgi_own_cast_resolves_on_stack_and_red_survives_until_cleanup"
+      ],
+      "multiplayer_tests": [
+        "test_actual_birgi_own_cast_resolves_on_stack_and_red_survives_until_cleanup"
+      ],
+      "negative_tests": [
+        "test_birgi_exact_face_owners_reject_tampered_event_and_activation_permission"
+      ],
+      "official_rules": [
+        "106.4",
+        "603.2",
+        "605.1b",
+        "514.2"
+      ],
+      "positive_tests": [
+        "test_birgi_exact_face_owners_reject_tampered_event_and_activation_permission",
+        "test_actual_birgi_own_cast_resolves_on_stack_and_red_survives_until_cleanup"
+      ],
+      "privacy_tests": [],
+      "replay_tests": [
+        "test_actual_birgi_own_cast_resolves_on_stack_and_red_survives_until_cleanup"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "unsupported mana-type-changing replacements",
+          "nonland permanents",
+          "unrepresented output descriptors",
+          "Other extra prices, targets and unrelated results"
+        ],
+        "inputs": [
+          "the current phased-in lands with supported mana abilities",
+          "Closed controller, price and color or mana type scopes",
+          "current effective abilities and supported results before spend restrictions"
+        ],
+        "outputs": [
+          "a finite mana type set and one optional output choice when required",
+          "a paid tap with no mana when the set is empty",
+          "replayable manual activation and automatic payment"
+        ],
+        "summary": "Resolve a tap ability using current land colors or mana types within the allowed controller scope. One variant based on controlled land types also costs exactly one life. A paid activation produces no mana when the set is empty. The one-life variant spends the life only once for a manual activation or an automatic payment."
+      },
+      "blockers": [],
+      "dependencies": [
+        "activation.tap_untap_cost.haste",
+        "mana.activated.fixed_output",
+        "mana.activated.restricted_fixed_output",
+        "mana.production.public_quantity",
+        "mana.production.source_chosen_color"
+      ],
+      "dependency_fail_closed_rationale": "Compile and bind the paired typed mana output and exact tap cost. Withdrawing the capability or its handler denies strict admission.",
+      "dependency_fail_closed_status": "passed",
+      "id": "mana.production.land_potential",
+      "implementation_components": [
+        "quorune.compiler.land_mana_potential_nodes.land_potential_mana_node",
+        "quorune.mana_ability_runtime._land_mana_types_by_controller",
+        "quorune.mana_ability_runtime._select_land_potential_mana",
+        "quorune.semantic_runtime.mana_abilities.LandPotentialManaHandler"
+      ],
+      "implementation_mutation_rationale": "The native witnesses expose wrong colors from fallback, failure to propagate a real seed, a spurious unseeded cycle, illegal choice acceptance, and omission of the owner.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_native_opponent_mirrors_use_cost_free_potential_and_supply_real_payment",
+        "test_native_pool_uses_chosen_color_and_live_positive_amounts",
+        "test_native_seeded_cycle_and_actual_vesuva_copy_use_current_land_abilities",
+        "test_mirror_reads_nonbasic_land_colors_but_not_colorless_or_opposing_lands",
+        "test_paid_land_potential_cost_empty_set_and_replay"
+      ],
+      "multiplayer_tests": [
+        "test_native_no_output_cycle_taps_and_adds_nothing",
+        "test_native_opponent_mirrors_use_cost_free_potential_and_supply_real_payment",
+        "test_native_pool_uses_chosen_color_and_live_positive_amounts",
+        "test_native_seeded_cycle_and_actual_vesuva_copy_use_current_land_abilities"
+      ],
+      "negative_tests": [
+        "test_land_mana_potential_grammar_and_runtime_dependency_fail_closed",
+        "test_native_no_output_cycle_taps_and_adds_nothing",
+        "test_native_opponent_mirrors_use_cost_free_potential_and_supply_real_payment",
+        "test_native_pool_uses_chosen_color_and_live_positive_amounts",
+        "test_native_seeded_cycle_and_actual_vesuva_copy_use_current_land_abilities",
+        "test_life_price_is_part_of_the_pinned_scope"
+      ],
+      "official_rules": [
+        "106.1a",
+        "106.1b",
+        "106.6",
+        "106.7",
+        "106.12a",
+        "602.2b",
+        "605.1a",
+        "605.3b",
+        "707.2"
+      ],
+      "positive_tests": [
+        "test_native_no_output_cycle_taps_and_adds_nothing",
+        "test_native_opponent_mirrors_use_cost_free_potential_and_supply_real_payment",
+        "test_native_pool_uses_chosen_color_and_live_positive_amounts",
+        "test_native_seeded_cycle_and_actual_vesuva_copy_use_current_land_abilities",
+        "test_mirror_reads_nonbasic_land_colors_but_not_colorless_or_opposing_lands",
+        "test_paid_land_potential_cost_empty_set_and_replay"
+      ],
+      "privacy_tests": [
+        "test_native_opponent_mirrors_use_cost_free_potential_and_supply_real_payment"
+      ],
+      "replay_tests": [
+        "test_native_no_output_cycle_taps_and_adds_nothing",
+        "test_native_opponent_mirrors_use_cost_free_potential_and_supply_real_payment",
+        "test_native_pool_uses_chosen_color_and_live_positive_amounts",
+        "test_native_seeded_cycle_and_actual_vesuva_copy_use_current_land_abilities",
+        "test_mirror_reads_nonbasic_land_colors_but_not_colorless_or_opposing_lands",
+        "test_paid_land_potential_cost_empty_set_and_replay"
       ],
       "required_evidence": [
         "positive",
