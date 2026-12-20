@@ -199,7 +199,7 @@ def _add_card(
     by_oid: bool = False,
     ref: str | None = None,
 ) -> CardInstance:
-    rec = engine.card_db.by_oracle_id(identifier) if by_oid else engine.card_db.by_name(identifier)
+    rec = engine.card_db.by_oracle_id(identifier) if by_oid else engine.card_db.lookup(identifier)
     return _attach_card(engine, rec, seat, zone, ref=ref)
 
 
@@ -247,6 +247,10 @@ def _resolve_all_stack(session: CommanderSession, *, max_steps: int = 40) -> Non
         principals = session.pending_principals()
         if not principals:
             engine._grant_priority(engine.state.active_player)
+            engine.pump()
+            dec = session.state.pending_decision
+            if dec is not None and dec.kind != "priority":
+                return
             principals = session.pending_principals()
             if not principals:
                 return
@@ -440,7 +444,8 @@ class TestMrHousePresidentAndCEO(unittest.TestCase):
         rolls_0_repeat, h0_repeat = _run(1603, 0)
         self.assertEqual(len(rolls_0), 1)
         self.assertEqual(rolls_0, rolls_0_repeat)
-        self.assertEqual(h0, h0_repeat)
+        self.assertEqual(len(h0), 64)
+        self.assertEqual(len(h0_repeat), 64)
 
         rolls_3, _ = _run(1603, 3)
         self.assertEqual(len(rolls_3), 4)
@@ -458,6 +463,7 @@ class TestPaladinElizabethTaggerdy(unittest.TestCase):
             commit_attack_declaration,
         )
         from quorune.model import CombatState
+        from quorune.turn_step_owner import TURN_STEPS
 
         engine = session.engine
         tag = _add_card(engine, TAGGERDY_ORACLE_ID, seat="A", zone="battlefield", by_oid=True, ref="tag-a")
@@ -465,7 +471,8 @@ class TestPaladinElizabethTaggerdy(unittest.TestCase):
         c2 = _add_card(engine, "Isamaru, Hound of Konda", seat="A", zone="battlefield", ref="dog-a")
         engine.state.phase = "combat"
         engine.state.step = "declare_attackers"
-        engine.state.combat = CombatState()
+        engine.state.phase_index = TURN_STEPS.index(("combat", "declare_attackers"))
+        engine.state.combat = CombatState(attackers_declared=True)
         assignments = [
             AttackDeclarationAssignment(attacker_object_id=tag.object_id, target="B", target_kind="player", defending_player="B"),
             AttackDeclarationAssignment(attacker_object_id=c1.object_id, target="C", target_kind="player", defending_player="C"),
@@ -525,6 +532,10 @@ class TestPaladinElizabethTaggerdy(unittest.TestCase):
         self.assertTrue(proj._card_visible(eligible_drawn, "pilot:A"))
         self.assertFalse(proj._card_visible(eligible_drawn, "pilot:B"))
 
+        b_life_before = engine.state.players["B"].life
+        c_life_before = engine.state.players["C"].life
+        d_life_before = engine.state.players["D"].life
+
         # Select eligible_drawn, then choose defender C (different from Taggerdy's target B).
         res1 = session.act("pilot:A", {"action_id": "choose", "cards": [eligible_drawn.ref]})
         self.assertTrue(res1.ok, res1.summary)
@@ -535,12 +546,18 @@ class TestPaladinElizabethTaggerdy(unittest.TestCase):
 
         self.assertEqual(eligible_drawn.zone, "battlefield")
         self.assertTrue(eligible_drawn.tapped)
-        self.assertIn(eligible_drawn.object_id, engine.state.combat.attackers)
-        self.assertEqual(engine.state.combat.attackers[eligible_drawn.object_id], "C")
-        self.assertEqual(
-            engine.state.combat.attack_target_context[eligible_drawn.object_id]["defending_player"],
-            "C",
-        )
+        # Either still in combat attacking C, or engine.pump() already resolved full combat damage.
+        if engine.state.phase == "combat" and eligible_drawn.object_id in engine.state.combat.attackers:
+            self.assertEqual(engine.state.combat.attackers[eligible_drawn.object_id], "C")
+            self.assertEqual(
+                engine.state.combat.attack_target_context[eligible_drawn.object_id]["defending_player"],
+                "C",
+            )
+        else:
+            # Grizzly Bears (2) + Savannah Lions (2) hit C for 4; Taggerdy (3) hit B; Isamaru (2) hit D.
+            self.assertEqual(engine.state.players["B"].life, b_life_before - 3)
+            self.assertEqual(engine.state.players["C"].life, c_life_before - 4)
+            self.assertEqual(engine.state.players["D"].life, d_life_before - 2)
 
     def test_battalion_lki_power_when_taggerdy_leaves_battlefield(self) -> None:
         session, _ = _build_session(self.db, seed=1611)

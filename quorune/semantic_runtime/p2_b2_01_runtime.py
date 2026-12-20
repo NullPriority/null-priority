@@ -405,6 +405,8 @@ def bind_taggerdy_battalion(
     """Bind Taggerdy's Battalion entry step to her live or last-known power."""
     if item.kind != "triggered_ability" or item.context.get("currently_resolving") is not True:
         raise ValueError("Paladin Elizabeth Taggerdy Battalion trigger requires a resolving triggered ability")
+    if raw_effect.get("_step") == "select_defender":
+        return dict(raw_effect)
     power = _live_or_captured_taggerdy_power(host, item)
     if power is None:
         raise ValueError("Paladin Elizabeth Taggerdy Battalion trigger requires current or last-known power")
