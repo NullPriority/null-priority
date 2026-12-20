@@ -163,9 +163,6 @@ def _add_card(
         zone=zone,
     )
     engine.state.cards[card.object_id] = card
-    if zone == "battlefield":
-        if card.object_id not in engine.state.battlefield:
-            engine.state.battlefield.append(card.object_id)
     return card
 
 
@@ -240,12 +237,19 @@ class P2Sb80BrimazTests(unittest.TestCase):
         engine = _build_engine(db)
         brimaz = _add_card(engine, db, name=BRIMAZ_NAME, seat="A", zone="battlefield")
         brimaz.counters["+1/+1"] = 1
-        engine.state.turn_number = 3
+        engine.state.turn_sequence = 3
         engine.state.events.append(
             Event(
-                kind="permanent.died",
-                message="Phyrexian died",
-                payload={"controller": "A", "subtypes": ["Phyrexian", "Cat"]},
+                event_id=len(engine.state.events) + 1,
+                revision=engine.state.revision,
+                turn_sequence=3,
+                active_player="A",
+                phase="main1",
+                step="main1",
+                actor="A",
+                code="permanent.died",
+                summary="Phyrexian died",
+                details={"controller": "A", "subtypes": ["Phyrexian", "Cat"]},
             )
         )
         self.assertTrue(
@@ -301,17 +305,18 @@ class P2Sb80DromokasCommandTests(unittest.TestCase):
         # Isamaru is 2/2; after +1/+1 counter it deals 3 damage, taking 2.
         self.assertEqual(res[DROMOKAS_MODE_FIGHT]["own_power"], 3)
         self.assertEqual(res[DROMOKAS_MODE_FIGHT]["opp_power"], 2)
-        self.assertEqual(getattr(opp, "damage_marked", 0), 3)
-        self.assertEqual(getattr(own, "damage_marked", 0), 2)
+        self.assertEqual(getattr(opp, "marked_damage", 0), 3)
+        self.assertEqual(getattr(own, "marked_damage", 0), 2)
 
     def test_dromokas_command_prevent_spell_and_sacrifice_enchantment_p2_sb_80(self) -> None:
         db = CardDatabase(resolve_pinned_card_db())
         engine = _build_engine(db)
         bolt_item = StackItem(
-            ref="stack:bolt:1",
             stack_id="stack:bolt:1",
-            label="Lightning Bolt",
+            ref="stack:bolt:1",
+            kind="spell",
             controller="B",
+            label="Lightning Bolt",
         )
         engine.state.stack.append(bolt_item)
         ench = _add_card(engine, db, name="Pacifism", seat="B", zone="battlefield")

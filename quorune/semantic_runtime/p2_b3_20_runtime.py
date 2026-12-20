@@ -207,21 +207,23 @@ def phyrexian_died_under_control_this_turn(
 
     Inspects real ``Event`` objects on ``state.events`` (never ``.log``).
     """
-    current_turn = getattr(state, "turn_number", None)
+    current_turn = getattr(state, "turn_sequence", getattr(state, "turn_number", None))
     events = getattr(state, "events", None) or ()
     cards = getattr(state, "cards", None) or {}
     for event in reversed(events):
-        kind = str(getattr(event, "kind", "") or "")
-        ev_turn = getattr(event, "turn_number", None)
+        code = str(getattr(event, "code", None) or getattr(event, "kind", "") or "")
+        ev_turn = getattr(event, "turn_sequence", getattr(event, "turn_number", None))
         if current_turn is not None and ev_turn is not None and ev_turn != current_turn:
             continue
-        payload = getattr(event, "payload", None) or {}
+        payload = getattr(event, "details", None)
+        if not isinstance(payload, Mapping):
+            payload = getattr(event, "payload", None) or {}
         if not isinstance(payload, Mapping):
             payload = {}
-        is_death = kind in ("zone.change", "permanent.died", "card.died", "zone_transition")
+        is_death = code in ("zone.change", "permanent.died", "card.died", "zone_transition")
         if not is_death:
             continue
-        if kind == "zone.change" or kind == "zone_transition":
+        if code in ("zone.change", "zone_transition"):
             from_zone = str(payload.get("from_zone") or payload.get("origin") or "")
             to_zone = str(payload.get("to_zone") or payload.get("destination") or "")
             if from_zone != "battlefield" or to_zone != "graveyard":
@@ -280,8 +282,8 @@ def _creature_effective_power(sink: Any, card: Any) -> int:
 def _apply_damage_to_creature(sink: Any, target: Any, amount: int) -> None:
     if amount <= 0:
         return
-    current = int(getattr(target, "damage_marked", 0) or 0)
-    target.damage_marked = current + amount
+    current = int(getattr(target, "marked_damage", 0) or 0)
+    target.marked_damage = current + amount
 
 
 # ---------------------------------------------------------------------------
