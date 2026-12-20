@@ -10,7 +10,7 @@ Covers:
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
 from typing import Any, Iterable, Mapping, Sequence
 
 from ..util import mana_cost_to_vector, normalize_card_name

@@ -66,7 +66,7 @@ from ..suspend import (
     SUSPEND_UPKEEP_SEMANTIC_KEY,
 )
 from ..util import stable_json
-from .p2_common import PERMANENT_TYPES as _PERMANENT_TYPES, split_type_line
+from .p2_common import split_type_line
 
 
 P2_ZONE_CAST_FAMILY = "p2-zone-cast"
@@ -141,10 +141,6 @@ def _require_int(value: Any, label: str) -> int:
     if type(value) is not int:
         raise P2ZoneCastError(f"{label} must be an integer")
     return value
-
-
-def _normalize_types(type_line: str) -> frozenset[str]:
-    return split_type_line(type_line)[0] if type(type_line) is str else frozenset()
 
 
 # ---------------------------------------------------------------------------
@@ -421,7 +417,7 @@ def plan_flamerush_attack_copy(
         )
     if not target_is_attacking:
         raise P2ZoneCastError("Target must be an attacking creature")
-    enters_as_creature = "creature" in _normalize_types(copiable_type_line)
+    enters_as_creature = "creature" in split_type_line(copiable_type_line)[0]
     if enters_as_creature:
         if defending_target is None or not str(defending_target).strip():
             raise P2ZoneCastError(
@@ -729,7 +725,7 @@ def transpose_wizard_trigger_damage(
     _require_nonempty_str(caster, "caster")
     if caster != token_controller:
         return ()
-    types = _normalize_types(spell_type_line)
+    types = split_type_line(spell_type_line)[0]
     if types & _NONCREATURE_EXCLUDED_TYPES:
         return ()
     active = set(in_game_seats)
@@ -786,7 +782,7 @@ class MeteorResolutionResult:
 
 def is_artifact_or_land(type_line: str) -> bool:
     """Return True iff a permanent's type line includes artifact or land."""
-    return bool(_normalize_types(type_line) & _ARTIFACT_OR_LAND_TYPES)
+    return bool(split_type_line(type_line)[0] & _ARTIFACT_OR_LAND_TYPES)
 
 
 def resolve_ultimate_magic_meteor(

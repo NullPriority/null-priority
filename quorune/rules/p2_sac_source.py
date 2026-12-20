@@ -17,7 +17,7 @@ reused by rule evaluators, semantic handlers, and conformance tests.
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any
 
 
