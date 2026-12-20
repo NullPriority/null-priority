@@ -6897,6 +6897,7 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
 
 for (const reducedMotion of ["no-preference", "reduce"] as const) {
   test("@browser-rules @T15 presents verified public transfers with " + reducedMotion, async ({ page }, info) => {
+    await page.clock.install();
     await page.emulateMedia({ reducedMotion });
     const fixture = await table(page, { autoPass: false }, "A", "/tabletop");
     const field = page.getByTestId("meridian-field");
@@ -6942,7 +6943,8 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
       move(3, hidden.id, "ex", "bf", "B")];
     fixture.setLocalZones({ life: 40, gy: [buried], cmd: [chief], ex: [], lib_n: 91 });
     fixture.showMotionEvents(events);
-    await fixture.publish(priority("committed"), "active", [], [], [relic, { ...hidden, n: "Visible Now", fd: 0 }]);
+    await publishOnFreshFrames(page, () =>
+      fixture.publish(priority("committed"), "active", [], [], [relic, { ...hidden, n: "Visible Now", fd: 0 }]));
     await expect(field.getByTestId("zone-A-command")).toHaveAccessibleName("Command 1");
     await expect(field.locator('[data-scene-key="restored"]')).toBeVisible();
     const samples = () => page.evaluate(() => (window as Window & { transferSamples?: unknown[] }).transferSamples);

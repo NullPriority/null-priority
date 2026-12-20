@@ -216,6 +216,52 @@ class ManaSystemUnifiedTests(unittest.TestCase):
         refs = [step["source_ref"] for step in plan.activations]
         self.assertEqual(refs, ["SolRing-1", "Signet-1"])
 
+    def test_phase3_4_unified_solver_prefers_lands_over_mana_creatures_on_tie(self):
+        from quorune.cost_payments import _order_unified_mana_sources
+
+        class _FakeHost:
+            def __init__(self, types_by_id):
+                self._types = types_by_id
+                self.state = type("State", (), {"cards": {oid: oid for oid in types_by_id}})()
+
+            def _effective_card_data(self, card):
+                return {"type_line": self._types[card]}
+
+            @staticmethod
+            def _type_parts(type_line):
+                left = type_line.casefold().partition("—")[0]
+                return frozenset(left.split()), frozenset(), frozenset()
+
+        green = ManaMode(normalize_mana_bundle({"G": 1}))
+        f1 = ManaSource("o-f1", "Forest-1", "Forest", (green,))
+        elf = ManaSource("o-elf", "Elves-1", "Llanowar Elves", (green,))
+        arbor = ManaSource("o-arbor", "Arbor-1", "Dryad Arbor", (green,))
+        rock = ManaSource("o-rock", "Rock-1", "Emerald Mox", (green,))
+        f2 = ManaSource("o-f2", "Forest-2", "Forest", (green,))
+
+        host = _FakeHost({
+            "o-f1": "Basic Land — Forest",
+            "o-elf": "Creature — Elf Druid",
+            "o-arbor": "Land Creature — Forest Dryad",
+            "o-rock": "Artifact",
+            "o-f2": "Basic Land — Forest",
+        })
+        ordered = _order_unified_mana_sources(host, (f1, elf, rock, arbor, f2))
+        self.assertEqual(
+            [s.ref for s in ordered],
+            ["Forest-1", "Forest-2", "Rock-1", "Elves-1", "Arbor-1"],
+        )
+
+        # Turn 2 tutorial board: Forest #1, Llanowar Elves, Forest #2 paying {1}{G}.
+        t2_ordered = _order_unified_mana_sources(host, (f1, elf, f2))
+        plan = auto_plan_payment(
+            {"GENERIC": 1, "G": 1},
+            t2_ordered,
+            use_unified_solver=True,
+            prefer_lower_life_cost=True,
+        )
+        self.assertEqual([step["source_ref"] for step in plan.activations], ["Forest-1", "Forest-2"])
+
     def test_phase3_prepared_mana_solver_quote_cache(self):
         sources = [{
             "id": 0,
