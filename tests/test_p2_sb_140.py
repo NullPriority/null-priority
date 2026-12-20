@@ -94,6 +94,9 @@ class _FakeSink:
             turn_order=("p1", "p2"),
             active_player="p1",
             priority_player="p1",
+            phase="main1",
+            step="main1",
+            revision=0,
             players={
                 "p1": SimpleNamespace(
                     zones={
@@ -127,6 +130,7 @@ class _FakeSink:
             turn_history=SimpleNamespace(schema_version=1),
         )
         self.actor = "p1"
+        self.active_seats = ("p1", "p2")
 
     def add_card(self, card: CardInstance) -> CardInstance:
         self.state.cards[card.object_id] = card
@@ -156,8 +160,15 @@ class _FakeSink:
         return card
 
     def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
+        self.state.revision += 1
         self.state.events.append(
             Event(
+                event_id=self.state.revision,
+                revision=self.state.revision,
+                active_player=self.state.active_player,
+                phase=self.state.phase,
+                step=self.state.step,
+                actor=actor,
                 code=code,
                 summary=summary,
                 details=dict(details),
