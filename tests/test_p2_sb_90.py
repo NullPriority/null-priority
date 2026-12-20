@@ -194,7 +194,7 @@ class P2Sb90KaylasMusicBoxTests(unittest.TestCase):
         bound = bind_p2_b3_30_effect(self.engine, item, {"op": KAYLA_EXILE_TOP_OP})
         self.assertIsInstance(bound, KaylaExileTopIntent)
         events_before = len(self.engine.state.events)
-        _, result = execute_creation_intent(self.engine, bound)
+        result = execute_creation_intent(self.engine, bound)
 
         self.assertEqual(result["exiled"], top.ref)
         self.assertEqual(top.zone, "exile")
@@ -216,7 +216,7 @@ class P2Sb90KaylasMusicBoxTests(unittest.TestCase):
         self.engine.state.players["A"].mana_pool = {"W": 1}
         item = activate_kayla_exile_top(self.engine, "A", kayla.ref)
         bound = bind_p2_b3_30_effect(self.engine, item, {"op": KAYLA_EXILE_TOP_OP})
-        _, result = execute_creation_intent(self.engine, bound)
+        result = execute_creation_intent(self.engine, bound)
         self.assertIsNone(result["exiled"])
         self.assertEqual(result["reason"], "library_empty")
 
@@ -226,7 +226,7 @@ class P2Sb90KaylasMusicBoxTests(unittest.TestCase):
         exiled_a = _place_card(self.engine, seat="A", name="Sol Ring", zone="library", ref="lib:sol")
         self.engine.state.players["A"].mana_pool = {"W": 1}
         item_exile = activate_kayla_exile_top(self.engine, "A", kayla_old.ref)
-        _, _ = execute_creation_intent(
+        execute_creation_intent(
             self.engine,
             bind_p2_b3_30_effect(self.engine, item_exile, {"op": KAYLA_EXILE_TOP_OP}),
         )
@@ -237,7 +237,7 @@ class P2Sb90KaylasMusicBoxTests(unittest.TestCase):
         item_grant = activate_kayla_grant_play(self.engine, "A", kayla_old.ref)
         bound_grant = bind_p2_b3_30_effect(self.engine, item_grant, {"op": KAYLA_GRANT_PLAY_OP})
         self.assertIsInstance(bound_grant, KaylaGrantPlayIntent)
-        _, res_grant = execute_creation_intent(self.engine, bound_grant)
+        res_grant = execute_creation_intent(self.engine, bound_grant)
 
         self.assertEqual(res_grant["granted"], (exiled_a.ref,))
         self.assertEqual([c.ref for c in kayla_playable_exiled_cards(self.engine.state, "A", current_turn=3)], [exiled_a.ref])
@@ -249,7 +249,7 @@ class P2Sb90KaylasMusicBoxTests(unittest.TestCase):
         self.assertEqual(kayla_exiled_cards_for_source(self.engine.state, "A", kayla_new.logical_object_id), ())
         self.engine.state.turn_sequence = 5
         item_grant_new = activate_kayla_grant_play(self.engine, "A", kayla_new.ref)
-        _, res_new = execute_creation_intent(
+        res_new = execute_creation_intent(
             self.engine,
             bind_p2_b3_30_effect(self.engine, item_grant_new, {"op": KAYLA_GRANT_PLAY_OP}),
         )
@@ -331,7 +331,7 @@ class P2Sb90MuzzioTests(unittest.TestCase):
         self.assertIsInstance(intent, MuzzioLookXIntent)
 
         events_before = len(self.engine.state.events)
-        _, result = execute_creation_intent(self.engine, intent)
+        result = execute_creation_intent(self.engine, intent)
         self.assertEqual(result["put_on_battlefield"], c2.ref)
         self.assertEqual(c2.zone, "battlefield")
         self.assertEqual(c2.controller, "A")

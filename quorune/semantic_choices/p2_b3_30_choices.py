@@ -93,9 +93,11 @@ class MuzzioLookXChoiceHandler:
                 ),
                 choice=ObjectChoice(
                     field_name="selected_artifact",
-                    candidates=artifact_refs,
+                    legal_refs=artifact_refs,
+                    zones=("library",),
                     minimum=0,
                     maximum=1 if artifact_refs else 0,
+                    optional=True,
                     visibility="actor_private",
                 ),
             ),
