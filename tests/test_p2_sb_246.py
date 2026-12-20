@@ -89,7 +89,8 @@ class _MinimalHost:
             controller=ctrl,
         )
         self.state.cards[oid] = card
-        self.state.players[owner].zones[zone].append(oid)
+        if zone in self.state.players[owner].zones:
+            self.state.players[owner].zones[zone].append(oid)
         return card
 
     def move_card(

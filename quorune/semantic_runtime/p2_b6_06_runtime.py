@@ -104,11 +104,11 @@ def _card_type_line(host_or_query: Any, card: Any) -> str:
     if card_db is not None and oracle_id:
         face = getattr(card, "current_face", None)
         if face is None:
-            info = card_db.get_by_oracle_id(oracle_id)
+            info = card_db.by_oracle_id(oracle_id)
             if info is not None:
                 return str(getattr(info, "type_line", "") or "")
         else:
-            info = card_db.get_by_oracle_id(oracle_id)
+            info = card_db.by_oracle_id(oracle_id)
             if info is not None:
                 faces = getattr(info, "faces", None) or ()
                 for f in faces:
@@ -158,7 +158,7 @@ def _card_power(host_or_query: Any, card: Any) -> int:
         card_db = getattr(host_or_query, "card_db", None)
         oracle_id = getattr(card, "oracle_id", None)
         if card_db is not None and oracle_id:
-            info = card_db.get_by_oracle_id(oracle_id)
+            info = card_db.by_oracle_id(oracle_id)
             raw = getattr(info, "power", None) if info is not None else None
     try:
         base = int(raw) if raw not in (None, "", "*") else 0
