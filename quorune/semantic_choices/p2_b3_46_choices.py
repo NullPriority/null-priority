@@ -97,6 +97,7 @@ class FamilysFavorAttackChoiceHandler:
 
         if not legal_refs:
             return SemanticChoicePreparation(
+                request=None,
                 auto_continue=AutoContinue(reason="no_legal_attacking_creatures"),
                 continuation_effect=FrozenMap(dict(effect)),
             )
@@ -207,6 +208,7 @@ class IdentityThiefAttackChoiceHandler:
 
         if not legal_refs:
             return SemanticChoicePreparation(
+                request=None,
                 auto_continue=AutoContinue(reason="no_legal_nontoken_creatures"),
                 continuation_effect=FrozenMap(dict(effect)),
             )

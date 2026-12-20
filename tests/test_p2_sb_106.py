@@ -189,8 +189,8 @@ class TestP2SB106(unittest.TestCase):
             self.assertIn(intent_cls, CREATION_INTENT_TYPES)
 
         trusted_reg = _cloned_registry_with_sb106_trusted()
-        self.assertEqual(trusted_reg.get(FAMILYS_FAVOR_CAPABILITY).status, "trusted")
-        self.assertEqual(trusted_reg.get(IDENTITY_THIEF_CAPABILITY).status, "trusted")
+        self.assertEqual(trusted_reg.capability(FAMILYS_FAVOR_CAPABILITY)["status"], "trusted")
+        self.assertEqual(trusted_reg.capability(IDENTITY_THIEF_CAPABILITY)["status"], "trusted")
 
     def test_familys_favor_attack_shield_and_combat_damage_draw(self) -> None:
         engine = _build_engine(self.db, seed=10602)
@@ -363,7 +363,7 @@ class TestP2SB106(unittest.TestCase):
             "_actor": "A",
             "_source_ref": thief.ref,
             "_source_object_id": thief.object_id,
-            "_source_logical_object_id": thief.object_id,
+            "_source_logical_object_id": str(getattr(thief, "logical_object_id", "") or thief.object_id),
         }
         prep = handler.prepare(effect, engine)
         self.assertIsNotNone(prep.request)
