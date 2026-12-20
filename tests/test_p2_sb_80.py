@@ -163,6 +163,9 @@ def _add_card(
         zone=zone,
     )
     engine.state.cards[card.object_id] = card
+    zone_ids = engine.state.players[seat].zones.setdefault(zone, [])
+    if card.object_id not in zone_ids:
+        zone_ids.append(card.object_id)
     return card
 
 
