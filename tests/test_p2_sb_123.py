@@ -72,8 +72,8 @@ def _make_engine(
     seed: int = 123,
 ) -> CommanderEngine:
     # Use legendary creatures from the pinned DB when available.
-    decks = [
-        _make_deck(
+    decks = {
+        "p1": _make_deck(
             "d1",
             p1_cmd,
             [
@@ -84,17 +84,17 @@ def _make_engine(
                 ("Grizzly Bears", 27),
             ],
         ),
-        _make_deck(
+        "p2": _make_deck(
             "d2",
             p2_cmd,
             [("Forest", 50), ("Grizzly Bears", 49)],
         ),
-        _make_deck(
+        "p3": _make_deck(
             "d3",
             p3_cmd,
             [("Mountain", 50), ("Hill Giant", 49)],
         ),
-    ]
+    }
     return CommanderEngine.create(db, decks, first_player="p1", config=GameConfig(seed=seed))
 
 
