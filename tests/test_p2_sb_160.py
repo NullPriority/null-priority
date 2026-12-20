@@ -94,20 +94,20 @@ class _FakePlayer:
     )
 
 
+@dataclass
 class _FakeState:
-    def __init__(self, seats: tuple[str, ...] = ("P1", "P2", "P3")) -> None:
-        self.players: dict[str, _FakePlayer] = {s: _FakePlayer(seat=s) for s in seats}
-        self.turn_order: list[str] = list(seats)
-        self.cards: dict[str, _FakeCard] = {}
-        self.events: list[dict[str, Any]] = []
-        self.annotations: list[dict[str, Any]] = []
-        self.continuous_effects: list[Any] = []
-        self.stats: dict[str, Any] = {}
-        self.turn_number: int = 3
-        self.turn_sequence: int = 3
-        self.next_effect_seq: int = 1
-        self.next_timestamp: int = 1
-        self.timestamp_sequence: int = 0
+    players: dict[str, _FakePlayer] = field(default_factory=dict)
+    turn_order: list[str] = field(default_factory=list)
+    cards: dict[str, _FakeCard] = field(default_factory=dict)
+    events: list[dict[str, Any]] = field(default_factory=list)
+    annotations: list[dict[str, Any]] = field(default_factory=list)
+    continuous_effects: list[Any] = field(default_factory=list)
+    stats: dict[str, Any] = field(default_factory=dict)
+    turn_number: int = 3
+    turn_sequence: int = 3
+    next_effect_seq: int = 1
+    next_timestamp: int = 1
+    timestamp_sequence: int = 0
 
     def record_event(self, kind: str, *, actor: str = "", summary: str = "", data: Any = None) -> None:
         self.events.append({"kind": kind, "actor": actor, "summary": summary, "data": data})
@@ -115,7 +115,10 @@ class _FakeState:
 
 class _FakeSink:
     def __init__(self, seats: tuple[str, ...] = ("P1", "P2", "P3")) -> None:
-        self.state = _FakeState(seats=seats)
+        self.state = _FakeState(
+            players={s: _FakePlayer(seat=s) for s in seats},
+            turn_order=list(seats),
+        )
         self.damage_log: list[dict[str, Any]] = []
         self._ce_seq = 0
 
