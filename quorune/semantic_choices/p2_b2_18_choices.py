@@ -163,14 +163,7 @@ def _highest_life_opponents(query: Any, controller: str) -> tuple[str, ...]:
     opponents = [seat for seat in query.active_seats if seat != controller]
     if not opponents:
         return ()
-    # Read life totals from query.players / query._host.state.players
-    life_by_seat: dict[str, int] = {}
-    for seat in opponents:
-        life = query.player_life(seat) if hasattr(query, "player_life") else None
-        if type(life) is not int:
-            player_row = query.player(seat) if hasattr(query, "player") else None
-            life = player_row.life if player_row is not None else 0
-        life_by_seat[seat] = life
+    life_by_seat = {seat: query.player_life(seat) for seat in opponents}
     max_life = max(life_by_seat.values())
     return tuple(sorted(seat for seat, life in life_by_seat.items() if life == max_life))
 
@@ -203,7 +196,7 @@ class MasterGallifreyExileChoiceHandler:
         if type(player) is not str or player != context.actor or player not in context.query.active_seats:
             raise SemanticChoiceError("Make Them Pay effect is malformed")
         row = context.query.object(dying_ref, zones=("graveyard",)) if dying_ref else None
-        if row is None or not getattr(row, "is_card_object", True):
+        if row is None or not getattr(row, "physical_card", True) or row.token:
             return SemanticChoicePreparation(
                 request=None,
                 continuation_effect=FrozenMap(dict(effect)),
@@ -218,7 +211,6 @@ class MasterGallifreyExileChoiceHandler:
             continuation_effect=FrozenMap({
                 **dict(effect),
                 "dying_logical_object_id": row.logical_object_id,
-                "dying_zone_change_counter": row.zone_change_counter,
             }),
         )
 

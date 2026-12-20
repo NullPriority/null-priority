@@ -755,7 +755,7 @@ def append_master_formed_anew_entry_copy_effects(
     for target in host._semantic_event_sources(zones={"exile"}):
         if target.zone != "exile" or target.face_down:
             continue
-        if not getattr(target, "is_card_object", True):
+        if target.is_token or not getattr(target, "is_card_object", True):
             continue
         if target.counters.get("takeover", 0) < 1:
             continue
