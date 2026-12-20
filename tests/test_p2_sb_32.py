@@ -237,8 +237,8 @@ def _add_card(
     )
 
 
-def _trigger_saga_chapter(engine: CommanderEngine, saga: CardInstance, chapter: int) -> None:
-    prev = int(saga.counters.get("lore", 0))
+def _trigger_saga_chapter(engine: CommanderEngine, saga: CardInstance, chapter: int, *, single: bool = True) -> None:
+    prev = max(0, chapter - 1) if single else int(saga.counters.get("lore", 0))
     saga.counters["lore"] = max(prev, chapter)
     batch: list = []
     dispatch_saga_chapters(engine, saga, previous_lore=prev, trigger_batch=batch)
@@ -255,8 +255,10 @@ def _pass_priority_or_answer(session: CommanderSession, answers: list[tuple[str,
         if engine.state.pending_trigger_batches and (
             engine.state.pending_decision is None or engine.state.pending_decision.kind == "priority"
         ):
+            if engine.state.pending_decision is not None and engine.state.pending_decision.kind == "priority":
+                engine.permissions.close_decision()
             begin_pending_trigger_batch(engine)
-            if engine.state.pending_decision is None or engine.state.pending_decision.kind == "priority":
+            if engine.state.pending_decision is None:
                 engine._grant_priority(engine.state.active_player)
             continue
         dec = session.state.pending_decision

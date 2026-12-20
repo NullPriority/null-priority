@@ -799,7 +799,7 @@ def execute_day_of_the_doctor_ch123_intent(sink: Any, intent: DayOfTheDoctorCh12
             owner.move_card(
                 card.object_id,
                 "library",
-                library_position="bottom",
+                position="bottom",
                 reason=intent.reason,
             )
 
@@ -939,15 +939,11 @@ class FifthDoctorEndStepHandler:
 
 def _attacked_incarnations_this_turn(state: Any) -> set[str]:
     history = getattr(state, "turn_history", None)
-    if history is None:
+    if history is None or getattr(history, "turn_sequence", None) != state.turn_sequence:
         return set()
-    turn_seq = state.turn_sequence
     attacked: set[str] = set()
     for fact in getattr(history, "events", ()):
-        if (
-            getattr(fact, "turn_sequence", None) == turn_seq
-            and getattr(fact, "kind", None) == "creature_attacked"
-        ):
+        if getattr(fact, "kind", None) == "creature_attacked":
             inc = getattr(fact, "object_incarnation", None)
             if isinstance(inc, str) and inc:
                 attacked.add(inc)
