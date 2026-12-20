@@ -91,18 +91,14 @@ class RepeatedReverberationCopyChoiceHandler:
         orig_target = orig_targets[0]
         options = [orig_target] + [cand for cand in legal if cand != orig_target]
         return SemanticChoiceRequest(
-            actor=actor,
             prompt=(
                 f"{REPEATED_REVERBERATION_NAME}: choose target for copy "
                 f"{copy_index} of {copy_count} (default: {orig_target})."
             ),
-            choices=(
-                ScalarChoice(
-                    field="target",
-                    label=f"Copy {copy_index} target",
-                    options=tuple(options),
-                    default=orig_target,
-                ),
+            choice=ScalarChoice(
+                field_name="target",
+                legal_values=tuple(options),
+                optional=True,
             ),
             public_context={
                 "card_name": REPEATED_REVERBERATION_NAME,
@@ -110,6 +106,7 @@ class RepeatedReverberationCopyChoiceHandler:
                 "copy_index": copy_index,
                 "copy_count": copy_count,
                 "original_target": orig_target,
+                "actor": actor,
             },
         )
 

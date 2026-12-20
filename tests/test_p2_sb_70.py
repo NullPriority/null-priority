@@ -107,11 +107,13 @@ def _add_card_p2_sb_70(
     ref: str | None = None,
 ) -> CardInstance:
     ctrl = controller or owner
+    rec = engine.card_db.lookup(name)
     oid = object_id or f"obj_{engine._next_ref('C')}"
     cref = ref or engine._next_ref("C")
     inst = CardInstance(
         object_id=oid,
         ref=cref,
+        oracle_id=rec.oracle_id if rec is not None else name,
         printed_name=name,
         owner=owner,
         controller=ctrl,
@@ -430,7 +432,8 @@ class TestP2Sb70(unittest.TestCase):
             "_chosen_retargets": [],
         }
         req1 = handler.prepare(eff, None, None)
-        self.assertEqual(req1.actor, "A")
+        self.assertEqual(req1.public_context["actor"], "A")
+        self.assertEqual(req1.choice.field_name, "target")
         comp1 = handler.complete(eff, {"target": "A"}, None, None)
         self.assertEqual(len(comp1.prepend_effects), 1)
         self.assertEqual(comp1.prepend_effects[0]["_chosen_retargets"], [["A"]])
