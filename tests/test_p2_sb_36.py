@@ -263,6 +263,7 @@ def _resolve_until_choice_or_empty(session: CommanderSession, max_steps: int = 4
             if dec is not None and dec.kind != "priority":
                 continue
             engine._grant_priority(engine.state.active_player)
+            engine.pump()
             dec = session.state.pending_decision
         if dec is not None and dec.kind != "priority":
             return
@@ -273,6 +274,7 @@ def _resolve_until_choice_or_empty(session: CommanderSession, max_steps: int = 4
         principals = session.pending_principals()
         if not principals:
             engine._grant_priority(engine.state.active_player)
+            engine.pump()
             principals = session.pending_principals()
             if not principals:
                 return
@@ -436,7 +438,13 @@ class P2Sb36CharnelSerenadeEngineTests(unittest.TestCase):
             dec2 = session.state.pending_decision
             self.assertIsNotNone(dec2)
             self.assertEqual(dec2.kind, "semantic.choice")
-            legal_refs = set(dec2.payload_by_actor["A"].get("choice_schema", {}).get("legal_refs", ()))
+            payload2 = dec2.payload_by_actor["A"]
+            legal_refs = {
+                ref
+                for action in payload2.get("legal_actions", ())
+                if isinstance(action, dict) and action.get("action") == "choose"
+                for ref in action.get("choice_schema", {}).get("legal_refs", ())
+            }
             self.assertEqual(legal_refs, {c_angel.ref, c_bear.ref})
 
             res2 = session.act("pilot:A", {"action_id": "choose", "cards": [c_angel.ref]})
@@ -693,6 +701,7 @@ class P2Sb36DinosaursOnASpaceshipEngineTests(unittest.TestCase):
         dino.counters["time"] = 3
 
         # Opponent B removing a time counter DOES trigger Dinosaurs on a Spaceship!
+        _clear_priority(engine)
         removed = add_or_remove_counter_choice(
             engine, dino, counter_name="time", add=False, actor="B", source_ref="opp-clockspinning"
         )
