@@ -137,7 +137,6 @@ def _push_resolving_spell(engine: CommanderEngine, seat: str, card_name: str, db
         kind="spell",
         controller=seat,
         card_object_id=oid,
-        source_ref=ref,
         context={"currently_resolving": True},
     )
     engine.state.stack.append(item)

@@ -487,8 +487,9 @@ def bind_p2_b4_03_effect(
     bound = dict(raw_effect)
     bound["_actor"] = item.controller
     bound["_stack_ref"] = item.ref
-    if item.source_ref:
-        bound["_source_ref"] = item.source_ref
+    source_ref = getattr(item, "source_ref", None)
+    if source_ref:
+        bound["_source_ref"] = source_ref
     return bound
 
 
