@@ -6,73 +6,6 @@
           "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
         ],
         "inputs": [
-          "Compiled card program node gated by spell.untap.all_creatures_optional_end_combat and its trusted dependencies."
-        ],
-        "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_b38_all_cards_exact_with_caps, test_p2_wire_b38_fail_closed_missing_cap_and_none, test_p2_wire_b38_ruling_merciful_mandate_and_mirror_match."
-        ],
-        "summary": "Hub-verified P2 wiring capability spell.untap.all_creatures_optional_end_combat (P2_wire_b38_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
-      },
-      "blockers": [],
-      "dependencies": [
-        "permanent.untap.all_creatures",
-        "turn.end_combat"
-      ],
-      "dependency_fail_closed_rationale": "All dependencies (permanent.untap.all_creatures, turn.end_combat) are trusted and Hub-verified fail-closed gates passed in P2_wire_b38_capabilities.json.",
-      "dependency_fail_closed_status": "passed",
-      "id": "spell.untap.all_creatures_optional_end_combat",
-      "implementation_components": [
-        "quorune.compiler.p2_wire_b38.compile_merciful_mandate_faces",
-        "quorune.rules.p2_b38.resolve_merciful_mandate"
-      ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_b38_fail_closed_missing_cap_and_none) verify missing registry or capability gates reject cleanly.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_p2_wire_b38_ruling_merciful_mandate_and_mirror_match"
-      ],
-      "multiplayer_tests": [
-        "test_p2_wire_b38_ruling_merciful_mandate_and_mirror_match"
-      ],
-      "negative_tests": [
-        "test_p2_wire_b38_fail_closed_missing_cap_and_none"
-      ],
-      "official_rules": [
-        "701.26a",
-        "725.2"
-      ],
-      "positive_tests": [
-        "test_p2_wire_b38_all_cards_exact_with_caps",
-        "test_p2_wire_b38_ruling_merciful_mandate_and_mirror_match"
-      ],
-      "privacy_tests": [
-        "test_p2_wire_b38_fail_closed_missing_cap_and_none"
-      ],
-      "replay_tests": [
-        "test_p2_wire_b38_all_cards_exact_with_caps",
-        "test_p2_wire_b38_ruling_merciful_mandate_and_mirror_match"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
-        ],
-        "inputs": [
           "Compiled card program node gated by spell.up_to_x_targets_counter_flying_draw and its trusted dependencies."
         ],
         "outputs": [
@@ -187,6 +120,69 @@
       ],
       "replay_tests": [
         "test_vengeful_rebirth_land_no_damage_and_player_damage_p2_sb_181"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
+          "Stage B verified inputs for spell.vigor_mortis.reanimate_creature_green_plus_one_counter"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for spell.vigor_mortis.reanimate_creature_green_plus_one_counter"
+        ],
+        "summary": "Stage B verified capability spell.vigor_mortis.reanimate_creature_green_plus_one_counter (p2_sb_339)."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_339.TestP2Sb339.test_vigor_mortis_with_green_adds_counter_p2_sb_339.",
+      "dependency_fail_closed_status": "passed",
+      "id": "spell.vigor_mortis.reanimate_creature_green_plus_one_counter",
+      "implementation_components": [
+        "quorune.semantic_runtime.p2_b7_39_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_339.TestP2Sb339.test_vigor_mortis_fizzles_when_target_not_in_graveyard_p2_sb_339.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_vigor_mortis_fizzles_when_target_not_in_graveyard_p2_sb_339",
+        "test_vigor_mortis_with_green_adds_counter_p2_sb_339",
+        "test_vigor_mortis_without_green_p2_sb_339"
+      ],
+      "multiplayer_tests": [
+        "test_vigor_mortis_fizzles_when_target_not_in_graveyard_p2_sb_339"
+      ],
+      "negative_tests": [
+        "test_vigor_mortis_with_green_adds_counter_p2_sb_339"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_vigor_mortis_fizzles_when_target_not_in_graveyard_p2_sb_339"
+      ],
+      "privacy_tests": [
+        "test_vigor_mortis_fizzles_when_target_not_in_graveyard_p2_sb_339"
+      ],
+      "replay_tests": [
+        "test_vigor_mortis_fizzles_when_target_not_in_graveyard_p2_sb_339"
       ],
       "required_evidence": [
         "positive",
@@ -35865,6 +35861,67 @@
           "Illegal targets, invalid costs, or phased-out/absent sources."
         ],
         "inputs": [
+          "Stage B verified inputs for trigger.attacks.agrus_kos_red_white_attacking_pump"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for trigger.attacks.agrus_kos_red_white_attacking_pump"
+        ],
+        "summary": "Stage B verified capability trigger.attacks.agrus_kos_red_white_attacking_pump (p2_sb_339)."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_339.TestP2Sb339.test_agrus_kos_pumps_attacking_red_white_creatures_p2_sb_339.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.attacks.agrus_kos_red_white_attacking_pump",
+      "implementation_components": [
+        "quorune.semantic_runtime.p2_b7_39_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_339.TestP2Sb339.test_agrus_kos_pumps_attacking_red_white_creatures_p2_sb_339.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_agrus_kos_pumps_attacking_red_white_creatures_p2_sb_339"
+      ],
+      "multiplayer_tests": [
+        "test_agrus_kos_pumps_attacking_red_white_creatures_p2_sb_339"
+      ],
+      "negative_tests": [
+        "test_agrus_kos_pumps_attacking_red_white_creatures_p2_sb_339"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_agrus_kos_pumps_attacking_red_white_creatures_p2_sb_339"
+      ],
+      "privacy_tests": [
+        "test_agrus_kos_pumps_attacking_red_white_creatures_p2_sb_339"
+      ],
+      "replay_tests": [
+        "test_agrus_kos_pumps_attacking_red_white_creatures_p2_sb_339"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
           "Stage B verified inputs for trigger.attacks.arahbo_cat_pay_double_power_trample"
         ],
         "outputs": [
@@ -36524,6 +36581,68 @@
       ],
       "replay_tests": [
         "test_pick_up_the_pace_trigger_and_play_permission_p2_sb_210"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
+          "Stage B verified inputs for trigger.attacks.rubblebelt_raiders_counters_per_attacker"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for trigger.attacks.rubblebelt_raiders_counters_per_attacker"
+        ],
+        "summary": "Stage B verified capability trigger.attacks.rubblebelt_raiders_counters_per_attacker (p2_sb_335)."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_335.TestP2Sb335.test_rubblebelt_raiders_left_battlefield_p2_sb_335.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.attacks.rubblebelt_raiders_counters_per_attacker",
+      "implementation_components": [
+        "quorune.semantic_runtime.p2_b7_35_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_335.TestP2Sb335.test_rubblebelt_raiders_counts_attacking_creatures_p2_sb_335.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_rubblebelt_raiders_counts_attacking_creatures_p2_sb_335",
+        "test_rubblebelt_raiders_left_battlefield_p2_sb_335"
+      ],
+      "multiplayer_tests": [
+        "test_rubblebelt_raiders_counts_attacking_creatures_p2_sb_335"
+      ],
+      "negative_tests": [
+        "test_rubblebelt_raiders_left_battlefield_p2_sb_335"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_rubblebelt_raiders_counts_attacking_creatures_p2_sb_335"
+      ],
+      "privacy_tests": [
+        "test_rubblebelt_raiders_counts_attacking_creatures_p2_sb_335"
+      ],
+      "replay_tests": [
+        "test_rubblebelt_raiders_counts_attacking_creatures_p2_sb_335"
       ],
       "required_evidence": [
         "positive",
@@ -37325,6 +37444,67 @@
       ],
       "replay_tests": [
         "test_battle_scarred_goblin_keywords_and_missing_source_p2_sb_190"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
+          "Stage B verified inputs for trigger.becomes_blocked.rakdos_roustabout_damage_defending_player_or_planeswalker"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for trigger.becomes_blocked.rakdos_roustabout_damage_defending_player_or_planeswalker"
+        ],
+        "summary": "Stage B verified capability trigger.becomes_blocked.rakdos_roustabout_damage_defending_player_or_planeswalker (p2_sb_334)."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_334.TestP2Sb334.test_rakdos_roustabout_blocked_player_and_planeswalker_p2_sb_334.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.becomes_blocked.rakdos_roustabout_damage_defending_player_or_planeswalker",
+      "implementation_components": [
+        "quorune.semantic_runtime.p2_b7_34_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_334.TestP2Sb334.test_rakdos_roustabout_blocked_player_and_planeswalker_p2_sb_334.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_rakdos_roustabout_blocked_player_and_planeswalker_p2_sb_334"
+      ],
+      "multiplayer_tests": [
+        "test_rakdos_roustabout_blocked_player_and_planeswalker_p2_sb_334"
+      ],
+      "negative_tests": [
+        "test_rakdos_roustabout_blocked_player_and_planeswalker_p2_sb_334"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_rakdos_roustabout_blocked_player_and_planeswalker_p2_sb_334"
+      ],
+      "privacy_tests": [
+        "test_rakdos_roustabout_blocked_player_and_planeswalker_p2_sb_334"
+      ],
+      "replay_tests": [
+        "test_rakdos_roustabout_blocked_player_and_planeswalker_p2_sb_334"
       ],
       "required_evidence": [
         "positive",
@@ -39085,6 +39265,68 @@
       ],
       "replay_tests": [
         "test_attack_trigger_fizzles_when_artifacts_lost_before_resolution_p2_sb_254"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
+          "Stage B verified inputs for trigger.burning_tree_shaman.non_mana_ability_damage"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for trigger.burning_tree_shaman.non_mana_ability_damage"
+        ],
+        "summary": "Stage B verified capability trigger.burning_tree_shaman.non_mana_ability_damage (p2_sb_336)."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_336.TestP2Sb336.test_burning_tree_shaman_non_mana_ability_deals_damage_p2_sb_336.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.burning_tree_shaman.non_mana_ability_damage",
+      "implementation_components": [
+        "quorune.semantic_runtime.p2_b7_36_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_336.TestP2Sb336.test_burning_tree_shaman_ignores_mana_ability_p2_sb_336.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_burning_tree_shaman_ignores_mana_ability_p2_sb_336",
+        "test_burning_tree_shaman_non_mana_ability_deals_damage_p2_sb_336"
+      ],
+      "multiplayer_tests": [
+        "test_burning_tree_shaman_ignores_mana_ability_p2_sb_336"
+      ],
+      "negative_tests": [
+        "test_burning_tree_shaman_non_mana_ability_deals_damage_p2_sb_336"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_burning_tree_shaman_ignores_mana_ability_p2_sb_336"
+      ],
+      "privacy_tests": [
+        "test_burning_tree_shaman_ignores_mana_ability_p2_sb_336"
+      ],
+      "replay_tests": [
+        "test_burning_tree_shaman_ignores_mana_ability_p2_sb_336"
       ],
       "required_evidence": [
         "positive",
@@ -41268,6 +41510,132 @@
       "replay_tests": [
         "test_p2_wire_sa_68_all_cards_exact_with_caps",
         "test_p2_wire_sa_68_rulings_titans_vanguard"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
+          "Stage B verified inputs for trigger.cast_spell.momir_vig_blue_creature_reveal_draw"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for trigger.cast_spell.momir_vig_blue_creature_reveal_draw"
+        ],
+        "summary": "Stage B verified capability trigger.cast_spell.momir_vig_blue_creature_reveal_draw (p2_sb_337)."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_337.TestP2Sb337.test_momir_vig_blue_reveal_creature_and_noncreature_p2_sb_337.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.cast_spell.momir_vig_blue_creature_reveal_draw",
+      "implementation_components": [
+        "quorune.semantic_runtime.p2_b7_37_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_337.TestP2Sb337.test_momir_vig_and_orzhov_pontiff_db_oracle_text_p2_sb_337.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_momir_vig_and_orzhov_pontiff_db_oracle_text_p2_sb_337",
+        "test_momir_vig_blue_reveal_creature_and_noncreature_p2_sb_337",
+        "test_momir_vig_green_tutor_top_and_decline_p2_sb_337"
+      ],
+      "multiplayer_tests": [
+        "test_momir_vig_and_orzhov_pontiff_db_oracle_text_p2_sb_337"
+      ],
+      "negative_tests": [
+        "test_momir_vig_blue_reveal_creature_and_noncreature_p2_sb_337"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_momir_vig_and_orzhov_pontiff_db_oracle_text_p2_sb_337"
+      ],
+      "privacy_tests": [
+        "test_momir_vig_and_orzhov_pontiff_db_oracle_text_p2_sb_337"
+      ],
+      "replay_tests": [
+        "test_momir_vig_and_orzhov_pontiff_db_oracle_text_p2_sb_337"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
+          "Stage B verified inputs for trigger.cast_spell.momir_vig_green_creature_tutor_top"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for trigger.cast_spell.momir_vig_green_creature_tutor_top"
+        ],
+        "summary": "Stage B verified capability trigger.cast_spell.momir_vig_green_creature_tutor_top (p2_sb_337)."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_337.TestP2Sb337.test_momir_vig_blue_reveal_creature_and_noncreature_p2_sb_337.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.cast_spell.momir_vig_green_creature_tutor_top",
+      "implementation_components": [
+        "quorune.semantic_runtime.p2_b7_37_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_337.TestP2Sb337.test_momir_vig_and_orzhov_pontiff_db_oracle_text_p2_sb_337.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_momir_vig_and_orzhov_pontiff_db_oracle_text_p2_sb_337",
+        "test_momir_vig_blue_reveal_creature_and_noncreature_p2_sb_337",
+        "test_momir_vig_green_tutor_top_and_decline_p2_sb_337"
+      ],
+      "multiplayer_tests": [
+        "test_momir_vig_and_orzhov_pontiff_db_oracle_text_p2_sb_337"
+      ],
+      "negative_tests": [
+        "test_momir_vig_blue_reveal_creature_and_noncreature_p2_sb_337"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_momir_vig_and_orzhov_pontiff_db_oracle_text_p2_sb_337"
+      ],
+      "privacy_tests": [
+        "test_momir_vig_and_orzhov_pontiff_db_oracle_text_p2_sb_337"
+      ],
+      "replay_tests": [
+        "test_momir_vig_and_orzhov_pontiff_db_oracle_text_p2_sb_337"
       ],
       "required_evidence": [
         "positive",
@@ -56193,6 +56561,69 @@
     {
       "applicability": {
         "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
+          "Stage B verified inputs for trigger.dies.orzhov_pontiff_haunt_exile"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for trigger.dies.orzhov_pontiff_haunt_exile"
+        ],
+        "summary": "Stage B verified capability trigger.dies.orzhov_pontiff_haunt_exile (p2_sb_337)."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_337.TestP2Sb337.test_orzhov_pontiff_haunt_exile_and_fizzle_p2_sb_337.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.dies.orzhov_pontiff_haunt_exile",
+      "implementation_components": [
+        "quorune.semantic_runtime.p2_b7_37_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_337.TestP2Sb337.test_momir_vig_and_orzhov_pontiff_db_oracle_text_p2_sb_337.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_momir_vig_and_orzhov_pontiff_db_oracle_text_p2_sb_337",
+        "test_orzhov_pontiff_haunt_exile_and_fizzle_p2_sb_337",
+        "test_orzhov_pontiff_modal_pump_and_debuff_p2_sb_337"
+      ],
+      "multiplayer_tests": [
+        "test_momir_vig_and_orzhov_pontiff_db_oracle_text_p2_sb_337"
+      ],
+      "negative_tests": [
+        "test_orzhov_pontiff_haunt_exile_and_fizzle_p2_sb_337"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_momir_vig_and_orzhov_pontiff_db_oracle_text_p2_sb_337"
+      ],
+      "privacy_tests": [
+        "test_momir_vig_and_orzhov_pontiff_db_oracle_text_p2_sb_337"
+      ],
+      "replay_tests": [
+        "test_momir_vig_and_orzhov_pontiff_db_oracle_text_p2_sb_337"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
         ],
         "inputs": [
@@ -67949,69 +68380,6 @@
       ],
       "replay_tests": [
         "test_combat_energy_pay_decline_non_repeatable_and_replay_p2_sb_60"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "Illegal targets, invalid costs, or phased-out/absent sources."
-        ],
-        "inputs": [
-          "Stage B verified inputs for trigger.etb.splinter_leo_choose_one_or_both_distinct_players"
-        ],
-        "outputs": [
-          "Canonical CommanderEngine execution for trigger.etb.splinter_leo_choose_one_or_both_distinct_players"
-        ],
-        "summary": "Stage B verified capability trigger.etb.splinter_leo_choose_one_or_both_distinct_players (p2_sb_221)."
-      },
-      "blockers": [],
-      "dependencies": [],
-      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_221.TestP2SB221.test_splinter_leo_counters_only_excludes_self_p2_sb_221.",
-      "dependency_fail_closed_status": "passed",
-      "id": "trigger.etb.splinter_leo_choose_one_or_both_distinct_players",
-      "implementation_components": [
-        "quorune.semantic_runtime.p2_b5_41_runtime"
-      ],
-      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_221.TestP2SB221.test_splinter_leo_both_enforces_distinct_players_p2_sb_221.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_splinter_leo_both_enforces_distinct_players_p2_sb_221",
-        "test_splinter_leo_counters_only_excludes_self_p2_sb_221",
-        "test_splinter_leo_eliminated_player_fizzles_p2_sb_221"
-      ],
-      "multiplayer_tests": [
-        "test_splinter_leo_both_enforces_distinct_players_p2_sb_221"
-      ],
-      "negative_tests": [
-        "test_splinter_leo_counters_only_excludes_self_p2_sb_221"
-      ],
-      "official_rules": [
-        "603.2",
-        "608.2"
-      ],
-      "positive_tests": [
-        "test_splinter_leo_both_enforces_distinct_players_p2_sb_221"
-      ],
-      "privacy_tests": [
-        "test_splinter_leo_both_enforces_distinct_players_p2_sb_221"
-      ],
-      "replay_tests": [
-        "test_splinter_leo_both_enforces_distinct_players_p2_sb_221"
       ],
       "required_evidence": [
         "positive",

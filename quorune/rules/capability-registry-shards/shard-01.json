@@ -3,178 +3,6 @@
     {
       "applicability": {
         "exclusions": [
-          "Client-bound player identities",
-          "Dynamic or chosen subjects",
-          "Unknown conditions and compound results"
-        ],
-        "inputs": [
-          "Present reciprocal player attachment",
-          "Current receiver controller and characteristics",
-          "Current giver ability presence"
-        ],
-        "outputs": [
-          "Source-owned current scope",
-          "Shared layer or combat solver behavior",
-          "Privacy, atomic rejection and replay"
-        ],
-        "summary": "Current reciprocal player attachment selects fixed creature characteristics, optional nonlegendary exclusion, existing closed modifiers and canonical creature-subtype removal; layers and prospective entry retain their shared owners."
-      },
-      "blockers": [],
-      "dependencies": [
-        "continuous.characteristics.fixed_public_setting"
-      ],
-      "dependency_fail_closed_rationale": "Evidence-verified owner and modifier/declaration dependency withdrawal fail closed with unrelated Monarch control; runtime omission rejects the corresponding descriptor.",
-      "dependency_fail_closed_status": "passed",
-      "id": "continuous.characteristics.enchanted_player_query",
-      "implementation_components": [
-        "quorune.attachments.current_attached_player_seat",
-        "quorune.compiler.enchanted_player_statics.enchanted_player_static_node",
-        "quorune.semantic_runtime.enchanted_player_characteristics.EnchantedPlayerCharacteristicsHandler",
-        "quorune.semantic_runtime.fixed_characteristic_settings.fixed_setting_modifier_node",
-        "quorune.card_programs.runtime.collect_card_program_continuous_effects"
-      ],
-      "implementation_mutation_rationale": "Wrong Aura-controller binding and omitted giver requirement mutants are killed by bounded original-source witnesses.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_actual_conformity_removes_changeling_types_but_preserves_forest_and_legendary_creatures",
-        "test_actual_deaths_hold_applies_additive_delta_only_to_enchanted_player_and_stabilizes_death",
-        "test_actual_splendor_and_creature_depart_together_without_restoring_lookback_death_trigger",
-        "test_actual_splendor_scopes_current_controller_suppresses_entry_and_keeps_noncreature_mana"
-      ],
-      "multiplayer_tests": [
-        "test_actual_conformity_removes_changeling_types_but_preserves_forest_and_legendary_creatures",
-        "test_actual_deaths_hold_applies_additive_delta_only_to_enchanted_player_and_stabilizes_death",
-        "test_actual_splendor_and_creature_depart_together_without_restoring_lookback_death_trigger",
-        "test_actual_splendor_scopes_current_controller_suppresses_entry_and_keeps_noncreature_mana"
-      ],
-      "negative_tests": [
-        "test_actual_conformity_removes_changeling_types_but_preserves_forest_and_legendary_creatures",
-        "test_actual_deaths_hold_applies_additive_delta_only_to_enchanted_player_and_stabilizes_death",
-        "test_actual_splendor_and_creature_depart_together_without_restoring_lookback_death_trigger",
-        "test_actual_splendor_scopes_current_controller_suppresses_entry_and_keeps_noncreature_mana",
-        "test_closed_descriptors_cannot_bind_players_or_widen_legacy_scope",
-        "test_complete_static_scopes_preserve_spans_and_independent_owners",
-        "test_live_attachment_scope_tracks_reattachment_phasing_reciprocity_and_giver_presence",
-        "test_runtime_scope_owners_cannot_be_omitted",
-        "test_verified_scope_and_modifier_withdrawals_fail_closed_with_unrelated_control"
-      ],
-      "official_rules": [
-        "303.4a",
-        "303.4c",
-        "303.4e",
-        "508.1d",
-        "611.3a",
-        "611.3b",
-        "611.3c",
-        "613.1d",
-        "613.1f",
-        "613.4b",
-        "613.4c",
-        "702.73a"
-      ],
-      "positive_tests": [
-        "test_actual_conformity_removes_changeling_types_but_preserves_forest_and_legendary_creatures",
-        "test_actual_deaths_hold_applies_additive_delta_only_to_enchanted_player_and_stabilizes_death",
-        "test_actual_splendor_and_creature_depart_together_without_restoring_lookback_death_trigger",
-        "test_actual_splendor_scopes_current_controller_suppresses_entry_and_keeps_noncreature_mana",
-        "test_closed_descriptors_cannot_bind_players_or_widen_legacy_scope",
-        "test_complete_static_scopes_preserve_spans_and_independent_owners",
-        "test_live_attachment_scope_tracks_reattachment_phasing_reciprocity_and_giver_presence"
-      ],
-      "privacy_tests": [
-        "test_actual_splendor_scopes_current_controller_suppresses_entry_and_keeps_noncreature_mana"
-      ],
-      "replay_tests": [
-        "test_actual_conformity_removes_changeling_types_but_preserves_forest_and_legendary_creatures",
-        "test_actual_deaths_hold_applies_additive_delta_only_to_enchanted_player_and_stabilizes_death",
-        "test_actual_splendor_and_creature_depart_together_without_restoring_lookback_death_trigger",
-        "test_actual_splendor_scopes_current_controller_suppresses_entry_and_keeps_noncreature_mana"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "Other objects, temporary additions, unsupported subtypes and noncreature types."
-        ],
-        "inputs": [
-          "A source reference followed by a closed list of pinned creature subtypes."
-        ],
-        "outputs": [
-          "A typed layer-four characteristic-defining addition that preserves the original type line."
-        ],
-        "summary": "An unconditional printed source definition adds a fixed list of distinct creature subtypes across zones."
-      },
-      "blockers": [],
-      "dependencies": [],
-      "dependency_fail_closed_rationale": "Only a closed source subtype list and a versioned typed fragment reach the characteristic layer.",
-      "dependency_fail_closed_status": "passed",
-      "id": "continuous.characteristics.fixed_creature_subtypes_definition",
-      "implementation_components": [
-        "quorune.characteristic_fragments.FixedCreatureSubtypeDefinitionSpec",
-        "quorune.compiler.all_colors_definitions.fixed_creature_subtypes_definition_handler",
-        "quorune.semantic_runtime.all_colors.FixedCreatureSubtypeDefinitionHandler",
-        "quorune.characteristic_evaluation._subtype_definition_effect"
-      ],
-      "implementation_mutation_rationale": "Withholding the declared fixed subtype effect changes the original synthetic creature's observable subtype set.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_fixed_subtypes_preserve_original_types_and_replay_across_zones"
-      ],
-      "multiplayer_tests": [
-        "test_fixed_subtypes_preserve_original_types_and_replay_across_zones"
-      ],
-      "negative_tests": [
-        "test_fixed_subtype_definition_compiles_and_denies_other_scopes"
-      ],
-      "official_rules": [
-        "201.5c",
-        "205.3m",
-        "604.3",
-        "604.3a",
-        "613.1d",
-        "613.3"
-      ],
-      "positive_tests": [
-        "test_fixed_subtype_definition_compiles_and_denies_other_scopes"
-      ],
-      "privacy_tests": [
-        "test_fixed_subtypes_preserve_original_types_and_replay_across_zones"
-      ],
-      "replay_tests": [
-        "test_fixed_subtypes_preserve_original_types_and_replay_across_zones"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
           "Chosen or unrelated subjects",
           "Other modifier, conditional and quoted-ability shapes"
         ],
@@ -14839,6 +14667,69 @@
       ],
       "replay_tests": [
         "test_nemesis_trap_alt_cost_white_attacker_p2_sb_179"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
+          "Stage B verified inputs for cost.blood_for_bones.sacrifice_creature"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for cost.blood_for_bones.sacrifice_creature"
+        ],
+        "summary": "Stage B verified capability cost.blood_for_bones.sacrifice_creature (p2_sb_333)."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_333.TestP2Sb333.test_blood_for_bones_cost_empty_and_prebound_p2_sb_333.",
+      "dependency_fail_closed_status": "passed",
+      "id": "cost.blood_for_bones.sacrifice_creature",
+      "implementation_components": [
+        "quorune.semantic_runtime.p2_b7_33_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_333.TestP2Sb333.test_blood_for_bones_cost_choice_and_sacrifice_p2_sb_333.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_blood_for_bones_cost_choice_and_sacrifice_p2_sb_333",
+        "test_blood_for_bones_cost_empty_and_prebound_p2_sb_333",
+        "test_blood_for_bones_raise_dead_rejects_excluded_ref_p2_sb_333"
+      ],
+      "multiplayer_tests": [
+        "test_blood_for_bones_cost_choice_and_sacrifice_p2_sb_333"
+      ],
+      "negative_tests": [
+        "test_blood_for_bones_cost_empty_and_prebound_p2_sb_333"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_blood_for_bones_cost_choice_and_sacrifice_p2_sb_333"
+      ],
+      "privacy_tests": [
+        "test_blood_for_bones_cost_choice_and_sacrifice_p2_sb_333"
+      ],
+      "replay_tests": [
+        "test_blood_for_bones_cost_choice_and_sacrifice_p2_sb_333"
       ],
       "required_evidence": [
         "positive",
@@ -78475,6 +78366,677 @@
       "supported_profiles": [
         "traditional",
         "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+        ],
+        "inputs": [
+          "Compiled card program node gated by monarch.become_controller and its trusted dependencies."
+        ],
+        "outputs": [
+          "Exact trusted compilation and runtime execution verified by test_p2_wire_sac_source_all_cards_exact_with_caps, test_p2_wire_sac_source_fail_closed_when_each_cap_untrusted, test_p2_wire_sac_source_rulings_coin_of_fate."
+        ],
+        "summary": "Hub-verified P2 wiring capability monarch.become_controller (P2_wire_sac_source_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+      },
+      "blockers": [],
+      "dependencies": [
+        "activation.source_zone_change.fixed"
+      ],
+      "dependency_fail_closed_rationale": "All dependencies (activation.source_zone_change.fixed) are trusted and Hub-verified fail-closed gates passed in P2_wire_sac_source_capabilities.json.",
+      "dependency_fail_closed_status": "passed",
+      "id": "monarch.become_controller",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sac_source.P2_FACE_HANDLERS",
+        "quorune.rules.p2_sac_source.resolve_coin_of_fate_split"
+      ],
+      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sac_source_fail_closed_when_each_cap_untrusted) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_p2_wire_sac_source_rulings_coin_of_fate"
+      ],
+      "multiplayer_tests": [
+        "test_p2_wire_sac_source_rulings_coin_of_fate"
+      ],
+      "negative_tests": [
+        "test_p2_wire_sac_source_fail_closed_when_each_cap_untrusted"
+      ],
+      "official_rules": [
+        "722.1",
+        "722.2"
+      ],
+      "positive_tests": [
+        "test_p2_wire_sac_source_all_cards_exact_with_caps",
+        "test_p2_wire_sac_source_rulings_coin_of_fate"
+      ],
+      "privacy_tests": [
+        "test_p2_wire_sac_source_fail_closed_when_each_cap_untrusted"
+      ],
+      "replay_tests": [
+        "test_p2_wire_sac_source_all_cards_exact_with_caps",
+        "test_p2_wire_sac_source_rulings_coin_of_fate"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "unrepresented quoted children",
+          "non-characteristic static owners without command-zone participation",
+          "activated emblem children",
+          "battlefield-incarnation source references",
+          "runtime Oracle parsing or callbacks",
+          "substituting a creating permanent for the emblem source"
+        ],
+        "inputs": [
+          "one complete versioned emblem descriptor",
+          "distinct trusted command-only child references with expected source, event, kind and capabilities",
+          "resolving controller and fixed display ability text"
+        ],
+        "outputs": [
+          "one public owned noncard command object",
+          "independent permanent-lifetime static or triggered ability sources",
+          "capability-checked child execution and exact replay"
+        ],
+        "summary": "Create one actual command-zone emblem referencing a closed graph of independently compiled characteristic-static or triggered child programs. Resolve from the emblem controller and identity independently of its creator."
+      },
+      "blockers": [],
+      "dependencies": [
+        "object.emblem.creation"
+      ],
+      "dependency_fail_closed_rationale": "The complete child graph is capability-bound at compilation and revalidated against current trusted command programs before all emblem allocation; unrepresented children keep the whole parent residual.",
+      "dependency_fail_closed_status": "passed",
+      "id": "object.emblem.compiled_abilities",
+      "implementation_components": [
+        "quorune.compiler.emblem_nodes.compiled_emblem_nodes",
+        "quorune.emblem_program_model.compiled_emblem_node_capabilities",
+        "quorune.emblem_program_model.compiled_emblem_runtime_dependencies",
+        "quorune.emblem_programs.resolve_emblem_programs",
+        "quorune.emblem_programs.command_emblem_programs",
+        "quorune.emblems.create_compiled_emblem",
+        "quorune.semantic_runtime.emblem_creation.CreateCompiledEmblemHandler",
+        "quorune.emblem_program_model.is_closed_compiled_emblem_program"
+      ],
+      "implementation_mutation_rationale": "test_emblem_compiler_omission_is_killed withdraws the emblem compiler and requires the otherwise closed parent to retain a residual. test_command_program_provider_omission_is_killed_by_original_huatli removes command-source discovery and the original native trigger consequence rejects that survivor.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_actual_jace_counts_each_opponent_first_spell_per_turn_including_prior_casts",
+        "test_actual_jace_uncounterable_first_spell_still_consumes_that_cast_ordinal",
+        "test_actual_player_loss_fault_restores_departing_players_objects_and_retries",
+        "test_actual_ral_emblem_damage_is_colorless_then_draws_and_illegal_target_draws_nothing",
+        "test_actual_sorin_emblem_survives_parent_and_affected_opponent_chooses_creature",
+        "test_actual_vraska_emblem_eliminates_only_the_combat_damaged_player_after_parent_dies",
+        "test_original_gideon_emblems_stack_after_bounce_and_keep_owner_after_creator_control_change",
+        "test_original_huatli_emblem_triggers_after_creator_dies_and_replays_private_draw",
+        "test_original_koth_emblem_is_a_colorless_command_damage_source_after_creator_dies"
+      ],
+      "multiplayer_tests": [
+        "test_actual_jace_counts_each_opponent_first_spell_per_turn_including_prior_casts",
+        "test_actual_jace_uncounterable_first_spell_still_consumes_that_cast_ordinal",
+        "test_actual_player_loss_fault_restores_departing_players_objects_and_retries",
+        "test_actual_ral_emblem_damage_is_colorless_then_draws_and_illegal_target_draws_nothing",
+        "test_actual_sorin_emblem_survives_parent_and_affected_opponent_chooses_creature",
+        "test_actual_vraska_emblem_eliminates_only_the_combat_damaged_player_after_parent_dies",
+        "test_original_gideon_emblems_stack_after_bounce_and_keep_owner_after_creator_control_change",
+        "test_original_huatli_emblem_triggers_after_creator_dies_and_replays_private_draw"
+      ],
+      "negative_tests": [
+        "test_actual_jace_counts_each_opponent_first_spell_per_turn_including_prior_casts",
+        "test_actual_jace_uncounterable_first_spell_still_consumes_that_cast_ordinal",
+        "test_actual_player_loss_fault_restores_departing_players_objects_and_retries",
+        "test_actual_ral_emblem_damage_is_colorless_then_draws_and_illegal_target_draws_nothing",
+        "test_actual_sorin_emblem_survives_parent_and_affected_opponent_chooses_creature",
+        "test_actual_vraska_emblem_eliminates_only_the_combat_damaged_player_after_parent_dies",
+        "test_effect_data_keeps_result_authority_after_coverage_and_handler_annotations_are_removed",
+        "test_genuine_result_owner_withdrawal_is_specific_and_preserves_other_emblems",
+        "test_originals_have_normal_complete_binding_and_command_only_children",
+        "test_reference_schema_and_independent_runtime_minimum_are_closed",
+        "test_unavailable_wrong_source_and_underdeclared_children_fail_before_allocation",
+        "test_unknown_emblem_child_keeps_the_whole_parent_residual"
+      ],
+      "official_rules": [
+        "113.7a",
+        "113.8",
+        "114",
+        "114.1",
+        "114.2",
+        "114.3",
+        "114.4",
+        "114.5",
+        "408.1",
+        "408.2",
+        "603.3",
+        "608.2c"
+      ],
+      "positive_tests": [
+        "test_actual_jace_counts_each_opponent_first_spell_per_turn_including_prior_casts",
+        "test_actual_jace_uncounterable_first_spell_still_consumes_that_cast_ordinal",
+        "test_actual_player_loss_fault_restores_departing_players_objects_and_retries",
+        "test_actual_ral_emblem_damage_is_colorless_then_draws_and_illegal_target_draws_nothing",
+        "test_actual_sorin_emblem_survives_parent_and_affected_opponent_chooses_creature",
+        "test_actual_vraska_emblem_eliminates_only_the_combat_damaged_player_after_parent_dies",
+        "test_effect_data_keeps_result_authority_after_coverage_and_handler_annotations_are_removed",
+        "test_genuine_result_owner_withdrawal_is_specific_and_preserves_other_emblems",
+        "test_original_gideon_emblems_stack_after_bounce_and_keep_owner_after_creator_control_change",
+        "test_original_huatli_emblem_triggers_after_creator_dies_and_replays_private_draw",
+        "test_originals_have_normal_complete_binding_and_command_only_children",
+        "test_static_and_triggered_emblem_children_are_bound_to_command_objects"
+      ],
+      "privacy_tests": [
+        "test_actual_jace_counts_each_opponent_first_spell_per_turn_including_prior_casts",
+        "test_actual_jace_uncounterable_first_spell_still_consumes_that_cast_ordinal",
+        "test_actual_player_loss_fault_restores_departing_players_objects_and_retries",
+        "test_actual_ral_emblem_damage_is_colorless_then_draws_and_illegal_target_draws_nothing",
+        "test_actual_sorin_emblem_survives_parent_and_affected_opponent_chooses_creature",
+        "test_actual_vraska_emblem_eliminates_only_the_combat_damaged_player_after_parent_dies",
+        "test_original_huatli_emblem_triggers_after_creator_dies_and_replays_private_draw"
+      ],
+      "replay_tests": [
+        "test_actual_jace_counts_each_opponent_first_spell_per_turn_including_prior_casts",
+        "test_actual_jace_uncounterable_first_spell_still_consumes_that_cast_ordinal",
+        "test_actual_player_loss_fault_restores_departing_players_objects_and_retries",
+        "test_actual_ral_emblem_damage_is_colorless_then_draws_and_illegal_target_draws_nothing",
+        "test_actual_sorin_emblem_survives_parent_and_affected_opponent_chooses_creature",
+        "test_actual_vraska_emblem_eliminates_only_the_combat_damaged_player_after_parent_dies",
+        "test_original_gideon_emblems_stack_after_bounce_and_keep_owner_after_creator_control_change",
+        "test_original_huatli_emblem_triggers_after_creator_dies_and_replays_private_draw",
+        "test_original_koth_emblem_is_a_colorless_command_damage_source_after_creator_dies"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Foreign casts",
+          "Other spell types",
+          "Copies produced by Storm",
+          "Untrusted command sources"
+        ],
+        "inputs": [
+          "Exact positive draw and controller loyalty activation",
+          "Exact live command source and valid cast type"
+        ],
+        "outputs": [
+          "Private draw before creation and one additional Storm instance per provider"
+        ],
+        "summary": "A loyalty ability draws its fixed private cards, creates an independently registered command emblem, and that emblem gives one Storm instance to each qualifying cast on the ordinary Storm snapshot path."
+      },
+      "blockers": [],
+      "dependencies": [
+        "object.emblem.compiled_abilities",
+        "trigger.keyword.storm"
+      ],
+      "dependency_fail_closed_rationale": "The typed provider is closed to the genuine registered command object and exact original loyalty sequence.",
+      "dependency_fail_closed_status": "passed",
+      "id": "object.emblem.controlled_instant_sorcery_storm",
+      "implementation_components": [
+        "quorune.semantic_runtime.command_storm_grants.CommandStormGrantHandler",
+        "quorune.storm._command_storm_specs",
+        "quorune.emblem_program_model.command_storm_program_dependencies"
+      ],
+      "implementation_mutation_rationale": "Removing the original spell-type distinction grants an extra instance to the original artifact cast.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "tests.test_compiled_emblems.CommandStormEmblemNativeTests.test_command_storm_adds_one_instance_to_existing_printed_storm_and_replays"
+      ],
+      "multiplayer_tests": [
+        "tests.test_compiled_emblems.CommandStormEmblemNativeTests.test_command_storm_adds_one_instance_to_existing_printed_storm_and_replays"
+      ],
+      "negative_tests": [
+        "tests.test_compiled_emblems.CommandStormEmblemNativeTests.test_command_storm_adds_one_instance_to_existing_printed_storm_and_replays"
+      ],
+      "official_rules": [
+        "113.4",
+        "121.2",
+        "611.3a",
+        "613.1f",
+        "702.40a",
+        "707.10"
+      ],
+      "positive_tests": [
+        "tests.test_compiled_emblems.CommandStormEmblemNativeTests.test_command_storm_adds_one_instance_to_existing_printed_storm_and_replays"
+      ],
+      "privacy_tests": [],
+      "replay_tests": [
+        "tests.test_compiled_emblems.CommandStormEmblemNativeTests.test_command_storm_adds_one_instance_to_existing_printed_storm_and_replays"
+      ],
+      "required_evidence": [
+        "interaction",
+        "multiplayer",
+        "negative",
+        "positive",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Unqualified land names and unrelated permanent or choice scopes"
+        ],
+        "inputs": [
+          "The complete source-spanned instructions and current public rules facts"
+        ],
+        "outputs": [
+          "One fixed signed stat result or one ordinary fixed mana grant"
+        ],
+        "summary": "A trusted owned command emblem grants an additional fixed tap-only mana ability to current controlled lands of the named subtype."
+      },
+      "blockers": [],
+      "dependencies": [
+        "object.emblem.compiled_abilities",
+        "continuous.ability.fixed_query_grant",
+        "mana.activated.fixed_output"
+      ],
+      "dependency_fail_closed_rationale": "Withholding this exact component rejects the independent program.",
+      "dependency_fail_closed_status": "passed",
+      "id": "object.emblem.controlled_land_subtype_mana",
+      "implementation_components": [
+        "quorune.compiler.emblem_nodes._emblem_land_mana_nodes",
+        "quorune.emblem_program_model._emblem_land_mana_dependencies",
+        "quorune.semantic_runtime.continuous_components.FixedQueryAbilityGrantHandler",
+        "quorune.rules.activation.query._typed_granted_abilities"
+      ],
+      "implementation_mutation_rationale": "The original full compilation rejects a nearby incorrect sign or controller grammar.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_emblem_grants_four_actual_black_to_live_controlled_swamps"
+      ],
+      "multiplayer_tests": [
+        "test_emblem_grants_four_actual_black_to_live_controlled_swamps"
+      ],
+      "negative_tests": [
+        "test_whole_card_and_independent_signed_choice_and_command_grant_authority",
+        "test_emblem_grants_four_actual_black_to_live_controlled_swamps"
+      ],
+      "official_rules": [
+        "114.1",
+        "114.2",
+        "114.3",
+        "205.3i",
+        "305.6",
+        "605.1a",
+        "605.3b",
+        "611.3b",
+        "613.1f"
+      ],
+      "positive_tests": [
+        "test_emblem_grants_four_actual_black_to_live_controlled_swamps"
+      ],
+      "privacy_tests": [],
+      "replay_tests": [
+        "test_emblem_grants_four_actual_black_to_live_controlled_swamps"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay",
+        "multiplayer"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "generic executable emblem abilities without a separately closed typed child-program owner",
+          "runtime Oracle interpretation",
+          "arbitrary executable callbacks",
+          "battlefield token or permanent behavior"
+        ],
+        "inputs": [
+          "one active instructed owner and controller",
+          "one nonempty normalized tuple of display abilities",
+          "display label and optional historical semantic reference",
+          "public creation reason"
+        ],
+        "outputs": [
+          "one fresh emblem object and logical identity",
+          "command-zone membership and public visibility",
+          "persistent historical object fields, compatibility marker and journal"
+        ],
+        "summary": "Prepare and commit one public noncard command-zone emblem for an active owner through immutable construction data, preserving historical identities, annotations and journals. This capability owns object creation and does not execute display abilities."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "test_ring_requires_creation_owner_while_unrelated_draw_remains_available withdraws the shared creation owner and requires the existing Ring instruction to retain a residual while unrelated draw remains available.",
+      "dependency_fail_closed_status": "passed",
+      "id": "object.emblem.creation",
+      "implementation_components": [
+        "quorune.emblems.prepare_emblem_creation",
+        "quorune.emblems.commit_emblem_creation",
+        "quorune.emblems.create_emblem"
+      ],
+      "implementation_mutation_rationale": "test_commit_omission_is_killed_by_object_and_journal_witness removes authoritative commit and the exact identity/object/journal witness rejects that survivor.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_daretti_emblem_triggers_from_its_exact_command_object",
+        "test_birthday_escape_public_borrowed_choice_private_draw_and_pending_replay"
+      ],
+      "multiplayer_tests": [
+        "test_birthday_escape_public_borrowed_choice_private_draw_and_pending_replay"
+      ],
+      "negative_tests": [
+        "test_invalid_or_stale_owner_and_empty_abilities_fail_before_allocation",
+        "test_command_zone_objects_are_not_destroyable_permanents",
+        "test_ring_requires_creation_owner_while_unrelated_draw_remains_available"
+      ],
+      "official_rules": [
+        "114",
+        "114.1",
+        "114.2",
+        "114.3",
+        "114.5",
+        "408.1",
+        "408.2"
+      ],
+      "positive_tests": [
+        "test_preparation_is_immutable_and_allocates_nothing",
+        "test_emblem_ownership_public_command_object_and_journal",
+        "test_each_emblem_has_a_distinct_identity_and_multiple_sources_persist",
+        "test_generic_emblem_is_a_persistent_noncard_command_object",
+        "test_birthday_escape_public_borrowed_choice_private_draw_and_pending_replay"
+      ],
+      "privacy_tests": [
+        "test_birthday_escape_public_borrowed_choice_private_draw_and_pending_replay"
+      ],
+      "replay_tests": [
+        "test_birthday_escape_public_borrowed_choice_private_draw_and_pending_replay"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "non-upkeep triggers or variable damage emblems"
+        ],
+        "inputs": [
+          "+2 loyalty activation from battlefield planeswalker"
+        ],
+        "outputs": [
+          "one command-zone emblem per active opponent"
+        ],
+        "summary": "Each active opponent receives a compiled emblem that deals 1 damage to its owner at the beginning of their upkeep."
+      },
+      "blockers": [],
+      "dependencies": [
+        "object.emblem.creation",
+        "object.emblem.compiled_abilities",
+        "damage.amount.positive",
+        "damage.result.player_life",
+        "trigger.effect.fixed_event",
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "Fails closed when absent from the active capability registry.",
+      "dependency_fail_closed_status": "passed",
+      "id": "object.emblem.each_opponent_upkeep_damage",
+      "implementation_components": [
+        "quorune.emblem_program_model",
+        "quorune.compiler.emblem_nodes",
+        "quorune.semantic_runtime.emblem_creation",
+        "quorune.semantic_runtime.stack_instruction_preparation"
+      ],
+      "implementation_mutation_rationale": "Removing opponent resolution or upkeep binding changes emblem ownership or trigger firing.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "tests.test_p1_w1_multi_a.P1FourMultiResidualTests.test_pure_logic_all_four_cards_without_session"
+      ],
+      "multiplayer_tests": [
+        "tests.test_p1_w1_multi_a.P1FourMultiResidualTests.test_chandra_plus_two_gives_emblem_only_to_opponents"
+      ],
+      "negative_tests": [
+        "tests.test_p1_w1_multi_a.P1FourMultiResidualTests.test_all_four_fail_closed_without_fragment_and_compile_exact_with_fragment"
+      ],
+      "official_rules": [
+        "114.1",
+        "114.2",
+        "114.3",
+        "114.4",
+        "114.5",
+        "603.1",
+        "120.3"
+      ],
+      "positive_tests": [
+        "tests.test_p1_w1_multi_a.P1FourMultiResidualTests.test_chandra_plus_two_gives_emblem_only_to_opponents"
+      ],
+      "privacy_tests": [
+        "tests.test_p1_w1_multi_a.P1FourMultiResidualTests.test_chandra_plus_two_gives_emblem_only_to_opponents"
+      ],
+      "replay_tests": [
+        "tests.test_p1_w1_multi_a.P1FourMultiResidualTests.test_authoritative_state_hash_determinism"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Source control or ownership substitution, lost targets, private draw information, and wider loss results"
+        ],
+        "inputs": [
+          "Original loyalty activation and current target opponent",
+          "Each separate committed public card draw"
+        ],
+        "outputs": [
+          "Opponent-owned command emblem with its exact untargeted life loss"
+        ],
+        "summary": "Assign the exact command emblem to the targeted opponent. Each committed draw by any player announces one trigger causing the emblem’s controller to lose two life."
+      },
+      "blockers": [],
+      "dependencies": [
+        "object.emblem.creation",
+        "object.emblem.compiled_abilities",
+        "life.change.effect",
+        "trigger.event.normalized_card_draw",
+        "trigger.effect.fixed_event",
+        "trigger.placement.apnap",
+        "target.revalidate_resolution"
+      ],
+      "dependency_fail_closed_rationale": "The closed shape binds the exact opponent target and paid loyalty activation to the emblem’s independently admitted command trigger.",
+      "dependency_fail_closed_status": "passed",
+      "id": "object.emblem.opponent_draw_loss",
+      "implementation_components": [
+        "quorune.semantic_runtime.emblem_creation.CreateCompiledEmblemHandler",
+        "quorune.emblem_program_model.compiled_emblem_runtime_dependencies"
+      ],
+      "implementation_mutation_rationale": "Withdrawing the source matcher or changing the affected loser loses the original exact parent and child.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_ob_nixilis_gives_the_target_an_emblem_that_loses_life_for_any_players_draws"
+      ],
+      "multiplayer_tests": [
+        "test_ob_nixilis_gives_the_target_an_emblem_that_loses_life_for_any_players_draws"
+      ],
+      "negative_tests": [
+        "test_ob_nixilis_requires_the_exact_opponent_target_and_draw_loss_child"
+      ],
+      "official_rules": [
+        "114.2",
+        "114.3",
+        "114.5",
+        "115.1c",
+        "121.2",
+        "603.2",
+        "606.4"
+      ],
+      "positive_tests": [
+        "test_ob_nixilis_gives_the_target_an_emblem_that_loses_life_for_any_players_draws"
+      ],
+      "privacy_tests": [],
+      "replay_tests": [
+        "test_ob_nixilis_gives_the_target_an_emblem_that_loses_life_for_any_players_draws"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "variable amounts",
+          "event or attached object as damage source",
+          "random recipients",
+          "ambiguous or bare pronouns",
+          "unversioned attached-controller data"
+        ],
+        "inputs": [
+          "one fixed positive amount",
+          "actual stack source/current-or-LKI identity",
+          "closed sealed event object or versioned attachment reference",
+          "explicit source/recipient incarnation snapshots"
+        ],
+        "outputs": [
+          "non-targeting canonical damage proposal",
+          "current or correctly pinned controller information"
+        ],
+        "summary": "Fixed positive damage from a represented source permanent can name a sealed entering/attacking object or a current-or-last-known attached object/controller without creating targets. Original incarnations, current damageability and source identity remain separate. Explicit version-one attached-controller information is refreshed through the existing canonical departure owner, preserving live control before departure and last-known control afterward. Native witnesses retain Aura entry/upkeep/static/token siblings, shroud, attacker blink, source loss, exact replay, owner/controller distinctions and principal/private projections. No new damage operation or mutation owner is added."
+      },
+      "blockers": [],
+      "dependencies": [
+        "attachment.reference.current_or_lki",
+        "object.reference.source_attachment_information"
+      ],
+      "dependency_fail_closed_rationale": "Typed referenced payload minima independently require their source, recipient and departure-information owners; damaged schemas and missing event/attachment context fail closed.",
+      "dependency_fail_closed_status": "passed",
+      "id": "object.reference.source_attachment_controller",
+      "implementation_components": [
+        "quorune.rules.attachment_controller_information.AttachedControllerInformation",
+        "quorune.rules.attachment_controller_information.resolve_attachment_controller",
+        "quorune.rules.attachment_controller_information.attachment_controller_departure_context",
+        "quorune.attachment_information.pin_attachment_information_departures"
+      ],
+      "implementation_mutation_rationale": "Fresh omission of departure refresh is killed by the independently expected last controller rather than its previous controller or owner.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_actual_gremlin_current_controller_damage_and_owner_independent_token_sibling",
+        "test_actual_gremlin_retains_last_controller_when_source_and_artifact_leave"
+      ],
+      "multiplayer_tests": [
+        "test_actual_gremlin_current_controller_damage_and_owner_independent_token_sibling",
+        "test_actual_gremlin_retains_last_controller_when_source_and_artifact_leave"
+      ],
+      "negative_tests": [
+        "test_attached_controller_reads_current_control_then_exact_departure_information",
+        "test_attachment_object_and_controller_references_are_closed_and_non_targeted",
+        "test_controller_reference_versions_and_departure_markers_fail_closed",
+        "test_missing_departure_refresh_mutant_cannot_use_an_old_controller"
+      ],
+      "official_rules": [
+        "115.1d",
+        "120.1",
+        "120.2b",
+        "120.3",
+        "201.5",
+        "303.4",
+        "400.7",
+        "603.3d",
+        "608.2h"
+      ],
+      "positive_tests": [
+        "test_actual_gremlin_current_controller_damage_and_owner_independent_token_sibling",
+        "test_actual_gremlin_retains_last_controller_when_source_and_artifact_leave",
+        "test_attached_controller_reads_current_control_then_exact_departure_information",
+        "test_attachment_object_and_controller_references_are_closed_and_non_targeted",
+        "test_controller_reference_versions_and_departure_markers_fail_closed",
+        "test_missing_departure_refresh_mutant_cannot_use_an_old_controller"
+      ],
+      "privacy_tests": [
+        "test_actual_gremlin_current_controller_damage_and_owner_independent_token_sibling",
+        "test_actual_gremlin_retains_last_controller_when_source_and_artifact_leave"
+      ],
+      "replay_tests": [
+        "test_actual_gremlin_current_controller_damage_and_owner_independent_token_sibling",
+        "test_actual_gremlin_retains_last_controller_when_source_and_artifact_leave"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
         "commander_review"
       ],
       "version": 1

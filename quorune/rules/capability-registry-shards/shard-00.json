@@ -1017,6 +1017,130 @@
     {
       "applicability": {
         "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
+          "Stage B verified inputs for activated.combine_guildmage.creatures_enter_with_plus_one_counter"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for activated.combine_guildmage.creatures_enter_with_plus_one_counter"
+        ],
+        "summary": "Stage B verified capability activated.combine_guildmage.creatures_enter_with_plus_one_counter (p2_sb_333)."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_333.TestP2Sb333.test_combine_guildmage_move_counter_p2_sb_333.",
+      "dependency_fail_closed_status": "passed",
+      "id": "activated.combine_guildmage.creatures_enter_with_plus_one_counter",
+      "implementation_components": [
+        "quorune.semantic_runtime.p2_b7_33_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_333.TestP2Sb333.test_combine_guildmage_etb_stacks_and_expires_p2_sb_333.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_combine_guildmage_etb_stacks_and_expires_p2_sb_333",
+        "test_combine_guildmage_move_counter_p2_sb_333"
+      ],
+      "multiplayer_tests": [
+        "test_combine_guildmage_etb_stacks_and_expires_p2_sb_333"
+      ],
+      "negative_tests": [
+        "test_combine_guildmage_move_counter_p2_sb_333"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_combine_guildmage_etb_stacks_and_expires_p2_sb_333"
+      ],
+      "privacy_tests": [
+        "test_combine_guildmage_etb_stacks_and_expires_p2_sb_333"
+      ],
+      "replay_tests": [
+        "test_combine_guildmage_etb_stacks_and_expires_p2_sb_333"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
+          "Stage B verified inputs for activated.combine_guildmage.move_plus_one_counter"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for activated.combine_guildmage.move_plus_one_counter"
+        ],
+        "summary": "Stage B verified capability activated.combine_guildmage.move_plus_one_counter (p2_sb_333)."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_333.TestP2Sb333.test_combine_guildmage_move_counter_p2_sb_333.",
+      "dependency_fail_closed_status": "passed",
+      "id": "activated.combine_guildmage.move_plus_one_counter",
+      "implementation_components": [
+        "quorune.semantic_runtime.p2_b7_33_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_333.TestP2Sb333.test_combine_guildmage_etb_stacks_and_expires_p2_sb_333.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_combine_guildmage_etb_stacks_and_expires_p2_sb_333",
+        "test_combine_guildmage_move_counter_p2_sb_333"
+      ],
+      "multiplayer_tests": [
+        "test_combine_guildmage_etb_stacks_and_expires_p2_sb_333"
+      ],
+      "negative_tests": [
+        "test_combine_guildmage_move_counter_p2_sb_333"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_combine_guildmage_etb_stacks_and_expires_p2_sb_333"
+      ],
+      "privacy_tests": [
+        "test_combine_guildmage_etb_stacks_and_expires_p2_sb_333"
+      ],
+      "replay_tests": [
+        "test_combine_guildmage_etb_stacks_and_expires_p2_sb_333"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
         ],
         "inputs": [
@@ -3256,6 +3380,67 @@
           "Illegal targets, invalid costs, or phased-out/absent sources."
         ],
         "inputs": [
+          "Stage B verified inputs for activated.pack_mastiff.pump_named_pack_mastiff_plus_1_0"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for activated.pack_mastiff.pump_named_pack_mastiff_plus_1_0"
+        ],
+        "summary": "Stage B verified capability activated.pack_mastiff.pump_named_pack_mastiff_plus_1_0 (p2_sb_331)."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_331.TestP2Sb331.test_pack_mastiff_pumps_only_controlled_named_creatures_and_stacks_p2_sb_331.",
+      "dependency_fail_closed_status": "passed",
+      "id": "activated.pack_mastiff.pump_named_pack_mastiff_plus_1_0",
+      "implementation_components": [
+        "quorune.semantic_runtime.p2_b7_31_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_331.TestP2Sb331.test_pack_mastiff_pumps_only_controlled_named_creatures_and_stacks_p2_sb_331.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_pack_mastiff_pumps_only_controlled_named_creatures_and_stacks_p2_sb_331"
+      ],
+      "multiplayer_tests": [
+        "test_pack_mastiff_pumps_only_controlled_named_creatures_and_stacks_p2_sb_331"
+      ],
+      "negative_tests": [
+        "test_pack_mastiff_pumps_only_controlled_named_creatures_and_stacks_p2_sb_331"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_pack_mastiff_pumps_only_controlled_named_creatures_and_stacks_p2_sb_331"
+      ],
+      "privacy_tests": [
+        "test_pack_mastiff_pumps_only_controlled_named_creatures_and_stacks_p2_sb_331"
+      ],
+      "replay_tests": [
+        "test_pack_mastiff_pumps_only_controlled_named_creatures_and_stacks_p2_sb_331"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
           "Stage B verified inputs for activated.powerful_broker.double_counter_kinds_on_target"
         ],
         "outputs": [
@@ -4453,6 +4638,69 @@
       ],
       "replay_tests": [
         "test_turtle_duck_sets_base_power_4_and_trample_eot_p2_sb_227"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
+          "Stage B verified inputs for activated.wakeroot_elemental.untap_animate_land_5_5_elemental_haste"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for activated.wakeroot_elemental.untap_animate_land_5_5_elemental_haste"
+        ],
+        "summary": "Stage B verified capability activated.wakeroot_elemental.untap_animate_land_5_5_elemental_haste (p2_sb_331)."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_331.TestP2Sb331.test_wakeroot_elemental_rejects_opponent_land_and_nonland_p2_sb_331.",
+      "dependency_fail_closed_status": "passed",
+      "id": "activated.wakeroot_elemental.untap_animate_land_5_5_elemental_haste",
+      "implementation_components": [
+        "quorune.semantic_runtime.p2_b7_31_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_331.TestP2Sb331.test_wakeroot_elemental_interactive_object_choice_p2_sb_331.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_wakeroot_elemental_interactive_object_choice_p2_sb_331",
+        "test_wakeroot_elemental_rejects_opponent_land_and_nonland_p2_sb_331",
+        "test_wakeroot_elemental_untaps_and_animates_land_permanently_p2_sb_331"
+      ],
+      "multiplayer_tests": [
+        "test_wakeroot_elemental_interactive_object_choice_p2_sb_331"
+      ],
+      "negative_tests": [
+        "test_wakeroot_elemental_rejects_opponent_land_and_nonland_p2_sb_331"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_wakeroot_elemental_interactive_object_choice_p2_sb_331"
+      ],
+      "privacy_tests": [
+        "test_wakeroot_elemental_interactive_object_choice_p2_sb_331"
+      ],
+      "replay_tests": [
+        "test_wakeroot_elemental_interactive_object_choice_p2_sb_331"
       ],
       "required_evidence": [
         "positive",
@@ -77029,6 +77277,178 @@
       "supported_profiles": [
         "traditional",
         "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Client-bound player identities",
+          "Dynamic or chosen subjects",
+          "Unknown conditions and compound results"
+        ],
+        "inputs": [
+          "Present reciprocal player attachment",
+          "Current receiver controller and characteristics",
+          "Current giver ability presence"
+        ],
+        "outputs": [
+          "Source-owned current scope",
+          "Shared layer or combat solver behavior",
+          "Privacy, atomic rejection and replay"
+        ],
+        "summary": "Current reciprocal player attachment selects fixed creature characteristics, optional nonlegendary exclusion, existing closed modifiers and canonical creature-subtype removal; layers and prospective entry retain their shared owners."
+      },
+      "blockers": [],
+      "dependencies": [
+        "continuous.characteristics.fixed_public_setting"
+      ],
+      "dependency_fail_closed_rationale": "Evidence-verified owner and modifier/declaration dependency withdrawal fail closed with unrelated Monarch control; runtime omission rejects the corresponding descriptor.",
+      "dependency_fail_closed_status": "passed",
+      "id": "continuous.characteristics.enchanted_player_query",
+      "implementation_components": [
+        "quorune.attachments.current_attached_player_seat",
+        "quorune.compiler.enchanted_player_statics.enchanted_player_static_node",
+        "quorune.semantic_runtime.enchanted_player_characteristics.EnchantedPlayerCharacteristicsHandler",
+        "quorune.semantic_runtime.fixed_characteristic_settings.fixed_setting_modifier_node",
+        "quorune.card_programs.runtime.collect_card_program_continuous_effects"
+      ],
+      "implementation_mutation_rationale": "Wrong Aura-controller binding and omitted giver requirement mutants are killed by bounded original-source witnesses.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_actual_conformity_removes_changeling_types_but_preserves_forest_and_legendary_creatures",
+        "test_actual_deaths_hold_applies_additive_delta_only_to_enchanted_player_and_stabilizes_death",
+        "test_actual_splendor_and_creature_depart_together_without_restoring_lookback_death_trigger",
+        "test_actual_splendor_scopes_current_controller_suppresses_entry_and_keeps_noncreature_mana"
+      ],
+      "multiplayer_tests": [
+        "test_actual_conformity_removes_changeling_types_but_preserves_forest_and_legendary_creatures",
+        "test_actual_deaths_hold_applies_additive_delta_only_to_enchanted_player_and_stabilizes_death",
+        "test_actual_splendor_and_creature_depart_together_without_restoring_lookback_death_trigger",
+        "test_actual_splendor_scopes_current_controller_suppresses_entry_and_keeps_noncreature_mana"
+      ],
+      "negative_tests": [
+        "test_actual_conformity_removes_changeling_types_but_preserves_forest_and_legendary_creatures",
+        "test_actual_deaths_hold_applies_additive_delta_only_to_enchanted_player_and_stabilizes_death",
+        "test_actual_splendor_and_creature_depart_together_without_restoring_lookback_death_trigger",
+        "test_actual_splendor_scopes_current_controller_suppresses_entry_and_keeps_noncreature_mana",
+        "test_closed_descriptors_cannot_bind_players_or_widen_legacy_scope",
+        "test_complete_static_scopes_preserve_spans_and_independent_owners",
+        "test_live_attachment_scope_tracks_reattachment_phasing_reciprocity_and_giver_presence",
+        "test_runtime_scope_owners_cannot_be_omitted",
+        "test_verified_scope_and_modifier_withdrawals_fail_closed_with_unrelated_control"
+      ],
+      "official_rules": [
+        "303.4a",
+        "303.4c",
+        "303.4e",
+        "508.1d",
+        "611.3a",
+        "611.3b",
+        "611.3c",
+        "613.1d",
+        "613.1f",
+        "613.4b",
+        "613.4c",
+        "702.73a"
+      ],
+      "positive_tests": [
+        "test_actual_conformity_removes_changeling_types_but_preserves_forest_and_legendary_creatures",
+        "test_actual_deaths_hold_applies_additive_delta_only_to_enchanted_player_and_stabilizes_death",
+        "test_actual_splendor_and_creature_depart_together_without_restoring_lookback_death_trigger",
+        "test_actual_splendor_scopes_current_controller_suppresses_entry_and_keeps_noncreature_mana",
+        "test_closed_descriptors_cannot_bind_players_or_widen_legacy_scope",
+        "test_complete_static_scopes_preserve_spans_and_independent_owners",
+        "test_live_attachment_scope_tracks_reattachment_phasing_reciprocity_and_giver_presence"
+      ],
+      "privacy_tests": [
+        "test_actual_splendor_scopes_current_controller_suppresses_entry_and_keeps_noncreature_mana"
+      ],
+      "replay_tests": [
+        "test_actual_conformity_removes_changeling_types_but_preserves_forest_and_legendary_creatures",
+        "test_actual_deaths_hold_applies_additive_delta_only_to_enchanted_player_and_stabilizes_death",
+        "test_actual_splendor_and_creature_depart_together_without_restoring_lookback_death_trigger",
+        "test_actual_splendor_scopes_current_controller_suppresses_entry_and_keeps_noncreature_mana"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Other objects, temporary additions, unsupported subtypes and noncreature types."
+        ],
+        "inputs": [
+          "A source reference followed by a closed list of pinned creature subtypes."
+        ],
+        "outputs": [
+          "A typed layer-four characteristic-defining addition that preserves the original type line."
+        ],
+        "summary": "An unconditional printed source definition adds a fixed list of distinct creature subtypes across zones."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Only a closed source subtype list and a versioned typed fragment reach the characteristic layer.",
+      "dependency_fail_closed_status": "passed",
+      "id": "continuous.characteristics.fixed_creature_subtypes_definition",
+      "implementation_components": [
+        "quorune.characteristic_fragments.FixedCreatureSubtypeDefinitionSpec",
+        "quorune.compiler.all_colors_definitions.fixed_creature_subtypes_definition_handler",
+        "quorune.semantic_runtime.all_colors.FixedCreatureSubtypeDefinitionHandler",
+        "quorune.characteristic_evaluation._subtype_definition_effect"
+      ],
+      "implementation_mutation_rationale": "Withholding the declared fixed subtype effect changes the original synthetic creature's observable subtype set.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_fixed_subtypes_preserve_original_types_and_replay_across_zones"
+      ],
+      "multiplayer_tests": [
+        "test_fixed_subtypes_preserve_original_types_and_replay_across_zones"
+      ],
+      "negative_tests": [
+        "test_fixed_subtype_definition_compiles_and_denies_other_scopes"
+      ],
+      "official_rules": [
+        "201.5c",
+        "205.3m",
+        "604.3",
+        "604.3a",
+        "613.1d",
+        "613.3"
+      ],
+      "positive_tests": [
+        "test_fixed_subtype_definition_compiles_and_denies_other_scopes"
+      ],
+      "privacy_tests": [
+        "test_fixed_subtypes_preserve_original_types_and_replay_across_zones"
+      ],
+      "replay_tests": [
+        "test_fixed_subtypes_preserve_original_types_and_replay_across_zones"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
         "commander_review"
       ],
       "version": 1
