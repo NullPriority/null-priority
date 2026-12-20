@@ -1782,6 +1782,21 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_gy_shield = bind_graveyard_exile_token_and_colorless_shield_effect(host, item, raw_effect)
             if bound_gy_shield is not None:
                 return item, bound_gy_shield
+        from .dragon_reveal_counter_and_scorn import DRAGON_REVEAL_COUNTER_AND_SCORN_OPS, bind_dragon_reveal_counter_and_scorn_effect
+        if raw_effect.get("op") in DRAGON_REVEAL_COUNTER_AND_SCORN_OPS:
+            bound_dragon_scorn = bind_dragon_reveal_counter_and_scorn_effect(host, item, raw_effect)
+            if bound_dragon_scorn is not None:
+                return item, bound_dragon_scorn
+        from .end_step_bolster_and_toughness_fight import END_STEP_BOLSTER_AND_TOUGHNESS_FIGHT_OPS, bind_end_step_bolster_and_toughness_fight_effect
+        if raw_effect.get("op") in END_STEP_BOLSTER_AND_TOUGHNESS_FIGHT_OPS:
+            bound_bolster_fight = bind_end_step_bolster_and_toughness_fight_effect(host, item, raw_effect)
+            if bound_bolster_fight is not None:
+                return item, bound_bolster_fight
+        from .warrior_hand_discard_and_attack_firebreathing import WARRIOR_HAND_DISCARD_AND_ATTACK_FIREBREATHING_OPS, bind_warrior_hand_discard_and_attack_firebreathing_effect
+        if raw_effect.get("op") in WARRIOR_HAND_DISCARD_AND_ATTACK_FIREBREATHING_OPS:
+            bound_warrior_fb = bind_warrior_hand_discard_and_attack_firebreathing_effect(host, item, raw_effect)
+            if bound_warrior_fb is not None:
+                return item, bound_warrior_fb
         from .static_control_judgment_sahagin_runtime import P2_B5_58_OPS, bind_p2_b5_58_effect
         if raw_effect.get("op") in P2_B5_58_OPS:
             bound_b5_58 = bind_p2_b5_58_effect(host, item, raw_effect)

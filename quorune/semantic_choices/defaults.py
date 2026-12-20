@@ -823,6 +823,12 @@ def _selection_and_replacement_handlers():
     from .upkeep_discard_and_cant_block_ping import UPKEEP_DISCARD_AND_CANT_BLOCK_PING_CHOICE_HANDLERS
     from .dragon_reveal_edict_and_attack_drain import DRAGON_REVEAL_EDICT_AND_ATTACK_DRAIN_CHOICE_HANDLERS
     from .graveyard_exile_token_and_colorless_shield import GRAVEYARD_EXILE_TOKEN_AND_COLORLESS_SHIELD_CHOICE_HANDLERS
+    from .dragon_reveal_counter_and_scorn import DRAGON_REVEAL_COUNTER_AND_SCORN_CHOICE_HANDLERS
+    from .creature_damage_parry_and_combat_manifest import CREATURE_DAMAGE_PARRY_AND_COMBAT_MANIFEST_HANDLERS
+    from .end_step_bolster_and_toughness_fight import END_STEP_BOLSTER_AND_TOUGHNESS_FIGHT_CHOICE_HANDLERS
+    from .warrior_hand_discard_and_attack_firebreathing import WARRIOR_HAND_DISCARD_AND_ATTACK_FIREBREATHING_CHOICE_HANDLERS
+    from .noncreature_tap_freeze_and_blocker_trample import NONCREATURE_TAP_FREEZE_AND_BLOCKER_TRAMPLE_HANDLERS
+    from .mill_regrow_pair_and_library_manifest import MILL_REGROW_AND_MANIFEST_CHOICE_HANDLERS
     return (
         Vault112Chapter3ChoiceHandler(),
         Vault11SecretVoteChoiceHandler(),
@@ -1235,4 +1241,10 @@ def _selection_and_replacement_handlers():
         *UPKEEP_DISCARD_AND_CANT_BLOCK_PING_CHOICE_HANDLERS,
         *DRAGON_REVEAL_EDICT_AND_ATTACK_DRAIN_CHOICE_HANDLERS,
         *GRAVEYARD_EXILE_TOKEN_AND_COLORLESS_SHIELD_CHOICE_HANDLERS,
+        *DRAGON_REVEAL_COUNTER_AND_SCORN_CHOICE_HANDLERS,
+        *CREATURE_DAMAGE_PARRY_AND_COMBAT_MANIFEST_HANDLERS,
+        *END_STEP_BOLSTER_AND_TOUGHNESS_FIGHT_CHOICE_HANDLERS,
+        *WARRIOR_HAND_DISCARD_AND_ATTACK_FIREBREATHING_CHOICE_HANDLERS,
+        *NONCREATURE_TAP_FREEZE_AND_BLOCKER_TRAMPLE_HANDLERS,
+        *MILL_REGROW_AND_MANIFEST_CHOICE_HANDLERS,
     )
