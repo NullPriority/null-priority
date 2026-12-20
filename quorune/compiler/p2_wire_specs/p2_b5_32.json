@@ -1,0 +1,116 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b5-32-robot-domination",
+      "card_name": "Robot Domination",
+      "face_name": "Robot Domination",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever one or more creature cards are put into your graveyard from anywhere, you draw a card, lose 1 life, and put a plan counter on this enchantment."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "zone_change.graveyard",
+          "template_id": "p2-b5-32-robot-domination-graveyard-v1",
+          "effects": [
+            {
+              "op": "p2_b5_32_robot_domination_graveyard",
+              "p2_b5_32_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-32",
+            "cr-119-4",
+            "cr-121-1",
+            "cr-122-1",
+            "cr-603-2c",
+            "cr-603-3"
+          ],
+          "capability_deps": [
+            "trigger.graveyard.robot_domination_draw_lose_plan_counter"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via RobotDominationGraveyardChoiceHandler and RobotDominationGraveyardIntent: when one or more creature cards are put into the controller's graveyard from anywhere (batched per event), the controller draws a card, loses 1 life, and puts a plan counter on Robot Domination; flags third_plan_triggered when the third plan counter is placed."
+        },
+        {
+          "match": {
+            "exact_material": "When the third plan counter is put on this enchantment, sacrifice it and create three 2/2 colorless Robot Villain artifact creature tokens."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "counter.added",
+          "template_id": "p2-b5-32-robot-domination-third-plan-v1",
+          "effects": [
+            {
+              "op": "p2_b5_32_robot_domination_third_plan",
+              "p2_b5_32_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-32",
+            "cr-111-10",
+            "cr-122-1",
+            "cr-603-2",
+            "cr-608-2",
+            "cr-701-17a"
+          ],
+          "capability_deps": [
+            "trigger.counter.robot_domination_third_plan_sacrifice_robots"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via RobotDominationThirdPlanChoiceHandler and RobotDominationThirdPlanIntent: when the third plan counter is put on Robot Domination, sacrifices it if still on the battlefield and creates three 2/2 colorless Robot Villain artifact creature tokens."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b5-32-strategic-intervention",
+      "card_name": "Strategic Intervention",
+      "face_name": "Strategic Intervention",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever a creature you control attacks alone, it gets +1/+1 until end of turn. Tap up to one target creature defending player controls."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "attacks_alone",
+          "template_id": "p2-b5-32-strategic-intervention-v1",
+          "effects": [
+            {
+              "op": "p2_b5_32_strategic_intervention",
+              "p2_b5_32_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-32",
+            "cr-115-1",
+            "cr-506-5",
+            "cr-508-1",
+            "cr-608-2b",
+            "cr-613-4c",
+            "cr-701-21a"
+          ],
+          "capability_deps": [
+            "trigger.attacks_alone.strategic_intervention_pump_tap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via StrategicInterventionChoiceHandler and StrategicInterventionIntent: when a creature you control attacks alone, gives it +1/+1 until end of turn (Layer 7c rider) and taps up to one target creature the defending player controls."
+        }
+      ]
+    }
+  ]
+}
