@@ -103,22 +103,26 @@ class GrimReaperAttacksChoiceHandler:
             )
         mana_cost = str(effect.get("mana_cost") or GRIM_REAPER_MANA_COST)
         request = SemanticChoiceRequest(
-            request_id=f"{self.handler_id}:{context.stack_ref}",
-            handler_id=self.handler_id,
-            actor=actor,
             prompt=(
                 f"You may pay {mana_cost}. When you do, return target creature card "
                 "from your graveyard to the battlefield tapped and attacking with a "
                 "finality counter on it."
             ),
-            choice_kind="optional_pay_and_target",
-            candidates=tuple(
-                ObjectChoice(object_ref=ref, zone="graveyard") for ref in candidates
+            choice=ObjectChoice(
+                field_name="card_ref",
+                legal_refs=tuple(candidates),
+                zones=("graveyard",),
+                minimum=0,
+                maximum=1,
+                optional=True,
+                owner_relation="self",
             ),
-            min_select=0,
-            max_select=1,
-            metadata=FrozenMap(
+            public_context=FrozenMap(
                 {
+                    "request_id": f"{self.handler_id}:{context.stack_ref}",
+                    "handler_id": self.handler_id,
+                    "actor": actor,
+                    "choice_kind": "optional_pay_and_target",
                     "mana_cost": mana_cost,
                     "counter": "finality",
                     "tapped": True,
@@ -210,30 +214,39 @@ class HulksThunderclapBeholdChoiceHandler:
         actor = effect.get("player") or context.actor
         behold_cost = build_hulks_thunderclap_behold_cost()
         bf_refs, hand_refs = legal_gamma_behold_candidates(context.query, actor)
-        candidates = tuple(
-            ObjectChoice(object_ref=ref, zone="battlefield") for ref in bf_refs
-        ) + tuple(ObjectChoice(object_ref=ref, zone="hand") for ref in hand_refs)
-        if not candidates:
+        all_refs = tuple(dict.fromkeys((*bf_refs, *hand_refs)))
+        if not all_refs:
             return SemanticChoicePreparation(
                 request=None,
                 auto_continue=AutoContinue(reason="no_gamma_creature_to_behold"),
                 continuation_effect=None,
             )
+        zones = tuple(
+            z
+            for z, refs in (("battlefield", bf_refs), ("hand", hand_refs))
+            if refs
+        )
         request = SemanticChoiceRequest(
-            request_id=f"{self.handler_id}:{context.stack_ref}",
-            handler_id=self.handler_id,
-            actor=actor,
             prompt=(
                 f"As an additional cost to cast Hulk's Thunderclap, you may behold "
                 f"a {behold_cost.subtype} creature (choose one you control or reveal "
                 "one from your hand)."
             ),
-            choice_kind="optional_behold",
-            candidates=candidates,
-            min_select=0,
-            max_select=1,
-            metadata=FrozenMap(
+            choice=ObjectChoice(
+                field_name="beheld_ref",
+                legal_refs=all_refs,
+                zones=zones,
+                minimum=0,
+                maximum=1,
+                optional=True,
+                owner_relation="self",
+            ),
+            public_context=FrozenMap(
                 {
+                    "request_id": f"{self.handler_id}:{context.stack_ref}",
+                    "handler_id": self.handler_id,
+                    "actor": actor,
+                    "choice_kind": "optional_behold",
                     "subtype": behold_cost.subtype,
                     "battlefield_refs": bf_refs,
                     "hand_refs": hand_refs,
@@ -318,10 +331,9 @@ class HulksThunderclapChoiceHandler:
                     auto_continue=AutoContinue(reason="no_legal_thunderclap_targets"),
                     continuation_effect=None,
                 )
+        legal_refs = tuple(dict.fromkeys((*all_creatures, *destroy_targets)))
+        max_sel = min(3 if behold_paid else 2, len(legal_refs))
         request = SemanticChoiceRequest(
-            request_id=f"{self.handler_id}:{context.stack_ref}",
-            handler_id=self.handler_id,
-            actor=actor,
             prompt=(
                 "Choose a creature you control to deal damage equal to its power "
                 "to another target creature."
@@ -331,15 +343,20 @@ class HulksThunderclapChoiceHandler:
                     else ""
                 )
             ),
-            choice_kind="bite_and_optional_destroy",
-            candidates=tuple(
-                ObjectChoice(object_ref=ref, zone="battlefield")
-                for ref in all_creatures
+            choice=ObjectChoice(
+                field_name="selected_refs",
+                legal_refs=legal_refs,
+                zones=("battlefield",),
+                minimum=0,
+                maximum=max_sel,
+                optional=True,
             ),
-            min_select=0,
-            max_select=3 if behold_paid else 2,
-            metadata=FrozenMap(
+            public_context=FrozenMap(
                 {
+                    "request_id": f"{self.handler_id}:{context.stack_ref}",
+                    "handler_id": self.handler_id,
+                    "actor": actor,
+                    "choice_kind": "bite_and_optional_destroy",
                     "controlled_creatures": controlled,
                     "battlefield_creatures": all_creatures,
                     "behold_paid": behold_paid,

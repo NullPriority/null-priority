@@ -287,9 +287,7 @@ class TestP2Sb208(unittest.TestCase):
 
         prep = handler.prepare(ctx, effect)
         self.assertIsNotNone(prep.request)
-        self.assertEqual(
-            [c.object_ref for c in prep.request.candidates], [gy_creature.ref]
-        )
+        self.assertEqual(list(prep.request.choice.legal_refs), [gy_creature.ref])
 
         comp = handler.complete(
             ctx, effect, prep.request, {"pay_mana": True, "card_ref": gy_creature.ref}
@@ -438,7 +436,7 @@ class TestP2Sb208(unittest.TestCase):
         behold_effect = {"op": HULKS_THUNDERCLAP_BEHOLD_OP, "player": "p1"}
         b_prep = behold_handler.prepare(ctx, behold_effect)
         self.assertIsNotNone(b_prep.request)
-        b_refs = {c.object_ref for c in b_prep.request.candidates}
+        b_refs = set(b_prep.request.choice.legal_refs)
         self.assertEqual(b_refs, {gamma_hand.ref, attacker.ref})
 
         b_comp = behold_handler.complete(
@@ -465,9 +463,11 @@ class TestP2Sb208(unittest.TestCase):
         r_prep = resolve_handler.prepare(ctx, bound)
         self.assertIsNotNone(r_prep.request)
         self.assertEqual(
-            r_prep.request.metadata["destroy_targets"], (artifact.ref,)
+            r_prep.request.public_context["destroy_targets"], (artifact.ref,)
         )
-        self.assertNotIn(art_creature.ref, r_prep.request.metadata["destroy_targets"])
+        self.assertNotIn(
+            art_creature.ref, r_prep.request.public_context["destroy_targets"]
+        )
 
         with self.assertRaises(SemanticChoiceError):
             resolve_handler.complete(
