@@ -52,19 +52,14 @@ _FRAGMENT_PATH = _ROOT / "local" / "cap-fragments" / "p2_sb_71.json"
 
 def _make_engine(seats: tuple[str, ...] = ("A", "B")) -> CommanderEngine:
     db = CardDatabase(resolve_pinned_card_db())
-    # Resolve a real planeswalker and basic land from the catalog.
-    pw_rec = db.by_oracle_id("cc2b6e58-2d6f-495e-95f3-9496105c4cba")  # Jace Beleren
-    island_rec = db.by_oracle_id("b2c6aa39-2d2a-459c-a555-fb48ba993373")  # Island
-    decks = {
-        seat: DeckDefinition(
-            name=f"deck-{seat}",
-            commanders=(DeckEntry(name=pw_rec.name, count=1, oracle_id=pw_rec.oracle_id),),
-            mainboard=(DeckEntry(name=island_rec.name, count=99, oracle_id=island_rec.oracle_id),),
-        )
-        for seat in seats
-    }
-    config = GameConfig(seats=seats, decks=decks)
-    engine = CommanderEngine(db, config)
+    deck = DeckDefinition(
+        "P2 SB71 Test",
+        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Island", 40)],
+        ["Isamaru, Hound of Konda"],
+    )
+    decks = {seat: deck for seat in seats}
+    config = GameConfig(seed=7101)
+    engine = CommanderEngine.create(db, decks, first_player=seats[0], config=config)
     return engine
 
 
