@@ -439,6 +439,8 @@ mod python_recruit_rules;
 #[cfg(feature = "python")]
 mod python_recursion;
 #[cfg(feature = "python")]
+mod python_regex_prefilter;
+#[cfg(feature = "python")]
 mod python_relative_exile_protection;
 #[cfg(feature = "python")]
 mod python_relative_power_rules;
@@ -690,6 +692,7 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     planar_vote::register(module)?;
     c8_turn_results::register(module)?;
     python_resolution_choice_wires::register(module)?;
+    python_regex_prefilter::register(module)?;
     c9_reveal_partition::register(module)?;
     c10_turn_history::register(module)?;
     python_c10_port_a::register(module)?;

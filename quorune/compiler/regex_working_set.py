@@ -8,6 +8,19 @@ from re import (
     split, sub, subn,
 )
 
+import _quorune_rules_native as _native
+
+_ActiveRefPrefilter = _native.ActiveRefPrefilter
+_RegexPrefilter = _native.RegexPrefilter
+_RegexPrefilterSet = _native.RegexPrefilterSet
+_prefilter_init = _native.init_regex_prefilter
+_prefilter_scope_enter = _native.regex_prefilter_scope_enter
+_prefilter_scope_exit = _native.regex_prefilter_scope_exit
+_prefilter_next_gen = _native.regex_prefilter_next_gen
+_prefilter_mark_clean = _native.regex_prefilter_mark_clean
+_prefilter_purge = _native.regex_prefilter_purge
+_native_fullmatch = _native.regex_fullmatch
+
 _UNCACHED_FLAGS = int(_stdlib_re.DEBUG | _stdlib_re.TEMPLATE)
 _FACTORY = _stdlib_re.compile
 _FACTORY_CODE = getattr(_FACTORY, '__code__', None)
@@ -54,6 +67,8 @@ class _SourceRefScope:
     """Per-compile-unit source-reference state and pattern lookup caches."""
 
     __slots__ = (
+        "scope_id",
+        "scope_gen",
         "active",
         "raw_active",
         "active_items",
@@ -63,7 +78,9 @@ class _SourceRefScope:
         "active_plan",
     )
 
-    def __init__(self, active: dict, raw_active: dict):
+    def __init__(self, active: dict, raw_active: dict, scope_id: int = 0):
+        self.scope_id = scope_id
+        self.scope_gen = _prefilter_next_gen()
         self.active = active
         self.raw_active = raw_active
         self.active_items: tuple = ()
@@ -73,11 +90,137 @@ class _SourceRefScope:
         self.active_plan: dict = {}
 
     def invalidate(self) -> None:
+        self.scope_gen = _prefilter_next_gen()
         self.active_items = tuple(self.active.items())
         self.raw_items = tuple(self.raw_active.items())
         self.no_ref_fm_i.clear()
         self.no_ref_pats.clear()
         self.active_plan.clear()
+
+
+_DEAD_FAIL_ALTS = ("(?!)", "(?:(?!))")
+
+
+def _simplify_dead_fail_alts(pattern: str) -> str:
+    """Drop unconditionally-failing `(?!)` / `(?:(?!))` branches from alternations.
+
+    Transforms `(?:(?!)|X)` -> `(?:X)`, `(?:X|(?!))` -> `(?:X)`, `(?:a|(?!)|b)` -> `(?:a|b)`,
+    etc., while preserving capturing groups, conditionals `(?(id)yes|no)`, character classes,
+    escapes, comments, and quantified assertions (e.g. `(?!) ?` / `(?!)?`).
+    """
+    if "(?!)" not in pattern:
+        return pattern
+
+    n = len(pattern)
+
+    def _parse_group(pos: int, is_conditional: bool) -> tuple[str, int]:
+        branches: list[str] = []
+        buf: list[str] = []
+        while pos < n:
+            ch = pattern[pos]
+            if ch == "\\":
+                buf.append(pattern[pos:pos + 2])
+                pos += 2
+                continue
+            if ch == "[":
+                start = pos
+                pos += 1
+                if pos < n and pattern[pos] == "^":
+                    pos += 1
+                if pos < n and pattern[pos] == "]":
+                    pos += 1
+                while pos < n:
+                    c = pattern[pos]
+                    if c == "\\":
+                        pos += 2
+                        continue
+                    if c == "]":
+                        pos += 1
+                        break
+                    pos += 1
+                buf.append(pattern[start:pos])
+                continue
+            if ch == "(":
+                if pattern.startswith("(?#", pos):
+                    end = pattern.find(")", pos + 3)
+                    if end < 0:
+                        buf.append(pattern[pos:])
+                        pos = n
+                    else:
+                        buf.append(pattern[pos:end + 1])
+                        pos = end + 1
+                    continue
+                header, body_start, child_cond = _parse_group_header(pos)
+                if header is None:
+                    buf.append(ch)
+                    pos += 1
+                    continue
+                inner, next_pos = _parse_group(body_start, child_cond)
+                if next_pos < n and pattern[next_pos] == ")":
+                    buf.append(header + inner + ")")
+                    pos = next_pos + 1
+                else:
+                    buf.append(header + inner)
+                    pos = next_pos
+                continue
+            if ch == ")":
+                break
+            if ch == "|":
+                branches.append("".join(buf))
+                buf.clear()
+                pos += 1
+                continue
+            buf.append(ch)
+            pos += 1
+        branches.append("".join(buf))
+        if not is_conditional and len(branches) > 1:
+            live = [b for b in branches if b not in _DEAD_FAIL_ALTS]
+            if live:
+                branches = live
+            else:
+                branches = [branches[0]]
+        return "|".join(branches), pos
+
+    def _parse_group_header(pos: int) -> tuple[str | None, int, bool]:
+        if pos + 1 >= n:
+            return "(", pos + 1, False
+        if pattern[pos + 1] != "?":
+            return "(", pos + 1, False
+        if pos + 2 >= n:
+            return None, pos, False
+        nxt = pattern[pos + 2]
+        if nxt in (":", "=", "!", ">"):
+            return pattern[pos:pos + 3], pos + 3, False
+        if nxt == "<":
+            if pos + 3 < n and pattern[pos + 3] in ("=", "!"):
+                return pattern[pos:pos + 4], pos + 4, False
+            return None, pos, False
+        if nxt == "P":
+            if pos + 3 < n and pattern[pos + 3] == "<":
+                gt = pattern.find(">", pos + 4)
+                if gt >= 0:
+                    return pattern[pos:gt + 1], gt + 1, False
+            return None, pos, False
+        if nxt == "(":
+            cp = pattern.find(")", pos + 3)
+            if cp >= 0:
+                return pattern[pos:cp + 1], cp + 1, True
+            return None, pos, False
+        # Inline flags `(?aiLmsux-imsx:...)` or standalone `(?aiLmsux)`
+        j = pos + 2
+        while j < n and pattern[j] in "aiLmsux-":
+            j += 1
+        if j < n and pattern[j] == ":":
+            return pattern[pos:j + 1], j + 1, False
+        if j < n and pattern[j] == ")":
+            # Standalone flag group has no body; emit whole token as empty-header group
+            return pattern[pos:j], j, False
+        return None, pos, False
+
+    simplified, end_pos = _parse_group(0, False)
+    if end_pos < n:
+        return simplified + pattern[end_pos:]
+    return simplified
 
 
 def _is_safe_raw_sub_cached(pattern: str, needle: str) -> bool:
@@ -265,16 +408,20 @@ def source_reference_cache_scope(source_names: tuple[str, ...] = ()):
     raw_active: dict[str, tuple[str, ...]] = {}
     for raw in source_names:
         _record_raw_ref(raw_active, raw)
-    scope = _SourceRefScope(active, raw_active)
-    token = _ACTIVE_SOURCE_REFS.set(active)
-    raw_token = _ACTIVE_RAW_REFS.set(raw_active)
-    scope_token = _ACTIVE_SCOPE.set(scope)
+    scope_id = _prefilter_scope_enter()
     try:
-        yield
+        scope = _SourceRefScope(active, raw_active, scope_id)
+        token = _ACTIVE_SOURCE_REFS.set(active)
+        raw_token = _ACTIVE_RAW_REFS.set(raw_active)
+        scope_token = _ACTIVE_SCOPE.set(scope)
+        try:
+            yield
+        finally:
+            _ACTIVE_SCOPE.reset(scope_token)
+            _ACTIVE_RAW_REFS.reset(raw_token)
+            _ACTIVE_SOURCE_REFS.reset(token)
     finally:
-        _ACTIVE_SCOPE.reset(scope_token)
-        _ACTIVE_RAW_REFS.reset(raw_token)
-        _ACTIVE_SOURCE_REFS.reset(token)
+        _prefilter_scope_exit()
 
 
 def register_source_reference_pattern(
@@ -517,15 +664,17 @@ def _match_with_source_refs_scoped(pattern: str, string, scope: _SourceRefScope)
         if not active_items and not raw_items:
             fm = _get_fm_i(pattern)
             scope.no_ref_fm_i[pattern] = fm
+            _prefilter_mark_clean(pattern, fm, True, scope.scope_id, scope.scope_gen)
             return fm(string)
         return _get_fm_i(pattern)(string)
 
     is_ascii = string.isascii()
-    if not is_ascii and ("\u017f" in string or "\u212a" in string):
+    if not is_ascii and ("\u017f" in string or "\u212a" in string or "\u0130" in string or "\u0131" in string):
         return _get_fm_i(pattern)(string)
     if "(?x" in pattern:
         fm = _get_fm_i(pattern)
         scope.no_ref_fm_i[pattern] = fm
+        _prefilter_mark_clean(pattern, fm, True, scope.scope_id, scope.scope_gen)
         return fm(string)
 
     matched_active = None
@@ -541,26 +690,22 @@ def _match_with_source_refs_scoped(pattern: str, string, scope: _SourceRefScope)
     if matched_active is not None:
         if second_active is None:
             needle, (ordered, lowered) = matched_active
-            pruned = pattern.replace(needle, "(?!)")
+            pruned = _simplify_dead_fail_alts(pattern.replace(needle, "(?!)"))
             pruned_fm = _get_fm_i(pruned)
-            # Precompute Case B metadata only lazily when needed or compactly store None sentinel
-            l0 = lowered[0]
-            l1 = lowered[1] if len(lowered) > 1 else None
-            all_low = lowered if len(lowered) > 2 else None
-            case_b = None
-            plan = [l0, l1, all_low, pruned_fm, pruned, needle, ordered, lowered, case_b, False]
+            active_pf = _ActiveRefPrefilter(pattern, pruned, list(lowered), True)
+            plan = [active_pf, pruned_fm, pruned, needle, ordered, lowered, None, False]
             scope.active_plan[pattern] = plan
-            s_low = string.lower()
-            if all_low is None:
-                present = l0 in s_low or (l1 is not None and l1 in s_low)
-            else:
-                present = any(name in s_low for name in all_low)
-            if not present:
+            verdict = active_pf.classify(string)
+            if verdict == 0:
+                return None
+            if verdict == 1:
                 return pruned_fm(string)
+            if verdict == 3:
+                return _get_fm_i(pattern)(string)
             if is_ascii or (_SENTINEL_FULL not in string and _SENTINEL_SHORT not in string):
                 case_b = _build_case_b_info(pattern, needle, ordered, lowered)
-                plan[8] = case_b
-                plan[9] = True
+                plan[6] = case_b
+                plan[7] = True
                 if case_b is not None:
                     b_ord, b_low, raw_pat, norm_fm = case_b
                     norm = _normalize_placeholder_string(string, b_ord, _IGNORECASE_INT, b_low, raw_pat)
@@ -575,16 +720,12 @@ def _match_with_source_refs_scoped(pattern: str, string, scope: _SourceRefScope)
         # Multiple active refs matched in pattern (rare)
         s_low = string.lower()
         pruned = pattern
-        still_present = False
         for needle, (ordered, lowered) in active_items:
             if needle not in pruned:
                 continue
             if not any(name in s_low for name in lowered):
                 pruned = pruned.replace(needle, "(?!)")
-            else:
-                still_present = True
-        if not still_present:
-            return _get_fm_i(pruned)(string)
+        pruned = _simplify_dead_fail_alts(pruned)
         return _get_fm_i(pruned)(string)
 
     # No active ref matched: check raw_items
@@ -602,7 +743,9 @@ def _match_with_source_refs_scoped(pattern: str, string, scope: _SourceRefScope)
     if not matched_raw:
         fm = _get_fm_i(pattern)
         scope.no_ref_fm_i[pattern] = fm
+        _prefilter_mark_clean(pattern, fm, True, scope.scope_id, scope.scope_gen)
         return fm(string)
+    pruned = _simplify_dead_fail_alts(pruned)
     return _get_fm_i(pruned)(string)
 
 
@@ -621,7 +764,7 @@ def _match_with_source_refs(pattern: str, string: str, flags: int, method: str =
             flags.value if isinstance(flags, _REGEX_FLAG) else flags
         )
     if ((not active and not raw_active) or "(?:" not in pattern or type(string) is not str
-            or (not string.isascii() and ("\u017f" in string or "\u212a" in string))
+            or (not string.isascii() and ("\u017f" in string or "\u212a" in string or "\u0130" in string or "\u0131" in string))
             or "(?x" in pattern or (type(flag_val) is int and flag_val & _VERBOSE_FLAG)):
         compiled = _compile_stock(pattern, flag_val)
         return compiled.fullmatch(string) if method == "fullmatch" else getattr(compiled, method)(string)
@@ -636,7 +779,7 @@ def _match_with_source_refs(pattern: str, string: str, flags: int, method: str =
             if s_low is None:
                 s_low = string.lower()
             if not any(name in s_low for name in lowered):
-                # Absent ASCII literal names can never match (excluding U+017F/U+212A).
+                # Absent ASCII literal names can never match (excluding U+0130/U+0131/U+017F/U+212A).
                 pruned = pruned.replace(needle, "(?!)")
             else:
                 matched_refs.append((needle, ordered, lowered))
@@ -649,6 +792,8 @@ def _match_with_source_refs(pattern: str, string: str, flags: int, method: str =
                 s_low = string.lower()
             if not any(name in s_low for name in lowered) and _is_safe_raw_sub_cached(pruned, needle):
                 pruned = pruned.replace(needle, "(?:(?!))")
+
+    pruned = _simplify_dead_fail_alts(pruned)
 
     if not matched_refs:
         compiled = _compile_stock(pruned, flag_val)
@@ -805,7 +950,7 @@ def compile(pattern, flags=0):
     return _compile_stock(pattern, flags)
 
 
-def fullmatch(pattern, string, flags=0):
+def _fullmatch_slow(pattern, string, flags=0):
     if (flags is _IGNORECASE_FLAG
             and type(pattern) is str
             and _HAS_PLAIN_CODES
@@ -826,32 +971,30 @@ def fullmatch(pattern, string, flags=0):
             return _get_fm_i(pattern)(string)
         fm = scope.no_ref_fm_i.get(pattern)
         if fm is not None:
+            _prefilter_mark_clean(pattern, fm, True, scope.scope_id, scope.scope_gen)
             return fm(string)
         plan = scope.active_plan.get(pattern)
         if plan is not None and type(string) is str:
-            if string.isascii() or ("\u017f" not in string and "\u212a" not in string):
-                l0, l1, all_low, pruned_fm, _pruned, needle, ordered, lowered, case_b, case_b_checked = plan
-                s_low = string.lower()
-                if all_low is None:
-                    present = l0 in s_low or (l1 is not None and l1 in s_low)
-                else:
-                    present = any(name in s_low for name in all_low)
-                if not present:
-                    return pruned_fm(string)
-                if string.isascii() or (_SENTINEL_FULL not in string and _SENTINEL_SHORT not in string):
-                    if not case_b_checked:
-                        case_b = _build_case_b_info(pattern, needle, ordered, lowered)
-                        plan[8] = case_b
-                        plan[9] = True
-                    if case_b is not None:
-                        b_ord, b_low, raw_pat, norm_fm = case_b
-                        norm = _normalize_placeholder_string(string, b_ord, _IGNORECASE_INT, b_low, raw_pat)
-                        if norm is not None:
-                            norm_string, pos_map, replacements, _ = norm
-                            raw_match = norm_fm(norm_string)
-                            if raw_match is None:
-                                return None
-                            return _RestoringMatch(raw_match, string, norm_string, pos_map, replacements)
+            active_pf, pruned_fm, _pruned, needle, ordered, lowered, case_b, case_b_checked = plan
+            verdict = active_pf.classify(string)
+            if verdict == 0:
+                return None
+            if verdict == 1:
+                return pruned_fm(string)
+            if verdict == 2 and (string.isascii() or (_SENTINEL_FULL not in string and _SENTINEL_SHORT not in string)):
+                if not case_b_checked:
+                    case_b = _build_case_b_info(pattern, needle, ordered, lowered)
+                    plan[6] = case_b
+                    plan[7] = True
+                if case_b is not None:
+                    b_ord, b_low, raw_pat, norm_fm = case_b
+                    norm = _normalize_placeholder_string(string, b_ord, _IGNORECASE_INT, b_low, raw_pat)
+                    if norm is not None:
+                        norm_string, pos_map, replacements, _ = norm
+                        raw_match = norm_fm(norm_string)
+                        if raw_match is None:
+                            return None
+                        return _RestoringMatch(raw_match, string, norm_string, pos_map, replacements)
             return _get_fm_i(pattern)(string)
         return _match_with_source_refs_scoped(pattern, string, scope)
     if (type(pattern) is str
@@ -871,6 +1014,7 @@ def fullmatch(pattern, string, flags=0):
             if scope is not None:
                 fm = scope.no_ref_fm_i.get(pattern)
                 if fm is not None:
+                    _prefilter_mark_clean(pattern, fm, True, scope.scope_id, scope.scope_gen)
                     return fm(string)
                 return _match_with_source_refs_scoped(pattern, string, scope)
             return _get_fm_i(pattern)(string)
@@ -888,14 +1032,17 @@ def fullmatch(pattern, string, flags=0):
                 return _get_fm_0(pattern)(string)
             if pattern in scope.no_ref_pats:
                 fm = _FAST_FM_0.get(pattern)
-                if fm is not None:
-                    return fm(string)
-                return _get_fm_0(pattern)(string)
+                if fm is None:
+                    fm = _get_fm_0(pattern)
+                _prefilter_mark_clean(pattern, fm, False, scope.scope_id, scope.scope_gen)
+                return fm(string)
             active_items = scope.active_items
             raw_items = scope.raw_items
             if not active_items and not raw_items:
                 scope.no_ref_pats.add(pattern)
-                return _get_fm_0(pattern)(string)
+                fm = _get_fm_0(pattern)
+                _prefilter_mark_clean(pattern, fm, False, scope.scope_id, scope.scope_gen)
+                return fm(string)
             return _match_with_source_refs(pattern, string, 0, "fullmatch", scope.active, scope.raw_active)
     if type(pattern) is str and "(?:" in pattern:
         active = _ACTIVE_SOURCE_REFS.get()
@@ -903,6 +1050,25 @@ def fullmatch(pattern, string, flags=0):
         if active or raw_active:
             return _match_with_source_refs(pattern, string, flags, "fullmatch", active, raw_active)
     return _compile_stock(pattern, flags).fullmatch(string)
+
+
+_prefilter_init(
+    _stdlib_re,
+    _FACTORY,
+    _FACTORY_CODE,
+    _ENTRYPOINT,
+    _ENTRYPOINT_CODE,
+    _IGNORECASE_FLAG,
+    _IGNORECASE_INT,
+    _ACTIVE_SCOPE,
+    _get_fm_i,
+    _get_fm_0,
+    _fullmatch_slow,
+)
+fullmatch = _native_fullmatch
+RegexPrefilter = _RegexPrefilter
+RegexPrefilterSet = _RegexPrefilterSet
+ActiveRefPrefilter = _ActiveRefPrefilter
 
 
 def purge():
@@ -916,6 +1082,7 @@ def purge():
     _FAST_FM_I_PREV.clear()
     _RAW_SAFE_CACHE.clear()
     _RAW_SAFE_CACHE_PREV.clear()
+    _prefilter_purge()
     _compiled.cache_clear()
     _stdlib_re.purge()
 
