@@ -37,7 +37,9 @@ from .model import (
 @dataclass(frozen=True)
 class RooftopBypassChoiceHandler:
     handler_id: str = ROOFTOP_BYPASS_HANDLER_ID
-    operations: frozenset[str] = frozenset({ROOFTOP_BYPASS_OP})
+    operation: str = ROOFTOP_BYPASS_OP
+    capability: str = ROOFTOP_BYPASS_CAPABILITY
+    schema_version: int = 1
     rule_references: tuple[str, ...] = ("111.1", "510.2", "603.2c", "702.111")
     capability_dependencies: tuple[str, ...] = (ROOFTOP_BYPASS_CAPABILITY,)
     private_data: tuple[str, ...] = ()
@@ -102,7 +104,9 @@ class RooftopBypassChoiceHandler:
 @dataclass(frozen=True)
 class AfterlifeInsuranceChoiceHandler:
     handler_id: str = AFTERLIFE_INSURANCE_HANDLER_ID
-    operations: frozenset[str] = frozenset({AFTERLIFE_INSURANCE_OP})
+    operation: str = AFTERLIFE_INSURANCE_OP
+    capability: str = AFTERLIFE_INSURANCE_CAPABILITY
+    schema_version: int = 1
     rule_references: tuple[str, ...] = ("111.1", "121.1", "611.2", "702.135")
     capability_dependencies: tuple[str, ...] = (AFTERLIFE_INSURANCE_CAPABILITY,)
     private_data: tuple[str, ...] = ()
