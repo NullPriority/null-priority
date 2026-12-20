@@ -1,10 +1,8 @@
-"""P2 auto-discovered face handlers for KW2 Crew, Storm, and Goad stragglers.
+"""P2 auto-discovered face handler for KW2 Goad straggler (``Sifa Grent``).
 
-Strictly disjoint from all existing ``p2_wire_*.py`` modules:
-- ``Luxurious Locomotive`` (CR 702.122a: ``Crew 1. Activate only once each turn.``)
-- ``Prismari, the Inspiration`` (CR 702.40a: static instant/sorcery Storm grant)
-- ``Storm, Force of Nature`` (CR 702.40a: combat-damage next-spell Storm grant)
-- ``Sifa Grent`` (CR 701.15a/b: ``Goad up to two target creatures.``)
+``Luxurious Locomotive``, ``Prismari, the Inspiration``, and ``Storm, Force of Nature``
+are declaratively wired in ``quorune/compiler/p2_wire_specs/kw.json``. ``Sifa Grent``
+stays here to preserve exact baseline residual ID ordering (``r2``).
 
 Intentionally omits:
 - ``Crackling Spellslinger`` (already in ``p2_wire_sa_71.py``)
@@ -19,9 +17,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from ..rules.kw2_msc_helpers import (
-    CREW_ONCE_EACH_TURN_DEPS,
     GOAD_MULTI_TARGET_UP_TO_DEPS,
-    STORM_GRANTED_DEPS,
 )
 from .dependency_gate import explicit_capabilities_gate
 from .ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
@@ -138,70 +134,6 @@ def _make_handler(face_name: str, specs: Sequence[_MscWireSpec]):
 
 
 P2_FACE_HANDLERS: tuple[P2FaceHandler, ...] = (
-    P2FaceHandler(
-        face_names=frozenset({"Luxurious Locomotive"}),
-        compile_fn=_make_handler(
-            "Luxurious Locomotive",
-            (
-                _MscWireSpec(
-                    kind="activated_ability",
-                    active_zone="battlefield",
-                    event="activate",
-                    template_id="kw2-crew-once-each-turn-v1",
-                    effect={"op": "crew", "threshold": 1, "once_each_turn": True},
-                    mechanics=("crew",),
-                    dependencies=CREW_ONCE_EACH_TURN_DEPS,
-                    reason="Luxurious Locomotive Crew 1 once-each-turn activation",
-                    prefix="Crew 1. Activate only once each turn.",
-                    blocked_residual_kind="unsupported_crew_cost",
-                ),
-            ),
-        ),
-        source="p2_wire_kw2_msc",
-        required_capabilities=CREW_ONCE_EACH_TURN_DEPS,
-    ),
-    P2FaceHandler(
-        face_names=frozenset({"Prismari, the Inspiration"}),
-        compile_fn=_make_handler(
-            "Prismari, the Inspiration",
-            (
-                _MscWireSpec(
-                    kind="static_ability",
-                    active_zone="battlefield",
-                    event="spell.cast",
-                    template_id="kw2-storm-static-grant-v1",
-                    effect={"op": "grant_storm", "scope": "instant_and_sorcery_spells_you_cast"},
-                    mechanics=("storm",),
-                    dependencies=STORM_GRANTED_DEPS,
-                    reason="Prismari, the Inspiration grants storm to instant and sorcery spells you cast",
-                    prefix="Instant and sorcery spells you cast have storm.",
-                ),
-            ),
-        ),
-        source="p2_wire_kw2_msc",
-        required_capabilities=STORM_GRANTED_DEPS,
-    ),
-    P2FaceHandler(
-        face_names=frozenset({"Storm, Force of Nature"}),
-        compile_fn=_make_handler(
-            "Storm, Force of Nature",
-            (
-                _MscWireSpec(
-                    kind="triggered_ability",
-                    active_zone="battlefield",
-                    event="damage.dealt",
-                    template_id="kw2-storm-next-spell-grant-v1",
-                    effect={"op": "grant_next_spell_storm", "scope": "instant_or_sorcery"},
-                    mechanics=("storm",),
-                    dependencies=STORM_GRANTED_DEPS,
-                    reason="Storm, Force of Nature grants storm to your next instant or sorcery spell this turn",
-                    prefix="Ceaseless Tempest — Whenever Storm deals combat damage to a player,",
-                ),
-            ),
-        ),
-        source="p2_wire_kw2_msc",
-        required_capabilities=STORM_GRANTED_DEPS,
-    ),
     P2FaceHandler(
         face_names=frozenset({"Sifa Grent"}),
         compile_fn=_make_handler(
