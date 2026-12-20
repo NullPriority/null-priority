@@ -652,6 +652,9 @@ def collect_zone_change_replacement_effects(
     effects = list(damage_death_exile_replacements(host.state))
     effects.extend(linked_departure_exile_replacements(host.state))
     if any(
+        "p2_b2_36_eighth_doctor_ltb_exile" in p.stats
+        for p in host.state.players.values()
+    ) or any(
         "p2_b2_36_eighth_doctor_ltb_exile" in c.annotations
         for c in host.state.cards.values()
     ):

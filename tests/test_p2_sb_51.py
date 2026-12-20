@@ -285,13 +285,23 @@ def _refresh_priority(session: CommanderSession, seat: str) -> None:
     eng._issue_priority(seat)
 
 
-def _cast_from_graveyard(session: CommanderSession, seat: str, card: CardInstance) -> None:
+def _cast_from_graveyard(
+    session: CommanderSession,
+    seat: str,
+    card: CardInstance,
+    *,
+    priority_window_holds: dict | None = None,
+) -> None:
     eng = session.engine
     eng.state.active_player = seat
     eng.state.phase = "precombat_main"
     eng.state.step = "main"
     _refresh_priority(session, seat)
-    res = session.act(f"pilot:{seat}", {"action_id": f"cast:{card.ref}", "pay": "auto"})
+    res = session.act(
+        f"pilot:{seat}",
+        {"action_id": f"cast:{card.ref}", "pay": "auto"},
+        priority_window_holds=priority_window_holds,
+    )
     assert res.ok, f"Failed to cast {card.printed_name} from graveyard: {res.summary}"
 
 
@@ -602,6 +612,8 @@ class P2Sb51EighthDoctorTests(unittest.TestCase):
         self.assertEqual(sol_ring.zone, "exile")
 
     def test_eighth_doctor_countered_spell_does_not_gain_ltb_exile_p2_sb_51(self) -> None:
+        from quorune.turn_priority_model import PriorityWindowHolds
+
         if self.historic_spell is None:
             self.skipTest("Missing Sol Ring in pinned catalog")
         session, _ = _build_session(self.db, seed=5113)
@@ -610,7 +622,12 @@ class P2Sb51EighthDoctorTests(unittest.TestCase):
         _add_card(engine, EIGHTH_DOCTOR_NAME, "A", "battlefield")
         sol_ring = _add_card(engine, self.historic_spell, "A", "graveyard")
         engine.state.players["A"].mana_pool["C"] = 1
-        _cast_from_graveyard(session, "A", sol_ring)
+        _cast_from_graveyard(
+            session,
+            "A",
+            sol_ring,
+            priority_window_holds={"A": PriorityWindowHolds(steps=(), preserve_empty=True)},
+        )
         self.assertEqual(sol_ring.zone, "stack")
         # Counter the spell on the stack -> goes straight to graveyard
         engine.state.stack = [s for s in engine.state.stack if s.card_object_id != sol_ring.object_id]

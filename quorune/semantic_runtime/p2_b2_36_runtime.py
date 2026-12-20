@@ -568,11 +568,17 @@ def commit_eighth_doctor_land_play(
         raise ValueError("The Eighth Doctor graveyard land-play permission is stale")
     _mark_eighth_doctor_source_used(source, choice.turn_sequence)
     if played_card is not None and played_card.zone == "battlefield":
-        played_card.annotations[EIGHTH_DOCTOR_LTB_EXILE_ANNOTATION] = {
+        entry = {
             "source_ref": choice.source_ref,
             "battlefield_logical_id": played_card.logical_object_id,
             "battlefield_zcc": played_card.zone_change_counter,
         }
+        played_card.annotations[EIGHTH_DOCTOR_LTB_EXILE_ANNOTATION] = entry
+        player_state = host.state.players.get(player)
+        if player_state is not None:
+            ledger = player_state.stats.setdefault(EIGHTH_DOCTOR_LTB_EXILE_ANNOTATION, {})
+            if isinstance(ledger, dict):
+                ledger[played_card.object_id] = entry
     return True
 
 
@@ -630,21 +636,46 @@ def commit_eighth_doctor_spell_cast(
         return False
     source = sources[0]
     _mark_eighth_doctor_source_used(source, host.state.turn_sequence)
-    card.annotations[EIGHTH_DOCTOR_LTB_EXILE_ANNOTATION] = {
+    entry = {
         "source_ref": source.ref,
         "stack_logical_id": card.logical_object_id,
         "stack_zcc": card.zone_change_counter,
     }
+    card.annotations[EIGHTH_DOCTOR_LTB_EXILE_ANNOTATION] = entry
+    # Store on PlayerState.stats as well so the CR 400.7 rider survives
+    # zone_transitions.py pruning unknown card.annotations on stack -> battlefield.
+    player_state = host.state.players.get(seat)
+    if player_state is not None:
+        ledger = player_state.stats.setdefault(EIGHTH_DOCTOR_LTB_EXILE_ANNOTATION, {})
+        if isinstance(ledger, dict):
+            ledger[card.object_id] = entry
     return True
 
 
 def eighth_doctor_ltb_exile_replacements(state: Any) -> tuple[ReplacementEffect, ...]:
     """Yield LTB exile replacement effects for permanents put onto the battlefield via The Eighth Doctor."""
-    effects: list[ReplacementEffect] = []
-    for card in state.cards.values():
-        entry = card.annotations.get(EIGHTH_DOCTOR_LTB_EXILE_ANNOTATION)
-        if not isinstance(entry, Mapping):
+    candidates: list[tuple[Any, Mapping[str, Any]]] = []
+    seen_object_ids: set[str] = set()
+    for player_state in state.players.values():
+        ledger = player_state.stats.get(EIGHTH_DOCTOR_LTB_EXILE_ANNOTATION)
+        if not isinstance(ledger, Mapping):
             continue
+        for object_id, entry in ledger.items():
+            if not isinstance(entry, Mapping):
+                continue
+            card = state.cards.get(object_id)
+            if card is not None:
+                candidates.append((card, entry))
+                seen_object_ids.add(object_id)
+    for card in state.cards.values():
+        if card.object_id in seen_object_ids:
+            continue
+        entry = card.annotations.get(EIGHTH_DOCTOR_LTB_EXILE_ANNOTATION)
+        if isinstance(entry, Mapping):
+            candidates.append((card, entry))
+
+    effects: list[ReplacementEffect] = []
+    for card, entry in candidates:
         if card.zone != "battlefield" or card.phased_out:
             continue
         source_ref = entry.get("source_ref")
