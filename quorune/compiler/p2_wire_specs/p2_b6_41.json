@@ -1,0 +1,85 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b6-41-anoint-with-affliction",
+      "card_name": "Anoint with Affliction",
+      "face_name": "Anoint with Affliction",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Exile target creature if it has mana value 3 or less.\nCorrupted — Exile that creature instead if its controller has three or more poison counters."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b6-41-anoint-with-affliction-v1",
+          "effects": [
+            {
+              "op": "p2_b6_41_anoint_with_affliction",
+              "p2_b6_41_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-41",
+            "cr-115-1",
+            "cr-202-3",
+            "cr-406-1",
+            "cr-608-2",
+            "cr-702-160"
+          ],
+          "capability_deps": [
+            "spell.anoint_with_affliction.exile_mv_le3_or_corrupted"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via AnointWithAfflictionChoiceHandler: targets any battlefield creature regardless of mana value or poison count; on resolution exiles it if its mana value is 3 or less or its controller has three or more poison counters (Corrupted)."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b6-41-compleat-devotion",
+      "card_name": "Compleat Devotion",
+      "face_name": "Compleat Devotion",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Target creature you control gets +2/+2 until end of turn. If that creature has toxic, draw a card."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b6-41-compleat-devotion-v1",
+          "effects": [
+            {
+              "op": "p2_b6_41_compleat_devotion",
+              "p2_b6_41_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-41",
+            "cr-115-1",
+            "cr-121-1",
+            "cr-608-2",
+            "cr-613-4c",
+            "cr-702-164"
+          ],
+          "capability_deps": [
+            "spell.compleat_devotion.pump_plus2_toxic_draw"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via CompleatDevotionChoiceHandler: targets a creature you control, gives it +2/+2 until end of turn, and draws a card if that creature has toxic."
+        }
+      ]
+    }
+  ]
+}
