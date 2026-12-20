@@ -61,7 +61,7 @@ from quorune.semantic_runtime.p2_b4_14_runtime import (
 from quorune.semantics import SemanticRegistry
 
 _ROOT = Path(__file__).resolve().parents[1]
-_REGISTRY_PATH = _ROOT / "docs" / "architecture" / "capability-registry.json"
+_REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
 
 
 def _cloned_registry_with_sb134_trusted() -> CapabilityRegistry:
