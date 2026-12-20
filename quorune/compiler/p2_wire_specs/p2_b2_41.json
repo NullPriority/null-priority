@@ -10,7 +10,7 @@
       "nodes": [
         {
           "match": {
-            "exact_material": "When this creature dies, if it's not a Spirit, return it to the battlefield under its owner's control with four charge counters on it. It's a Spirit Detective. (It's no longer a Human.)"
+            "exact_material": "When this creature dies, if it's not a Spirit, return it to the battlefield under its owner's control with four charge counters on it. It's a Spirit Detective."
           },
           "kind": "triggered_ability",
           "active_zone": "battlefield",

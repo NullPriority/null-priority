@@ -557,9 +557,7 @@ def _execute_lunar_basic_landcycling(sink: Any, intent: LunarHatchlingBasicLandc
                 changed_objects=[card.ref],
             )
     # CR 701.24a: always shuffle after searching the library.
-    library_pile = player.zones.get("library")
-    if isinstance(library_pile, list):
-        sink._shuffle_private_pile(library_pile, f"basic_landcycling:{intent.actor}:{intent.stack_ref}")
+    sink.shuffle_library(intent.actor, reason=intent.reason, actor=intent.actor)
     return {
         "found": found_ref,
         "shuffled": True,
