@@ -1,0 +1,111 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b5-13-vow-to-erebor",
+      "card_name": "Vow to Erebor",
+      "face_name": "Vow to Erebor",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Untap target creature you control. It gets +2/+2 until end of turn. If it's a Dwarf, you may attach an Equipment you control to it."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b5-13-vow-to-erebor-v1",
+          "effects": [
+            {
+              "op": "p2_b5_13_vow_to_erebor",
+              "p2_b5_13_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-13",
+            "cr-301-5",
+            "cr-613-4c",
+            "cr-701-26"
+          ],
+          "capability_deps": [
+            "spell.vow_to_erebor.untap_pump_dwarf_equip"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via VowToEreborChoiceHandler, VowToEreborEquipChoiceHandler, VowToEreborIntent, and VowToEreborEquipIntent: untaps target creature you control, gives it +2/+2 until end of turn (Layer 7c), and if it is a Dwarf optionally attaches an Equipment you control to it."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b5-13-go-nuts",
+      "card_name": "Go Nuts!",
+      "face_name": "Go Nuts!",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Teamwork 3"
+          },
+          "node_index": 0,
+          "kind": "keyword_ability",
+          "active_zone": "stack",
+          "event": "cast",
+          "template_id": "p2-b5-13-go-nuts-teamwork-v1",
+          "effects": [
+            {
+              "op": "p2_b5_13_go_nuts_teamwork",
+              "p2_b5_13_version": 1,
+              "threshold": 3,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-13",
+            "cr-118-8",
+            "teamwork"
+          ],
+          "capability_deps": [
+            "spell.go_nuts.teamwork_modal_counter_or_fight"
+          ],
+          "lowerable": true,
+          "reason": "Stage B additional cost declaration wired via TeamworkDeclaration (threshold 3) from quorune.rules.casting.additional_tap_costs: tapping any number of untapped creatures you control with total power 3 or more satisfies teamwork for Go Nuts!."
+        },
+        {
+          "match": {
+            "exact_material": "Choose one. If this spell was cast using teamwork, choose both instead.\n\u2022 Put a +1/+1 counter on target creature.\n\u2022 Target creature you control fights target creature an opponent controls."
+          },
+          "node_index": 1,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b5-13-go-nuts-v1",
+          "effects": [
+            {
+              "op": "p2_b5_13_go_nuts",
+              "p2_b5_13_version": 1,
+              "threshold": 3,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-13",
+            "cr-608-2c",
+            "cr-700-2",
+            "cr-701-12",
+            "teamwork"
+          ],
+          "capability_deps": [
+            "spell.go_nuts.teamwork_modal_counter_or_fight"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via GoNutsChoiceHandler and GoNutsIntent reusing TeamworkDeclaration: chooses one mode (put a +1/+1 counter on target creature, or target creature you control fights target creature an opponent controls), or both in printed order if cast using teamwork 3."
+        }
+      ]
+    }
+  ]
+}
