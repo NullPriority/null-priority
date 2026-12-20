@@ -1,0 +1,83 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b6-24-rooftop-bypass",
+      "card_name": "Rooftop Bypass",
+      "face_name": "Rooftop Bypass",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever one or more nontoken creatures you control deal combat damage to a player, create a 1/1 black Assassin creature token with menace."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "combat_damage.player",
+          "template_id": "p2-b6-24-rooftop-bypass-v1",
+          "effects": [
+            {
+              "op": "p2_b6_24_rooftop_bypass",
+              "p2_b6_24_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-24",
+            "cr-111-1",
+            "cr-510-2",
+            "cr-603-2c",
+            "cr-702-111"
+          ],
+          "capability_deps": [
+            "triggered.rooftop_bypass.nontoken_combat_damage_create_assassin_token"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via RooftopBypassChoiceHandler and RooftopBypassIntent: when one or more nontoken creatures the controller controls deal combat damage to a player, creates one 1/1 black Assassin creature token with menace per damaged player."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b6-24-afterlife-insurance",
+      "card_name": "Afterlife Insurance",
+      "face_name": "Afterlife Insurance",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Creatures you control gain afterlife 1 until end of turn. Draw a card."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b6-24-afterlife-insurance-v1",
+          "effects": [
+            {
+              "op": "p2_b6_24_afterlife_insurance",
+              "p2_b6_24_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-24",
+            "cr-111-1",
+            "cr-121-1",
+            "cr-611-2",
+            "cr-702-135"
+          ],
+          "capability_deps": [
+            "spell.afterlife_insurance.grant_afterlife_1_and_draw"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via AfterlifeInsuranceChoiceHandler and AfterlifeInsuranceIntent: grants all creatures currently controlled by the caster afterlife 1 until end of turn (creating a 1/1 white and black Spirit creature token with flying when they die that turn) and draws a card."
+        }
+      ]
+    }
+  ]
+}
