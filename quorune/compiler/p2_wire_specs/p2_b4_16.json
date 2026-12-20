@@ -80,9 +80,9 @@
             "exact_material": "1—14 | Return all creature cards in your graveyard that were put there from the battlefield this turn to your hand."
           },
           "node_index": 1,
-          "kind": "spell_ability",
+          "kind": "static_ability",
           "active_zone": "stack",
-          "event": "resolve",
+          "event": "continuous",
           "template_id": "p2-b4-16-revivify-row-1-14-v1",
           "effects": [],
           "mechanics": [
@@ -102,9 +102,9 @@
             "exact_material": "15+ | Return those cards from your graveyard to the battlefield."
           },
           "node_index": 2,
-          "kind": "spell_ability",
+          "kind": "static_ability",
           "active_zone": "stack",
-          "event": "resolve",
+          "event": "continuous",
           "template_id": "p2-b4-16-revivify-row-15-plus-v1",
           "effects": [],
           "mechanics": [
