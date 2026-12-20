@@ -763,6 +763,46 @@ fn serialize_plain_printing<'py>(
     Ok(Some(out))
 }
 
+fn clone_plain_checkpoint_container<'py>(
+    value: &Bound<'py, PyAny>,
+    depth: usize,
+) -> PyResult<Option<Bound<'py, PyAny>>> {
+    if depth >= 8 {
+        return Ok(None);
+    }
+    let py = value.py();
+    if let Ok(list) = value.cast_exact::<PyList>() {
+        let out = PyList::empty(py);
+        for item in list.iter() {
+            if is_atom::<true>(&item) {
+                out.append(item)?;
+            } else if let Some(cloned) = clone_plain_checkpoint_container(&item, depth + 1)? {
+                out.append(cloned)?;
+            } else {
+                return Ok(None);
+            }
+        }
+        Ok(Some(out.into_any()))
+    } else if let Ok(dict) = value.cast_exact::<PyDict>() {
+        let out = PyDict::new(py);
+        for (key, item) in dict.iter() {
+            if !is_atom::<true>(&key) {
+                return Ok(None);
+            }
+            if is_atom::<true>(&item) {
+                out.set_item(key, item)?;
+            } else if let Some(cloned) = clone_plain_checkpoint_container(&item, depth + 1)? {
+                out.set_item(key, cloned)?;
+            } else {
+                return Ok(None);
+            }
+        }
+        Ok(Some(out.into_any()))
+    } else {
+        Ok(None)
+    }
+}
+
 fn serialize_plain_continuity<'py>(
     value: &Bound<'py, PyAny>,
 ) -> PyResult<Option<Bound<'py, PyDict>>> {
@@ -912,6 +952,17 @@ fn borrow_plain_checkpoint_card<'py>(
                     return Ok(None);
                 };
                 payload.set_item(name, cont_dict)?;
+                continue;
+            }
+            if let Some(cloned) = clone_plain_checkpoint_container(&value, 0)? {
+                let omit = match rule {
+                    CheckpointCardRule::OmitNone => false,
+                    CheckpointCardRule::OmitFalse => !cloned.is_truthy()?,
+                    _ => false,
+                };
+                if !omit {
+                    payload.set_item(name, cloned)?;
+                }
                 continue;
             }
             return Ok(None);
