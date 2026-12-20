@@ -32,7 +32,7 @@ from quorune.compiler.program_generation import register_generated_programs
 from quorune.damage_death_exile_model import ResolvedDamageDeathExile
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, StackItem
+from quorune.model import CardInstance, GameConfig, IdentitySnapshot, StackItem
 from quorune.rules.capabilities import (
     CapabilityRegistry,
     load_default_capability_registry,
@@ -147,11 +147,15 @@ def _build_session(db: CardDatabase, seed: int = 6401) -> tuple[CommanderSession
         dec = session.state.pending_decision
         if dec is None or dec.kind == "priority":
             break
-        if dec.actor not in session.state.players:
+        principals = session.pending_principals()
+        if not principals:
             break
-        session.engine.submit(dec.actor, {"action": "keep"}) if hasattr(session.engine, "submit") else None
-        if session.state.pending_decision is dec:
+        principal = principals[0]
+        seat = principal.split(":", 1)[1] if ":" in principal else principal
+        actions = dec.payload_by_actor.get(seat, {}).get("legal_actions", [])
+        if not actions:
             break
+        session.act(principal, {"action_id": actions[0]["action_id"]})
     return session, sem
 
 
@@ -169,7 +173,9 @@ def _place_permanent(
     rec = db.by_oracle_id(oracle_id) if oracle_id else db.get(name)
     assert rec is not None, f"Card not found in DB: {name!r} / {oracle_id!r}"
     oid = engine._next_ref("OBJ")
+    known_to = list(engine.seats)
     card = CardInstance(
+        initial_identity=IdentitySnapshot.capture(rec),
         object_id=oid,
         ref=oid,
         oracle_id=rec.oracle_id,
@@ -177,6 +183,9 @@ def _place_permanent(
         owner=owner,
         controller=ctrl,
         zone="battlefield",
+        zone_timestamp=engine._next_zone_timestamp(),
+        known_to=known_to,
+        revealed_to=list(known_to),
         token=token,
     )
     engine.state.cards[oid] = card
@@ -191,19 +200,23 @@ def _program_for_op(sem: SemanticRegistry, oracle_id: str, op: str):
     raise AssertionError(f"No program found for oracle={oracle_id!r} op={op!r}")
 
 
-def _resolve_stack_item(engine: CommanderEngine, item: StackItem, responses: list[dict]) -> None:
+def _resolve_stack_item(session: CommanderSession, item: StackItem, responses: list[dict]) -> None:
+    engine = session.engine
     engine.state.stack.append(item)
-    engine._resolve_top_of_stack()
+    engine._prepare_stack_resolution()
     idx = 0
     for _ in range(12):
-        dec = engine.state.pending_decision
+        dec = session.state.pending_decision
         if dec is None or dec.kind == "priority":
             break
+        actor = next(iter(dec.payload_by_actor))
         if idx >= len(responses):
-            raise AssertionError(f"Unexpected extra decision: {dec.kind} actor={dec.actor} schema={dec.choice_schema}")
+            raise AssertionError(f"Unexpected extra decision: {dec.kind} actor={actor} payload={dec.payload_by_actor.get(actor)}")
         resp = responses[idx]
         idx += 1
-        engine.resolve_decision(dec.actor, resp)
+        res = session.act(f"pilot:{actor}", {"action_id": "choose", **resp})
+        if not res.ok:
+            raise AssertionError(f"Choice rejected for {actor}: {res.summary}")
 
 
 class TestP2SB64(unittest.TestCase):
@@ -293,7 +306,7 @@ class TestP2SB64(unittest.TestCase):
             context={"source_ref": doc.ref, "source_logical_object_id": doc.logical_object_id},
         )
         life_before = engine.state.players["B"].life
-        _resolve_stack_item(engine, item1, [{"target": "B"}])
+        _resolve_stack_item(session, item1, [{"target": "B"}])
         self.assertEqual(engine.state.players["B"].life, life_before - 3)
 
         # Attack trigger targeting creature bear -> 3 damage + ResolvedDamageDeathExile registered
@@ -309,7 +322,7 @@ class TestP2SB64(unittest.TestCase):
             semantic_key=prog.key,
             context={"source_ref": doc.ref, "source_logical_object_id": doc.logical_object_id},
         )
-        _resolve_stack_item(engine, item2, [{"target": bear.ref}])
+        _resolve_stack_item(session, item2, [{"target": bear.ref}])
         self.assertEqual(bear.marked_damage, 3)
         death_exile_effects = [
             e for e in (engine.state.continuous_effects or ())
@@ -349,7 +362,7 @@ class TestP2SB64(unittest.TestCase):
         doc.counters.clear()
 
         life_before = engine.state.players["C"].life
-        _resolve_stack_item(engine, item, [{"target": "C"}])
+        _resolve_stack_item(session, item, [{"target": "C"}])
         self.assertEqual(engine.state.players["C"].life, life_before - 4)
 
     def test_p2_sb_64_this_is_how_it_ends_lose_5_life(self) -> None:
@@ -370,7 +383,7 @@ class TestP2SB64(unittest.TestCase):
         )
         b_life_before = engine.state.players["B"].life
         c_life_before = engine.state.players["C"].life
-        _resolve_stack_item(engine, item, [{"target": bear.ref}, {"choice": "lose_5_life"}])
+        _resolve_stack_item(session, item, [{"target": bear.ref}, {"choice": "lose_5_life"}])
         self.assertEqual(bear.zone, "library")
         self.assertIn(bear.object_id, engine.state.players["B"].zones["library"])
         self.assertEqual(engine.state.players["B"].life, b_life_before - 5)
@@ -395,7 +408,7 @@ class TestP2SB64(unittest.TestCase):
         )
         b_life_before = engine.state.players["B"].life
         _resolve_stack_item(
-            engine,
+            session,
             item,
             [
                 {"target": first.ref},
@@ -425,7 +438,7 @@ class TestP2SB64(unittest.TestCase):
         b_life_before = engine.state.players["B"].life
         # Ruling 26641: choosing shuffle_another_creature with no other creatures is legal and does nothing.
         _resolve_stack_item(
-            engine,
+            session,
             item,
             [{"target": only_creature.ref}, {"choice": "shuffle_another_creature"}],
         )
