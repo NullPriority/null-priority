@@ -173,7 +173,9 @@ def _active_opponents(state: Any, controller: str) -> tuple[str, ...]:
 
 
 def _nonhand_cast_events_this_turn(state: Any, controller: str) -> list[Mapping[str, Any]]:
-    turn_number = getattr(state, "turn_number", None)
+    turn_number = getattr(state, "turn_sequence", None)
+    if turn_number is None:
+        turn_number = getattr(state, "turn_number", None)
     matches: list[Mapping[str, Any]] = []
     for ev in getattr(state, "events", ()) or ():
         if not isinstance(ev, Mapping):
@@ -286,6 +288,7 @@ def _build_spell_copy_stack_item(
 
     return StackItem(
         stack_id=copy_id,
+        ref=copy_id,
         kind="spell",
         controller=controller,
         label=f"{getattr(original, 'label', 'Spell')} (copy)",
@@ -295,6 +298,7 @@ def _build_spell_copy_stack_item(
         is_copy=True,
     ) if "is_copy" in StackItem.__dataclass_fields__ else StackItem(
         stack_id=copy_id,
+        ref=copy_id,
         kind="spell",
         controller=controller,
         label=f"{getattr(original, 'label', 'Spell')} (copy)",

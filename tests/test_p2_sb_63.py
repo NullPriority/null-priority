@@ -61,17 +61,16 @@ _FRAGMENT_PATH = _ROOT / "local" / "cap-fragments" / "p2_sb_63.json"
 
 def _make_engine(db: CardDatabase) -> CommanderEngine:
     deck_a = DeckDefinition(
-        name="SeatA",
-        commanders=(DeckEntry(name=TWELFTH_DOCTOR_NAME, oracle_id=TWELFTH_DOCTOR_ORACLE_ID, count=1),),
-        mainboard=(DeckEntry(name=VALEYARD_NAME, oracle_id=VALEYARD_ORACLE_ID, count=1),),
+        "SeatA",
+        [DeckEntry(TWELFTH_DOCTOR_NAME, 1, "commander"), DeckEntry(VALEYARD_NAME, 1), DeckEntry("Island", 40)],
+        [TWELFTH_DOCTOR_NAME],
     )
     deck_b = DeckDefinition(
-        name="SeatB",
-        commanders=(DeckEntry(name=VALEYARD_NAME, oracle_id=VALEYARD_ORACLE_ID, count=1),),
-        mainboard=(),
+        "SeatB",
+        [DeckEntry(VALEYARD_NAME, 1, "commander"), DeckEntry("Swamp", 40)],
+        [VALEYARD_NAME],
     )
-    cfg = GameConfig(seats=("A", "B"), starting_life=40)
-    return CommanderEngine(db, cfg, {"A": deck_a, "B": deck_b})
+    return CommanderEngine.create(db, {"A": deck_a, "B": deck_b}, first_player="A", config=GameConfig(seed=63))
 
 
 def _put_on_battlefield(
@@ -85,6 +84,7 @@ def _put_on_battlefield(
 ) -> CardInstance:
     card = CardInstance(
         object_id=object_id,
+        ref=object_id,
         oracle_id=oracle_id,
         printed_name=printed_name,
         owner=seat,
@@ -163,7 +163,7 @@ class TestTheTwelfthDoctorP2Sb63(unittest.TestCase):
 
     def test_first_nonhand_spell_each_turn_qualifies(self) -> None:
         engine = _make_engine(self.db)
-        engine.state.turn_number = 3
+        engine.state.turn_sequence = 3
         self.assertFalse(twelfth_doctor_has_demonstrate_grant(engine.state, "A"))
 
         _put_on_battlefield(
@@ -211,6 +211,7 @@ class TestTheTwelfthDoctorP2Sb63(unittest.TestCase):
         )
         orig = StackItem(
             stack_id="orig-1",
+            ref="orig-1",
             kind="spell",
             controller="A",
             label="Test Spell",
@@ -225,6 +226,7 @@ class TestTheTwelfthDoctorP2Sb63(unittest.TestCase):
             engine,
             StackItem(
                 stack_id="trig-1",
+                ref="trig-1",
                 kind="trigger",
                 controller="A",
                 label="Demonstrate",
@@ -261,6 +263,7 @@ class TestTheTwelfthDoctorP2Sb63(unittest.TestCase):
         perm_card.zone = "stack"
         orig = StackItem(
             stack_id="orig-1",
+            ref="orig-1",
             kind="spell",
             controller="A",
             label=VALEYARD_NAME,
