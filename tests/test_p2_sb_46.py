@@ -137,6 +137,18 @@ def _build_session_p2_sb_46(
         capability_registry=default_reg,
         capability_profile="commander_review",
     )
+    suspend_records = [
+        db.lookup(name)
+        for name in ("Rift Bolt", "Ancestral Vision", "Inspiring Refrain", "Rousing Refrain")
+    ]
+    register_generated_programs(
+        db,
+        sem,
+        suspend_records,
+        trust_level="trusted",
+        capability_registry=default_reg,
+        capability_profile="commander_review",
+    )
 
     target_keys: dict[str, str] = {}
     for oid in _TARGET_ORACLE_IDS:
