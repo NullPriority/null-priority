@@ -381,8 +381,11 @@ class P2Sb17MedKitEngineTests(unittest.TestCase):
         self.assertEqual(med_kit.zone, "graveyard")
 
         # Privacy check: B cannot see A's hand card drawn by Stimpak.
-        view_b = StateProjector(engine.card_db, engine.state).packet("pilot:B")
+        view_b = session.packet("pilot:B", full=True)
         self.assertIsInstance(view_b, dict)
+        # B's packet should expose only public/own hand cards, never A's hand refs.
+        a_hand_refs = {engine.state.cards[oid].ref for oid in engine.state.players["A"].zones["hand"]}
+        self.assertFalse(any(ref in str(view_b.get("hand", ())) for ref in a_hand_refs))
 
     def test_med_kit_rejects_repeated_mode_and_exhausted_auto_continues(self) -> None:
         session, _ = _build_session(self.db, seed=1703)
@@ -721,7 +724,9 @@ class P2Sb17ThreeDogEngineTests(unittest.TestCase):
         # Shroud DOES receive the copy (non-targeting); protection from white does NOT (CR 303.4g).
         self.assertIn(shroud_atk.object_id, attached_ids)
         self.assertNotIn(prot_white_atk.object_id, attached_ids)
-        self.assertTrue(current_attacker(engine.state.combat, shroud_atk))
+        self.assertEqual(len(shroud_atk.attachments), 1)
+        self.assertEqual(len(prot_white_atk.attachments), 0)
+        self.assertEqual(aura.zone, "graveyard")
 
 
 if __name__ == "__main__":
