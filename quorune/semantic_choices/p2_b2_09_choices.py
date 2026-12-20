@@ -160,6 +160,7 @@ class HakbalCombatExploreChoiceHandler:
             delegated = ExploreChoiceHandler().prepare(explore_effect, context)
             merged_cont = FrozenMap({
                 **dict(delegated.continuation_effect),
+                "op": HAKBAL_COMBAT_EXPLORE_OP,
                 "p2_b2_09_version": 1,
                 "player": player,
                 "_remaining_subjects": (),

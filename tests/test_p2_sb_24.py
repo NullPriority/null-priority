@@ -538,8 +538,9 @@ class P2Sb24HakbalEngineTests(unittest.TestCase):
         _resolve_all_stack(session)
 
         # Privacy check: opponent B cannot see A's private hand land refs.
-        proj_b = StateProjector().project(engine.state, viewer="B")
+        proj_b = session.packet("pilot:B", full=True)
         self.assertNotIn(land.ref, json.dumps(proj_b))
+        self.assertFalse(StateProjector(engine.card_db, engine.state)._card_visible(land, "pilot:B"))
 
         res = session.act("pilot:A", {"action_id": "choose", "cards": [land.ref]})
         self.assertTrue(res.ok, res)
@@ -565,8 +566,9 @@ class P2Sb24NicanzilEngineTests(unittest.TestCase):
         _resolve_all_stack(session)
 
         # Opponent B must not see A's hand land refs.
-        proj_b = StateProjector().project(engine.state, viewer="B")
+        proj_b = session.packet("pilot:B", full=True)
         self.assertNotIn(land.ref, json.dumps(proj_b))
+        self.assertFalse(StateProjector(engine.card_db, engine.state)._card_visible(land, "pilot:B"))
 
         res = session.act("pilot:A", {"action_id": "choose", "cards": [land.ref]})
         self.assertTrue(res.ok, res)
