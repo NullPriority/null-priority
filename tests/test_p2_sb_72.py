@@ -242,6 +242,7 @@ class P2Sb72CallForAidTests(unittest.TestCase):
         db = CardDatabase(resolve_pinned_card_db())
         engine = _make_3p_engine(db)
         engine.state.active_player = "A"
+        engine.state.players["A"].turns_begun = 1
 
         bear_b1 = _put_permanent(engine, "B", "Grizzly Bears", tapped=True)
         bear_b2 = _put_permanent(engine, "B", "Grizzly Bears", tapped=False)
@@ -302,6 +303,7 @@ class P2Sb72CallForAidTests(unittest.TestCase):
         db = CardDatabase(resolve_pinned_card_db())
         engine = _make_3p_engine(db)
         engine.state.active_player = "A"
+        engine.state.players["A"].turns_begun = 1
 
         item = _make_stack_item(
             engine,
