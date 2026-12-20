@@ -50,7 +50,7 @@ ALREADY_EXACT_CARDS: tuple[str, ...] = (
 
 FAMILY_CARDS: tuple[str, ...] = tuple(sorted((*RESIDUAL_CARDS, *ALREADY_EXACT_CARDS)))
 
-from .p2_sa_col_2_common import WUBRG_COLORS
+from .p2_common import WUBRG_COLORS
 
 _COLOR_ALIASES: dict[str, str] = {
     "W": "W",

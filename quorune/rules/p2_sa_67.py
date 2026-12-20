@@ -27,7 +27,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
-from .p2_sa_col_5_common import WUBRG_COLORS as VALID_COLORS
+from .p2_common import WUBRG_SET as VALID_COLORS
 
 # Capability IDs
 CAP_OVERCLOCKED_DOUBLE = "trigger.attack.double_self_power_until_end_of_turn"

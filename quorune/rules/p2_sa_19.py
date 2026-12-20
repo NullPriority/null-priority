@@ -20,7 +20,7 @@ from .p2_common import (
     is_creature,
     normalize_tokens as _normalize_tokens,
 )
-from .p2_sa_col_2_common import count_wubrg_colors as count_spell_colors
+from .p2_common import count_wubrg_colors as count_spell_colors
 
 FAMILY_CARDS: tuple[str, ...] = (
     "Batroc the Leaper",

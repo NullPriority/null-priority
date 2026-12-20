@@ -16,7 +16,7 @@ from dataclasses import dataclass
 import random
 from typing import Any
 from .p2_common import split_type_line as _split_type_line
-from .p2_sa_col_1_common import mana_value_from_cost
+from .p2_common import mana_value_from_cost
 
 # Canonical card names
 HUGH_NAME = "Hugh, First of Many"

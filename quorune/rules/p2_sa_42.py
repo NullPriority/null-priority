@@ -35,7 +35,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from .p2_sa_col_3_common import (
+from .p2_common import (
     extract_mana_symbols as _extract_mana_symbols,
     is_permanent_type_line as _is_permanent_type_line,
     mana_value_from_cost,

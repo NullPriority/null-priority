@@ -45,7 +45,7 @@ from .p2_common import (
     normalize_tokens as _normalize_tokens,
     primary_types as _primary_types,
 )
-from .p2_sa_col_4_common import (
+from .p2_common import (
     is_artifact_or_enchantment_type_line as _is_artifact_or_enchantment,
 )
 

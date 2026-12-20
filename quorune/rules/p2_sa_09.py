@@ -20,9 +20,9 @@ from dataclasses import dataclass
 import random
 from typing import Any
 from .p2_common import has_subtype as _has_subtype, primary_types as _extract_primary_types
+from .p2_common import STANDARD_CARD_TYPES as _CARD_TYPES
 from .p2_sa_col_1_common import (
     ASSIMILATE_BASE_ARTIFACT_SUBTYPES as _BASE_ARTIFACT_SUBTYPES,
-    ASSIMILATE_BASE_CARD_TYPES as _CARD_TYPES,
     ASSIMILATE_BASE_NON_CREATURE_SUBTYPES as _BASE_NON_CREATURE_SUBTYPES,
     ASSIMILATE_SUPERTYPES as _SUPERTYPES,
 )

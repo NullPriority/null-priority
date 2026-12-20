@@ -15,7 +15,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Literal
 
-from .p2_sa_col_1_common import mana_value_from_cost_symbols
+from .p2_common import mana_value_from_symbols as _mana_value_from_cost_symbols
 
 P2_SA_15_ALREADY_EXACT_CARDS: tuple[str, ...] = ("Omnath, Locus of the Void",)
 
@@ -603,7 +603,7 @@ def mana_value_from_symbols(symbols: Sequence[str], *, is_token: bool = False, i
     """
     if is_token and not is_copy:
         return 0
-    return mana_value_from_cost_symbols(
+    return _mana_value_from_cost_symbols(
         (raw.strip().strip("{}") for raw in symbols),
         variable_symbols=frozenset({"X"}),
     )

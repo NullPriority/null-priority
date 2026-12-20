@@ -40,7 +40,7 @@ from .p2_common import (
     card_subtypes as _extract_subtypes,
     primary_types as _extract_primary_types,
 )
-from .p2_sa_col_3_common import (
+from .p2_common import (
     extract_mana_symbols,
     mana_value_from_symbols,
 )
