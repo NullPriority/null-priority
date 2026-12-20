@@ -172,24 +172,76 @@ def _active_opponents(state: Any, controller: str) -> tuple[str, ...]:
     return tuple(s for s in order if s != controller and _is_active_seat(state, s))
 
 
+def _emit_b3_03_event(
+    sink: Any,
+    *,
+    code: str,
+    actor: str | None,
+    summary: str,
+    details: Mapping[str, Any],
+    changed_objects: tuple[str, ...] = (),
+    changed_players: tuple[str, ...] = (),
+) -> Any:
+    from ..model import Event
+
+    state = sink.state
+    state.event_sequence = int(getattr(state, "event_sequence", 0)) + 1
+    vis = list(getattr(state, "turn_order", ()) or getattr(state, "players", {}).keys()) + ["spectator"]
+    event = Event(
+        event_id=state.event_sequence,
+        revision=int(getattr(state, "revision", 0)),
+        turn_sequence=int(getattr(state, "turn_sequence", 0)),
+        active_player=getattr(state, "active_player", None),
+        phase=str(getattr(state, "phase", "")),
+        step=str(getattr(state, "step", "")),
+        actor=actor,
+        code=code,
+        summary=summary,
+        details=dict(details),
+        visibility=vis,
+        importance=1,
+        changed_objects=list(changed_objects),
+        changed_players=list(changed_players),
+    )
+    state.events.append(event)
+    updater = getattr(sink, "_update_yield_change_epochs", None)
+    if callable(updater):
+        updater(event)
+    return event
+
+
 def _nonhand_cast_events_this_turn(state: Any, controller: str) -> list[Mapping[str, Any]]:
     turn_number = getattr(state, "turn_sequence", None)
     if turn_number is None:
         turn_number = getattr(state, "turn_number", None)
     matches: list[Mapping[str, Any]] = []
     for ev in getattr(state, "events", ()) or ():
-        if not isinstance(ev, Mapping):
-            continue
-        if ev.get("kind") != "spell.cast" and ev.get("type") != "spell.cast":
-            continue
-        if ev.get("controller") != controller:
-            continue
-        if turn_number is not None and ev.get("turn") not in (None, turn_number):
-            continue
-        from_zone = str(ev.get("from_zone") or "").casefold()
-        if not from_zone or from_zone == "hand":
-            continue
-        matches.append(ev)
+        if isinstance(ev, Mapping):
+            kind = ev.get("kind") or ev.get("type")
+            if kind != "spell.cast":
+                continue
+            if ev.get("controller") != controller:
+                continue
+            if turn_number is not None and ev.get("turn") not in (None, turn_number):
+                continue
+            from_zone = str(ev.get("from_zone") or "").casefold()
+            if not from_zone or from_zone == "hand":
+                continue
+            matches.append(ev)
+        else:
+            if getattr(ev, "code", None) != "spell.cast":
+                continue
+            details = getattr(ev, "details", None) or {}
+            ev_ctrl = details.get("controller") or getattr(ev, "actor", None)
+            if ev_ctrl != controller:
+                continue
+            ev_turn = getattr(ev, "turn_sequence", None)
+            if turn_number is not None and ev_turn not in (None, turn_number):
+                continue
+            from_zone = str(details.get("from_zone") or "").casefold()
+            if not from_zone or from_zone == "hand":
+                continue
+            matches.append(details)
     return matches
 
 
@@ -316,9 +368,12 @@ def _trigger_twelfth_doctor_copy_counters(sink: Any, *, copier: str, copied_spel
         counters = dict(getattr(doc, "counters", None) or {})
         counters["+1/+1"] = int(counters.get("+1/+1", 0)) + 1
         doc.counters = counters
-        sink.state.events.append(
-            {
-                "kind": "counter.added",
+        _emit_b3_03_event(
+            sink,
+            code="counter.added",
+            actor=copier,
+            summary=f"Put a +1/+1 counter on {TWELFTH_DOCTOR_NAME}.",
+            details={
                 "source_oracle_id": TWELFTH_DOCTOR_ORACLE_ID,
                 "object_id": doc.object_id,
                 "controller": copier,
@@ -326,7 +381,9 @@ def _trigger_twelfth_doctor_copy_counters(sink: Any, *, copier: str, copied_spel
                 "amount": 1,
                 "reason": "spell.copied",
                 "copied_spell_ref": copied_spell_ref,
-            }
+            },
+            changed_objects=(doc.object_id,),
+            changed_players=(copier,),
         )
         count += 1
     return count
@@ -467,13 +524,17 @@ def bind_p2_b3_03_effect(host: Any, item: Any, raw_effect: Mapping[str, Any]) ->
 
 def execute_twelfth_doctor_demonstrate(sink: Any, intent: TwelfthDoctorDemonstrateIntent) -> tuple[str, dict[str, Any]]:
     if not intent.copy_spell:
-        sink.state.events.append(
-            {
-                "kind": "demonstrate.declined",
+        _emit_b3_03_event(
+            sink,
+            code="demonstrate.declined",
+            actor=intent.actor,
+            summary=f"{intent.actor} declined to copy {intent.original_stack_ref} with demonstrate.",
+            details={
                 "controller": intent.actor,
                 "original_stack_ref": intent.original_stack_ref,
                 "trigger_stack_ref": intent.trigger_stack_ref,
-            }
+            },
+            changed_players=(intent.actor,),
         )
         return intent.actor, {"copied": False, "controller_copy": None, "opponent_copy": None}
 
@@ -496,15 +557,19 @@ def execute_twelfth_doctor_demonstrate(sink: Any, intent: TwelfthDoctorDemonstra
         suffix="self",
     )
     sink.state.stack.append(controller_copy)
-    sink.state.events.append(
-        {
-            "kind": "spell.copied",
+    _emit_b3_03_event(
+        sink,
+        code="spell.copied",
+        actor=intent.actor,
+        summary=f"{intent.actor} copied {intent.original_stack_ref} with demonstrate.",
+        details={
             "controller": intent.actor,
             "original_stack_ref": intent.original_stack_ref,
             "copy_stack_ref": controller_copy.stack_id,
             "becomes_token": bool(controller_copy.context.get("becomes_token")),
             "demonstrate": True,
-        }
+        },
+        changed_players=(intent.actor,),
     )
     counters_added = _trigger_twelfth_doctor_copy_counters(
         sink,
@@ -526,15 +591,19 @@ def execute_twelfth_doctor_demonstrate(sink: Any, intent: TwelfthDoctorDemonstra
         )
         sink.state.stack.append(opponent_copy)
         opponent_copy_id = opponent_copy.stack_id
-        sink.state.events.append(
-            {
-                "kind": "spell.copied",
+        _emit_b3_03_event(
+            sink,
+            code="spell.copied",
+            actor=intent.opponent_seat,
+            summary=f"{intent.opponent_seat} copied {intent.original_stack_ref} with demonstrate.",
+            details={
                 "controller": intent.opponent_seat,
                 "original_stack_ref": intent.original_stack_ref,
                 "copy_stack_ref": opponent_copy.stack_id,
                 "becomes_token": bool(opponent_copy.context.get("becomes_token")),
                 "demonstrate": True,
-            }
+            },
+            changed_players=(intent.opponent_seat,),
         )
         # Note: if the opponent happens to control their own Twelfth Doctor, it triggers for them.
         _trigger_twelfth_doctor_copy_counters(
@@ -568,16 +637,21 @@ def execute_twelfth_doctor_copy_counter(sink: Any, intent: TwelfthDoctorCopyCoun
     counters = dict(getattr(card, "counters", None) or {})
     counters["+1/+1"] = int(counters.get("+1/+1", 0)) + 1
     card.counters = counters
-    sink.state.events.append(
-        {
-            "kind": "counter.added",
+    _emit_b3_03_event(
+        sink,
+        code="counter.added",
+        actor=intent.copied_by,
+        summary=f"Put a +1/+1 counter on {TWELFTH_DOCTOR_NAME}.",
+        details={
             "source_oracle_id": TWELFTH_DOCTOR_ORACLE_ID,
             "object_id": card.object_id,
             "controller": intent.copied_by,
             "counter_type": "+1/+1",
             "amount": 1,
             "copied_spell_ref": intent.copied_spell_ref,
-        }
+        },
+        changed_objects=(card.object_id,),
+        changed_players=(intent.copied_by,),
     )
     return intent.actor, {"added": 1, "total": counters["+1/+1"]}
 
@@ -587,15 +661,19 @@ def execute_valeyard_vote_apply(sink: Any, intent: ValeyardVoteApplyIntent) -> t
     for seat, picks in intent.base_ballots:
         for choice in picks:
             tallies[choice] = tallies.get(choice, 0) + 1
-    sink.state.events.append(
-        {
-            "kind": "vote.completed",
+    _emit_b3_03_event(
+        sink,
+        code="vote.completed",
+        actor=intent.actor,
+        summary=f"Vote completed for {intent.vote_label}.",
+        details={
             "source_oracle_id": VALEYARD_ORACLE_ID,
             "controller": intent.actor,
             "label": intent.vote_label,
             "tallies": tallies,
             "extra_votes_used": list(intent.extra_votes_used),
-        }
+        },
+        changed_players=(intent.actor,),
     )
     return intent.actor, {"tallies": tallies}
 
