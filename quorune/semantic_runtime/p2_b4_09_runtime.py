@@ -394,7 +394,7 @@ def _execute_ghouls_night_out(
         moves,
         reason=GHOULS_NIGHT_OUT_NAME,
         transition_kinds=transition_kinds,
-        controllers=controllers,
+        destination_controllers=controllers,
     )
 
     reanimated_cards: list[Any] = []
