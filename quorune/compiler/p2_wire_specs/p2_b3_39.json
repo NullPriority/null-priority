@@ -1,0 +1,118 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b3-39-mana-cannons",
+      "card_name": "Mana Cannons",
+      "face_name": "Mana Cannons",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever you cast a multicolored spell, this enchantment deals X damage to any target, where X is the number of colors that spell is."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "spell.cast",
+          "preserve_fields": [
+            "event_condition"
+          ],
+          "template_id": "p2-b3-39-mana-cannons-cast-damage-v1",
+          "effects": [
+            {
+              "op": "p2_b3_39_mana_cannons_trigger",
+              "p2_b3_39_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-39",
+            "cr-105-2-colors",
+            "cr-115-4-any-target",
+            "cr-120-3-damage",
+            "cr-603-2-cast-trigger"
+          ],
+          "capability_deps": [
+            "trigger.spell_cast.mana_cannons_color_count_damage",
+            "trigger.event.normalized_spell_cast",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ManaCannonsTargetChoiceHandler and ManaCannonsDamageIntent: triggers when controller casts a multicolored spell (2+ colors) and deals X damage equal to the spell's color count to any target (creature, planeswalker, battle, or player)."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b3-39-archpriest-of-iona",
+      "card_name": "Archpriest of Iona",
+      "face_name": "Archpriest of Iona",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Archpriest of Iona's power is equal to the number of creatures in your party."
+          },
+          "node_index": 0,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "continuous",
+          "template_id": "p2-b3-39-archpriest-of-iona-party-power-cda-v1",
+          "effects": [
+            {
+              "op": "p2_b3_39_archpriest_party_power",
+              "p2_b3_39_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-39",
+            "cr-604-3-cda",
+            "cr-613-4a-layer-7a-cda",
+            "cr-700-8-party"
+          ],
+          "capability_deps": [
+            "static.cda.archpriest_of_iona_party_power"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via archpriest_party_power and sync_archpriest_of_iona_power: computes exact maximum bipartite matching of controlled creatures across party roles (Cleric, Rogue, Warrior, Wizard) including changelings."
+        },
+        {
+          "match": {
+            "exact_material": "At the beginning of combat on your turn, if you have a full party, target creature gets +1/+1 and gains flying until end of turn."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "step.beginning_of_combat",
+          "template_id": "p2-b3-39-archpriest-of-iona-combat-buff-v1",
+          "effects": [
+            {
+              "op": "p2_b3_39_archpriest_combat_trigger",
+              "p2_b3_39_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-39",
+            "cr-507-1-beginning-of-combat",
+            "cr-603-4-intervening-if",
+            "cr-613-1f-layer-6-ability-grant",
+            "cr-613-4c-layer-7c-pump",
+            "cr-700-8-party"
+          ],
+          "capability_deps": [
+            "trigger.beginning_of_combat.archpriest_of_iona_full_party_buff",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ArchpriestOfIonaCombatChoiceHandler and ArchpriestCombatBuffIntent: intervening-if full party check on controller's beginning of combat step; target creature gets +1/+1 and gains flying until end of turn."
+        }
+      ]
+    }
+  ]
+}
