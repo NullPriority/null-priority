@@ -67982,6 +67982,102 @@
         "commander_review"
       ],
       "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Unrelated, facedown, or changed exile incarnations",
+          "Noncreature donor cards and nonactivated abilities",
+          "Unrepresented donor activations"
+        ],
+        "inputs": [
+          "Matched entry/attack public exile and Food grant source",
+          "Current controller and Food artifact recipient",
+          "Exact linked face-up exile incarnation and trusted activation catalog"
+        ],
+        "outputs": [
+          "Actual exile linked to original ability pair",
+          "Live layer-six grant using the Food as activation source"
+        ],
+        "summary": "Foods controlled by a live source gain the represented activated abilities of its currently linked exiled creature cards."
+      },
+      "blockers": [],
+      "dependencies": [
+        "card.exile.public_graveyard",
+        "resolution.effect.fixed_homogeneous_target_set",
+        "target.revalidate_resolution",
+        "token.creation.fixed_definition",
+        "trigger.effect.fixed_event",
+        "trigger.event.normalized_public_action",
+        "trigger.event.normalized_zone_change",
+        "trigger.placement.apnap",
+        "trigger.subscription.fixed_multi_event",
+        "zone.exile.linked_ability_pair"
+      ],
+      "dependency_fail_closed_rationale": "Dependency withdrawal restores the static residual and rejects malformed linked trigger programs.",
+      "dependency_fail_closed_status": "passed",
+      "id": "continuous.ability.linked_exile_activations",
+      "implementation_components": [
+        "quorune.compiler.linked_exile_activation_nodes.compile_linked_exile_activation_faces",
+        "quorune.linked_ability_exile_state.exile_graveyard_card_for_linked_ability",
+        "quorune.rules.linked_exile_activations.linked_exile_activated_abilities",
+        "quorune.semantic_runtime.linked_exile_activations.LinkedExileActivatedGrantHandler"
+      ],
+      "implementation_mutation_rationale": "Removing the exile receipt or rebinding the wrong recipient is detected by the native command witness.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_original_cast_attack_link_lifecycle_and_replay"
+      ],
+      "multiplayer_tests": [
+        "test_original_cast_attack_link_lifecycle_and_replay"
+      ],
+      "negative_tests": [
+        "test_invalid_target_stops_the_food_and_zero_target_still_creates_it",
+        "test_donor_reexile_and_source_reentry_do_not_reuse_links",
+        "test_missing_link_authority_and_wrong_pair_leave_original_unresolved"
+      ],
+      "official_rules": [
+        "113.7a",
+        "115.1d",
+        "201.5",
+        "400.7",
+        "406.3",
+        "602.2",
+        "603.3d",
+        "607.2a",
+        "607.5",
+        "608.2b",
+        "611.3a",
+        "611.3b",
+        "613.1f",
+        "701.13a"
+      ],
+      "positive_tests": [
+        "test_original_cast_attack_link_lifecycle_and_replay"
+      ],
+      "privacy_tests": [
+        "test_original_cast_attack_link_lifecycle_and_replay"
+      ],
+      "replay_tests": [
+        "test_original_cast_attack_link_lifecycle_and_replay",
+        "test_donor_reexile_and_source_reentry_do_not_reuse_links",
+        "test_departed_source_still_exiles_but_new_entry_cannot_read_its_link"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
     }
   ]
 }

@@ -3464,7 +3464,7 @@
     {"common":{"applicability_note":"Create one Bushido occurrence per instance when a creature blocks or becomes blocked.","capability_id":"combat.trigger.bushido","official_rule_ids":["603.2c","603.3","702.45","702.45a","702.45b"],"supported_profiles":["traditional","commander_duel","commander_review"]},"references":[[15543,"positive",4955]]},
     {"common":{"applicability_note":"Project the public transition without exposing any opposing hand.","capability_id":"combat.trigger.bushido","official_rule_ids":["603.2c","603.3","702.45","702.45a","702.45b"],"supported_profiles":["traditional","commander_duel","commander_review"]},"references":[[15547,"privacy",4956]]},
     {"common":{"applicability_note":"Replay the same typed transition, APNAP batch, and state hash exactly.","capability_id":"combat.trigger.bushido","official_rule_ids":["603.2c","603.3","702.45","702.45a","702.45b"],"supported_profiles":["traditional","commander_duel","commander_review"]},"references":[[15548,"replay",4957]]},
-    {"common":{"applicability_note":"Ordinary Decayed combines an intrinsic block prohibition and an attack trigger whose resolution schedules a controller-bound end-of-combat sacrifice.","capability_id":"combat.trigger.decayed","official_rule_ids":["702.147a","508.3a","511.2","603.7c","603.7e","701.21a"],"supported_profiles":["traditional","commander_duel","commander_review"]},"references":[[15551,"interaction",4958],[15552,"interaction",4959],[15553,"multiplayer",4960],[15554,"multiplayer",4959],[15555,"mutation",4961],[15556,"negative",4961],[15557,"negative",4958],[15558,"negative",4960]]}
+    {"common":{"applicability_note":"Ordinary Decayed combines an intrinsic block prohibition and an attack trigger whose resolution schedules a controller-bound end-of-combat sacrifice.","capability_id":"combat.trigger.decayed","official_rule_ids":["702.147a","508.3a","511.2","603.7c","603.7e","701.21a"],"supported_profiles":["traditional","commander_duel","commander_review"]},"references":[[15551,"interaction",4958],[15552,"interaction",4959],[15553,"multiplayer",4960],[15554,"multiplayer",4959],[15555,"mutation",4961],[15556,"negative",4961],[15557,"negative",4958],[15558,"negative",4960],[15559,"positive",4961],[15560,"positive",4962],[15561,"positive",4959],[15562,"privacy",4959],[15563,"replay",4958]]}
   ],
   "storage_schema_version": 2,
   "test_ids": [
@@ -8429,6 +8429,7 @@
     "tests.test_ordinary_token_cleanup.DecayedNativeTests.test_actual_countered_decayed_attack_trigger_schedules_no_sacrifice",
     "tests.test_ordinary_token_cleanup.DecayedNativeTests.test_actual_decayed_attacker_sacrifices_at_end_of_combat_after_ability_loss",
     "tests.test_ordinary_token_cleanup.DecayedNativeTests.test_actual_decayed_and_plain_zombies_have_different_blocker_offers",
-    "tests.test_attack_keyword_compiler.AttackKeywordCompilerTests.test_decayed_fixed_definition_requires_both_abilities"
+    "tests.test_attack_keyword_compiler.AttackKeywordCompilerTests.test_decayed_fixed_definition_requires_both_abilities",
+    "tests.test_attack_transitions.AttackTransitionModelTests.test_decayed_uses_only_declared_attackers_and_preserves_instances"
   ]
 }

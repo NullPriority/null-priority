@@ -3,260 +3,6 @@
     {
       "applicability": {
         "exclusions": [
-          "Unattached deaths, noncreature card matches, and cards below the first qualifying creature"
-        ],
-        "inputs": [
-          "Committed battlefield-to-graveyard event, former attachment and effective creature types",
-          "An optional controller choice with the private library still unobserved"
-        ],
-        "outputs": [
-          "The first matching creature card in hand and the rest of the revealed prefix randomly on the bottom"
-        ],
-        "summary": "The equipped creature’s committed death types determine the first matching creature in an optional public library reveal."
-      },
-      "blockers": [],
-      "dependencies": [
-        "library.select.reveal_until_controller",
-        "attachment.reference.current_or_lki",
-        "effect.choice.optional_fixed",
-        "trigger.event.normalized_zone_change"
-      ],
-      "dependency_fail_closed_rationale": "The only bound result uses the declared death subscription, sealed prior types and resolving controller.",
-      "dependency_fail_closed_status": "passed",
-      "id": "library.select.equipped_death_shared_creature_type",
-      "implementation_components": [
-        "quorune.rules.equipped_death_reveal.bind",
-        "quorune.semantic_choices.reveal_until_library_selection.RevealUntilLibrarySelectionHandler",
-        "quorune.reveal_until_library_selection_model.read_reveal_until_prefix"
-      ],
-      "implementation_mutation_rationale": "Withholding the native printed equipped-death clause restores its trigger residual.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_actual_equipped_death_pins_types_until_the_first_match_and_leaves_hidden_cards_private"
-      ],
-      "multiplayer_tests": [
-        "test_actual_equipped_death_pins_types_until_the_first_match_and_leaves_hidden_cards_private"
-      ],
-      "negative_tests": [
-        "test_actual_equipped_death_pins_types_until_the_first_match_and_leaves_hidden_cards_private",
-        "test_pinned_death_trigger_depends_on_the_native_optional_reveal"
-      ],
-      "official_rules": [
-        "205.3m",
-        "603.2",
-        "603.10a",
-        "608.2c",
-        "608.2d",
-        "700.4",
-        "702.73"
-      ],
-      "positive_tests": [
-        "test_actual_equipped_death_pins_types_until_the_first_match_and_leaves_hidden_cards_private"
-      ],
-      "privacy_tests": [
-        "test_actual_equipped_death_pins_types_until_the_first_match_and_leaves_hidden_cards_private"
-      ],
-      "replay_tests": [
-        "test_actual_equipped_death_pins_types_until_the_first_match_and_leaves_hidden_cards_private"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "dynamic or variable look counts",
-          "target, opponent, or noncontroller libraries",
-          "battlefield destinations outside independently owned typed entry, unrepresented exile, cast, play, or linked-result destinations",
-          "conditional, payment, opponent-choice, and chosen-characteristic selections",
-          "power, toughness, mana-value, name, and state predicates",
-          "effects outside the complete typed selection, the exact committed top-land Goblin fallback, and the independently owned loss of the revealed top card mana value",
-          "selection or library-order replacement effects beyond represented destination replacements",
-          "unrepresented double-faced/layout predicates and arbitrary qualifier strings masquerading as subtypes"
-        ],
-        "inputs": [
-          "one capability-shaped fixed controller selection effect",
-          "one positive fixed look count",
-          "closed immutable type, subtype, supertype, color, colorless, or historic predicates",
-          "one complete actor-private selection or ordered partition",
-          "current destination replacements",
-          "stable looked-at physical and logical identities",
-          "independent library_selection_knowledge_version checkpoint/record marker: current integer one or historical absence"
-        ],
-        "outputs": [
-          "one private or public looked-at set according to the printed instruction",
-          "one predicate- and cardinality-validated hand selection",
-          "one complete graveyard or bottom remainder",
-          "one replacement-aware simultaneous public-zone transition",
-          "one chosen or deterministic-random remainder order",
-          "exact replay without hidden-order disclosure",
-          "optional up-to-one top retention and complete exile remainder for the version-two private look",
-          "current multi-card random remainder hides positional knowledge from every player; private chosen order remains owner-known; legitimate singleton knowledge is retained"
-        ],
-        "summary": "Resolve one fixed-count controller library inspection that selects a bounded characteristic-matching set into hand and sends the complete remainder to the graveyard or the library bottom. Independently quantified card slots retain their distinct bounds before union parsing; closed type intersections and exclusions cannot be mistaken for subtype names. A closed version-two private look may keep up to one card on top and exile the exhaustive remainder through the same owners. The closed domain partition privately keeps up to one current card on top and randomly bottoms the remainder after the separately owned live count resolves. The exact private singleton land inspection can keep that same top card or send it into the independently owned tapped battlefield entry. The exact additional optional bottom clause may reposition the same still-unentered private singleton using the fixed library partition. A closed mandatory hand alternative moves the same private singleton without a draw or reveal. Both nonempty card types use the same private acknowledgment frame. The exact additional fixed Goblin result checks the actual battlefield destination after the selected private singleton entry. An exact private unfiltered hand subset keeps up to two inspected objects and commits the exhaustive owner-ordered graveyard or server-random library-bottom remainder. The exact mandatory single-card procedure reveals the current top and moves it to hand before losing its nonnegative printed library mana value. The hand movement remains separate from drawing."
-      },
-      "blockers": [],
-      "dependencies": [
-        "trigger.event.normalized_zone_change",
-        "trigger.placement.apnap",
-        "zone.change.destination_replacement"
-      ],
-      "dependency_fail_closed_rationale": "Removing destination-replacement closure prevents the compiler node from becoming trusted, while malformed, stale, predicate-invalid, and incomplete partitions fail before any card moves or hidden order changes. The independent record marker validates current or absent semantics and exact manifest/checkpoint agreement. Knowledge updates affect only reordered remainder objects; principal, partition and incarnation validation remain in the canonical choice and movement owners. Nested fixed library-selection descriptors also derive their canonical owner minimum independently of parent coverage labels.",
-      "dependency_fail_closed_status": "passed",
-      "id": "library.select.fixed_controller",
-      "implementation_components": [
-        "quorune.card_programs.descriptor_requirements._owned_operation_payload_dependencies",
-        "quorune.compiler.fixed_library_selection_templates.fixed_library_selection_effect_template",
-        "quorune.library_selection_knowledge_model.library_selection_knowledge_version",
-        "quorune.library_selection_knowledge_model.remainder_knowledge_viewers",
-        "quorune.rules.library_selection.LibrarySelectionArrangement",
-        "quorune.rules.library_selection.commit_library_selection",
-        "quorune.rules.library_selection_capability_shapes.fixed_library_selection_node_capabilities",
-        "quorune.semantic_choices.fixed_library_selection.FixedLibrarySelectionChoiceHandler",
-        "quorune.semantic_runtime.intents.LibrarySelectionIntent",
-        "quorune.zone_transitions.ZoneTransitionOwner.move_cards_simultaneously"
-      ],
-      "implementation_mutation_rationale": "test_library_selection_shape_and_compiler_mutants_are_killed removes either the typed grammar producer or closed node-shape mapping, and the exact CardProgram assertions reject the survivor. Unchanged main157c native original Commune with Spirits is normally strict admitted and exposes all three randomized positions to its owner. Current/absent native witnesses distinguish clearing randomized knowledge from legacy bookkeeping. Original Lair Delve separates a privately chosen multi-card order from legitimate public singleton knowledge; Anticipate preserves unaffected cards and private hand selection. No replay-trust exception is introduced.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_actual_devourer_keeps_up_to_one_on_top_exiles_exact_remainder_and_retains_cast_trigger",
-        "test_graveyard_destination_replacement_resumes_before_partition_commit",
-        "test_original_frontier_seeker_selects_mount_creature_and_keeps_private_remainder",
-        "test_original_private_chosen_order_retains_unaffected_and_selected_knowledge",
-        "test_original_public_reveal_keeps_chosen_bottom_order_private",
-        "test_original_public_singleton_retains_revealed_identity_and_selected_hand_card",
-        "test_original_random_remainder_hides_positions_from_every_player_after_pending_load",
-        "test_original_relentless_pursuit_offers_and_commits_both_independent_slots",
-        "test_original_sleight_on_short_library_commits_only_available_cards",
-        "test_actual_incubation_privately_selects_a_creature_or_declines_then_bottoms_the_remainder"
-      ],
-      "multiplayer_tests": [
-        "test_actual_devourer_keeps_up_to_one_on_top_exiles_exact_remainder_and_retains_cast_trigger",
-        "test_original_frontier_seeker_selects_mount_creature_and_keeps_private_remainder",
-        "test_original_private_chosen_order_retains_unaffected_and_selected_knowledge",
-        "test_original_public_reveal_keeps_chosen_bottom_order_private",
-        "test_original_public_singleton_retains_revealed_identity_and_selected_hand_card",
-        "test_original_random_remainder_hides_positions_from_every_player_after_pending_load",
-        "test_original_relentless_pursuit_offers_and_commits_both_independent_slots",
-        "test_original_sleight_and_tower_geist_private_partition_reload_and_replay",
-        "test_private_look_and_public_reveal_are_projected_to_the_correct_seats",
-        "test_actual_incubation_privately_selects_a_creature_or_declines_then_bottoms_the_remainder"
-      ],
-      "negative_tests": [
-        "test_actual_devourer_keeps_up_to_one_on_top_exiles_exact_remainder_and_retains_cast_trigger",
-        "test_current_and_absent_state_versions_require_matching_record_provenance",
-        "test_devourer_empty_library_completes_and_changed_looked_incarnation_rejects",
-        "test_hidden_permutations_and_legitimate_singletons_have_distinct_viewers",
-        "test_malformed_stale_and_predicate_invalid_responses_fail_before_mutation",
-        "test_original_frontier_seeker_selects_mount_creature_and_keeps_private_remainder",
-        "test_original_public_reveal_keeps_chosen_bottom_order_private",
-        "test_original_random_remainder_hides_positions_from_every_player_after_pending_load",
-        "test_original_relentless_pursuit_offers_and_commits_both_independent_slots",
-        "test_procedure_owner_minima_remain_required_without_coverage",
-        "test_single_other_remainder_uses_fixed_selection_only_when_cardinality_agrees",
-        "test_slot_priority_and_unrepresented_subtype_descriptor_mutants_are_killed",
-        "test_top_exile_descriptor_and_intent_codec_preserve_the_legacy_hand_shape",
-        "test_unknown_library_qualifiers_fail_closed_and_real_subtypes_remain_literal",
-        "test_unsupported_library_selection_grammar_remains_residual"
-      ],
-      "official_rules": [
-        "205.2a",
-        "205.3a",
-        "205.3b",
-        "205.3j",
-        "205.3k",
-        "400.2",
-        "401.2",
-        "401.4",
-        "404.3",
-        "608.2c",
-        "608.2d",
-        "609.3",
-        "701.16",
-        "701.20a",
-        "701.20b",
-        "701.20d",
-        "701.20e",
-        "701.20"
-      ],
-      "positive_tests": [
-        "test_actual_devourer_keeps_up_to_one_on_top_exiles_exact_remainder_and_retains_cast_trigger",
-        "test_actual_life_transfer_and_top_exile_results_have_reusable_closed_templates",
-        "test_card_qualifiers_and_optional_slots_preserve_independent_meaning",
-        "test_compiles_fixed_library_selection_across_spell_activation_trigger_and_modal_contexts",
-        "test_current_and_absent_state_versions_require_matching_record_provenance",
-        "test_hidden_permutations_and_legitimate_singletons_have_distinct_viewers",
-        "test_original_frontier_seeker_selects_mount_creature_and_keeps_private_remainder",
-        "test_original_private_chosen_order_retains_unaffected_and_selected_knowledge",
-        "test_original_public_reveal_keeps_chosen_bottom_order_private",
-        "test_original_public_singleton_retains_revealed_identity_and_selected_hand_card",
-        "test_original_random_remainder_hides_positions_from_every_player_after_pending_load",
-        "test_original_relentless_pursuit_offers_and_commits_both_independent_slots",
-        "test_original_sleight_and_tower_geist_private_partition_reload_and_replay",
-        "test_selected_cards_and_remainder_commit_in_printed_destinations",
-        "test_single_other_remainder_uses_fixed_selection_only_when_cardinality_agrees",
-        "test_actual_incubation_privately_selects_a_creature_or_declines_then_bottoms_the_remainder"
-      ],
-      "privacy_tests": [
-        "test_actual_devourer_keeps_up_to_one_on_top_exiles_exact_remainder_and_retains_cast_trigger",
-        "test_original_frontier_seeker_selects_mount_creature_and_keeps_private_remainder",
-        "test_original_private_chosen_order_retains_unaffected_and_selected_knowledge",
-        "test_original_public_reveal_keeps_chosen_bottom_order_private",
-        "test_original_public_singleton_retains_revealed_identity_and_selected_hand_card",
-        "test_original_random_remainder_hides_positions_from_every_player_after_pending_load",
-        "test_original_relentless_pursuit_offers_and_commits_both_independent_slots",
-        "test_original_sleight_and_tower_geist_private_partition_reload_and_replay",
-        "test_private_look_and_public_reveal_are_projected_to_the_correct_seats",
-        "test_actual_incubation_privately_selects_a_creature_or_declines_then_bottoms_the_remainder"
-      ],
-      "replay_tests": [
-        "test_actual_devourer_keeps_up_to_one_on_top_exiles_exact_remainder_and_retains_cast_trigger",
-        "test_graveyard_destination_replacement_resumes_before_partition_commit",
-        "test_historical_absence_retains_old_knowledge_and_replays_without_rewriting_provenance",
-        "test_original_frontier_seeker_selects_mount_creature_and_keeps_private_remainder",
-        "test_original_private_chosen_order_retains_unaffected_and_selected_knowledge",
-        "test_original_public_reveal_keeps_chosen_bottom_order_private",
-        "test_original_public_singleton_retains_revealed_identity_and_selected_hand_card",
-        "test_original_random_remainder_hides_positions_from_every_player_after_pending_load",
-        "test_original_relentless_pursuit_offers_and_commits_both_independent_slots",
-        "test_original_sleight_and_tower_geist_private_partition_reload_and_replay",
-        "test_original_sleight_on_short_library_commits_only_available_cards",
-        "test_selected_cards_and_remainder_commit_in_printed_destinations",
-        "test_top_exile_descriptor_and_intent_codec_preserve_the_legacy_hand_shape",
-        "test_actual_incubation_privately_selects_a_creature_or_declines_then_bottoms_the_remainder"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 5
-    },
-    {
-      "applicability": {
-        "exclusions": [
           "life gain netting, own life loss, empty selection, other players and later play"
         ],
         "inputs": [
@@ -64474,6 +64220,152 @@
       ],
       "status": "trusted",
       "supported_profiles": [
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+        ],
+        "inputs": [
+          "Compiled card program node gated by spell.token_per_opponent_villain_menace_and_graveyard_commander_return and its trusted dependencies."
+        ],
+        "outputs": [
+          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_20_endless_ranks_of_hydra_exact_and_fail_closed, test_p2_wire_sa_20_endless_ranks_of_hydra_rulings."
+        ],
+        "summary": "Hub-verified P2 wiring capability spell.token_per_opponent_villain_menace_and_graveyard_commander_return (P2_wire_sa_20_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+      },
+      "blockers": [],
+      "dependencies": [
+        "combat.block.menace",
+        "format.commander.designated_construction",
+        "token.creation.fixed_definition",
+        "trigger.event.normalized_public_action",
+        "trigger.event.normalized_zone_change",
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "All dependencies (combat.block.menace, format.commander.designated_construction, token.creation.fixed_definition, trigger.event.normalized_public_action, trigger.event.normalized_zone_change, trigger.placement.apnap) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_20_capabilities.json.",
+      "dependency_fail_closed_status": "passed",
+      "id": "spell.token_per_opponent_villain_menace_and_graveyard_commander_return",
+      "implementation_components": [
+        "quorune.rules.p2_sa_20.resolve_endless_ranks_of_hydra_spell",
+        "quorune.rules.p2_sa_20.resolve_endless_ranks_of_hydra_graveyard_trigger",
+        "quorune.compiler.p2_wire_sa_20.compile_endless_ranks_of_hydra_faces"
+      ],
+      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_20_endless_ranks_of_hydra_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_p2_wire_sa_20_endless_ranks_of_hydra_rulings"
+      ],
+      "multiplayer_tests": [
+        "test_p2_wire_sa_20_endless_ranks_of_hydra_rulings"
+      ],
+      "negative_tests": [
+        "test_p2_wire_sa_20_endless_ranks_of_hydra_exact_and_fail_closed"
+      ],
+      "official_rules": [
+        "111.1",
+        "603.2",
+        "603.6a",
+        "702.111",
+        "903.3"
+      ],
+      "positive_tests": [
+        "test_p2_wire_sa_20_endless_ranks_of_hydra_rulings"
+      ],
+      "privacy_tests": [
+        "test_p2_wire_sa_20_endless_ranks_of_hydra_exact_and_fail_closed"
+      ],
+      "replay_tests": [
+        "test_p2_wire_sa_20_endless_ranks_of_hydra_rulings"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+        ],
+        "inputs": [
+          "Compiled card program node gated by spell.tokens_and_artifact_creature_protection_choice and its trusted dependencies."
+        ],
+        "outputs": [
+          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_02_all_cards_exact_with_caps, test_p2_wire_sa_02_fail_closed_without_caps_or_none, test_p2_wire_sa_02_ruling_borg_incursion."
+        ],
+        "summary": "Hub-verified P2 wiring capability spell.tokens_and_artifact_creature_protection_choice (P2_wire_sa_02_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+      },
+      "blockers": [],
+      "dependencies": [
+        "continuous.ability.temporary_each_color_protection",
+        "token.creation.fixed_definition"
+      ],
+      "dependency_fail_closed_rationale": "All dependencies (continuous.ability.temporary_each_color_protection, token.creation.fixed_definition) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_02_capabilities.json.",
+      "dependency_fail_closed_status": "passed",
+      "id": "spell.tokens_and_artifact_creature_protection_choice",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_02.compile_borg_incursion_faces",
+        "quorune.rules.p2_sa_02.resolve_borg_incursion"
+      ],
+      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_02_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_p2_wire_sa_02_ruling_borg_incursion"
+      ],
+      "multiplayer_tests": [
+        "test_p2_wire_sa_02_ruling_borg_incursion"
+      ],
+      "negative_tests": [
+        "test_p2_wire_sa_02_fail_closed_without_caps_or_none"
+      ],
+      "official_rules": [
+        "111.1",
+        "111.2",
+        "111.3",
+        "613.1f",
+        "702.16a",
+        "702.16b",
+        "702.16c",
+        "702.16d",
+        "702.16e"
+      ],
+      "positive_tests": [
+        "test_p2_wire_sa_02_all_cards_exact_with_caps",
+        "test_p2_wire_sa_02_ruling_borg_incursion"
+      ],
+      "privacy_tests": [
+        "test_p2_wire_sa_02_fail_closed_without_caps_or_none"
+      ],
+      "replay_tests": [
+        "test_p2_wire_sa_02_all_cards_exact_with_caps",
+        "test_p2_wire_sa_02_ruling_borg_incursion"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
         "commander_review"
       ],
       "version": 1
