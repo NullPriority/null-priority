@@ -436,7 +436,7 @@ class TestP2Sb70(unittest.TestCase):
         self.assertEqual(req1.choice.field_name, "target")
         comp1 = handler.complete(eff, {"target": "A"}, None, None)
         self.assertEqual(len(comp1.prepend_effects), 1)
-        self.assertEqual(comp1.prepend_effects[0]["_chosen_retargets"], [["A"]])
+        self.assertEqual(comp1.prepend_effects[0]["_chosen_retargets"], (("A",),))
 
         eff2 = comp1.prepend_effects[0]
         comp2 = handler.complete(eff2, {"target": "B"}, None, None)
