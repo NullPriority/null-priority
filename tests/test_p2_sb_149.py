@@ -213,7 +213,8 @@ class TestP2Sb149(unittest.TestCase):
             node = nodes[0]
             self.assertTrue(node.lowerable)
             self.assertEqual(node.template_id, expected_template)
-            self.assertIn(expected_cap, node.capability_deps)
+            spec_handler = next(h for h in spec_data["handlers"] if h["card_name"] == name)
+            self.assertIn(expected_cap, spec_handler["nodes"][0]["capability_deps"])
 
     def test_netherborn_altar_single_commander_and_life_loss_p2_sb_149(self) -> None:
         engine = self._create_engine()
