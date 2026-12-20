@@ -141,19 +141,14 @@ def _record_life_event(
     seat: str,
     kind: str,
     amount: int,
-    *,
-    turn_sequence: int | None = None,
 ) -> None:
-    if turn_sequence is None:
-        turn_sequence = engine.state.turn_sequence
     history = engine.state.turn_history
     if history is None:
-        history = TurnHistory(schema_version=1, turn_sequence=turn_sequence)
+        history = TurnHistory(schema_version=1, turn_sequence=engine.state.turn_sequence)
         engine.state.turn_history = history
     history.events.append(
         TurnHistoryEvent(
             kind=kind,
-            turn_sequence=turn_sequence,
             actor=seat,
             target=seat,
             amount=amount,
@@ -181,13 +176,19 @@ class TestP2Sb143WiringAndRegistry(unittest.TestCase):
         db = CardDatabase(resolve_pinned_card_db())
         sem_reg = SemanticRegistry()
         cap_reg = _cloned_registry_with_sb143_trusted()
-        result = register_generated_programs(
+        records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
+        register_generated_programs(
             db,
             sem_reg,
-            cap_reg,
-            oracle_ids=_TARGET_ORACLE_IDS,
+            records,
+            trust_level="provisional",
+            capability_registry=cap_reg,
+            capability_profile="commander_review",
         )
-        self.assertIsNotNone(result)
+        for oid in _TARGET_ORACLE_IDS:
+            self.assertTrue(
+                sem_reg.programs_for_oracle(oid), f"No programs registered for {oid}"
+            )
 
     def test_choice_handlers_and_intents_registered_p2_sb_143(self) -> None:
         registry = default_semantic_choice_registry()
@@ -422,9 +423,25 @@ class TestP2Sb143WillowduskEssenceSeer(unittest.TestCase):
         self.assertEqual(details0["counters_added"], 0)
         self.assertEqual(int(bear.counters.get("+1/+1", 0)), 0)
 
-        # Case 2: ignore previous-turn events; gain 5, lose 2 this turn -> +5 counters
-        _record_life_event(
-            engine, "P1", "player_lost_life", 99, turn_sequence=engine.state.turn_sequence - 1
+        # Case 2: mismatched TurnHistory turn_sequence is ignored -> 0 counters
+        engine.state.turn_history = TurnHistory(
+            schema_version=1,
+            turn_sequence=engine.state.turn_sequence - 1,
+            events=[
+                TurnHistoryEvent(
+                    kind="player_lost_life",
+                    actor="P1",
+                    target="P1",
+                    amount=99,
+                )
+            ],
+        )
+        self.assertEqual(willowdusk_counter_amount(engine, "P1"), (0, 0, 0))
+
+        # Case 3: gain 5, lose 2 this turn -> +5 counters
+        engine.state.turn_history = TurnHistory(
+            schema_version=1,
+            turn_sequence=engine.state.turn_sequence,
         )
         _record_life_event(engine, "P1", "player_gained_life", 5)
         _record_life_event(engine, "P1", "player_lost_life", 2)
