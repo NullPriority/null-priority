@@ -309,7 +309,7 @@ class P2Sb59GhostOfRamirezTests(unittest.TestCase):
             zone="graveyard", object_id="obj_died", ref="died_1",
         )
         _record_history(
-            engine, turn_sequence=max(0, engine.state.turn_sequence - 1),
+            engine, turn_sequence=engine.state.turn_sequence - 1,
             kind="card_discarded", actor="A",
             object_incarnation=old_discard.logical_object_id,
         )

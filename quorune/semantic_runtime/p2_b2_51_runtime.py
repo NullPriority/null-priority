@@ -151,12 +151,12 @@ class GhostOfRamirezReturnIntent:
     reason: str = "ghost_of_ramirez_depietro_return"
 
     def __post_init__(self) -> None:
-        non_empty_str(self.actor, label="actor")
-        non_empty_str(self.stack_ref, label="stack_ref")
-        non_empty_str(self.card_ref, label="card_ref")
-        non_empty_str(self.expected_logical_object_id, label="expected_logical_object_id")
-        non_empty_str(self.expected_owner, label="expected_owner")
-        non_empty_str(self.reason, label="reason")
+        non_empty_str(self.actor, field="actor")
+        non_empty_str(self.stack_ref, field="stack_ref")
+        non_empty_str(self.card_ref, field="card_ref")
+        non_empty_str(self.expected_logical_object_id, field="expected_logical_object_id")
+        non_empty_str(self.expected_owner, field="expected_owner")
+        non_empty_str(self.reason, field="reason")
 
 
 def execute_ghost_of_ramirez_return_intent(
@@ -246,12 +246,12 @@ class CyberControllerEtbIntent:
     reason: str = "the_cyber_controller_etb"
 
     def __post_init__(self) -> None:
-        non_empty_str(self.actor, label="actor")
-        non_empty_str(self.stack_ref, label="stack_ref")
-        non_empty_str(self.source_object_id, label="source_object_id")
+        non_empty_str(self.actor, field="actor")
+        non_empty_str(self.stack_ref, field="stack_ref")
+        non_empty_str(self.source_object_id, field="source_object_id")
         if type(self.mill_count) is not int or self.mill_count < 0:
             raise ValueError("Cyber-Controller mill_count must be a nonnegative integer")
-        non_empty_str(self.reason, label="reason")
+        non_empty_str(self.reason, field="reason")
 
 
 @dataclass(frozen=True, slots=True)
@@ -318,7 +318,7 @@ def execute_cyber_controller_etb_intent(
     )
     opponents = tuple(
         seat
-        for seat in apnap_order(active_seats, starting_seat=intent.actor)
+        for seat in apnap_order(active_seats, intent.actor)
         if seat != intent.actor
     )
     if not opponents:
