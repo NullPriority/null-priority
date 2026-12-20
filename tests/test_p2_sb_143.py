@@ -174,8 +174,10 @@ class TestP2Sb143WiringAndRegistry(unittest.TestCase):
                 self.assertIn(node["effects"][0]["op"], P2_B4_23_OPS)
 
     def test_wire_spec_loads_and_registers_programs_p2_sb_143(self) -> None:
-        handlers = load_p2_wire_spec_handlers(_WIRE_SPEC_PATH)
-        self.assertEqual(len(handlers), 2)
+        loaded = load_p2_wire_spec_handlers()
+        loaded_faces = set().union(*(h.face_names for h in loaded))
+        self.assertIn(SPECTRAL_SEARCHLIGHT_NAME, loaded_faces)
+        self.assertIn(WILLOWDUSK_NAME, loaded_faces)
         db = CardDatabase(resolve_pinned_card_db())
         sem_reg = SemanticRegistry()
         cap_reg = _cloned_registry_with_sb143_trusted()
@@ -190,7 +192,7 @@ class TestP2Sb143WiringAndRegistry(unittest.TestCase):
     def test_choice_handlers_and_intents_registered_p2_sb_143(self) -> None:
         registry = default_semantic_choice_registry()
         for op in P2_B4_23_OPS:
-            handler = registry.get(op)
+            handler = registry.handler_for_operation(op)
             self.assertIsNotNone(handler, f"Missing choice handler for {op}")
         for intent_cls in P2_B4_23_INTENT_TYPES:
             self.assertIn(intent_cls, CREATION_INTENT_TYPES)
@@ -236,7 +238,9 @@ class TestP2Sb143SpectralSearchlight(unittest.TestCase):
             "Artifact",
             SPECTRAL_SEARCHLIGHT_ORACLE_ID,
         )
-        handler = default_semantic_choice_registry().get(SPECTRAL_SEARCHLIGHT_OP)
+        handler = default_semantic_choice_registry().handler_for_operation(
+            SPECTRAL_SEARCHLIGHT_OP
+        )
         effect = {
             "op": SPECTRAL_SEARCHLIGHT_OP,
             "p2_b4_23_version": 1,
@@ -285,7 +289,9 @@ class TestP2Sb143SpectralSearchlight(unittest.TestCase):
 
     def test_choose_self_adds_mana_and_rejects_invalid_p2_sb_143(self) -> None:
         engine = _make_engine()
-        handler = default_semantic_choice_registry().get(SPECTRAL_SEARCHLIGHT_OP)
+        handler = default_semantic_choice_registry().handler_for_operation(
+            SPECTRAL_SEARCHLIGHT_OP
+        )
         effect = {
             "op": SPECTRAL_SEARCHLIGHT_OP,
             "p2_b4_23_version": 1,
@@ -354,12 +360,12 @@ class TestP2Sb143WillowduskEssenceSeer(unittest.TestCase):
             "ref-bear-1",
             "Grizzly Bears",
             "Creature — Bear",
-            "00000000-0000-0000-0000-000000000001",
+            "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
         )
         candidates = legal_other_battlefield_creatures(engine, "ref-wd-1")
         self.assertEqual(candidates, ("ref-bear-1",))
 
-        handler = default_semantic_choice_registry().get(WILLOWDUSK_OP)
+        handler = default_semantic_choice_registry().handler_for_operation(WILLOWDUSK_OP)
         effect = {
             "op": WILLOWDUSK_OP,
             "p2_b4_23_version": 1,
@@ -399,7 +405,7 @@ class TestP2Sb143WillowduskEssenceSeer(unittest.TestCase):
             "ref-bear-1",
             "Grizzly Bears",
             "Creature — Bear",
-            "00000000-0000-0000-0000-000000000001",
+            "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
         )
         # Ensure clean current-turn history
         engine.state.turn_history = TurnHistory(
