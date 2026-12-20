@@ -253,6 +253,20 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             return item, bind_yao_guai_etb_destroy(host, item, raw_effect)
         if raw_effect.get("op") == MIRKO_END_STEP_OP:
             return item, bind_mirko_end_step_reanimate(host, item, raw_effect)
+        from .p2_b1_18_runtime import (
+            BOLTBENDER_OP,
+            EXPERIMENT_TWELVE_OP,
+            PRINTLIFTER_OOZE_OP,
+            bind_boltbender_retarget,
+            bind_experiment_twelve_power_counters,
+            bind_printlifter_ooze_token,
+        )
+        if raw_effect.get("op") == BOLTBENDER_OP:
+            return item, bind_boltbender_retarget(host, item, raw_effect)
+        if raw_effect.get("op") == EXPERIMENT_TWELVE_OP:
+            return item, bind_experiment_twelve_power_counters(host, item, raw_effect)
+        if raw_effect.get("op") == PRINTLIFTER_OOZE_OP:
+            return item, bind_printlifter_ooze_token(host, item, raw_effect)
     except (TypeError, ValueError, KeyError) as exc:
         raise SemanticNodeError(str(exc)) from exc
     return None
