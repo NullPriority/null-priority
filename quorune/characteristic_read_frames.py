@@ -538,6 +538,34 @@ def memoized_characteristic_read(host, key, read, *, identity=None, library_fiel
                               library_fields=library_fields, immutable=immutable)
 
 
+def seed_characteristic_snapshot(host, key, snapshot, *, identity=None, selection=None, default=None):
+    """Install a caller-owned detached snapshot in the current frame and return a detached read."""
+    frame = _FRAME.get()
+    if frame is not None and frame.host is host:
+        if identity is not None:
+            frame.identities[id(identity)] = identity
+        frame.values[key] = snapshot
+    if selection is not None:
+        if _quorune_rules_native is None:
+            raise RuntimeError("Build the native rules extension to read cached characteristic values")
+        if type(selection) is tuple:
+            return _quorune_rules_native.project_cached_characteristic_fields(
+                snapshot, selection, CHARACTERISTIC_SELECTION_MISS,
+            )
+        return _quorune_rules_native.lookup_cached_characteristic_scalar(
+            snapshot, selection, default, CHARACTERISTIC_SELECTION_MISS,
+        )
+    return _copy_root_read(snapshot)
+
+
+def read_frame_cached_snapshot(host, key):
+    """Return the detached snapshot retained in the current frame, or CHARACTERISTIC_SELECTION_MISS."""
+    frame = _FRAME.get()
+    if frame is None or frame.host is not host:
+        return CHARACTERISTIC_SELECTION_MISS
+    return frame.values.get(key, CHARACTERISTIC_SELECTION_MISS)
+
+
 def _read_in_frame(frame, key, read, identity, *, retain, library_fields=None, immutable=False):
     if identity is not None:
         frame.identities[id(identity)] = identity

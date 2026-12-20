@@ -4,10 +4,13 @@ from .entry_copy import copiable_oracle_id
 from .native_rules import native as _native
 from .ring_effects import ring_legendary_effects
 from .ring_state import current_ring_rule_views
+from weakref import WeakKeyDictionary
+
 from .characteristic_read_frames import (
-    CHARACTERISTIC_SELECTION_MISS, DetachedLibraryEvaluation, cached_characteristic_selection,
-    memoized_characteristic_read, read_characteristic_field,
-    read_compiled_characteristics, read_object_query_characteristics, select_owned_characteristics,
+    CHARACTERISTIC_SELECTION_MISS, CharacteristicReadHost, DetachedLibraryEvaluation,
+    _copy_root_read, cached_characteristic_selection, memoized_characteristic_read,
+    read_characteristic_field, read_compiled_characteristics, read_frame_cached_snapshot,
+    read_object_query_characteristics, seed_characteristic_snapshot, select_owned_characteristics,
 )
 from .continuous_stat_operations import has_expiring_stat_effect
 
@@ -422,12 +425,12 @@ class CharacteristicEvaluationHostMixin:
             )
             else None
         )
-        from .continuous_type_dependencies import uses_live_type_dependencies
+        type_deps_mod = _get_type_deps_mod()
 
         type_order = (
             self._type_effect_order_for_recipients(card,base,runtime_effects,ignore_face_down=ignore_face_down)
             if card.zone == "battlefield" and (maximum_layer is None or maximum_layer >= Layer.TYPE)
-            and any(uses_live_type_dependencies(effect) for effect in runtime_effects)
+            and any(type_deps_mod.uses_live_type_dependencies(effect) for effect in runtime_effects)
             else None
         )
         evaluate = evaluate_card_characteristics
@@ -1033,6 +1036,24 @@ class CharacteristicEvaluationHostMixin:
             if cached is not CHARACTERISTIC_SELECTION_MISS:
                 return _compiled_base_wire(cached, selection)
 
+        cross_state = _plain_compiled_base_cache_slot(self, card, public_zone_front_faces)
+        if cross_state is not None:
+            entries, cross_key = cross_state
+            snapshot = entries.get(cross_key, CHARACTERISTIC_SELECTION_MISS)
+            if snapshot is not CHARACTERISTIC_SELECTION_MISS:
+                if _selection is not None:
+                    selection, default = _selection
+                    projected = seed_characteristic_snapshot(
+                        self, key, snapshot, identity=card, selection=selection, default=default,
+                    )
+                    if projected is not CHARACTERISTIC_SELECTION_MISS:
+                        return projected if _retain_activated_models else _compiled_base_wire(projected, selection)
+                else:
+                    value = seed_characteristic_snapshot(self, key, snapshot, identity=card)
+                    if _retain_activated_models:
+                        return value
+                    return _compiled_base_wire(value, None)
+
         def read():
             method = self._compiled_base_characteristics
             record = self.card_record(card)
@@ -1046,6 +1067,18 @@ class CharacteristicEvaluationHostMixin:
             )
 
         result = memoized_characteristic_read(self, key, read, identity=card)
+        if cross_state is not None and type(result) is dict:
+            entries, cross_key = cross_state
+            if not self.semantics.runtime_handler_programs_for_oracle(
+                card.oracle_id, active_zone="all", event="characteristics.evaluate",
+            ):
+                stored = read_frame_cached_snapshot(self, key)
+                if stored is not CHARACTERISTIC_SELECTION_MISS and type(stored) is dict:
+                    if len(entries) >= _PLAIN_COMPILED_BASE_MAX_ENTRIES:
+                        entries.clear()
+                    entries[cross_key] = stored
+                elif len(entries) < _PLAIN_COMPILED_BASE_MAX_ENTRIES:
+                    entries[cross_key] = _copy_root_read(result)
         if _retain_activated_models:
             return result
         if _selection is None:
@@ -1065,6 +1098,16 @@ class CharacteristicEvaluationHostMixin:
                 cached = cached_characteristic_selection(self, key, selection, default)
                 if cached is not CHARACTERISTIC_SELECTION_MISS:
                     return cached
+                cross_state = _plain_compiled_base_cache_slot(self, card, False)
+                if cross_state is not None:
+                    entries, cross_key = cross_state
+                    snapshot = entries.get(cross_key, CHARACTERISTIC_SELECTION_MISS)
+                    if snapshot is not CHARACTERISTIC_SELECTION_MISS:
+                        projected = seed_characteristic_snapshot(
+                            self, key, snapshot, identity=card, selection=selection, default=default,
+                        )
+                        if projected is not CHARACTERISTIC_SELECTION_MISS:
+                            return projected
                 return memoized_characteristic_read(
                     self, ("compiled-fragments", id(card)),
                     lambda: self._compiled_fragment_fields(card, self.card_record(card), GameRuleError)[0],
@@ -1376,16 +1419,17 @@ class CharacteristicEvaluationHostMixin:
                 runtime_effects = (*runtime_effects, *compiled_conditional_flash_stack_effects(self, card),
                     *stack_cascade_grant_effects(self, card), *stack_ripple_grant_effects(self, card))
         if card.zone != "battlefield":
-            from .rules.cross_zone_characteristics import cross_zone_color_effects_for_card, cross_zone_type_effects_for_card
-            from .semantic_runtime.continuous_registry import off_battlefield_ability_grant_effects
+            cross_zone_mod, continuous_registry_mod = _get_off_battlefield_mods()
 
             runtime_effects = (
                 *runtime_effects,
-                *cross_zone_type_effects_for_card(self, card, maximum_layer=maximum_layer),
-                *cross_zone_color_effects_for_card(self, card, maximum_layer=maximum_layer),
+                *cross_zone_mod.cross_zone_type_effects_for_card(self, card, maximum_layer=maximum_layer),
+                *cross_zone_mod.cross_zone_color_effects_for_card(self, card, maximum_layer=maximum_layer),
             )
             if _enforce_static_component_applicability:
-                runtime_effects += off_battlefield_ability_grant_effects(self, card, maximum_layer=maximum_layer)
+                runtime_effects += continuous_registry_mod.off_battlefield_ability_grant_effects(
+                    self, card, maximum_layer=maximum_layer,
+                )
         counter_effects = [] if card.attachments and (
             maximum_layer is None or maximum_layer >= Layer.POWER_TOUGHNESS
         ) else None
@@ -1456,7 +1500,7 @@ class CharacteristicEvaluationHostMixin:
                 base["_display_effects"] = tuple(display_effects)
         # Keep entry replacements and copiable values independent of live counters.
         if not printed_entry_characteristics and (maximum_layer is None or maximum_layer >= Layer.TYPE):
-            from .rules.cross_zone_characteristics import project_live_stats
+            cross_zone_mod = _get_off_battlefield_mods()[0]
 
             fields = base.fields if detached else base
             has_cda_pt = (
@@ -1464,7 +1508,7 @@ class CharacteristicEvaluationHostMixin:
                 and _carries_query_power_toughness_definition(card, fields)
             )
             if not has_cda_pt:
-                project_live_stats(card.zone, fields)
+                cross_zone_mod.project_live_stats(card.zone, fields)
             if not detached:
                 LiveCharacteristics.project(card, fields)
         if detached:
@@ -1520,6 +1564,172 @@ def _compiled_base_wire(value, selection):
         if wire is not abilities:
             value["activated_abilities"] = wire
     return value
+
+
+_PLAIN_COMPILED_BASE_CACHE: WeakKeyDictionary[Any, tuple[set[tuple], dict[tuple, Any]]] = WeakKeyDictionary()
+_PLAIN_COMPILED_BASE_MAX_ENTRIES = 4096
+_PLAIN_BASE_STOCK_CONTEXT: tuple | None = None
+_TYPE_DEPS_MOD = None
+_OFF_BATTLEFIELD_MODS: tuple | None = None
+
+
+def _get_type_deps_mod():
+    global _TYPE_DEPS_MOD
+    if _TYPE_DEPS_MOD is None:
+        from . import continuous_type_dependencies as _TYPE_DEPS_MOD
+    return _TYPE_DEPS_MOD
+
+
+def _get_off_battlefield_mods():
+    global _OFF_BATTLEFIELD_MODS
+    if _OFF_BATTLEFIELD_MODS is None:
+        from .rules import cross_zone_characteristics
+        from .semantic_runtime import continuous_registry
+        _OFF_BATTLEFIELD_MODS = (cross_zone_characteristics, continuous_registry)
+    return _OFF_BATTLEFIELD_MODS
+
+
+def _plain_base_stock_context():
+    global _PLAIN_BASE_STOCK_CONTEXT
+    if _PLAIN_BASE_STOCK_CONTEXT is None:
+        from . import ability_fragment_host as afh
+        from . import carddb_characteristics as cdbc
+        from . import compiled_ability_fragments as caf
+        from . import compiled_activated_abilities as caa
+        from . import ability_fragments as af
+        from .carddb import CardDatabase
+        from .engine import CommanderEngine
+        helpers = afh._base_char_helpers()
+        _PLAIN_BASE_STOCK_CONTEXT = (
+            CommanderEngine,
+            CommanderEngine.card_record,
+            CommanderEngine.card_record.__code__,
+            CardDatabase,
+            CardDatabase.by_oracle_id,
+            CardDatabase.by_oracle_id.__code__,
+            CardDatabase.trust_cache_version,
+            CardDatabase.trust_cache_version.__code__,
+            afh,
+            afh.AbilityFragmentHostMixin._compiled_ability_fragment_dicts,
+            afh.AbilityFragmentHostMixin._compiled_ability_fragment_dicts.__code__,
+            cdbc.base_card_characteristics,
+            cdbc.base_card_characteristics.__code__,
+            caf.compiled_ability_fragment_dicts,
+            caf.compiled_ability_fragment_dicts.__code__,
+            caa.compiled_activated_ability_dicts,
+            caa.compiled_activated_ability_dicts.__code__,
+            af.static_keyword_scope_keywords,
+            af.static_keyword_scope_keywords.__code__,
+            tuple(
+                (mod, name, fn, fn.__code__)
+                for mod, name in (
+                    (helpers[0], "compiled_station_symbols"),
+                    (helpers[1], "compiled_prepare_spell"),
+                    (helpers[3], "prototype_characteristic_values"),
+                    (helpers[4], "fuse_characteristic_values"),
+                    (helpers[5], "current_printed_face_keywords"),
+                )
+                for fn in (getattr(mod, name),)
+            ),
+        )
+    return _PLAIN_BASE_STOCK_CONTEXT
+
+
+def _plain_compiled_base_cache_slot(host, card, public_zone_front_faces: bool):
+    if (type(card) is not CardInstance
+            or card.object_kind != "card"
+            or card.is_token is not False
+            or card.face_down is not False
+            or card.active_face is not None
+            or card.shared_type_doors is not None
+            or card.permanent_composition is not None
+            or type(card.annotations) is not dict
+            or card.annotations
+            or type(card.oracle_id) is not str):
+        return None
+    oracle_id = card.oracle_id
+    if copiable_oracle_id(card) != oracle_id:
+        return None
+    (
+        engine_cls, eng_record, eng_record_code,
+        db_cls, db_by_oracle, db_by_oracle_code,
+        db_trust_ver, db_trust_ver_code,
+        afh_mod, frag_method, frag_code,
+        base_fn, base_code,
+        caf_fn, caf_code,
+        caa_fn, caa_code,
+        kw_scope_fn, kw_scope_code,
+        helper_checks,
+    ) = _plain_base_stock_context()
+    cache_owner = host
+    while type(cache_owner) is CharacteristicReadHost:
+        cache_owner = cache_owner.original
+    if (type(cache_owner) is not engine_cls
+            or engine_cls.__getattribute__ is not object.__getattribute__
+            or engine_cls.card_record is not eng_record
+            or eng_record.__code__ is not eng_record_code
+            or "card_record" in cache_owner.__dict__
+            or "_compiled_base_characteristics" in cache_owner.__dict__
+            or "_compiled_ability_fragment_dicts" in cache_owner.__dict__
+            or afh_mod.base_card_characteristics is not base_fn
+            or afh_mod.base_card_characteristics.__code__ is not base_code
+            or afh_mod.compiled_ability_fragment_dicts is not caf_fn
+            or afh_mod.compiled_ability_fragment_dicts.__code__ is not caf_code
+            or afh_mod.compiled_activated_ability_dicts is not caa_fn
+            or afh_mod.compiled_activated_ability_dicts.__code__ is not caa_code
+            or afh_mod.static_keyword_scope_keywords is not kw_scope_fn
+            or afh_mod.static_keyword_scope_keywords.__code__ is not kw_scope_code
+            or not _stock_bound_read(host._compiled_base_characteristics, _STANDARD_COMPILED_CHARACTERISTICS)
+            or not _stock_bound_read(host._compiled_ability_fragment_dicts, (frag_method, frag_code))):
+        return None
+    for mod, name, fn, code in helper_checks:
+        current = getattr(mod, name)
+        if current is not fn or current.__code__ is not code:
+            return None
+    card_db = host.card_db
+    if (type(card_db) is not db_cls
+            or db_cls.by_oracle_id is not db_by_oracle
+            or db_by_oracle.__code__ is not db_by_oracle_code
+            or "by_oracle_id" in card_db.__dict__
+            or db_cls.trust_cache_version is not db_trust_ver
+            or db_trust_ver.__code__ is not db_trust_ver_code
+            or "trust_cache_version" in card_db.__dict__):
+        return None
+    semantics = host.semantics
+    if type(semantics) is not SemanticRegistry:
+        return None
+    compat = getattr(semantics, "runtime_handler_compatibility_enabled", True)
+    if type(compat) is not bool:
+        return None
+    catalog_version = card_db.trust_cache_version()
+    if catalog_version is None:
+        return None
+    state = host.state
+    ledger = getattr(state, "spell_resolution_name_ledger", None)
+    bucket = _PLAIN_COMPILED_BASE_CACHE.get(cache_owner)
+    if bucket is None:
+        bucket = (set(), {})
+        _PLAIN_COMPILED_BASE_CACHE[cache_owner] = bucket
+    versions, entries = bucket
+    if catalog_version not in versions:
+        if len(versions) >= 8:
+            versions.clear()
+            entries.clear()
+        versions.add(catalog_version)
+    key = (
+        catalog_version,
+        semantics._oracle_lookup_identity,
+        compat,
+        public_zone_front_faces,
+        getattr(state, "cast_face_offers_version", None),
+        getattr(state, "split_permanent_face_values_version", None),
+        getattr(state, "control_history_version", None),
+        ledger is not None,
+        ledger is not None and ledger.cast_history is not None,
+        card.zone,
+        oracle_id,
+    )
+    return entries, key
 
 
 _STATIC_COMPONENT_REMOVALS = frozenset({

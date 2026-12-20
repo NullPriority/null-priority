@@ -52,10 +52,16 @@ def validate_spell_name_provenance(format_value, state):
 
 
 
+_SPELL_CAST_NAME_HISTORY_CAPABILITY: str | None = None
+
+
 def has_required_spell_name_history(state, dependencies):
-    from .spell_cast_name_model import SPELL_CAST_NAME_HISTORY_CAPABILITY
+    global _SPELL_CAST_NAME_HISTORY_CAPABILITY
+    if _SPELL_CAST_NAME_HISTORY_CAPABILITY is None:
+        from .spell_cast_name_model import SPELL_CAST_NAME_HISTORY_CAPABILITY
+        _SPELL_CAST_NAME_HISTORY_CAPABILITY = SPELL_CAST_NAME_HISTORY_CAPABILITY
 
     ledger = state.spell_resolution_name_ledger
     return (("history.spell_resolution.names" not in dependencies or ledger is not None)
-            and (SPELL_CAST_NAME_HISTORY_CAPABILITY not in dependencies
+            and (_SPELL_CAST_NAME_HISTORY_CAPABILITY not in dependencies
                  or ledger is not None and ledger.cast_history is not None))
