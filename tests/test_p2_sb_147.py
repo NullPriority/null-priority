@@ -164,10 +164,12 @@ class TestP2Sb147(unittest.TestCase):
         self.assertEqual(dg_row.oracle_id, DECOY_GAMBIT_ORACLE_ID)
         ch_nodes = compile_oracle_card(ch_row).faces[0].nodes
         dg_nodes = compile_oracle_card(dg_row).faces[0].nodes
+        self.assertTrue(ch_nodes[0].lowerable)
         self.assertEqual(ch_nodes[0].template_id, CURIOUS_HERD_TEMPLATE_ID)
-        self.assertIn(CURIOUS_HERD_CAPABILITY, ch_nodes[0].capability_deps)
+        self.assertIn(CURIOUS_HERD_CAPABILITY, by_name[CURIOUS_HERD_NAME]["nodes"][0]["capability_deps"])
+        self.assertTrue(dg_nodes[0].lowerable)
         self.assertEqual(dg_nodes[0].template_id, DECOY_GAMBIT_TEMPLATE_ID)
-        self.assertIn(DECOY_GAMBIT_CAPABILITY, dg_nodes[0].capability_deps)
+        self.assertIn(DECOY_GAMBIT_CAPABILITY, by_name[DECOY_GAMBIT_NAME]["nodes"][0]["capability_deps"])
 
     def test_curious_herd_choice_and_resolution_p2_sb_147(self) -> None:
         engine = self._create_engine()
