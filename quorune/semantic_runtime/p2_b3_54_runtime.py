@@ -170,7 +170,6 @@ def _move_to_graveyard(sink: Any, card: Any, *, actor: str, reason: str) -> None
         move_card(
             card.object_id,
             "graveyard",
-            actor=actor,
             reason=reason,
         )
         return
