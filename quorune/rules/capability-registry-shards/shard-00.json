@@ -6552,6 +6552,85 @@
     {
       "applicability": {
         "exclusions": [
+          "Generic cost parser for 'Sacrifice a creature of the chosen type' in quorune/abilities.py is tracked outside Stage B hook scope"
+        ],
+        "inputs": [
+          "Resolving activated ability item from Etchings of the Chosen with chosen_creature_type and target creature you control"
+        ],
+        "outputs": [
+          "One controlled creature of the chosen type sacrificed via ZoneTransitionKind.SACRIFICE",
+          "Target creature you control gains Indestructible until end of turn (CR 608.2b revalidated)"
+        ],
+        "summary": "Etchings of the Chosen sacrifices a controlled creature of the chosen type (via EtchingsSacrificeChoiceHandler and ZoneTransitionKind.SACRIFICE) to grant Indestructible until end of turn to any target creature you control (WotC ruling 2019-06-14)."
+      },
+      "blockers": [],
+      "dependencies": [
+        "zone.entry.public_designation",
+        "continuous.characteristics.chosen_designation",
+        "continuous.power_toughness.fixed_anthem"
+      ],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_46.P2Sb46EtchingsEngineTests.test_etchings_self_sacrifice_fizzles_and_no_eligible_sacrifice_is_fail_closed_p2_sb_46.",
+      "dependency_fail_closed_status": "passed",
+      "id": "activation.etchings.sacrifice_chosen_type_grant_indestructible",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.p2_b2_31",
+        "quorune.semantic_choices.p2_b2_31_choices.EtchingsSacrificeChoiceHandler",
+        "quorune.semantic_runtime.p2_b2_31_runtime.bind_p2_b2_31_effect",
+        "quorune.semantic_runtime.p2_b2_31_runtime.execute_etchings_sacrifice_and_grant_intent"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_46.P2Sb46EtchingsEngineTests.test_etchings_anthem_and_creature_type_validation_p2_sb_46.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_etchings_sacrifice_grants_indestructible_to_any_controlled_creature_and_expires_p2_sb_46",
+        "test_etchings_self_sacrifice_fizzles_and_no_eligible_sacrifice_is_fail_closed_p2_sb_46"
+      ],
+      "multiplayer_tests": [
+        "test_etchings_sacrifice_grants_indestructible_to_any_controlled_creature_and_expires_p2_sb_46"
+      ],
+      "negative_tests": [
+        "test_etchings_self_sacrifice_fizzles_and_no_eligible_sacrifice_is_fail_closed_p2_sb_46"
+      ],
+      "official_rules": [
+        "602.2",
+        "602.2b",
+        "608.2b",
+        "611.2",
+        "613.1f",
+        "613.4c",
+        "614.1c",
+        "614.12",
+        "701.17a",
+        "702.12a"
+      ],
+      "positive_tests": [
+        "test_etchings_anthem_and_creature_type_validation_p2_sb_46",
+        "test_etchings_sacrifice_grants_indestructible_to_any_controlled_creature_and_expires_p2_sb_46"
+      ],
+      "privacy_tests": [
+        "test_etchings_sacrifice_grants_indestructible_to_any_controlled_creature_and_expires_p2_sb_46"
+      ],
+      "replay_tests": [
+        "test_etchings_sacrifice_grants_indestructible_to_any_controlled_creature_and_expires_p2_sb_46"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "effects that permit an Exhaust ability to be activated again",
           "copied or granted Exhaust abilities outside represented typed ability discovery",
           "trigger grammar referring to Exhaust activations",
@@ -10816,6 +10895,78 @@
         "test_actual_mask_sizes_one_golem_and_unearth_replaces_the_second_sacrifice",
         "test_actual_settlers_prices_double_x_and_requires_exact_distinct_land_targets",
         "test_actual_vault_double_x_and_zero_cannot_reuse_its_tap_for_mana"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "cards not linked to this Bronzebeak incarnation or with mana value != X are excluded",
+          "cards moved out of exile will not return on LTB"
+        ],
+        "inputs": [
+          "activate occurrence with announced_x"
+        ],
+        "outputs": [
+          "BronzebeakActivateIntent -> ZoneMoveIntent(exile -> graveyard) + LifeChangeIntent"
+        ],
+        "summary": "Bronzebeak Foragers {X}{W} activated ability: put target card with mana value X exiled with Bronzebeak into its owner's graveyard and gain X life."
+      },
+      "blockers": [],
+      "dependencies": [
+        "activation.mana_cost.announced_x",
+        "life.change.effect",
+        "target.revalidate_resolution",
+        "zone.exile.linked_ability_pair"
+      ],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_53.P2Sb53BronzebeakForagersTests.test_activate_wrong_mana_value_fizzles_p2_sb_53.",
+      "dependency_fail_closed_status": "passed",
+      "id": "activation.mana_cost.bronzebeak_foragers_exiled_mv",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.p2_b2_39",
+        "quorune.semantic_choices.p2_b2_39_choices.BronzebeakForagersActivateChoiceHandler",
+        "quorune.semantic_runtime.p2_b2_39_runtime.bind_p2_b2_39_effect",
+        "quorune.semantic_runtime.p2_b2_39_runtime.execute_p2_b2_39_intent"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_53.P2Sb53BronzebeakForagersTests.test_etb_exiles_one_per_opponent_and_activate_moves_to_gy_with_life_p2_sb_53.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_etb_exiles_one_per_opponent_and_activate_moves_to_gy_with_life_p2_sb_53"
+      ],
+      "multiplayer_tests": [
+        "test_etb_exiles_one_per_opponent_and_activate_moves_to_gy_with_life_p2_sb_53"
+      ],
+      "negative_tests": [
+        "test_activate_wrong_mana_value_fizzles_p2_sb_53"
+      ],
+      "official_rules": [
+        "107.3",
+        "602.2",
+        "608.2b",
+        "610.3"
+      ],
+      "positive_tests": [
+        "test_etb_exiles_one_per_opponent_and_activate_moves_to_gy_with_life_p2_sb_53"
+      ],
+      "privacy_tests": [
+        "test_bronzebeak_privacy_and_replay_hash_p2_sb_53"
+      ],
+      "replay_tests": [
+        "test_bronzebeak_privacy_and_replay_hash_p2_sb_53"
       ],
       "required_evidence": [
         "positive",
@@ -16479,6 +16630,81 @@
     {
       "applicability": {
         "exclusions": [
+          "Strax cannot target itself when its controller is chosen at random",
+          "if Strax takes lethal damage during the fight, SBAs destroy Strax before Glory of Battle's counter resolves"
+        ],
+        "inputs": [
+          "activate occurrence with sacrificed artifact cost"
+        ],
+        "outputs": [
+          "StraxGrenadesFightIntent -> resolve_simultaneous_fights"
+        ],
+        "summary": "Strax, Sontaran Nurse Grenades! ({2}, {T}, Sacrifice an artifact): choose a player at random deterministically; Strax's controller chooses another target creature that player controls for Strax to fight."
+      },
+      "blockers": [],
+      "dependencies": [
+        "activation.selected_zone_change.fixed",
+        "damage.amount.positive",
+        "damage.result.creature_mark",
+        "target.revalidate_resolution"
+      ],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_53.P2Sb53StraxSontaranNurseTests.test_grenades_cannot_fight_self_p2_sb_53.",
+      "dependency_fail_closed_status": "passed",
+      "id": "activation.selected_zone_change.strax_grenades",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.p2_b2_39",
+        "quorune.semantic_choices.p2_b2_39_choices.StraxGrenadesChoiceHandler",
+        "quorune.semantic_runtime.p2_b2_39_runtime.bind_p2_b2_39_effect",
+        "quorune.semantic_runtime.p2_b2_39_runtime.execute_p2_b2_39_intent"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_53.P2Sb53StraxSontaranNurseTests.test_grenades_random_player_fight_and_excludes_self_p2_sb_53.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_strax_lethal_fight_dies_before_counter_saves_it_p2_sb_53"
+      ],
+      "multiplayer_tests": [
+        "test_grenades_random_player_fight_and_excludes_self_p2_sb_53"
+      ],
+      "negative_tests": [
+        "test_grenades_cannot_fight_self_p2_sb_53"
+      ],
+      "official_rules": [
+        "122.1",
+        "602.2",
+        "603.12",
+        "608.2b",
+        "701.14",
+        "701.14a",
+        "701.14b"
+      ],
+      "positive_tests": [
+        "test_grenades_random_player_fight_and_excludes_self_p2_sb_53"
+      ],
+      "privacy_tests": [
+        "test_strax_privacy_and_replay_hash_p2_sb_53"
+      ],
+      "replay_tests": [
+        "test_strax_privacy_and_replay_hash_p2_sb_53"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Selected recipients",
           "Combined prices",
           "Quoted grants",
@@ -16812,6 +17038,76 @@
       ],
       "replay_tests": [
         "test_p2_wire_sa_64_dark_depths_rulings"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
+          "Stage B verified inputs for activation.source_counter_removal.escort_destroy_damaged_you"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for activation.source_counter_removal.escort_destroy_damaged_you"
+        ],
+        "summary": "Activated ability removing counters from source to destroy a target creature that dealt damage to you."
+      },
+      "blockers": [],
+      "dependencies": [
+        "activation.source_counter_removal.fixed",
+        "permanent.destroy.effect",
+        "target.permanent.damage_history_predicate",
+        "target.revalidate_resolution"
+      ],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_54.TestP2Sb54.test_otherworldly_escort_dies_returns_as_spirit_detective_p2_sb_54.",
+      "dependency_fail_closed_status": "passed",
+      "id": "activation.source_counter_removal.escort_destroy_damaged_you",
+      "implementation_components": [
+        "quorune.semantic_runtime.p2_b2_41_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_54.TestP2Sb54.test_otherworldly_escort_destroy_requires_damage_history_p2_sb_54.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_otherworldly_escort_destroy_requires_damage_history_p2_sb_54",
+        "test_otherworldly_escort_dies_returns_as_spirit_detective_p2_sb_54",
+        "test_otherworldly_escort_does_not_return_if_already_spirit_p2_sb_54"
+      ],
+      "multiplayer_tests": [
+        "test_otherworldly_escort_destroy_requires_damage_history_p2_sb_54"
+      ],
+      "negative_tests": [
+        "test_otherworldly_escort_dies_returns_as_spirit_detective_p2_sb_54"
+      ],
+      "official_rules": [
+        "122.1",
+        "602.2b",
+        "608.2b",
+        "701.7a"
+      ],
+      "positive_tests": [
+        "test_otherworldly_escort_destroy_requires_damage_history_p2_sb_54"
+      ],
+      "privacy_tests": [
+        "test_otherworldly_escort_destroy_requires_damage_history_p2_sb_54"
+      ],
+      "replay_tests": [
+        "test_otherworldly_escort_destroy_requires_damage_history_p2_sb_54"
       ],
       "required_evidence": [
         "positive",
@@ -17581,6 +17877,83 @@
     {
       "applicability": {
         "exclusions": [
+          "identical targets rejected",
+          "no damage dealt if either target is illegal at resolution",
+          "non-positive power deals no damage"
+        ],
+        "inputs": [
+          "one target creature controlled by activator",
+          "one distinct other target creature on the battlefield"
+        ],
+        "outputs": [
+          "simultaneous power damage between the two creatures via resolve_simultaneous_fights"
+        ],
+        "summary": "Activated tap ability ({2}{G}, {T}) causing a target creature you control to fight another target creature, costing {2} less to activate if it targets two distinct creatures you control."
+      },
+      "blockers": [],
+      "dependencies": [
+        "damage.amount.positive",
+        "damage.result.creature_mark",
+        "target.revalidate_resolution"
+      ],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_39.P2Sb39WaytaTests.test_fight_illegal_or_duplicate_target_and_zero_power_p2_sb_39.",
+      "dependency_fail_closed_status": "passed",
+      "id": "activation.tap_untap_cost.wayta_fight",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.p2_b2_25",
+        "quorune.semantic_runtime.p2_b2_25_runtime.WaytaFightHandler",
+        "quorune.semantic_runtime.p2_b2_25_runtime.WaytaFightIntent",
+        "quorune.semantic_runtime.p2_b2_25_runtime.wayta_fight_effective_mana_cost"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_39.P2Sb39WaytaTests.test_fight_simultaneous_damage_and_cost_reduction_p2_sb_39.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_fight_triggers_wayta_multiplier_on_own_creatures_p2_sb_39"
+      ],
+      "multiplayer_tests": [
+        "test_fight_simultaneous_damage_and_cost_reduction_p2_sb_39"
+      ],
+      "negative_tests": [
+        "test_fight_illegal_or_duplicate_target_and_zero_power_p2_sb_39"
+      ],
+      "official_rules": [
+        "120.8",
+        "601.2c",
+        "601.2f",
+        "602.2b",
+        "608.2b",
+        "701.14a",
+        "701.14b",
+        "702.10b"
+      ],
+      "positive_tests": [
+        "test_fight_simultaneous_damage_and_cost_reduction_p2_sb_39"
+      ],
+      "privacy_tests": [
+        "test_fight_simultaneous_damage_and_cost_reduction_p2_sb_39"
+      ],
+      "replay_tests": [
+        "test_wayta_deterministic_replay_hash_p2_sb_39"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
         ],
         "inputs": [
@@ -17950,6 +18323,73 @@
         "commander_review"
       ],
       "version": 2
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
+          "Stage B verified inputs for activation.typecycling.lunar_hatchling_basic_land"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for activation.typecycling.lunar_hatchling_basic_land"
+        ],
+        "summary": "Basic landcycling activated ability searching library for a basic land card and shuffling."
+      },
+      "blockers": [],
+      "dependencies": [
+        "activation.typecycling.hand",
+        "combat.block.flying",
+        "combat.damage.assignment.trample"
+      ],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_54.TestP2Sb54.test_lunar_hatchling_escape_cost_and_replay_hash_p2_sb_54.",
+      "dependency_fail_closed_status": "passed",
+      "id": "activation.typecycling.lunar_hatchling_basic_land",
+      "implementation_components": [
+        "quorune.semantic_runtime.p2_b2_41_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_54.TestP2Sb54.test_lunar_hatchling_basic_landcycling_and_privacy_p2_sb_54.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_lunar_hatchling_basic_landcycling_and_privacy_p2_sb_54",
+        "test_lunar_hatchling_escape_cost_and_replay_hash_p2_sb_54"
+      ],
+      "multiplayer_tests": [
+        "test_lunar_hatchling_basic_landcycling_and_privacy_p2_sb_54"
+      ],
+      "negative_tests": [
+        "test_lunar_hatchling_escape_cost_and_replay_hash_p2_sb_54"
+      ],
+      "official_rules": [
+        "701.23a",
+        "701.24a",
+        "702.29e"
+      ],
+      "positive_tests": [
+        "test_lunar_hatchling_basic_landcycling_and_privacy_p2_sb_54"
+      ],
+      "privacy_tests": [
+        "test_lunar_hatchling_basic_landcycling_and_privacy_p2_sb_54"
+      ],
+      "replay_tests": [
+        "test_lunar_hatchling_basic_landcycling_and_privacy_p2_sb_54"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
     },
     {
       "applicability": {
@@ -28575,6 +29015,94 @@
     {
       "applicability": {
         "exclusions": [
+          "already-tapped Daleks, opponent Daleks, phased-out Daleks, non-Dalek permanents, and duplicate Dalek refs"
+        ],
+        "inputs": [
+          "selected distinct untapped Daleks controlled by caster + resolving replicate trigger target choices"
+        ],
+        "outputs": [
+          "tapped Dalek cost payment fact + replicate cast trigger producing spell_copy StackItems (object_kind='spell_copy') resolving Exterminate!'s destroy + 3 life loss"
+        ],
+        "summary": "Exterminate! nonmana Replicate cost: tap any number of distinct untapped Daleks you control (summoning sickness allowed per CR 302.6) when casting; emits one independent cast trigger creating that many spell copies with optional new legal creature targets."
+      },
+      "blockers": [],
+      "dependencies": [
+        "trigger.event.normalized_spell_cast",
+        "trigger.placement.apnap",
+        "target.revalidate_resolution",
+        "permanent.destroy.effect",
+        "life.change.effect"
+      ],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_49.P2Sb49ExterminateTests.test_exterminate_rejects_tapped_opponent_nondalek_phased_and_duplicate_daleks_p2_sb_49.",
+      "dependency_fail_closed_status": "passed",
+      "id": "casting.additional_cost.replicate_tap_untapped_dalek",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.p2_b2_34",
+        "quorune.semantic_runtime.p2_b2_34_runtime.eligible_exterminate_daleks",
+        "quorune.semantic_runtime.p2_b2_34_runtime.pay_exterminate_replicate_cost",
+        "quorune.semantic_runtime.p2_b2_34_runtime.exterminate_replicate_trigger_items",
+        "quorune.semantic_runtime.p2_b2_34_runtime.ExterminateReplicateTriggerHandler",
+        "quorune.semantic_runtime.p2_b2_34_runtime.execute_exterminate_replicate_copies_intent",
+        "quorune.semantic_choices.p2_b2_34_choices.ExterminateReplicateRetargetChoiceHandler"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_49.P2Sb49ExterminateTests.test_exterminate_zero_replicate_destroys_and_loses_three_life_p2_sb_49.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_exterminate_indestructible_target_controller_still_loses_three_life_p2_sb_49",
+        "test_exterminate_countered_original_leaves_replicate_copies_intact_p2_sb_49",
+        "test_exterminate_two_copies_same_target_second_fizzles_p2_sb_49",
+        "test_exterminate_compile_and_fail_closed_spec_p2_sb_49"
+      ],
+      "multiplayer_tests": [
+        "test_exterminate_multiplayer_retarget_hits_two_opponents_p2_sb_49"
+      ],
+      "negative_tests": [
+        "test_exterminate_rejects_tapped_opponent_nondalek_phased_and_duplicate_daleks_p2_sb_49",
+        "test_exterminate_illegal_target_fizzles_without_life_loss_p2_sb_49"
+      ],
+      "official_rules": [
+        "115.7d",
+        "119.3",
+        "119.4",
+        "608.2c",
+        "608.2h",
+        "701.8",
+        "702.56",
+        "702.56a",
+        "702.56b",
+        "707.10",
+        "707.10c",
+        "707.10d"
+      ],
+      "positive_tests": [
+        "test_exterminate_zero_replicate_destroys_and_loses_three_life_p2_sb_49",
+        "test_exterminate_replicate_taps_daleks_including_summoning_sick_and_copies_p2_sb_49"
+      ],
+      "privacy_tests": [
+        "test_exterminate_replicate_choices_and_copies_public_projection_p2_sb_49"
+      ],
+      "replay_tests": [
+        "test_exterminate_deterministic_replay_hash_p2_sb_49"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "unrepresented variable prices and price predicates",
           "additional zone prices sharing one unsupported selection field",
           "separate cast-during-resolution Splice choice windows",
@@ -34228,6 +34756,70 @@
     {
       "applicability": {
         "exclusions": [
+          "creatures attacking other players",
+          "reducing colored {W} below 1"
+        ],
+        "inputs": [
+          "game state combat attackers and caster seat"
+        ],
+        "outputs": [
+          "generic cost remaining, colored mana dict, reduction amount, and unchanged mana value 5"
+        ],
+        "summary": "Sentry Bot costs {1} less to cast for each creature attacking you without altering colored {W} or mana value 5 (rulings 66160, 66162)."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_60.P2Sb60SentryBotTests.test_cost_reduction_keeps_mana_value_5_and_colored_white_p2_sb_60.",
+      "dependency_fail_closed_status": "passed",
+      "id": "casting.cost.sentry_bot_attacking_reduction",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.p2_b2_53",
+        "quorune.semantic_runtime.p2_b2_53_runtime.compute_sentry_bot_cast_cost",
+        "quorune.semantic_runtime.p2_b2_53_runtime.count_creatures_attacking_player"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_60.P2Sb60SentryBotTests.test_cost_reduction_keeps_mana_value_5_and_colored_white_p2_sb_60.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_etb_energy_counts_attackers_at_resolution_p2_sb_60"
+      ],
+      "multiplayer_tests": [
+        "test_cost_reduction_keeps_mana_value_5_and_colored_white_p2_sb_60"
+      ],
+      "negative_tests": [
+        "test_cost_reduction_keeps_mana_value_5_and_colored_white_p2_sb_60"
+      ],
+      "official_rules": [
+        "601.2f",
+        "702.8"
+      ],
+      "positive_tests": [
+        "test_cost_reduction_keeps_mana_value_5_and_colored_white_p2_sb_60"
+      ],
+      "privacy_tests": [
+        "test_wire_spec_oracle_hashes_and_registry_registration_p2_sb_60"
+      ],
+      "replay_tests": [
+        "test_combat_energy_pay_decline_non_repeatable_and_replay_p2_sb_60"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "face-up spell casts",
           "manifest instructions (not casting)",
           "Obscuring Aether while turned face down or phased out"
@@ -37832,6 +38424,73 @@
         "commander_review"
       ],
       "version": 2
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
+          "Stage B verified inputs for casting.lifecycle.lunar_hatchling_escape"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for casting.lifecycle.lunar_hatchling_escape"
+        ],
+        "summary": "Escape alternate casting cost from graveyard exiling other graveyard cards and paying mana."
+      },
+      "blockers": [],
+      "dependencies": [
+        "casting.lifecycle.source_granted_escape",
+        "combat.block.flying",
+        "combat.damage.assignment.trample"
+      ],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_54.TestP2Sb54.test_lunar_hatchling_escape_cost_and_replay_hash_p2_sb_54.",
+      "dependency_fail_closed_status": "passed",
+      "id": "casting.lifecycle.lunar_hatchling_escape",
+      "implementation_components": [
+        "quorune.semantic_runtime.p2_b2_41_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_54.TestP2Sb54.test_lunar_hatchling_basic_landcycling_and_privacy_p2_sb_54.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_lunar_hatchling_basic_landcycling_and_privacy_p2_sb_54",
+        "test_lunar_hatchling_escape_cost_and_replay_hash_p2_sb_54"
+      ],
+      "multiplayer_tests": [
+        "test_lunar_hatchling_basic_landcycling_and_privacy_p2_sb_54"
+      ],
+      "negative_tests": [
+        "test_lunar_hatchling_escape_cost_and_replay_hash_p2_sb_54"
+      ],
+      "official_rules": [
+        "118.9",
+        "601.2",
+        "702.138a"
+      ],
+      "positive_tests": [
+        "test_lunar_hatchling_basic_landcycling_and_privacy_p2_sb_54"
+      ],
+      "privacy_tests": [
+        "test_lunar_hatchling_basic_landcycling_and_privacy_p2_sb_54"
+      ],
+      "replay_tests": [
+        "test_lunar_hatchling_basic_landcycling_and_privacy_p2_sb_54"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
     },
     {
       "applicability": {
@@ -68062,6 +68721,452 @@
         "test_original_cast_attack_link_lifecycle_and_replay",
         "test_donor_reexile_and_source_reentry_do_not_reuse_links",
         "test_departed_source_still_exiles_but_new_entry_cannot_read_its_link"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Food or any other recipients, additional or alternative activation costs, or variable/multi-target exile",
+          "Uncommitted destinations, unrelated exile objects, unrepresented activated costs, and face-down identities",
+          "Independent grants or borrowed halves as link producers, forged receipts, and substituted source or copy instances"
+        ],
+        "inputs": [
+          "Two exact sibling abilities on the same source: a supported mana-only public single-creature exile and original-source counter, and the linked self activation grant",
+          "The activation's original physical and logical source identity and any native copied ability origin captured before payment",
+          "A revalidated owned-graveyard creature card or battlefield creature target and its genuinely committed exile identity"
+        ],
+        "outputs": [
+          "Only the exact source obtains represented activations from its current face-up linked exiled creature cards",
+          "The original ability can resolve after source loss, without giving a reentered source its donor activations",
+          "A borrowed activation without a companion still performs the ordinary exile and counter, with no linked grant",
+          "A source copied again while its old ability resolves does not receive the old form's linked activations"
+        ],
+        "summary": "One exact mana-only targeted exile activation and source counter are linked with that same source's static grant of all represented activations of creature cards actually exiled with its original native or copied ability pair."
+      },
+      "blockers": [],
+      "dependencies": [
+        "zone.exile.linked_ability_pair",
+        "target.revalidate_resolution",
+        "counter.producer.fixed_effect"
+      ],
+      "dependency_fail_closed_rationale": "A complete strict source must have the linked grant and its trusted checkout, exact mana-only target shape, and validated original-source counter.",
+      "dependency_fail_closed_status": "passed",
+      "id": "continuous.ability.linked_self_exile_activations",
+      "implementation_components": [
+        "quorune.compiler.linked_exile_activation_nodes._compile_links",
+        "quorune.rules.linked_exile_activations.capture_self_linked_activation",
+        "quorune.rules.linked_exile_activations.bind_self_linked_activation_exile",
+        "quorune.semantic_runtime.linked_exile_activations.LinkedSelfExileActivatedGrantHandler",
+        "quorune.linked_ability_exile_state.exile_permanent_for_linked_activation",
+        "quorune.linked_ability_exile_state.exile_graveyard_card_for_linked_ability"
+      ],
+      "implementation_mutation_rationale": "Without retention at native activation commitment, copying again into the same form before exile resolves reuses its old linked pair.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_self_linked_activations_record_only_committed_exile_and_grant_only_to_source",
+        "test_borrowed_self_link_activation_resolves_without_linking_its_unpaired_exile",
+        "test_self_linked_exile_survives_source_departure_but_does_not_bind_reentry",
+        "test_self_linked_copy_origin_is_sealed_against_a_later_same_form_and_replays"
+      ],
+      "multiplayer_tests": [
+        "test_self_linked_activations_record_only_committed_exile_and_grant_only_to_source",
+        "test_borrowed_self_link_activation_resolves_without_linking_its_unpaired_exile",
+        "test_self_linked_exile_survives_source_departure_but_does_not_bind_reentry",
+        "test_self_linked_copy_origin_is_sealed_against_a_later_same_form_and_replays"
+      ],
+      "negative_tests": [
+        "test_self_linked_compiler_seals_the_two_activations_and_without_authority_stays_partial",
+        "test_self_linked_activations_record_only_committed_exile_and_grant_only_to_source",
+        "test_borrowed_self_link_activation_resolves_without_linking_its_unpaired_exile",
+        "test_self_linked_exile_survives_source_departure_but_does_not_bind_reentry",
+        "test_self_linked_target_departure_stops_exile_and_its_source_counter",
+        "test_self_linked_copy_origin_is_sealed_against_a_later_same_form_and_replays"
+      ],
+      "official_rules": [
+        "201.5",
+        "400.7",
+        "602.1",
+        "602.2b",
+        "607.2a",
+        "607.5",
+        "611.3b",
+        "613.1f"
+      ],
+      "positive_tests": [
+        "test_self_linked_compiler_seals_the_two_activations_and_without_authority_stays_partial",
+        "test_self_linked_activations_record_only_committed_exile_and_grant_only_to_source",
+        "test_borrowed_self_link_activation_resolves_without_linking_its_unpaired_exile",
+        "test_self_linked_copy_origin_is_sealed_against_a_later_same_form_and_replays"
+      ],
+      "privacy_tests": [],
+      "replay_tests": [
+        "test_self_linked_activations_record_only_committed_exile_and_grant_only_to_source",
+        "test_borrowed_self_link_activation_resolves_without_linking_its_unpaired_exile",
+        "test_self_linked_exile_survives_source_departure_but_does_not_bind_reentry",
+        "test_self_linked_target_departure_stops_exile_and_its_source_counter",
+        "test_self_linked_copy_origin_is_sealed_against_a_later_same_form_and_replays"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Tokens and opposing creatures, noncreature entry forms and consumed replacement instances"
+        ],
+        "inputs": [
+          "Current granting incarnation and its locked controller relation",
+          "The actual prospective battlefield characteristics, including copied form and current counter permissions"
+        ],
+        "outputs": [
+          "A separate counter-or-haste entry choice per live instance",
+          "The native haste branch when counter placement is prohibited"
+        ],
+        "summary": "Each current controlled-nontoken Riot grant creates an independent layer-six ability and a prospective native entry choice."
+      },
+      "blockers": [],
+      "dependencies": [
+        "counter.placement.prohibition.static",
+        "counter.producer.riot"
+      ],
+      "dependency_fail_closed_rationale": "Blocking the exact grant capability removes the printed static clause while the independent counter restriction remains exact.",
+      "dependency_fail_closed_status": "passed",
+      "id": "continuous.ability.nontoken_riot_grant",
+      "implementation_components": [
+        "quorune.semantic_runtime.riot_grants.NontokenRiotGrantHandler",
+        "quorune.semantic_runtime.riot_grants.granted_riot_entry_effects",
+        "quorune.replacement.riot_permissions.granted_riot_permission_effects"
+      ],
+      "implementation_mutation_rationale": "Omitting the exact grant production leaves the original static grant residual.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_actual_rhythm_protects_creature_and_stacks_two_grants_with_intrinsic_riot",
+        "test_actual_rhythm_haste_when_counters_forbidden_excludes_tokens_and_opposing_creatures",
+        "test_actual_sculpting_steel_gets_riot_only_after_its_creature_copy_is_chosen"
+      ],
+      "multiplayer_tests": [
+        "test_actual_rhythm_protects_creature_and_stacks_two_grants_with_intrinsic_riot",
+        "test_actual_rhythm_haste_when_counters_forbidden_excludes_tokens_and_opposing_creatures"
+      ],
+      "negative_tests": [
+        "test_actual_rhythm_protects_creature_and_stacks_two_grants_with_intrinsic_riot",
+        "test_actual_rhythm_haste_when_counters_forbidden_excludes_tokens_and_opposing_creatures",
+        "test_actual_sculpting_steel_gets_riot_only_after_its_creature_copy_is_chosen",
+        "test_rhythm_seals_the_original_counter_rule_and_exact_grant_program",
+        "test_rhythm_compiler_omission_and_verified_grant_withdrawal_preserve_counter_clause"
+      ],
+      "official_rules": [
+        "611.3a",
+        "611.3b",
+        "613.1f",
+        "614.12",
+        "702.136a",
+        "702.136b"
+      ],
+      "positive_tests": [
+        "test_actual_rhythm_protects_creature_and_stacks_two_grants_with_intrinsic_riot",
+        "test_actual_rhythm_haste_when_counters_forbidden_excludes_tokens_and_opposing_creatures",
+        "test_actual_sculpting_steel_gets_riot_only_after_its_creature_copy_is_chosen",
+        "test_rhythm_seals_the_original_counter_rule_and_exact_grant_program"
+      ],
+      "privacy_tests": [
+        "test_actual_rhythm_protects_creature_and_stacks_two_grants_with_intrinsic_riot",
+        "test_actual_rhythm_haste_when_counters_forbidden_excludes_tokens_and_opposing_creatures"
+      ],
+      "replay_tests": [
+        "test_actual_rhythm_protects_creature_and_stacks_two_grants_with_intrinsic_riot",
+        "test_actual_rhythm_haste_when_counters_forbidden_excludes_tokens_and_opposing_creatures",
+        "test_actual_sculpting_steel_gets_riot_only_after_its_creature_copy_is_chosen"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Triggered and static donor abilities",
+          "Current noncreature or nonopponent bodies",
+          "Independent activations and ordinary other cost constraints"
+        ],
+        "inputs": [
+          "Current battlefield grant fragment",
+          "Current public opponent creature activation catalogs",
+          "Ordinary receiver costs and activating player"
+        ],
+        "outputs": [
+          "Activation offers rebound to the recipient",
+          "Ability-occurrence any-color spending context"
+        ],
+        "summary": "Acquire current opposing creature activations through the normal dependency graph and scope any-color spending to those occurrences."
+      },
+      "blockers": [],
+      "dependencies": [
+        "continuous.ability.battlefield_creature_activation_grant",
+        "mana.spending.as_though"
+      ],
+      "dependency_fail_closed_rationale": "Exact source grammar independently requires both the trusted grant and scoped mana-spending owner.",
+      "dependency_fail_closed_status": "passed",
+      "id": "continuous.ability.opponent_creature_activation_grant",
+      "implementation_components": [
+        "quorune.compiler.battlefield_activation_grant_nodes.battlefield_activation_grant_node",
+        "quorune.rules.activation.battlefield_grants.OpponentCreatureActivationGrantHandler",
+        "quorune.rules.activation.battlefield_grants.battlefield_creature_activated_abilities",
+        "quorune.semantic_runtime.mana_spending.current_mana_spending_policy"
+      ],
+      "implementation_mutation_rationale": "Removing the complete opponent grant lowering restores its original material residual.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_actual_payer_rebinds_named_and_colored_cost_and_keeps_announced_source_after_removal",
+        "test_actual_copied_and_granted_mana_and_loyalty_follow_current_creature_and_controller",
+        "test_actual_two_recipients_apply_the_prohibition_and_ordinary_colorless_is_required"
+      ],
+      "multiplayer_tests": [
+        "test_actual_payer_rebinds_named_and_colored_cost_and_keeps_announced_source_after_removal",
+        "test_actual_copied_and_granted_mana_and_loyalty_follow_current_creature_and_controller",
+        "test_actual_two_recipients_apply_the_prohibition_and_ordinary_colorless_is_required"
+      ],
+      "negative_tests": [
+        "test_actual_payer_rebinds_named_and_colored_cost_and_keeps_announced_source_after_removal",
+        "test_actual_copied_and_granted_mana_and_loyalty_follow_current_creature_and_controller",
+        "test_actual_two_recipients_apply_the_prohibition_and_ordinary_colorless_is_required",
+        "test_full_printed_scope_and_spending_dependency_fail_closed"
+      ],
+      "official_rules": [
+        "106.1a",
+        "106.1b",
+        "107.4b",
+        "107.4c",
+        "107.4h",
+        "113.7a",
+        "118.14",
+        "201.5b",
+        "602.1",
+        "602.2",
+        "605.1a",
+        "606.3",
+        "609.4",
+        "609.4b",
+        "611.3b",
+        "613.1f",
+        "613.7a",
+        "613.8a",
+        "613.8b",
+        "613.8c"
+      ],
+      "positive_tests": [
+        "test_actual_payer_rebinds_named_and_colored_cost_and_keeps_announced_source_after_removal",
+        "test_actual_copied_and_granted_mana_and_loyalty_follow_current_creature_and_controller",
+        "test_actual_two_recipients_apply_the_prohibition_and_ordinary_colorless_is_required"
+      ],
+      "privacy_tests": [
+        "test_actual_payer_rebinds_named_and_colored_cost_and_keeps_announced_source_after_removal"
+      ],
+      "replay_tests": [
+        "test_actual_payer_rebinds_named_and_colored_cost_and_keeps_announced_source_after_removal",
+        "test_actual_copied_and_granted_mana_and_loyalty_follow_current_creature_and_controller",
+        "test_actual_two_recipients_apply_the_prohibition_and_ordinary_colorless_is_required"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "privacy",
+        "replay",
+        "multiplayer"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "unknown or parameterized keywords",
+          "mismatched removal/prohibition keywords",
+          "unrepresented scopes and antecedents"
+        ],
+        "inputs": [
+          "one fixed identical lose/cannot-have-or-gain keyword sentence",
+          "current source control and static-component presence",
+          "current recipient type/control and keyword counter facts"
+        ],
+        "outputs": [
+          "layer-6 keyword prohibition independent of grant timestamps",
+          "static and counter grants resume after prohibition ends",
+          "denied resolving grants remain absent after prohibition ends; other results survive"
+        ],
+        "summary": "Remove one fixed ordinary keyword from current opponent creatures and prohibit static/counter grants while applicable; resolved grants denied at creation retain immutable target-incarnation exclusions."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Unknown keyword bodies and omitted prohibition lowering remain material; each keyword gameplay owner is independently required.",
+      "dependency_fail_closed_status": "passed",
+      "id": "continuous.ability.opponent_keyword_prohibition",
+      "implementation_components": [
+        "quorune.compiler.keyword_prohibition_templates.opponent_keyword_prohibition_handler",
+        "quorune.continuous_effect_state.create_resolution_continuous_effect",
+        "quorune.continuous_effect_state.create_resolution_continuous_effect_components",
+        "quorune.continuous_effects.evaluate_continuous_effects",
+        "quorune.keyword_prohibition.denied_resolution_keyword_grants",
+        "quorune.keyword_prohibition.prepare_resolution_keyword_exclusions",
+        "quorune.semantic_runtime.keyword_prohibitions.OpponentKeywordProhibitionHandler"
+      ],
+      "implementation_mutation_rationale": "Omitting the compiler leaves the sentence residual. Omitting only prohibition lowering preserves the original grant but violates independent native opposing-counter/static keyword consequences.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_actual_copied_denial_component_keeps_working_after_the_original_leaves",
+        "test_actual_deathtouch_prohibition_keeps_the_nonlethal_blocker_alive",
+        "test_actual_denial_suppresses_counters_and_static_grants_then_static_effects_resume",
+        "test_actual_denied_leap_keeps_its_private_draw_and_does_not_resume_flying",
+        "test_actual_denied_resolving_grant_does_not_appear_after_denial_source_leaves",
+        "test_actual_first_strike_prohibition_removes_the_extra_damage_step",
+        "test_actual_flying_prohibition_allows_a_grounded_blocker_and_replays",
+        "test_actual_hexproof_prohibition_changes_offered_and_accepted_target_legality",
+        "test_actual_trample_prohibition_keeps_all_blocked_damage_off_the_player",
+        "test_current_source_control_recomputes_opponents_and_ability_removal_ends_denial",
+        "test_detached_resolution_proposal_query_does_not_mutate_live_state",
+        "test_one_resolving_set_preserves_other_keywords_and_modifiers_for_each_recipient",
+        "test_preexisting_resolved_grant_resumes_when_a_later_prohibition_ends",
+        "test_returned_recipient_does_not_inherit_its_old_resolution_grant_or_exclusion",
+        "test_same_effect_losing_creature_type_allows_a_keyword_grant_before_source_departure",
+        "test_same_effect_removing_the_prohibition_source_ability_allows_its_other_grant",
+        "test_same_effect_type_changes_are_applied_before_keyword_grant_denial"
+      ],
+      "multiplayer_tests": [
+        "test_actual_copied_denial_component_keeps_working_after_the_original_leaves",
+        "test_actual_deathtouch_prohibition_keeps_the_nonlethal_blocker_alive",
+        "test_actual_denial_suppresses_counters_and_static_grants_then_static_effects_resume",
+        "test_actual_denied_leap_keeps_its_private_draw_and_does_not_resume_flying",
+        "test_actual_denied_resolving_grant_does_not_appear_after_denial_source_leaves",
+        "test_actual_first_strike_prohibition_removes_the_extra_damage_step",
+        "test_actual_flying_prohibition_allows_a_grounded_blocker_and_replays",
+        "test_actual_hexproof_prohibition_changes_offered_and_accepted_target_legality",
+        "test_actual_trample_prohibition_keeps_all_blocked_damage_off_the_player",
+        "test_current_source_control_recomputes_opponents_and_ability_removal_ends_denial",
+        "test_detached_resolution_proposal_query_does_not_mutate_live_state",
+        "test_one_resolving_set_preserves_other_keywords_and_modifiers_for_each_recipient",
+        "test_preexisting_resolved_grant_resumes_when_a_later_prohibition_ends",
+        "test_returned_recipient_does_not_inherit_its_old_resolution_grant_or_exclusion",
+        "test_same_effect_losing_creature_type_allows_a_keyword_grant_before_source_departure",
+        "test_same_effect_removing_the_prohibition_source_ability_allows_its_other_grant",
+        "test_same_effect_type_changes_are_applied_before_keyword_grant_denial"
+      ],
+      "negative_tests": [
+        "test_actual_copied_denial_component_keeps_working_after_the_original_leaves",
+        "test_actual_deathtouch_prohibition_keeps_the_nonlethal_blocker_alive",
+        "test_actual_denial_suppresses_counters_and_static_grants_then_static_effects_resume",
+        "test_actual_denied_leap_keeps_its_private_draw_and_does_not_resume_flying",
+        "test_actual_denied_resolving_grant_does_not_appear_after_denial_source_leaves",
+        "test_actual_first_strike_prohibition_removes_the_extra_damage_step",
+        "test_actual_flying_prohibition_allows_a_grounded_blocker_and_replays",
+        "test_actual_hexproof_prohibition_changes_offered_and_accepted_target_legality",
+        "test_actual_trample_prohibition_keeps_all_blocked_damage_off_the_player",
+        "test_codec_preserves_old_effects_and_closes_malformed_exclusions",
+        "test_current_source_control_recomputes_opponents_and_ability_removal_ends_denial",
+        "test_detached_resolution_proposal_query_does_not_mutate_live_state",
+        "test_exact_source_span_keyword_owner_and_nearest_unsupported_forms",
+        "test_historical_annotation_grant_cannot_bypass_current_prohibition",
+        "test_keyword_qualified_effect_depends_on_prohibition_before_its_scope_is_evaluated",
+        "test_one_resolving_set_preserves_other_keywords_and_modifiers_for_each_recipient",
+        "test_preexisting_resolved_grant_resumes_when_a_later_prohibition_ends",
+        "test_prohibition_differs_from_ordinary_removal_and_survives_later_grants",
+        "test_returned_recipient_does_not_inherit_its_old_resolution_grant_or_exclusion",
+        "test_reused_characteristic_state_does_not_retain_an_expired_prohibition",
+        "test_same_effect_losing_creature_type_allows_a_keyword_grant_before_source_departure",
+        "test_same_effect_removing_the_prohibition_source_ability_allows_its_other_grant",
+        "test_same_effect_type_changes_are_applied_before_keyword_grant_denial"
+      ],
+      "official_rules": [
+        "113.10",
+        "113.10b",
+        "113.10c",
+        "113.11",
+        "613.1f",
+        "613.7",
+        "613.8",
+        "400.7"
+      ],
+      "positive_tests": [
+        "test_actual_copied_denial_component_keeps_working_after_the_original_leaves",
+        "test_actual_deathtouch_prohibition_keeps_the_nonlethal_blocker_alive",
+        "test_actual_denial_suppresses_counters_and_static_grants_then_static_effects_resume",
+        "test_actual_denied_leap_keeps_its_private_draw_and_does_not_resume_flying",
+        "test_actual_denied_resolving_grant_does_not_appear_after_denial_source_leaves",
+        "test_actual_first_strike_prohibition_removes_the_extra_damage_step",
+        "test_actual_flying_prohibition_allows_a_grounded_blocker_and_replays",
+        "test_actual_hexproof_prohibition_changes_offered_and_accepted_target_legality",
+        "test_actual_trample_prohibition_keeps_all_blocked_damage_off_the_player",
+        "test_codec_preserves_old_effects_and_closes_malformed_exclusions",
+        "test_current_source_control_recomputes_opponents_and_ability_removal_ends_denial",
+        "test_detached_resolution_proposal_query_does_not_mutate_live_state",
+        "test_exact_source_span_keyword_owner_and_nearest_unsupported_forms",
+        "test_historical_annotation_grant_cannot_bypass_current_prohibition",
+        "test_keyword_qualified_effect_depends_on_prohibition_before_its_scope_is_evaluated",
+        "test_one_resolving_set_preserves_other_keywords_and_modifiers_for_each_recipient",
+        "test_preexisting_resolved_grant_resumes_when_a_later_prohibition_ends",
+        "test_prohibition_differs_from_ordinary_removal_and_survives_later_grants",
+        "test_returned_recipient_does_not_inherit_its_old_resolution_grant_or_exclusion",
+        "test_reused_characteristic_state_does_not_retain_an_expired_prohibition",
+        "test_same_effect_losing_creature_type_allows_a_keyword_grant_before_source_departure",
+        "test_same_effect_removing_the_prohibition_source_ability_allows_its_other_grant",
+        "test_same_effect_type_changes_are_applied_before_keyword_grant_denial"
+      ],
+      "privacy_tests": [
+        "test_actual_denied_leap_keeps_its_private_draw_and_does_not_resume_flying"
+      ],
+      "replay_tests": [
+        "test_actual_copied_denial_component_keeps_working_after_the_original_leaves",
+        "test_actual_deathtouch_prohibition_keeps_the_nonlethal_blocker_alive",
+        "test_actual_denied_leap_keeps_its_private_draw_and_does_not_resume_flying",
+        "test_actual_denied_resolving_grant_does_not_appear_after_denial_source_leaves",
+        "test_actual_first_strike_prohibition_removes_the_extra_damage_step",
+        "test_actual_flying_prohibition_allows_a_grounded_blocker_and_replays",
+        "test_actual_hexproof_prohibition_changes_offered_and_accepted_target_legality",
+        "test_actual_trample_prohibition_keeps_all_blocked_damage_off_the_player"
       ],
       "required_evidence": [
         "positive",
