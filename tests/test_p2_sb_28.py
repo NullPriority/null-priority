@@ -325,7 +325,8 @@ def _refresh_priority(session: CommanderSession, seat: str) -> None:
     if eng.state.pending_decision is not None and eng.state.pending_decision.kind == "priority":
         eng.permissions.close_decision()
         eng.state.pending_decision = None
-    eng._grant_priority(seat)
+    eng.state.priority_player = seat
+    eng._issue_priority(seat)
 
 
 def _cast_spell(
