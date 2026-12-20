@@ -307,9 +307,6 @@ def execute_p2_b3_08_intent(sink: Any, intent: Any) -> tuple[str, Any]:
                 exiling_controllers={card.object_id: intent.actor for card in to_exile},
             )
             exiled_refs = [card.ref for card in to_exile]
-        sink.state.log.append(
-            f"{intent.actor}: {DESECRATE_REALITY_NAME} exiled {len(exiled_refs)} permanent(s)."
-        )
         return intent.actor, tuple(exiled_refs)
 
     if isinstance(intent, DesecrateRealityAdamantReturnIntent):
@@ -331,9 +328,6 @@ def execute_p2_b3_08_intent(sink: Any, intent: Any) -> tuple[str, Any]:
             controller=intent.actor,
             cause=DESECRATE_REALITY_NAME,
             actor=intent.actor,
-        )
-        sink.state.log.append(
-            f"{intent.actor}: {DESECRATE_REALITY_NAME} (Adamant) returned {card.printed_name} to the battlefield."
         )
         return intent.actor, card.ref
 
