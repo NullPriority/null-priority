@@ -336,12 +336,13 @@ def enqueue_hellish_rebuke_triggers_for_damage(
         }
         item = StackItem(
             ref=stack_ref,
-            stack_id=next_id,
+            stack_id=str(next_id),
             label=f"{HELLISH_REBUKE_NAME} triggered ability ({getattr(card, 'printed_name', permanent_ref)})",
             kind="triggered",
             controller=controller,
             card_object_id=None,
-            effects=(effect,),
+            source_object_id=str(source_object_id),
+            context={"effects": [effect]},
         )
         state.stack.append(item)
         created_refs.append(stack_ref)

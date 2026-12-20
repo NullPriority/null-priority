@@ -188,7 +188,7 @@ class TestP2Sb134(unittest.TestCase):
             "A",
             "graveyard",
             name="Grizzly Bears",
-            oracle_id="00000000-0000-0000-0000-000000000001",
+            oracle_id="14c8f55d-d177-4c25-a931-ebeb9e6062a0",
             ref="card:bear:1",
             object_id="obj-bear-1",
             type_line="Creature — Bear",
@@ -279,7 +279,7 @@ class TestP2Sb134(unittest.TestCase):
             "A",
             "battlefield",
             name="Plains",
-            oracle_id="00000000-0000-0000-0000-000000000010",
+            oracle_id="bc71ebf6-2056-41f7-be35-b2e5c34afa99",
             ref="perm:a:1",
             object_id="obj-a-1",
             type_line="Basic Land — Plains",
@@ -289,7 +289,7 @@ class TestP2Sb134(unittest.TestCase):
             "B",
             "battlefield",
             name="Hill Giant",
-            oracle_id="00000000-0000-0000-0000-000000000011",
+            oracle_id="342199e0-15b6-4824-83da-25caef2592b3",
             ref="perm:b:1",
             object_id="obj-b-1",
             type_line="Creature — Giant",
@@ -314,7 +314,7 @@ class TestP2Sb134(unittest.TestCase):
             "C",
             "battlefield",
             name="Goblin Piker",
-            oracle_id="00000000-0000-0000-0000-000000000012",
+            oracle_id="50608184-90d3-43d2-a221-deb186c78323",
             ref="perm:c:1",
             object_id="obj-c-1",
             type_line="Creature — Goblin Warrior",
@@ -339,7 +339,7 @@ class TestP2Sb134(unittest.TestCase):
 
         life_b_before = engine.state.players["B"].life
         th = HellishRebukeTriggerChoiceHandler()
-        tprep = th.prepare(trig_item.effects[0], SimpleNamespace(actor="B", query=ctx.query))
+        tprep = th.prepare(trig_item.context["effects"][0], SimpleNamespace(actor="B", query=ctx.query))
         assert tprep.request is None
         _, tpayload = execute_creation_intent(engine, tprep.preparation_intents[0])
         assert tpayload["sacrificed"] is True
@@ -369,7 +369,7 @@ class TestP2Sb134(unittest.TestCase):
         assert active_hellish_rebuke_grants_for(engine.state, opp_perm_before.object_id, "A") == []
 
     def test_stack_effect_binder_p2_sb_134(self) -> None:
-        item = StackItem(ref="stack:test:1", stack_id=1, label="Test", kind="spell", controller="A")
+        item = StackItem(ref="stack:test:1", stack_id="1", label="Test", kind="spell", controller="A")
         bound = bind_p2_b4_14_effect(None, item, {"op": GRAVE_ENDEAVOR_OP, "p2_b4_14_version": 1})
         assert bound is not None
         assert bound["_actor"] == "A"
