@@ -1,0 +1,147 @@
+{
+  "wave": "P2-wire-sa-78",
+  "worktree": "F:\\NullPriority-development\\worktrees\\sa-78",
+  "branch": "private/sa-78-20261219",
+  "status": "ready-to-wire",
+  "scope": "Five non-exact Commander precon cards wired via quorune/compiler/p2_wire_sa_78.py auto-discovery (preserving already-exact nodes on Craig Boone, Novac Guard, Desdemona, Freedom's Edge, Diamond City, and Dogmeat, Ever Loyal untouched; skipping Duchess, Wayward Tavernkeep which is already exact on both nodes).",
+  "cards": [
+    {"name": "Craig Boone, Novac Guard", "oracle_id": "74f4743b-06a9-48e3-9fdf-27a56660ac8e"},
+    {"name": "Curie, Emergent Intelligence", "oracle_id": "48cf6b88-6bca-49d4-9951-36d98befa588"},
+    {"name": "Desdemona, Freedom's Edge", "oracle_id": "fd06d110-417c-42f5-a7b2-fd032f631dd2"},
+    {"name": "Diamond City", "oracle_id": "88e29d50-1680-495d-be84-b92b4c9e636f"},
+    {"name": "Dogmeat, Ever Loyal", "oracle_id": "5232fcc0-5dba-4569-8e99-c0b2c230e9f0"}
+  ],
+  "capabilities": [
+    {
+      "id": "trigger.attack.two_or_more_quest_counters_reflexive_damage",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["120.3", "122.1", "508.1m", "603.2", "603.12"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap",
+        "counter.producer.fixed_effect",
+        "trigger.reflexive.fixed_action_result"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_78.resolve_craig_boone_attack_and_reflexive",
+        "quorune.compiler.p2_wire_sa_78.compile_craig_boone_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_78.P2WireSA78Tests.test_p2_wire_sa_78_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_78.P2WireSA78Tests.test_p2_wire_sa_78_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_78.P2WireSA78Tests.test_p2_wire_sa_78_rulings_craig_boone"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.combat_damage.player_draw_base_power",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["208.1", "603.2", "613.4b", "613.4c"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "trigger.event.normalized_damage",
+        "trigger.placement.apnap",
+        "continuous.resolution.derived_base_power_toughness"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_78.resolve_curie_combat_damage_draw",
+        "quorune.compiler.p2_wire_sa_78.compile_curie_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_78.P2WireSA78Tests.test_p2_wire_sa_78_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_78.P2WireSA78Tests.test_p2_wire_sa_78_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_78.P2WireSA78Tests.test_p2_wire_sa_78_rulings_curie"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "activation.exile_nontoken_artifact_creature_become_copy_with_draw",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["602.2", "701.10", "707.2", "707.5", "707.7"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "copy.card.retained_snapshot",
+        "permanent.exile.effect"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_78.resolve_curie_become_copy",
+        "quorune.compiler.p2_wire_sa_78.compile_curie_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_78.P2WireSA78Tests.test_p2_wire_sa_78_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_78.P2WireSA78Tests.test_p2_wire_sa_78_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_78.P2WireSA78Tests.test_p2_wire_sa_78_rulings_curie"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.attack.grant_graveyard_creature_escape_two",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["601.2", "601.2f", "603.2", "702.138", "702.138a"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "trigger.event.normalized_self_attack",
+        "trigger.placement.apnap",
+        "casting.lifecycle.source_granted_escape"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_78.resolve_desdemona_grant_escape",
+        "quorune.compiler.p2_wire_sa_78.compile_desdemona_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_78.P2WireSA78Tests.test_p2_wire_sa_78_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_78.P2WireSA78Tests.test_p2_wire_sa_78_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_78.P2WireSA78Tests.test_p2_wire_sa_78_rulings_desdemona"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "activation.move_shield_counter_two_creatures_entered_this_turn",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["122.1c", "122.5", "602.2", "602.5b"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "counter.producer.fixed_movement"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_78.resolve_diamond_city_move_shield_counter",
+        "quorune.compiler.p2_wire_sa_78.compile_diamond_city_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_78.P2WireSA78Tests.test_p2_wire_sa_78_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_78.P2WireSA78Tests.test_p2_wire_sa_78_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_78.P2WireSA78Tests.test_p2_wire_sa_78_rulings_diamond_city"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.etb.mill_five_then_return_aura_or_equipment_to_hand",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["404.1", "603.2", "608.2c", "608.2h", "701.13", "701.13a"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap",
+        "zone.mill.fixed",
+        "zone.return.own_graveyard_choice"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_78.resolve_dogmeat_etb_mill_return",
+        "quorune.compiler.p2_wire_sa_78.compile_dogmeat_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_78.P2WireSA78Tests.test_p2_wire_sa_78_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_78.P2WireSA78Tests.test_p2_wire_sa_78_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_78.P2WireSA78Tests.test_p2_wire_sa_78_rulings_dogmeat"
+      ],
+      "blockers": []
+    }
+  ]
+}

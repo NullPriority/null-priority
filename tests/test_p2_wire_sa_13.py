@@ -41,17 +41,16 @@ from quorune.rules.p2_sa_13 import (
     undead_butler_reflexive_targets,
     wojek_investigator_clue_count,
 )
+from common import resolve_pinned_card_db
 
 PROFILE = "commander_duel"
 PINNED_DB = Path(
     os.environ.get(
         "QUORUNE_TEST_CARDS_DB",
-        r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3",
+        resolve_pinned_card_db(),
     )
 )
-FRAGMENT_PATH = Path(
-    r"F:\NullPriority-development\Format-Readiness-20261215\pr615-repair\cap-fragments\P2_wire_sa_13_capabilities.json"
-)
+FRAGMENT_PATH = (Path(__file__).resolve().parent / "fixtures" / "cap-fragments" / "P2_wire_sa_13_capabilities.json")
 
 
 def _registry_raw(base: CapabilityRegistry) -> dict[str, object]:

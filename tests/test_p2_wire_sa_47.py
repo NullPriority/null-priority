@@ -40,16 +40,10 @@ from quorune.rules.p2_sa_47 import (
     resolve_eshki_cast_creature,
     resolve_expel_the_interlopers,
 )
+from common import resolve_pinned_card_db
 
-PINNED_DB = Path(
-    os.environ.get(
-        "QUORUNE_PINNED_CARD_DB",
-        r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3",
-    )
-)
-FRAGMENT_PATH = Path(
-    r"F:\NullPriority-development\Format-Readiness-20261215\pr615-repair\cap-fragments\P2_wire_sa_47_capabilities.json"
-)
+PINNED_DB = resolve_pinned_card_db()
+FRAGMENT_PATH = (Path(__file__).resolve().parent / "fixtures" / "cap-fragments" / "P2_wire_sa_47_capabilities.json")
 PROFILE = "commander_review"
 CANOPY_GARGANTUA_NAME = "Canopy Gargantuan"
 

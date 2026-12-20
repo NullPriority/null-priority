@@ -13,11 +13,9 @@ from quorune.compiler.fixed_effect_clause_sequences import _source_counter_and_s
 from quorune.compiler.fixed_owner_zone_move_templates import _source_or_attachment_owner_move
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import load_default_capability_registry
+from common import resolve_pinned_card_db
 
-PINNED_DB = os.environ.get(
-    "QUORUNE_PINNED_CARD_DB",
-    r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3",
-)
+PINNED_DB = resolve_pinned_card_db()
 
 
 class Batch8Wave3CardTests(unittest.TestCase):

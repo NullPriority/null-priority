@@ -12,8 +12,9 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.stack_spell_copy_shapes import fixed_stack_spell_copy_node_capabilities
 from quorune.semantics import SemanticRegistry
+from common import resolve_pinned_card_db
 
-PINNED_DB = r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3"
+PINNED_DB = resolve_pinned_card_db()
 
 
 class Batch3Wave9Tests(unittest.TestCase):

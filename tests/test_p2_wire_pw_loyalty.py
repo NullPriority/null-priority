@@ -15,14 +15,11 @@ from quorune.model import CardInstance, GameConfig, GameState, PlayerState
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules import p2_pw_loyalty as pw
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from common import resolve_pinned_card_db
 
-_DEFAULT_DB_PATH = Path(
-    r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3"
-)
+_DEFAULT_DB_PATH = resolve_pinned_card_db()
 _DEFAULT_REGISTRY_PATH = Path(wire.__file__).resolve().parents[1] / "rules" / "capability-registry.json"
-_FRAGMENT_PATH = Path(
-    r"F:\NullPriority-development\Format-Readiness-20261215\pr615-repair\cap-fragments\P2_wire_pw_loyalty_capabilities.json"
-)
+_FRAGMENT_PATH = (Path(__file__).resolve().parent / "fixtures" / "cap-fragments" / "P2_wire_pw_loyalty_capabilities.json")
 _PROFILE = "commander_review"
 
 

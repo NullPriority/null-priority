@@ -1,0 +1,226 @@
+{
+  "wave": "P2-wire-sa-62",
+  "worktree": "F:\\NullPriority-development\\worktrees\\sa-62",
+  "branch": "private/sa-62-20261219",
+  "status": "ready-to-wire",
+  "scope": "Six newest Commander precon cards (sa-62) wired via quorune/compiler/p2_wire_sa_62.py auto-discovery, preserving all already-exact nodes untouched",
+  "cards": [
+    {"name": "Tamiyo, Field Researcher", "oracle_id": "9cf99129-f51a-4418-a8cc-8ca2992b17fa"},
+    {"name": "Tenuous Truce", "oracle_id": "f0bf2923-aea2-4bac-b061-64bc84437ef1"},
+    {"name": "Zinnia, Valley's Voice", "oracle_id": "d8c16a3a-dd9d-410c-a5d5-06339a89970f"},
+    {"name": "Aether Refinery", "oracle_id": "9e9cde32-0568-44bc-a00a-9709f15c1350"},
+    {"name": "Aetherstorm Roc", "oracle_id": "06f09e5a-5cfb-437f-9dd1-1682d71f4e7f"},
+    {"name": "Aggressive Biomancy", "oracle_id": "9080a7bb-2b8b-42af-9f5b-a9f374ecb801"}
+  ],
+  "capabilities": [
+    {
+      "id": "activation.loyalty.delayed_combat_damage_draw",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["306.5d", "603.7", "603.7a", "603.7b", "510.2"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "zone.draw.library_to_hand",
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_62.TamiyoCombatDrawTrigger",
+        "quorune.rules.p2_sa_62.create_tamiyo_combat_draw_trigger",
+        "quorune.rules.p2_sa_62.resolve_tamiyo_combat_damage_events",
+        "quorune.compiler.p2_wire_sa_62.compile_tamiyo_field_researcher_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_62.P2WireSa62Tests.test_p2_wire_sa_62_tamiyo_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_62.P2WireSa62Tests.test_p2_wire_sa_62_tamiyo_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "activation.loyalty.draw_three_omniscience_emblem",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["107.3a", "114.1", "114.4", "118.9", "118.9d", "306.5d"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "zone.draw.library_to_hand",
+        "activation.loyalty.draw_then_command_emblem"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_62.TamiyoEmblemState",
+        "quorune.rules.p2_sa_62.resolve_tamiyo_ultimate",
+        "quorune.rules.p2_sa_62.evaluate_tamiyo_emblem_cast",
+        "quorune.compiler.p2_wire_sa_62.compile_tamiyo_field_researcher_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_62.P2WireSa62Tests.test_p2_wire_sa_62_tamiyo_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_62.P2WireSa62Tests.test_p2_wire_sa_62_tamiyo_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.end_step.enchanted_opponent_mutual_draw",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["303.4", "513.1", "603.2"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "zone.draw.library_to_hand",
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_62.resolve_tenuous_truce_end_step",
+        "quorune.compiler.p2_wire_sa_62.compile_tenuous_truce_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_62.P2WireSa62Tests.test_p2_wire_sa_62_tenuous_truce_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_62.P2WireSa62Tests.test_p2_wire_sa_62_tenuous_truce_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.attack.mutual_aura_sacrifice",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["303.4", "508.1", "603.2"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_62.tenuous_truce_should_sacrifice",
+        "quorune.compiler.p2_wire_sa_62.compile_tenuous_truce_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_62.P2WireSa62Tests.test_p2_wire_sa_62_tenuous_truce_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_62.P2WireSa62Tests.test_p2_wire_sa_62_tenuous_truce_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "continuous.pt.plus_x_other_base_power_one",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["604.2", "613.1", "613.4b", "613.4c"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "continuous.ability.fixed_query_keyword_grant"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_62.compute_zinnia_power_bonus",
+        "quorune.compiler.p2_wire_sa_62.compile_zinnia_valleys_voice_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_62.P2WireSa62Tests.test_p2_wire_sa_62_zinnia_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_62.P2WireSa62Tests.test_p2_wire_sa_62_zinnia_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "continuous.cast_grant.creature_spells_offspring_two",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["111.1", "601.2", "601.2b", "601.2f", "702.175a", "702.175b", "707.2", "707.9b"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "token.creation.fixed_definition",
+        "continuous.ability.fixed_query_keyword_grant"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_62.evaluate_zinnia_offspring_cast",
+        "quorune.rules.p2_sa_62.resolve_zinnia_offspring_token",
+        "quorune.compiler.p2_wire_sa_62.compile_zinnia_valleys_voice_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_62.P2WireSa62Tests.test_p2_wire_sa_62_zinnia_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_62.P2WireSa62Tests.test_p2_wire_sa_62_zinnia_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "replacement.counter.double_energy_received",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["122.1", "122.1a", "122.1d", "614.1", "614.5", "616.1", "616.1a"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "counter.producer.fixed_permanent_set_effect"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_62.apply_aether_refinery_energy_replacement",
+        "quorune.compiler.p2_wire_sa_62.compile_aether_refinery_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_62.P2WireSa62Tests.test_p2_wire_sa_62_aether_refinery_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_62.P2WireSa62Tests.test_p2_wire_sa_62_aether_refinery_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "activation.energy.gain_and_pay_x_aetherborn_token",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["107.1b", "111.1", "122.1", "122.1d", "608.2c"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "activation.energy.fixed_payment",
+        "token.creation.fixed_definition"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_62.resolve_aether_refinery_activation",
+        "quorune.compiler.p2_wire_sa_62.compile_aether_refinery_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_62.P2WireSa62Tests.test_p2_wire_sa_62_aether_refinery_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_62.P2WireSa62Tests.test_p2_wire_sa_62_aether_refinery_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.attack.pay_two_energy_counter_and_tap",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["122.1", "122.1d", "508.1", "603.2", "608.2b", "701.26a"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "activation.energy.fixed_payment",
+        "counter.producer.fixed_permanent_set_effect",
+        "activation.selected_tap.fixed",
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_62.resolve_aetherstorm_roc_attack",
+        "quorune.compiler.p2_wire_sa_62.compile_aetherstorm_roc_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_62.P2WireSa62Tests.test_p2_wire_sa_62_aetherstorm_roc_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_62.P2WireSa62Tests.test_p2_wire_sa_62_aetherstorm_roc_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "spell.copy.x_tokens_with_etb_fight",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["107.3a", "107.3m", "111.1", "603.6a", "608.2b", "701.12a", "701.12b", "707.2", "707.9b"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "token.creation.fixed_definition",
+        "token.creation.fixed_opponent_fights"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_62.resolve_aggressive_biomancy",
+        "quorune.rules.p2_sa_62.resolve_biomancy_token_etb_fight",
+        "quorune.compiler.p2_wire_sa_62.compile_aggressive_biomancy_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_62.P2WireSa62Tests.test_p2_wire_sa_62_aggressive_biomancy_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_62.P2WireSa62Tests.test_p2_wire_sa_62_aggressive_biomancy_rulings"
+      ],
+      "blockers": []
+    }
+  ]
+}

@@ -5,7 +5,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 
-from common import ROOT
+from common import ROOT, resolve_pinned_card_db
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_printing import canonical_printing_name, normalized_printing_name
 from quorune.carddb import CardDatabase
@@ -184,7 +184,7 @@ class RulesB14W3KeywordAndNameTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(DestructionDisposition.SHIELD_COUNTER, shield_plan.entries[0].disposition)
 
     def test_b14w3_201_4g_interchangeable_printing_name_equivalence(self):
-        db_path = ROOT / "local/test-data/ci.sqlite3"
+        db_path = resolve_pinned_card_db()
         ci_db = CardDatabase(db_path)
         try:
             canonical = "Hansk, Slayer Zealot"

@@ -41,11 +41,9 @@ from quorune.rules.p2_charge_storage import (
     mana_spend_allowed,
     remove_storage_counters_mana,
 )
+from common import resolve_pinned_card_db
 
-PINNED_CATALOG = os.environ.get(
-    "QUORUNE_CATALOG_PATH",
-    r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3",
-)
+PINNED_CATALOG = Path(os.environ.get("QUORUNE_CATALOG_PATH") or resolve_pinned_card_db())
 REGISTRY_PATH = Path(__file__).resolve().parents[1] / "quorune" / "rules" / "capability-registry.json"
 
 _CAP_SPECS = (

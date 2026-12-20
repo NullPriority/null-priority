@@ -11,7 +11,7 @@ import sqlite3
 import tempfile
 import unittest
 
-from common import ROOT
+from common import ROOT, resolve_pinned_card_db
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -28,7 +28,7 @@ from quorune.semantic_runtime.graveyard_adventure import (
 from scripts.build_test_database import build_fixture_database
 import test_compound_damage_recipients as controls
 
-PINNED_DB = r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3"
+PINNED_DB = resolve_pinned_card_db()
 DEFAULT_REGISTRY = load_default_capability_registry()
 
 

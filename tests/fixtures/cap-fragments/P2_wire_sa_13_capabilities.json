@@ -1,0 +1,130 @@
+{
+  "wave": "P2-wire-sa-13",
+  "worktree": "F:\\NullPriority-development\\worktrees\\sa-13",
+  "branch": "private/sa-13-20261219",
+  "status": "ready-to-wire",
+  "scope": "Stage A sa-13: 5 residual Commander precon cards wired via P2_FACE_HANDLERS (The Elder Dragon War already exact)",
+  "cards": [
+    {"name": "Scrapshooter", "oracle_id": "235e3231-c5e5-4696-a867-705b2c4158fe"},
+    {"name": "Serra Avenger", "oracle_id": "b91b65b3-b35c-460e-a49b-333000a9a519"},
+    {"name": "Tangleweave Armor", "oracle_id": "b9cec31a-9891-414f-b528-954612168832"},
+    {"name": "The Elder Dragon War", "oracle_id": "4945f03b-ff99-4923-b62d-3cdb60275ef1"},
+    {"name": "Undead Butler", "oracle_id": "426fa8e8-b0f9-4b6c-b22b-04ec2073187a"},
+    {"name": "Wojek Investigator", "oracle_id": "ab41243d-b178-4ebe-a7ac-bea37427be99"}
+  ],
+  "capabilities": [
+    {
+      "id": "trigger.etb.gift_promised_destroy_opponent_artifact_or_enchantment",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["115.1d", "603.2", "603.4", "701.8a", "702.174a", "702.174b", "702.174c"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "casting.additional_cost.gift_card_spell",
+        "trigger.event.normalized_zone_change",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_13.ScrapshooterTargetCandidate",
+        "quorune.rules.p2_sa_13.scrapshooter_trigger_should_fire",
+        "quorune.rules.p2_sa_13.scrapshooter_legal_targets",
+        "quorune.rules.p2_sa_13.resolve_scrapshooter_etb",
+        "quorune.compiler.p2_wire_sa_13.compile_scrapshooter_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_13.P2WireSa13Tests.test_p2_wire_sa_13_scrapshooter_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_13.P2WireSa13Tests.test_p2_wire_sa_13_scrapshooter_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "casting.prohibition.own_first_three_turns",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["101.2", "500.1", "500.7", "601.2", "601.2a", "728.1"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "casting.prohibition.fixed_public"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_13.SERRA_AVENGER_BLOCKED_TURNS",
+        "quorune.rules.p2_sa_13.serra_avenger_cast_allowed",
+        "quorune.compiler.p2_wire_sa_13.compile_serra_avenger_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_13.P2WireSa13Tests.test_p2_wire_sa_13_serra_avenger_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_13.P2WireSa13Tests.test_p2_wire_sa_13_serra_avenger_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "continuous.equipment.pump_greatest_commander_mana_value",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["202.3", "301.5a", "613.1g", "613.4c", "702.92a", "903.3"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "attachment.equip.fixed_mana",
+        "format.commander.designated_construction"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_13.CommanderSnapshot",
+        "quorune.rules.p2_sa_13.greatest_commander_mana_value",
+        "quorune.rules.p2_sa_13.tangleweave_armor_bonus",
+        "quorune.compiler.p2_wire_sa_13.compile_tangleweave_armor_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_13.P2WireSa13Tests.test_p2_wire_sa_13_tangleweave_armor_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_13.P2WireSa13Tests.test_p2_wire_sa_13_tangleweave_armor_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.dies.optional_exile_self_reflexive_return_creature",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["404.1", "603.12", "603.12a", "700.4", "701.13a"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "trigger.event.normalized_zone_change",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_13.GraveyardCardSnapshot",
+        "quorune.rules.p2_sa_13.undead_butler_reflexive_targets",
+        "quorune.rules.p2_sa_13.resolve_undead_butler_dies",
+        "quorune.compiler.p2_wire_sa_13.compile_undead_butler_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_13.P2WireSa13Tests.test_p2_wire_sa_13_undead_butler_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_13.P2WireSa13Tests.test_p2_wire_sa_13_undead_butler_reflexive_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.upkeep.investigate_per_opponent_larger_hand",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["111.10f", "503.1", "603.2", "603.3", "701.16"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "token.creation.fixed_definition",
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_13.CLUE_TOKEN_SPEC",
+        "quorune.rules.p2_sa_13.wojek_investigator_clue_count",
+        "quorune.rules.p2_sa_13.resolve_wojek_investigator_upkeep",
+        "quorune.compiler.p2_wire_sa_13.compile_wojek_investigator_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_13.P2WireSa13Tests.test_p2_wire_sa_13_wojek_investigator_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_13.P2WireSa13Tests.test_p2_wire_sa_13_wojek_investigator_rulings"
+      ],
+      "blockers": []
+    }
+  ],
+  "wiring_hooks": [],
+  "note": "The Elder Dragon War already compiles exact under the default trusted capability registry and is intentionally left untouched."
+}

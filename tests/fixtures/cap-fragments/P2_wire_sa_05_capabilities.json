@@ -1,0 +1,185 @@
+{
+  "wave": "P2-wire-sa-05",
+  "worktree": "F:\\NullPriority-development\\worktrees\\sa-05",
+  "branch": "private/sa-05-20261219",
+  "status": "ready-to-wire",
+  "scope": "Stage A sa-05 full exact+trusted implementation for 6 newest 2026-11-13 TRC Commander cards",
+  "cards": [
+    {"name": "Hugh, First of Many", "oracle_id": "9964f2fe-b7f4-40f5-8e71-948756d27f0a"},
+    {"name": "Janice Rand, Essential Aide", "oracle_id": "2130193c-3518-4a7d-9cb3-ea65aec845b4"},
+    {"name": "Jean-Luc Picard, Luminary", "oracle_id": "b95a6001-2773-43c1-a5ad-a37ef7c9f054"},
+    {"name": "Join the Collective", "oracle_id": "b1a6d794-0e48-4bbe-b3a3-d9957ed1bfbf"},
+    {"name": "Julian Bashir, Frontier Doctor", "oracle_id": "bbc8c2b4-9949-416f-a722-b1645eff64d7"},
+    {"name": "K't'inga-Class Battle Cruiser", "oracle_id": "8ea8ee52-30e1-415c-af52-66b209f05f0a"}
+  ],
+  "capabilities": [
+    {
+      "id": "continuous.ability.grant_artifact_spells_replicate_2u",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["604.1", "702.56a", "702.56b", "707.10", "707.10f"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "casting.additional_cost.replicate_fixed_mana"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_05.compile_hugh_first_of_many_faces",
+        "quorune.rules.p2_sa_05.plan_hugh_replicate_copies"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_05.P2WireSA05CompilerTests.test_p2_wire_sa_05_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_05.P2WireSA05CompilerTests.test_p2_wire_sa_05_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_05.P2WireSA05RulingsTests.test_p2_wire_sa_05_ruling_hugh_replicate_individual_counter"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.commander_etb_or_attack.plus_one_counter_reveal_land_tapped",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["122.1a", "508.3a", "603.2", "603.6a", "701.20a", "903.3"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "format.commander.designated_construction",
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_05.compile_janice_rand_faces",
+        "quorune.rules.p2_sa_05.should_janice_rand_trigger",
+        "quorune.rules.p2_sa_05.resolve_janice_rand_trigger"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_05.P2WireSA05CompilerTests.test_p2_wire_sa_05_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_05.P2WireSA05CompilerTests.test_p2_wire_sa_05_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_05.P2WireSA05RulingsTests.test_p2_wire_sa_05_ruling_janice_rand_any_commander"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.historic_etb_mv_ge_3.draw_card",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["121.1", "202.3", "202.3e", "603.2", "603.6a", "700.6"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_05.compile_jean_luc_picard_faces",
+        "quorune.rules.p2_sa_05.is_historic_object",
+        "quorune.rules.p2_sa_05.mana_value_x_is_zero",
+        "quorune.rules.p2_sa_05.should_picard_historic_trigger"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_05.P2WireSA05CompilerTests.test_p2_wire_sa_05_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_05.P2WireSA05CompilerTests.test_p2_wire_sa_05_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_05.P2WireSA05RulingsTests.test_p2_wire_sa_05_ruling_picard_historic_and_seek_out"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.seek_out.plus_one_counter_and_two_charge_counters_spacecraft",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["115.1", "122.1a", "122.1b", "603.2", "603.10"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "trigger.event.active_player_second_draw_or_cast",
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_05.compile_jean_luc_picard_faces",
+        "quorune.rules.p2_sa_05.should_seek_out_trigger",
+        "quorune.rules.p2_sa_05.resolve_picard_seek_out"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_05.P2WireSA05CompilerTests.test_p2_wire_sa_05_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_05.P2WireSA05CompilerTests.test_p2_wire_sa_05_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_05.P2WireSA05RulingsTests.test_p2_wire_sa_05_ruling_picard_historic_and_seek_out"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "spell.destroy.all_creatures_create_borg_tokens_per_nonartifact_destroyed",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["111.1", "111.3", "111.4", "111.6", "608.2h", "701.7a", "701.7b"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "permanent.destroy.effect"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_05.compile_join_the_collective_faces",
+        "quorune.rules.p2_sa_05.resolve_join_the_collective"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_05.P2WireSA05CompilerTests.test_p2_wire_sa_05_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_05.P2WireSA05CompilerTests.test_p2_wire_sa_05_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_05.P2WireSA05RulingsTests.test_p2_wire_sa_05_ruling_join_the_collective_destroyed_count"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.attack.reanimate_creature_mv_le_source_power",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["202.3", "202.3e", "400.7", "508.3a", "603.2", "608.2b"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "trigger.backup.attack_reanimate_nonland_mv_le_power",
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap",
+        "zone.reanimate.fixed_target"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_05.compile_julian_bashir_faces",
+        "quorune.rules.p2_sa_05.resolve_julian_bashir_attack_reanimate"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_05.P2WireSA05CompilerTests.test_p2_wire_sa_05_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_05.P2WireSA05CompilerTests.test_p2_wire_sa_05_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_05.P2WireSA05RulingsTests.test_p2_wire_sa_05_ruling_julian_bashir_lki_and_x_cost"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.etb_or_attack.target_klingon_or_warrior_gain_flying_eot",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["115.1", "508.3a", "603.2", "603.6a", "611.2c", "702.9a", "702.9b", "702.184a", "702.184b", "702.184c"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "combat.block.flying",
+        "continuous.characteristics.station_symbols",
+        "counter.producer.station",
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_05.compile_ktinga_class_battle_cruiser_faces",
+        "quorune.rules.p2_sa_05.compute_station_charge_counters_added",
+        "quorune.rules.p2_sa_05.ktinga_is_flying_creature",
+        "quorune.rules.p2_sa_05.resolve_ktinga_flying_grant"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_05.P2WireSA05CompilerTests.test_p2_wire_sa_05_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_05.P2WireSA05CompilerTests.test_p2_wire_sa_05_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_05.P2WireSA05RulingsTests.test_p2_wire_sa_05_ruling_ktinga_station_and_flying_targets"
+      ],
+      "blockers": []
+    }
+  ],
+  "wiring_hooks": [
+    {
+      "file": "quorune/compiler/p2_wire_sa_05.py",
+      "function": "P2_FACE_HANDLERS",
+      "lines": [
+        "Auto-discovered by quorune/compiler/p2_face_registry.py; no edits to quorune/oracle_ir.py required."
+      ]
+    }
+  ],
+  "note": "All 6 newest 2026-11-13 TRC cards wired via p2_face_registry; already-exact nodes on Julian Bashir (front:n1) and K't'inga-Class Battle Cruiser (front:n2, front:n3, front:station-symbol-scope) are left untouched."
+}

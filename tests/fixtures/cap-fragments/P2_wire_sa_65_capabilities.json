@@ -1,0 +1,186 @@
+{
+  "wave": "P2-wire-sa-65",
+  "worktree": "F:\\NullPriority-development\\worktrees\\sa-65",
+  "branch": "private/sa-65-20261219",
+  "status": "ready-to-wire",
+  "scope": "Six newest Commander precon cards (sa-65) wired via quorune/compiler/p2_wire_sa_65.py auto-discovery, preserving all already-exact nodes untouched",
+  "cards": [
+    {"name": "Garruk, Apex Predator", "oracle_id": "ef9a8bdc-3361-440d-89f6-0bf5ff7a09e8"},
+    {"name": "Gluttonous Hellkite", "oracle_id": "3093796d-c429-4c79-a33a-31226e00b12c"},
+    {"name": "Hideous Taskmaster", "oracle_id": "8f48c43e-fa70-4c4f-bb88-be0526303453"},
+    {"name": "Hourglass of the Lost", "oracle_id": "bf89bd6d-aa6c-4fd8-9278-151529ab0e62"},
+    {"name": "Infested Thrinax", "oracle_id": "860b5e4c-45bd-4ba1-930a-36a1450ebd37"},
+    {"name": "Izzet Generatorium", "oracle_id": "6a618c4a-e604-4dce-a078-755fd35ac5d9"}
+  ],
+  "capabilities": [
+    {
+      "id": "activation.loyalty.opponent_emblem_attack_pump_trample",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["114.1", "114.2", "114.3", "114.4", "306.5d", "508.1", "603.2", "702.19a"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "continuous.ability.fixed_query_keyword_grant",
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_65.GarrukEmblemSpec",
+        "quorune.rules.p2_sa_65.create_garruk_opponent_emblem",
+        "quorune.rules.p2_sa_65.resolve_garruk_emblem_attack_trigger",
+        "quorune.compiler.p2_wire_sa_65.compile_garruk_apex_predator_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_65.P2WireSa65Tests.test_p2_wire_sa_65_garruk_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_65.P2WireSa65Tests.test_p2_wire_sa_65_garruk_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.cast.each_player_sacrifice_x_etb_counters",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["122.1a", "122.6", "601.2", "601.2b", "603.2", "608.2c", "701.17a"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "counter.producer.fixed_permanent_set_effect",
+        "trigger.event.normalized_spell_cast",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_65.resolve_gluttonous_hellkite_cast_trigger",
+        "quorune.compiler.p2_wire_sa_65.compile_gluttonous_hellkite_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_65.P2WireSa65Tests.test_p2_wire_sa_65_hellkite_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_65.P2WireSa65Tests.test_p2_wire_sa_65_hellkite_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.cast.each_opponent_threaten_trample_haste_annihilator",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["601.2", "603.2", "608.2c", "613.1b", "613.1f", "701.26a", "702.10a", "702.19a", "702.86a"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "continuous.ability.fixed_query_keyword_grant",
+        "trigger.event.normalized_spell_cast",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_65.resolve_hideous_taskmaster_cast_trigger",
+        "quorune.compiler.p2_wire_sa_65.compile_hideous_taskmaster_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_65.P2WireSa65Tests.test_p2_wire_sa_65_taskmaster_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_65.P2WireSa65Tests.test_p2_wire_sa_65_taskmaster_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "activation.mana.add_white_put_time_counter",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["122.1", "602.2", "602.5d"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "counter.producer.fixed_permanent_set_effect",
+        "permanent.class.fixed_lifecycle"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_65.resolve_hourglass_mana_ability",
+        "quorune.compiler.p2_wire_sa_65.compile_hourglass_of_the_lost_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_65.P2WireSa65Tests.test_p2_wire_sa_65_hourglass_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_65.P2WireSa65Tests.test_p2_wire_sa_65_hourglass_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "activation.cost.remove_x_time_exile_reanimate_mv_x",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["122.1", "202.3e", "602.2", "602.5d", "608.2c"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "zone.move.fixed_public_set",
+        "counter.producer.fixed_permanent_set_effect",
+        "permanent.class.fixed_lifecycle"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_65.graveyard_card_mana_value",
+        "quorune.rules.p2_sa_65.resolve_hourglass_reanimate_ability",
+        "quorune.compiler.p2_wire_sa_65.compile_hourglass_of_the_lost_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_65.P2WireSa65Tests.test_p2_wire_sa_65_hourglass_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_65.P2WireSa65Tests.test_p2_wire_sa_65_hourglass_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.etb.delayed_nontoken_death_saprolings_by_power",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["111.1", "603.6a", "603.7", "603.10a", "608.2h"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "token.creation.fixed_definition",
+        "trigger.event.normalized_zone_change",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_65.SaprolingTokenSpec",
+        "quorune.rules.p2_sa_65.resolve_infested_thrinax_death_trigger",
+        "quorune.compiler.p2_wire_sa_65.compile_infested_thrinax_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_65.P2WireSa65Tests.test_p2_wire_sa_65_thrinax_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_65.P2WireSa65Tests.test_p2_wire_sa_65_thrinax_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "replacement.energy.get_plus_one",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["107.14", "122.1h", "614.1a", "614.5", "614.6"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "counter.producer.fixed_permanent_set_effect",
+        "permanent.class.fixed_lifecycle"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_65.apply_izzet_generatorium_energy_replacement",
+        "quorune.compiler.p2_wire_sa_65.compile_izzet_generatorium_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_65.P2WireSa65Tests.test_p2_wire_sa_65_generatorium_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_65.P2WireSa65Tests.test_p2_wire_sa_65_generatorium_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "activation.energy.draw_if_four_paid_or_lost_this_turn",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["107.14", "122.1h", "602.2"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "activation.energy.fixed_payment",
+        "zone.draw.library_to_hand"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_65.can_activate_izzet_generatorium_draw",
+        "quorune.compiler.p2_wire_sa_65.compile_izzet_generatorium_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_65.P2WireSa65Tests.test_p2_wire_sa_65_generatorium_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_65.P2WireSa65Tests.test_p2_wire_sa_65_generatorium_rulings"
+      ],
+      "blockers": []
+    }
+  ]
+}

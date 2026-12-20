@@ -48,10 +48,9 @@ from quorune.rules.p2_b34_saboteur_util import (
     resolve_hunters_prowess,
     state_replay_hash,
 )
+from common import resolve_pinned_card_db
 
-_DB_PATH = Path(
-    r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3"
-)
+_DB_PATH = resolve_pinned_card_db()
 _REGISTRY_PATH = (
     Path(__file__).resolve().parent.parent / "quorune" / "rules" / "capability-registry.json"
 )

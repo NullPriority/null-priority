@@ -11,7 +11,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
+from common import ROOT, resolve_pinned_card_db
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
 from quorune.combat_constraints import (
@@ -37,12 +37,7 @@ from quorune.semantics import SemanticProgram
 
 
 PROFILE = "commander_review"
-PINNED_DB = Path(
-    os.environ.get(
-        "MTG_CARD_DB",
-        r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3",
-    )
-)
+PINNED_DB = resolve_pinned_card_db()
 def _registry_without(*cap_ids: str) -> CapabilityRegistry:
     excluded = set(cap_ids)
     base = load_default_capability_registry()

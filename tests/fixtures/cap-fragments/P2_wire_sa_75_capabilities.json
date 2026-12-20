@@ -1,0 +1,108 @@
+{
+  "wave": "P2-wire-sa-75",
+  "worktree": "F:\\NullPriority-development\\worktrees\\sa-75",
+  "branch": "private/sa-75-20261219",
+  "status": "ready-to-wire",
+  "scope": "Stage A sa-75 Commander precon cards wired via quorune/compiler/p2_wire_sa_75.py auto-discovery, preserving all already-exact nodes untouched and skipping already-exact cards (Yuma, Proud Protector; Acquired Mutation)",
+  "cards": [
+    {"name": "Agility Bobblehead", "oracle_id": "83a3897c-c245-4fad-b253-3f8bbe6445fb"},
+    {"name": "Aradesh, the Founder", "oracle_id": "32620b26-10b9-47a7-bfa7-ca590ab5fa50"},
+    {"name": "Arcade Gannon", "oracle_id": "e001d7e6-71c9-42fa-9d5c-9455da66e4ec"},
+    {"name": "Assaultron Dominator", "oracle_id": "2c7818f4-a818-4603-9af1-05aee2d56ec8"}
+  ],
+  "skipped_already_exact": [
+    {"name": "Yuma, Proud Protector", "oracle_id": "b8a0b967-3b5b-46f5-830b-5c8f1037784a"},
+    {"name": "Acquired Mutation", "oracle_id": "9ecd53b0-4551-4505-b5d2-02ae49d4cbdb"}
+  ],
+  "capabilities": [
+    {
+      "id": "activated.agility_bobblehead.haste_and_evasion_up_to_x_bobbleheads",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["115.1c", "509.1b", "602.2b", "608.2b", "611.2c", "613.1f", "702.10b"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "activation.mana_cost.ability_local_public_count",
+        "trigger.event.normalized_public_action"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_75.validate_agility_bobblehead_targets",
+        "quorune.rules.p2_sa_75.resolve_agility_bobblehead_ability",
+        "quorune.rules.p2_sa_75.can_block_agility_bobblehead_attacker",
+        "quorune.compiler.p2_wire_sa_75.compile_agility_bobblehead_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_75.P2WireSa75Tests.test_p2_wire_sa_75_agility_bobblehead_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_75.P2WireSa75Tests.test_p2_wire_sa_75_agility_bobblehead_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.attack.enlisted_creature_double_strike_and_power_draw",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["121.1", "508.1m", "603.4", "608.2h", "702.4a", "702.154a", "702.154b"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "combat.attack.enlist",
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_75.aradesh_should_trigger",
+        "quorune.rules.p2_sa_75.resolve_aradesh_trigger",
+        "quorune.compiler.p2_wire_sa_75.compile_aradesh_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_75.P2WireSa75Tests.test_p2_wire_sa_75_aradesh_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_75.P2WireSa75Tests.test_p2_wire_sa_75_aradesh_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "static.graveyard.cast_artifact_or_human_once_per_turn_quest_counters",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["118.9", "122.1", "202.3", "601.2", "601.3", "604.2", "609.4"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "casting.permission.graveyard_adventure_until_end_of_next_turn",
+        "static.graveyard.cast_cycling_spells"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_75.can_cast_with_arcade_gannon",
+        "quorune.rules.p2_sa_75.record_arcade_gannon_cast",
+        "quorune.compiler.p2_wire_sa_75.compile_arcade_gannon_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_75.P2WireSa75Tests.test_p2_wire_sa_75_arcade_gannon_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_75.P2WireSa75Tests.test_p2_wire_sa_75_arcade_gannon_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.attack.artifact_creature_may_pay_energy_choice_counter",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["107.14", "118.12", "122.1a", "122.1b", "508.3a", "603.2", "608.2d", "702.7b", "702.19b"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "activation.energy.fixed_payment",
+        "counter.producer.fixed_permanent_set_effect",
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_75.ASSAULTRON_COUNTER_CHOICES",
+        "quorune.rules.p2_sa_75.assaultron_dominator_should_trigger",
+        "quorune.rules.p2_sa_75.resolve_assaultron_dominator_trigger",
+        "quorune.compiler.p2_wire_sa_75.compile_assaultron_dominator_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_75.P2WireSa75Tests.test_p2_wire_sa_75_assaultron_dominator_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_75.P2WireSa75Tests.test_p2_wire_sa_75_assaultron_dominator_rulings"
+      ],
+      "blockers": []
+    }
+  ]
+}

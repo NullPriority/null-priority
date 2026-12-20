@@ -33,13 +33,10 @@ from quorune.rules.p2_lifelink_curses import (
     should_trigger_graha_tia,
     should_trigger_mog_dance,
 )
+from common import resolve_pinned_card_db
 
-CATALOG_DB = Path(
-    r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3"
-)
-FRAGMENT_PATH = Path(
-    r"F:\NullPriority-development\Format-Readiness-20261215\pr615-repair\cap-fragments\P2_wire_lifelink_curses_capabilities.json"
-)
+CATALOG_DB = resolve_pinned_card_db()
+FRAGMENT_PATH = (Path(__file__).resolve().parent / "fixtures" / "cap-fragments" / "P2_wire_lifelink_curses_capabilities.json")
 REPO_REGISTRY = Path(__file__).resolve().parents[1] / "quorune" / "rules" / "capability-registry.json"
 PROFILE = "commander_review"
 

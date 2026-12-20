@@ -42,14 +42,10 @@ from quorune.rules.redoubled_stormsinger import (
 )
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.zone_transitions import ZoneTransitionOwner
+from common import resolve_pinned_card_db
 
 
-PINNED_DB = Path(
-    os.environ.get(
-        "QUORUNE_PINNED_CARD_DB",
-        r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3",
-    )
-)
+PINNED_DB = resolve_pinned_card_db()
 def _registry_without(*cap_ids: str) -> CapabilityRegistry:
     excluded = set(cap_ids)
     base = load_default_capability_registry()

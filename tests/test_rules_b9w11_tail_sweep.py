@@ -28,7 +28,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from common import ROOT
+from common import ROOT, resolve_pinned_card_db
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
 from quorune.carddb_characteristics import _copy_values
@@ -61,7 +61,7 @@ class B9w11EnduringStory702195cTests(InheritedNativeFixture, unittest.TestCase):
             if row["name"] in {"Generic Bound Commander", "Generic Bound Plains", "Generic Bound Body"}
         ]
         import sqlite3
-        conn = sqlite3.connect(str(ROOT / "local/test-data/ci.sqlite3"))
+        conn = sqlite3.connect(str(resolve_pinned_card_db()))
         template = dict(base["cards"][0])
         for name in (
             "Fíli the Pathfinder",

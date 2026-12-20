@@ -15,7 +15,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from common import make_rules_fixture_session
+from common import make_rules_fixture_session, resolve_pinned_card_db
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
 from quorune.compiler.p2_wire_linked_zone_etb import (
@@ -61,12 +61,7 @@ from quorune.rules.p2_linked_zone_etb import (
 from quorune.token_creation import create_tokens
 
 
-CANDIDATE_DB_PATH = Path(
-    os.environ.get(
-        "QUORUNE_PINNED_CARD_DB",
-        r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3",
-    )
-)
+CANDIDATE_DB_PATH = resolve_pinned_card_db()
 REGISTRY_PATH = Path(__file__).resolve().parents[1] / "quorune" / "rules" / "capability-registry.json"
 
 CARD_CAP_MAP: dict[str, tuple[str, tuple[str, ...]]] = {

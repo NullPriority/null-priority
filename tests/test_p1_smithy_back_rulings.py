@@ -54,15 +54,11 @@ from quorune.rules.thousand_moons_smithy import (
     refresh_gnome_soldier_tokens,
 )
 from quorune.util import normalize_mana_bundle
+from common import resolve_pinned_card_db
 
 
 ROOT = Path(__file__).resolve().parents[1]
-PINNED_DB = Path(
-    os.environ.get(
-        "QUORUNE_PINNED_CARD_DB",
-        r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3",
-    )
-)
+PINNED_DB = resolve_pinned_card_db()
 FRAGMENT_PATH = ROOT / "scratch" / "P1_smithy_back_capabilities.json"
 SMITHY_NAME = "Thousand Moons Smithy // Barracks of the Thousand"
 

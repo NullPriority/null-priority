@@ -50,11 +50,9 @@ from quorune.rules.p2_b47 import (
     should_trigger_wolfcallers_howl,
     validate_volcanic_offering_targets,
 )
+from common import resolve_pinned_card_db
 
-PINNED_DB = os.environ.get(
-    "QUORUNE_PINNED_CARD_DB",
-    r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3",
-)
+PINNED_DB = resolve_pinned_card_db()
 
 PROFILE = "commander_review"
 

@@ -29,13 +29,14 @@ from quorune.rules.source_qualified_damage_double import (
 from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.semantic_runtime.damage_replacements import DamageReplacementSourceContext
 from quorune.semantic_runtime.external_entry_counters import ExternalEntryCounterHandler
+from common import resolve_pinned_card_db
 
 
 class Batch1Commit6RustUnlockTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.registry = load_default_capability_registry()
-        cls.pinned_db = os.environ["QUORUNE_PINNED_CARD_DB"]
+        cls.pinned_db = resolve_pinned_card_db()
 
     def _compile_pinned(self, name):
         with CardDatabase(self.pinned_db) as db:

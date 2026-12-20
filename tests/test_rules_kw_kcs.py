@@ -22,7 +22,7 @@ from pathlib import Path
 from types import SimpleNamespace
 import unittest
 
-from common import ROOT
+from common import ROOT, resolve_pinned_card_db
 from quorune.carddb import CardDatabase
 from quorune.compiled_kicker import _matches_printed_kicker
 from quorune.compiler.nonmana_kicker import compile_nonmana_kicker
@@ -41,10 +41,8 @@ from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.cycling_activation_x import variable_cycling_payment_program_dependencies
 
 
-CI_DB_PATH = ROOT / "local" / "test-data" / "ci.sqlite3"
-CATALOG_DB_PATH = Path(
-    r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3"
-)
+CI_DB_PATH = resolve_pinned_card_db()
+CATALOG_DB_PATH = resolve_pinned_card_db()
 
 
 def _best_db_path() -> Path | None:

@@ -1,0 +1,256 @@
+{
+  "wave": "P2-wire-pw_loyalty",
+  "worktree": "F:\\NullPriority-development\\worktrees\\wire-pw_loyalty",
+  "branch": "private/wire-pw_loyalty-20261219",
+  "status": "ready-to-wire",
+  "scope": "Wire all 8 p2-pw-loyalty planeswalkers (12 residual loyalty abilities across 7 cards + Ajani Unyielding already exact) via quorune/compiler/p2_wire_pw_loyalty.py",
+  "cards": [
+    {"name": "Jace, Architect of Thought", "oracle_id": "2274c7ae-5a40-4fd4-a4ac-6f56b23034e4"},
+    {"name": "Ajani Unyielding", "oracle_id": "8a70ddc5-bb51-45eb-96f2-8ecaecac0cc2"},
+    {"name": "Gideon Jura", "oracle_id": "7340dbcb-4b26-4038-be8c-a89e76294221"},
+    {"name": "Nahiri, the Harbinger", "oracle_id": "d492eb9a-1f3b-4bf2-9a5d-0f4a4433f33f"},
+    {"name": "Nissa, Steward of Elements", "oracle_id": "fdb96b5c-ecac-4db3-8b9a-24f824149f91"},
+    {"name": "Ral Zarek", "oracle_id": "75ed6946-e7b1-4bf2-a05c-62a2ba5a6c79"},
+    {"name": "Ugin, the Ineffable", "oracle_id": "18bdc181-9592-4147-81fb-7f83ce137f70"},
+    {"name": "Ajani, Strength of the Pride", "oracle_id": "c3974ec7-7af0-4b65-baf6-4c1c4fe8a5c4"}
+  ],
+  "capabilities": [
+    {
+      "id": "trigger.delayed.until_next_turn_opponent_attack_shrink",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["603.7", "611.2a", "613.4c"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": ["activation.loyalty.committed_usage", "activation.loyalty.positive_counter_cost", "trigger.placement.apnap"],
+      "implementation_components": [
+        "quorune.rules.p2_pw_loyalty.install_jace_attack_shrink",
+        "quorune.rules.p2_pw_loyalty.apply_jace_attack_shrink",
+        "quorune.rules.p2_pw_loyalty.expire_jace_attack_shrink_triggers",
+        "quorune.compiler.p2_wire_pw_loyalty.P2_FACE_HANDLERS"
+      ],
+      "tests": [
+        "tests.test_p2_wire_pw_loyalty.P2WirePwLoyaltyCompilerTests.test_p2_wire_pw_loyalty_all_eight_cards_exact_with_caps",
+        "tests.test_p2_wire_pw_loyalty.P2WirePwLoyaltyCompilerTests.test_p2_wire_pw_loyalty_fail_closed_without_caps_and_none_registry",
+        "tests.test_p2_wire_pw_loyalty.P2WirePwLoyaltyRulingsTests.test_p2_wire_pw_loyalty_jace_rulings_shrink_piles_and_free_cast"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "library.select.reveal_top_three_opponent_two_piles",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["401.2", "608.2c", "608.2d", "700.3"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": ["activation.loyalty.committed_usage"],
+      "implementation_components": [
+        "quorune.rules.p2_pw_loyalty.start_jace_pile_split",
+        "quorune.rules.p2_pw_loyalty.separate_into_piles",
+        "quorune.rules.p2_pw_loyalty.choose_pile_and_commit",
+        "quorune.compiler.p2_wire_pw_loyalty.P2_FACE_HANDLERS"
+      ],
+      "tests": [
+        "tests.test_p2_wire_pw_loyalty.P2WirePwLoyaltyCompilerTests.test_p2_wire_pw_loyalty_all_eight_cards_exact_with_caps",
+        "tests.test_p2_wire_pw_loyalty.P2WirePwLoyaltyCompilerTests.test_p2_wire_pw_loyalty_fail_closed_without_caps_and_none_registry",
+        "tests.test_p2_wire_pw_loyalty.P2WirePwLoyaltyRulingsTests.test_p2_wire_pw_loyalty_jace_rulings_shrink_piles_and_free_cast"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "library.search.each_player_nonland_exile_free_cast",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["118.9", "118.9a", "118.9c", "118.9d", "608.2f", "701.19"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": ["activation.loyalty.committed_usage"],
+      "implementation_components": [
+        "quorune.rules.p2_pw_loyalty.resolve_jace_ultimate_search",
+        "quorune.rules.p2_pw_loyalty.build_jace_free_cast_descriptor",
+        "quorune.rules.p2_pw_loyalty.expire_jace_free_cast_permissions",
+        "quorune.compiler.p2_wire_pw_loyalty.P2_FACE_HANDLERS"
+      ],
+      "tests": [
+        "tests.test_p2_wire_pw_loyalty.P2WirePwLoyaltyCompilerTests.test_p2_wire_pw_loyalty_all_eight_cards_exact_with_caps",
+        "tests.test_p2_wire_pw_loyalty.P2WirePwLoyaltyCompilerTests.test_p2_wire_pw_loyalty_fail_closed_without_caps_and_none_registry",
+        "tests.test_p2_wire_pw_loyalty.P2WirePwLoyaltyRulingsTests.test_p2_wire_pw_loyalty_jace_rulings_shrink_piles_and_free_cast"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "combat.requirement.target_opponent_attack_planeswalker_next_turn",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["115.1", "508.1d", "608.2b"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": ["activation.loyalty.committed_usage", "activation.loyalty.positive_counter_cost", "combat.attack.defender"],
+      "implementation_components": [
+        "quorune.rules.p2_pw_loyalty.install_gideon_attack_requirement",
+        "quorune.rules.p2_pw_loyalty.gideon_required_defender",
+        "quorune.rules.p2_pw_loyalty.advance_gideon_requirements_on_turn_start",
+        "quorune.compiler.p2_wire_pw_loyalty.P2_FACE_HANDLERS"
+      ],
+      "tests": [
+        "tests.test_p2_wire_pw_loyalty.P2WirePwLoyaltyCompilerTests.test_p2_wire_pw_loyalty_all_eight_cards_exact_with_caps",
+        "tests.test_p2_wire_pw_loyalty.P2WirePwLoyaltyCompilerTests.test_p2_wire_pw_loyalty_fail_closed_without_caps_and_none_registry",
+        "tests.test_p2_wire_pw_loyalty.P2WirePwLoyaltyRulingsTests.test_p2_wire_pw_loyalty_gideon_rulings_dynamic_multi_combat_and_lki"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "permanent.exile.enchantment_or_tapped_artifact_or_creature",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["115.1", "608.2b", "701.10"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": ["activation.loyalty.committed_usage"],
+      "implementation_components": [
+        "quorune.rules.p2_pw_loyalty.nahiri_minus_two_target_legal",
+        "quorune.rules.p2_pw_loyalty.resolve_nahiri_exile",
+        "quorune.compiler.p2_wire_pw_loyalty.P2_FACE_HANDLERS"
+      ],
+      "tests": [
+        "tests.test_p2_wire_pw_loyalty.P2WirePwLoyaltyCompilerTests.test_p2_wire_pw_loyalty_all_eight_cards_exact_with_caps",
+        "tests.test_p2_wire_pw_loyalty.P2WirePwLoyaltyCompilerTests.test_p2_wire_pw_loyalty_fail_closed_without_caps_and_none_registry",
+        "tests.test_p2_wire_pw_loyalty.P2WirePwLoyaltyRulingsTests.test_p2_wire_pw_loyalty_nahiri_rulings_disjunctive_haste_and_ltb"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "library.search.artifact_or_creature_entry_haste_delayed_return",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["400.7", "603.7", "701.19", "702.10"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": ["activation.loyalty.committed_usage", "trigger.placement.apnap"],
+      "implementation_components": [
+        "quorune.rules.p2_pw_loyalty.resolve_nahiri_ultimate",
+        "quorune.rules.p2_pw_loyalty.resolve_nahiri_delayed_return",
+        "quorune.compiler.p2_wire_pw_loyalty.P2_FACE_HANDLERS"
+      ],
+      "tests": [
+        "tests.test_p2_wire_pw_loyalty.P2WirePwLoyaltyCompilerTests.test_p2_wire_pw_loyalty_all_eight_cards_exact_with_caps",
+        "tests.test_p2_wire_pw_loyalty.P2WirePwLoyaltyCompilerTests.test_p2_wire_pw_loyalty_fail_closed_without_caps_and_none_registry",
+        "tests.test_p2_wire_pw_loyalty.P2WirePwLoyaltyRulingsTests.test_p2_wire_pw_loyalty_nahiri_rulings_disjunctive_haste_and_ltb"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "library.look.top_land_or_loyalty_bounded_creature_entry",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["401.2", "608.2h", "704.5i"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": ["activation.loyalty.committed_usage"],
+      "implementation_components": [
+        "quorune.rules.p2_pw_loyalty.inspect_nissa_top_card",
+        "quorune.rules.p2_pw_loyalty.project_nissa_look",
+        "quorune.rules.p2_pw_loyalty.resolve_nissa_zero",
+        "quorune.compiler.p2_wire_pw_loyalty.P2_FACE_HANDLERS"
+      ],
+      "tests": [
+        "tests.test_p2_wire_pw_loyalty.P2WirePwLoyaltyCompilerTests.test_p2_wire_pw_loyalty_all_eight_cards_exact_with_caps",
+        "tests.test_p2_wire_pw_loyalty.P2WirePwLoyaltyCompilerTests.test_p2_wire_pw_loyalty_fail_closed_without_caps_and_none_registry",
+        "tests.test_p2_wire_pw_loyalty.P2WirePwLoyaltyRulingsTests.test_p2_wire_pw_loyalty_nissa_rulings_lki_loyalty_and_base_pt"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "permanent.animate.up_to_two_lands_untap_5_5_flying_haste_eot",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["115.1", "608.2b", "613.1d", "613.1f", "613.4b", "613.4c"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": ["activation.loyalty.committed_usage"],
+      "implementation_components": [
+        "quorune.rules.p2_pw_loyalty.validate_nissa_ultimate_targets",
+        "quorune.rules.p2_pw_loyalty.resolve_nissa_ultimate",
+        "quorune.rules.p2_pw_loyalty.cleanup_nissa_land_animations",
+        "quorune.compiler.p2_wire_pw_loyalty.P2_FACE_HANDLERS"
+      ],
+      "tests": [
+        "tests.test_p2_wire_pw_loyalty.P2WirePwLoyaltyCompilerTests.test_p2_wire_pw_loyalty_all_eight_cards_exact_with_caps",
+        "tests.test_p2_wire_pw_loyalty.P2WirePwLoyaltyCompilerTests.test_p2_wire_pw_loyalty_fail_closed_without_caps_and_none_registry",
+        "tests.test_p2_wire_pw_loyalty.P2WirePwLoyaltyRulingsTests.test_p2_wire_pw_loyalty_nissa_rulings_lki_loyalty_and_base_pt"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "permanent.tap_then_untap_distinct_pair",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["115.3", "608.2b", "701.21"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": ["activation.loyalty.committed_usage", "activation.loyalty.positive_counter_cost"],
+      "implementation_components": [
+        "quorune.rules.p2_pw_loyalty.validate_ral_plus_one_targets",
+        "quorune.rules.p2_pw_loyalty.resolve_ral_plus_one",
+        "quorune.compiler.p2_wire_pw_loyalty.P2_FACE_HANDLERS"
+      ],
+      "tests": [
+        "tests.test_p2_wire_pw_loyalty.P2WirePwLoyaltyCompilerTests.test_p2_wire_pw_loyalty_all_eight_cards_exact_with_caps",
+        "tests.test_p2_wire_pw_loyalty.P2WirePwLoyaltyCompilerTests.test_p2_wire_pw_loyalty_fail_closed_without_caps_and_none_registry",
+        "tests.test_p2_wire_pw_loyalty.P2WirePwLoyaltyRulingsTests.test_p2_wire_pw_loyalty_ral_rulings_tap_state_and_uncalled_coins"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "turn.extra.uncalled_five_coin_flips",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["500.7", "705.2"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": ["activation.loyalty.committed_usage"],
+      "implementation_components": [
+        "quorune.rules.p2_pw_loyalty.flip_uncalled_coins",
+        "quorune.rules.p2_pw_loyalty.resolve_ral_ultimate",
+        "quorune.compiler.p2_wire_pw_loyalty.P2_FACE_HANDLERS"
+      ],
+      "tests": [
+        "tests.test_p2_wire_pw_loyalty.P2WirePwLoyaltyCompilerTests.test_p2_wire_pw_loyalty_all_eight_cards_exact_with_caps",
+        "tests.test_p2_wire_pw_loyalty.P2WirePwLoyaltyCompilerTests.test_p2_wire_pw_loyalty_fail_closed_without_caps_and_none_registry",
+        "tests.test_p2_wire_pw_loyalty.P2WirePwLoyaltyRulingsTests.test_p2_wire_pw_loyalty_ral_rulings_tap_state_and_uncalled_coins"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "zone.exile.face_down_top_linked_spirit_departure_return",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["406.3", "603.6c", "607.2a", "111.6"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": ["activation.loyalty.committed_usage", "activation.loyalty.positive_counter_cost", "trigger.placement.apnap"],
+      "implementation_components": [
+        "quorune.rules.p2_pw_loyalty.resolve_ugin_plus_one",
+        "quorune.rules.p2_pw_loyalty.project_ugin_exiled_card",
+        "quorune.rules.p2_pw_loyalty.handle_ugin_token_departure",
+        "quorune.compiler.p2_wire_pw_loyalty.P2_FACE_HANDLERS"
+      ],
+      "tests": [
+        "tests.test_p2_wire_pw_loyalty.P2WirePwLoyaltyCompilerTests.test_p2_wire_pw_loyalty_all_eight_cards_exact_with_caps",
+        "tests.test_p2_wire_pw_loyalty.P2WirePwLoyaltyCompilerTests.test_p2_wire_pw_loyalty_fail_closed_without_caps_and_none_registry",
+        "tests.test_p2_wire_pw_loyalty.P2WirePwLoyaltyRulingsTests.test_p2_wire_pw_loyalty_ugin_rulings_doubling_and_privacy"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "permanent.exile.life_threshold_self_and_opponent_artifacts_creatures",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["103.4", "608.2", "701.10"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": ["activation.loyalty.committed_usage"],
+      "implementation_components": [
+        "quorune.rules.p2_pw_loyalty.ajani_zero_condition_met",
+        "quorune.rules.p2_pw_loyalty.resolve_ajani_zero",
+        "quorune.compiler.p2_wire_pw_loyalty.P2_FACE_HANDLERS"
+      ],
+      "tests": [
+        "tests.test_p2_wire_pw_loyalty.P2WirePwLoyaltyCompilerTests.test_p2_wire_pw_loyalty_all_eight_cards_exact_with_caps",
+        "tests.test_p2_wire_pw_loyalty.P2WirePwLoyaltyCompilerTests.test_p2_wire_pw_loyalty_fail_closed_without_caps_and_none_registry",
+        "tests.test_p2_wire_pw_loyalty.P2WirePwLoyaltyRulingsTests.test_p2_wire_pw_loyalty_ajani_rulings_resolution_life_and_2hg"
+      ],
+      "blockers": []
+    }
+  ],
+  "wiring_hooks": [],
+  "note": "Auto-discovered by quorune/compiler/p2_face_registry.py via quorune/compiler/p2_wire_pw_loyalty.py (P2_FACE_HANDLERS). All 8 cards compile to status='exact' and material_residuals=() when the 12 fragment capabilities are trusted; all 7 wired cards fail closed without them or when capability_registry is None."
+}

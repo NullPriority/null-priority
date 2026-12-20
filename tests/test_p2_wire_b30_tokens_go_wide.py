@@ -55,10 +55,9 @@ from quorune.rules.p2_b30_tokens_go_wide import (
     should_trigger_blinkmoth_urn,
     trigger_folk_hero_on_cast,
 )
+from common import resolve_pinned_card_db
 
-_DB_PATH = Path(
-    r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3"
-)
+_DB_PATH = resolve_pinned_card_db()
 _REGISTRY_PATH = (
     Path(__file__).resolve().parent.parent / "quorune" / "rules" / "capability-registry.json"
 )

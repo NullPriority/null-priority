@@ -1,0 +1,196 @@
+{
+  "wave": "P2-wire-gy_command",
+  "worktree": "F:\\NullPriority-development\\worktrees\\wire-gy_command",
+  "branch": "private/wire-gy_command-20261219",
+  "status": "ready-to-wire",
+  "scope": "Compiler-wired P2 graveyard, swap, flip, and command-zone utility cards from quorune/rules/p2_gy_command.py",
+  "cards": [
+    {"number": 201, "name": "Profane Command", "oracle_id": "6f9ecfc4-85bd-4171-9031-dbe0e39e0135"},
+    {"number": 205, "name": "Champion of Stray Souls", "oracle_id": "4edbaac4-dcb3-40b4-abd7-ff2683bd366d"},
+    {"number": 210, "name": "Leadership Vacuum", "oracle_id": "5f9dd005-1648-451e-b888-69ef81331c95"},
+    {"number": 211, "name": "Mazemind Tome", "oracle_id": "800fb917-8898-4eba-9f94-aec6e9d75236"},
+    {"number": 219, "name": "Unfinished Business", "oracle_id": "800cfd70-6a97-40eb-8dc0-40b762e4db76"},
+    {"number": 225, "name": "Nezumi Graverobber // Nighteyes the Desecrator", "oracle_id": "1373fa8d-0a39-4451-a482-ce2071438dc8"}
+  ],
+  "capabilities": [
+    {
+      "id": "spell.modal.shared_x_multi_effect",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["107.3a", "608.2b", "608.2c", "700.2", "702.36"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "life.gain.fixed_public_scope",
+        "zone.reanimate.fixed_target"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_gy_command.SharedXModalMode",
+        "quorune.rules.p2_gy_command.SharedXModalSpec",
+        "quorune.rules.p2_gy_command.SharedXModalChoice",
+        "quorune.rules.p2_gy_command.SharedXModalResult",
+        "quorune.rules.p2_gy_command.profane_style_shared_x_modal_spec",
+        "quorune.rules.p2_gy_command.validate_shared_x_modal_choice",
+        "quorune.rules.p2_gy_command.resolve_shared_x_modal",
+        "quorune.compiler.p2_wire_gy_command.compile_profane_command_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_gy_command.P2WireGyCommandTests.test_p2_wire_gy_command_all_six_cards_compile_exact_with_caps",
+        "tests.test_p2_wire_gy_command.P2WireGyCommandTests.test_p2_wire_gy_command_all_six_cards_fail_closed_without_cap",
+        "tests.test_p2_wire_gy_command.P2WireGyCommandTests.test_p2_wire_gy_command_profane_command_ruling_single_x",
+        "tests.test_p2_gy_command.P2GyCommandTests.test_shared_x_modal_positive_printed_order_and_fear_evasion",
+        "tests.test_p2_gy_command.P2GyCommandTests.test_shared_x_modal_fizzle_and_zero_target_edge"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "activation.graveyard.sacrifice_x_reanimate_and_self_top",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["302.6", "400.7", "601.2c", "601.2h", "602.2b"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "zone.reanimate.fixed_target",
+        "zone.self_move.activated"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_gy_command.SacrificeXReanimateRequest",
+        "quorune.rules.p2_gy_command.SacrificeXReanimateResult",
+        "quorune.rules.p2_gy_command.validate_sacrifice_x_reanimate",
+        "quorune.rules.p2_gy_command.commit_sacrifice_x_reanimate_activation",
+        "quorune.rules.p2_gy_command.resolve_sacrifice_x_reanimate",
+        "quorune.rules.p2_gy_command.GraveyardSelfToLibraryTopRequest",
+        "quorune.rules.p2_gy_command.GraveyardSelfToLibraryTopResult",
+        "quorune.rules.p2_gy_command.validate_graveyard_self_to_library_top",
+        "quorune.rules.p2_gy_command.resolve_graveyard_self_to_library_top",
+        "quorune.compiler.p2_wire_gy_command.compile_champion_of_stray_souls_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_gy_command.P2WireGyCommandTests.test_p2_wire_gy_command_all_six_cards_compile_exact_with_caps",
+        "tests.test_p2_wire_gy_command.P2WireGyCommandTests.test_p2_wire_gy_command_all_six_cards_fail_closed_without_cap",
+        "tests.test_p2_wire_gy_command.P2WireGyCommandTests.test_p2_wire_gy_command_champion_rulings_targets_and_graveyard_only",
+        "tests.test_p2_gy_command.P2GyCommandTests.test_champion_sacrifice_x_and_self_library_top",
+        "tests.test_p2_gy_command.P2GyCommandTests.test_champion_fizzle_keeps_sacrifices_dead"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "activation.graveyard.exile_opponent_conditional_flip",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["115", "608.2b", "710.1", "710.4"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "card.exile.public_graveyard",
+        "permanent.flip.original_source"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_gy_command.GraveyardExileConditionalFlipRequest",
+        "quorune.rules.p2_gy_command.GraveyardExileConditionalFlipResult",
+        "quorune.rules.p2_gy_command.validate_graveyard_exile_conditional_flip",
+        "quorune.rules.p2_gy_command.resolve_graveyard_exile_conditional_flip",
+        "quorune.compiler.p2_wire_gy_command.compile_nezumi_graverobber_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_gy_command.P2WireGyCommandTests.test_p2_wire_gy_command_all_six_cards_compile_exact_with_caps",
+        "tests.test_p2_wire_gy_command.P2WireGyCommandTests.test_p2_wire_gy_command_already_exact_nodes_preserved_untouched",
+        "tests.test_p2_wire_gy_command.P2WireGyCommandTests.test_p2_wire_gy_command_all_six_cards_fail_closed_without_cap",
+        "tests.test_p2_gy_command.P2GyCommandTests.test_nezumi_graverobber_exile_flip_and_reanimate_from_opponent_gy",
+        "tests.test_p2_gy_command.P2GyCommandTests.test_nezumi_graverobber_fizzle_does_not_flip_empty_gy"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "zone.command.player_return_controlled_commanders",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["115.10a", "400.3", "903.3", "903.8"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "zone.draw.library_to_hand"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_gy_command.PlayerCommanderReturnRequest",
+        "quorune.rules.p2_gy_command.PlayerCommanderReturnResult",
+        "quorune.rules.p2_gy_command.validate_player_commander_return",
+        "quorune.rules.p2_gy_command.resolve_player_commander_return",
+        "quorune.compiler.p2_wire_gy_command.compile_leadership_vacuum_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_gy_command.P2WireGyCommandTests.test_p2_wire_gy_command_all_six_cards_compile_exact_with_caps",
+        "tests.test_p2_wire_gy_command.P2WireGyCommandTests.test_p2_wire_gy_command_already_exact_nodes_preserved_untouched",
+        "tests.test_p2_wire_gy_command.P2WireGyCommandTests.test_p2_wire_gy_command_all_six_cards_fail_closed_without_cap",
+        "tests.test_p2_wire_gy_command.P2WireGyCommandTests.test_p2_wire_gy_command_leadership_vacuum_rulings_empty_draws_and_tax",
+        "tests.test_p2_gy_command.P2GyCommandTests.test_leadership_vacuum_multiplayer_no_tax_and_draw_privacy"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "artifact.counter_cost.scry_draw_threshold_exile",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["400.7", "602.2b", "603.8", "701.18"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "counter.producer.fixed_effect",
+        "library.scry.fixed_controller",
+        "life.gain.fixed_public_scope",
+        "trigger.placement.apnap",
+        "zone.draw.library_to_hand"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_gy_command.DEFAULT_PAGE_COUNTER",
+        "quorune.rules.p2_gy_command.activate_counter_cost_scry",
+        "quorune.rules.p2_gy_command.activate_counter_cost_draw",
+        "quorune.rules.p2_gy_command.StateCounterThresholdExileTrigger",
+        "quorune.rules.p2_gy_command.StateCounterThresholdExileResult",
+        "quorune.rules.p2_gy_command.should_trigger_counter_threshold",
+        "quorune.rules.p2_gy_command.resolve_counter_threshold_exile_and_gain_life",
+        "quorune.compiler.p2_wire_gy_command.compile_mazemind_tome_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_gy_command.P2WireGyCommandTests.test_p2_wire_gy_command_all_six_cards_compile_exact_with_caps",
+        "tests.test_p2_wire_gy_command.P2WireGyCommandTests.test_p2_wire_gy_command_all_six_cards_fail_closed_without_cap",
+        "tests.test_p2_wire_gy_command.P2WireGyCommandTests.test_p2_wire_gy_command_mazemind_tome_ruling_left_battlefield",
+        "tests.test_p2_gy_command.P2GyCommandTests.test_mazemind_tome_scry_draw_and_state_trigger",
+        "tests.test_p2_gy_command.P2GyCommandTests.test_mazemind_tome_left_battlefield_no_life_gain"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "zone.reanimate.creature_with_attached_aura_equipment",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["301.5c", "303.4f", "303.4g", "608.2b", "608.2c", "701.3"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "attachment.aura.simple_object",
+        "attachment.equip.fixed_mana",
+        "zone.reanimate.fixed_target"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_gy_command.AttachedGraveyardReanimateRequest",
+        "quorune.rules.p2_gy_command.AttachedGraveyardReanimateResult",
+        "quorune.rules.p2_gy_command.validate_attached_graveyard_reanimate",
+        "quorune.rules.p2_gy_command.resolve_attached_graveyard_reanimate",
+        "quorune.compiler.p2_wire_gy_command.compile_unfinished_business_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_gy_command.P2WireGyCommandTests.test_p2_wire_gy_command_all_six_cards_compile_exact_with_caps",
+        "tests.test_p2_wire_gy_command.P2WireGyCommandTests.test_p2_wire_gy_command_all_six_cards_fail_closed_without_cap",
+        "tests.test_p2_gy_command.P2GyCommandTests.test_unfinished_business_aura_and_equipment_rules",
+        "tests.test_p2_gy_command.P2GyCommandTests.test_unfinished_business_creature_removed_before_resolution"
+      ],
+      "blockers": []
+    }
+  ],
+  "wiring_hooks": [
+    {
+      "file": "quorune/compiler/p2_wire_gy_command.py",
+      "function": "P2_FACE_HANDLERS",
+      "lines": [
+        "Auto-discovered by quorune/compiler/p2_face_registry.py; no core file edit required."
+      ]
+    }
+  ],
+  "note": "All 6 cards compile to status='exact' with material_residuals=() when the 6 capabilities above are promoted to trusted in quorune/rules/capability-registry.json, and fail closed otherwise. Already-exact nodes (Nighteyes the Desecrator:n1 and Leadership Vacuum:n2) are preserved untouched."
+}

@@ -37,10 +37,9 @@ from quorune.rules.p2_sa_08 import (
     resolve_shuttlecraft_galileo_attack,
     validate_shuttlecraft_galileo_targets,
 )
+from common import resolve_pinned_card_db
 
-_PINNED_DB = Path(
-    r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3"
-)
+_PINNED_DB = resolve_pinned_card_db()
 _DEFAULT_REGISTRY_PATH = (
     Path(__file__).resolve().parent.parent / "quorune" / "rules" / "capability-registry.json"
 )

@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 import unittest
 
-from common import ROOT
+from common import ROOT, resolve_pinned_card_db
 from quorune.carddb import CardDatabase
 from quorune.compiler.ir_model import OracleCardIR, OracleFaceIR, OracleNode, SourceSpan
 from quorune.oracle_ir import (
@@ -31,7 +31,7 @@ def _resolve_db_path() -> Path:
     configured = os.environ.get("MTG_CARD_DB")
     if configured:
         return Path(configured)
-    return ROOT / "local" / "test-data" / "ci.sqlite3"
+    return resolve_pinned_card_db()
 
 
 def _synthetic_ir(

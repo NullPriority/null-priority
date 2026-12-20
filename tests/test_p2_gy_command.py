@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 import unittest
 
-from common import load_assets, make_session, register_current_fixture_programs, set_fixture_turn
+from common import load_assets, make_session, register_current_fixture_programs, set_fixture_turn, resolve_pinned_card_db
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.combat_evasion import CombatantEvasionCharacteristics, combat_evasion_verdict
 from quorune.commander_cast_counts import command_zone_tax, physical_cast_count, record_commander_cast
@@ -46,10 +46,7 @@ from quorune.rules.p2_gy_command import (
     validate_shared_x_modal_choice,
 )
 
-PINNED_DB = os.environ.get(
-    "QUORUNE_PINNED_CARD_DB",
-    r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3",
-)
+PINNED_DB = resolve_pinned_card_db()
 TARGET_CARDS = (
     "Profane Command",
     "Champion of Stray Souls",

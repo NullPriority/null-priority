@@ -17,12 +17,10 @@ from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_compound_damage_recipients as controls
+from common import resolve_pinned_card_db
 
 ROOT = Path(__file__).resolve().parents[1]
-PINNED_DB = os.environ.get(
-    "QUORUNE_PINNED_CARD_DB",
-    r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3",
-)
+PINNED_DB = resolve_pinned_card_db()
 
 
 class TolariaP1CompilerTests(unittest.TestCase):

@@ -75,14 +75,10 @@ from quorune.semantic_choices.plunge_into_darkness import (
 from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.semantic_runtime.emblem_creation import CreateCompiledEmblemHandler
 from quorune.semantic_runtime.stack_instruction_preparation import _prepare_source_bound_effect
+from common import resolve_pinned_card_db
 
 
-PINNED_DB = Path(
-    os.environ.get(
-        "QUORUNE_PINNED_CARD_DB",
-        r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3",
-    )
-)
+PINNED_DB = resolve_pinned_card_db()
 def _registry_without(*cap_ids: str) -> CapabilityRegistry:
     excluded = set(cap_ids)
     base = load_default_capability_registry()

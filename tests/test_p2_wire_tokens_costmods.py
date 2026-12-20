@@ -54,10 +54,9 @@ from quorune.rules.p2_tokens_costmods import (
     rukarumel_effective_subtypes,
     validate_chosen_creature_type,
 )
+from common import resolve_pinned_card_db
 
-_DB_PATH = Path(
-    r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3"
-)
+_DB_PATH = resolve_pinned_card_db()
 _REGISTRY_PATH = (
     Path(__file__).resolve().parent.parent / "quorune" / "rules" / "capability-registry.json"
 )

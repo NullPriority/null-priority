@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
+from common import ROOT, resolve_pinned_card_db
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -968,7 +968,7 @@ class HideawayLinkedPlayTests(InheritedNativeFixture, unittest.TestCase):
         from quorune.semantic_choices.hideaway_play import HideawayPlayChoiceHandler
 
         pinned_db = CardDatabase(
-            r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3"
+            resolve_pinned_card_db()
         )
         record = pinned_db.lookup("Clive's Hideaway", fuzzy=False)
         ir = compile_oracle_card(
