@@ -1,0 +1,331 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b1-w02-havoc-eater",
+      "card_name": "Havoc Eater",
+      "face_name": "Havoc Eater",
+      "expected_node_count": 2,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "When this creature enters, for each opponent, goad up to one target creature"
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "permanent.enter.self",
+          "template_id": "p2-b1-w02-havoc-eater-etb-v1",
+          "effects": [
+            {
+              "op": "p2_b1_w02_havoc_eater_etb",
+              "p2_b1_w02_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b1-w02",
+            "cr-107-1b",
+            "cr-603-handling-triggered-abilities",
+            "cr-701-38-goad"
+          ],
+          "capability_deps": [
+            "combat.goad.havoc_eater_etb_counters",
+            "combat.goad.fixed_instruction",
+            "counter.producer.fixed_permanent_set_effect",
+            "trigger.event.normalized_zone_change",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Havoc Eater requires trusted per-opponent up-to-one goad and total-power +1/+1 counter capability.",
+          "event_condition": {
+            "field": "card",
+            "op": "eq",
+            "value": "$source.ref"
+          }
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b1-w02-tesak-judiths-hellhound",
+      "card_name": "Tesak, Judith's Hellhound",
+      "face_name": "Tesak, Judith's Hellhound",
+      "expected_node_count": 5,
+      "require_siblings_exact": false,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Other Dogs you control have unleash."
+          },
+          "node_index": 2,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "continuous",
+          "template_id": "p2-b1-w02-tesak-other-dogs-unleash-v1",
+          "effects": [
+            {
+              "op": "p2_b1_w02_tesak_grant_unleash",
+              "p2_b1_w02_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b1-w02",
+            "cr-702-98-unleash",
+            "cr-613-6-layer-6-ability-grant"
+          ],
+          "capability_deps": [
+            "static.keyword_grant.other_dogs_unleash",
+            "combat.block.self_counter_prohibition"
+          ],
+          "lowerable": false,
+          "reason": "Tesak, Judith's Hellhound requires trusted subtype keyword-grant capability for unleash."
+        },
+        {
+          "match": {
+            "startswith": "Whenever Tesak attacks, add {R} for each attacking creature."
+          },
+          "node_index": 4,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.attacks",
+          "template_id": "fixed-typed-effect-source-attacks-trigger-v1",
+          "effects": [
+            {
+              "op": "mana",
+              "player": "$controller",
+              "color": "R",
+              "amount": {
+                "kind": "public_query_effect_amount",
+                "schema_version": 1,
+                "coefficient": 1,
+                "quantity": {
+                  "schema_version": 1,
+                  "scope": "all_zones",
+                  "query": {
+                    "zones": ["battlefield"],
+                    "owner": null,
+                    "controller": null,
+                    "types_all": ["creature"],
+                    "types_any": [],
+                    "excluded_types": [],
+                    "subtypes_all": [],
+                    "supertypes_all": [],
+                    "colors_all": [],
+                    "colors_any": [],
+                    "keywords_all": [],
+                    "token": null,
+                    "tapped": null,
+                    "include_phased_out": false,
+                    "known_to_actor": null,
+                    "exclude_ref": null,
+                    "subtypes_any": [],
+                    "excluded_subtypes": [],
+                    "colorless": null,
+                    "state_predicate": {
+                      "entered_this_turn": false,
+                      "tapped": null,
+                      "counter_name": null,
+                      "minimum_counter_count": null,
+                      "attacking": true,
+                      "blocking": null,
+                      "enchanted": null,
+                      "equipped": null,
+                      "modified": null,
+                      "monstrous": null
+                    }
+                  },
+                  "counter_name": null,
+                  "exclude_source": false,
+                  "exclude_attached_object": false
+                }
+              },
+              "source": "$source"
+            }
+          ],
+          "mechanics": [
+            "cr-603-handling-triggered-abilities",
+            "fixed-typed-event-effect-trigger",
+            "trigger-event-normalized-self-attack",
+            "public-quantity-mana",
+            "public-query-effect-amount"
+          ],
+          "capability_deps": [
+            "mana.production.public_quantity",
+            "quantity_expression.public_query_effect_amount",
+            "trigger.event.normalized_self_attack",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Tesak's attack mana trigger uses trusted public-query mana production.",
+          "event_condition": {
+            "field": "card",
+            "op": "eq",
+            "value": "$source.ref"
+          }
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b1-w02-breeches-brazen-plunderer",
+      "card_name": "Breeches, Brazen Plunderer",
+      "face_name": "Breeches, Brazen Plunderer",
+      "expected_node_count": 3,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Whenever one or more Pirates you control deal damage to your opponents,"
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "damage.dealt",
+          "template_id": "p2-b1-w02-breeches-pirate-impulse-v1",
+          "effects": [
+            {
+              "op": "p2_b1_w02_breeches_pirate_impulse",
+              "p2_b1_w02_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b1-w02",
+            "cr-603-handling-triggered-abilities",
+            "cr-406-3-exile-play-permission"
+          ],
+          "capability_deps": [
+            "trigger.damage.breeches_pirate_opponent_impulse_exile",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Breeches, Brazen Plunderer requires trusted Pirate damage-batch impulse exile capability."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b1-w02-fathom-fleet-captain",
+      "card_name": "Fathom Fleet Captain",
+      "face_name": "Fathom Fleet Captain",
+      "expected_node_count": 2,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Whenever this creature attacks, if you control another nontoken Pirate,"
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.attacks",
+          "template_id": "p2-b1-w02-fathom-fleet-captain-attack-v1",
+          "effects": [
+            {
+              "op": "p2_b1_w02_fathom_fleet_captain_attack",
+              "p2_b1_w02_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b1-w02",
+            "cr-603-4-intervening-if",
+            "cr-508-1-declare-attackers"
+          ],
+          "capability_deps": [
+            "trigger.attack.fathom_fleet_captain_pay_pirate_token",
+            "trigger.event.normalized_self_attack",
+            "trigger.placement.apnap",
+            "combat.block.menace"
+          ],
+          "lowerable": false,
+          "reason": "Fathom Fleet Captain requires trusted intervening-if nontoken Pirate attack-payment capability.",
+          "event_condition": {
+            "field": "card",
+            "op": "eq",
+            "value": "$source.ref"
+          }
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b1-w02-zara-renegade-recruiter",
+      "card_name": "Zara, Renegade Recruiter",
+      "face_name": "Zara, Renegade Recruiter",
+      "expected_node_count": 2,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Whenever Zara attacks, look at defending player's hand."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.attacks",
+          "template_id": "p2-b1-w02-zara-attack-v1",
+          "effects": [
+            {
+              "op": "p2_b1_w02_zara_attack",
+              "p2_b1_w02_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b1-w02",
+            "cr-508-4-enters-attacking",
+            "cr-603-7-delayed-triggered-ability"
+          ],
+          "capability_deps": [
+            "trigger.attack.zara_defending_hand_sneak_attack",
+            "choice.defending_hand.private_observation",
+            "combat.entry.selected_card_attacking",
+            "trigger.event.normalized_self_attack",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Zara, Renegade Recruiter requires trusted defending-hand creature-entry attacking and delayed return capability.",
+          "event_condition": {
+            "field": "card",
+            "op": "eq",
+            "value": "$source.ref"
+          }
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b1-w02-davros-dalek-creator",
+      "card_name": "Davros, Dalek Creator",
+      "face_name": "Davros, Dalek Creator",
+      "expected_node_count": 2,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "At the beginning of your end step, create a 3/3 black Dalek artifact creature token with menace"
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "step.begin",
+          "template_id": "p2-b1-w02-davros-end-step-v1",
+          "effects": [
+            {
+              "op": "p2_b1_w02_davros_end_step",
+              "p2_b1_w02_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b1-w02",
+            "cr-513-1-end-step",
+            "cr-701-52-villainous-choice"
+          ],
+          "capability_deps": [
+            "trigger.end_step.davros_dalek_villainous_choice",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap",
+            "combat.block.menace"
+          ],
+          "lowerable": false,
+          "reason": "Davros, Dalek Creator requires trusted end-step life-loss Dalek token and sequential villainous choice capability."
+        }
+      ]
+    }
+  ]
+}
