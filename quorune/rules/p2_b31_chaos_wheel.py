@@ -45,7 +45,11 @@ from .temporary_self_copy import (
     TEMPORARY_SELF_COPY_CAPABILITY,
     TEMPORARY_SELF_COPY_OPERATION,
 )
-from .p2_common import non_empty_str as _require_non_empty_str, state_replay_hash
+from .p2_common import (
+    non_empty_str as _require_non_empty_str,
+    require_nonneg_int as _require_non_neg_int,
+    state_replay_hash,
+)
 
 FAMILY_ID = "p2-b31-chaos-wheel"
 
@@ -182,12 +186,6 @@ def _is_creature(obj: Mapping[str, Any]) -> bool:
 
 def _is_legendary(obj: Mapping[str, Any]) -> bool:
     return "legendary" in _normalized_types(obj)
-
-
-def _require_non_neg_int(value: Any, label: str) -> int:
-    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
-        raise ValueError(f"{label} must be a non-negative integer")
-    return value
 
 
 def _card_mana_value(card: Mapping[str, Any]) -> int:

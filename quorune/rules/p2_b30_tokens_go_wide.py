@@ -8,7 +8,7 @@ Cards covered:
 - Druid of Purification (non-target APNAP optional artifact/enchantment choice, simultaneous destroy)
 - Druidic Satchel ({2},{T} top-card reveal: creature->Saproling, land->battlefield, else +2 life)
 
-Reuses ``apnap_order`` / ``state_replay_hash`` from ``p2_b24_spell_util`` and
+Reuses ``apnap_order`` / ``state_replay_hash`` from ``p2_common`` and
 ``NON_CREATURE_SUBTYPES_DENYLIST`` from ``p2_tokens_costmods``.
 No locked engine/compiler/registry files are modified by this module.
 """
@@ -18,11 +18,12 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
-from .p2_b24_spell_util import apnap_order, state_replay_hash
 from .p2_tokens_costmods import NON_CREATURE_SUBTYPES_DENYLIST
 from .p2_common import (
+    apnap_order,
     non_empty_str as _require_nonempty_str,
     require_nonneg_int as _require_nonneg_int,
+    state_replay_hash,
 )
 
 FAMILY_ID = "p2-b30-tokens-go-wide"

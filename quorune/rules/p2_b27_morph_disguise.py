@@ -13,8 +13,7 @@ No forbidden/locked files are modified by this module.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Mapping, Sequence
 import random
 from typing import Any
 
@@ -33,7 +32,7 @@ from .turned_face_up_pump import (
     turned_face_up_pump_node_capabilities,
     validate_turned_face_up_pump,
 )
-from .p2_common import state_replay_hash
+from .p2_common import require_nonneg_int, state_replay_hash
 
 FAMILY_ID = "p2-b27-morph-disguise"
 
@@ -310,9 +309,7 @@ def hooded_hydra_face_down_characteristics() -> dict[str, Any]:
 
 def hooded_hydra_etb_counters(announced_x: int) -> int:
     """Return the number of +1/+1 counters Hooded Hydra enters with."""
-    if type(announced_x) is not int or announced_x < 0:
-        raise ValueError("announced_x must be a non-negative integer")
-    return announced_x
+    return require_nonneg_int(announced_x, "announced_x")
 
 
 def hooded_hydra_turn_up_replacement(
@@ -325,8 +322,7 @@ def hooded_hydra_turn_up_replacement(
     Adds five +1/+1 counters as a replacement effect (does NOT use the stack),
     whether turned face up via morph cost or by another effect.
     """
-    if type(current_plus_one_counters) is not int or current_plus_one_counters < 0:
-        raise ValueError("current_plus_one_counters must be a non-negative integer")
+    require_nonneg_int(current_plus_one_counters, "current_plus_one_counters")
     return {
         "face_down": False,
         "uses_stack": False,
@@ -344,8 +340,7 @@ def hooded_hydra_dies_snake_tokens(
     plus_one_counters_lki: int,
 ) -> dict[str, Any]:
     """Return the Snake token-creation payload when Hooded Hydra dies."""
-    if type(plus_one_counters_lki) is not int or plus_one_counters_lki < 0:
-        raise ValueError("plus_one_counters_lki must be a non-negative integer")
+    require_nonneg_int(plus_one_counters_lki, "plus_one_counters_lki")
     return {
         "source_ref": source_ref,
         "controller": controller,
@@ -507,8 +502,7 @@ def resolve_component_pouch_roll(
     """
     if tapped:
         raise ValueError("Component Pouch is already tapped")
-    if type(component_counters) is not int or component_counters < 0:
-        raise ValueError("component_counters must be a non-negative integer")
+    require_nonneg_int(component_counters, "component_counters")
     roll_info = _resolve_die_roll(20, natural_roll, modifier=modifier, extra_rolls=extra_rolls)
     result = roll_info["adjusted_result"]
     if result >= 10:
@@ -574,10 +568,8 @@ def resolve_clay_golem_monstrosity(
     If not on the battlefield or already monstrous, nothing happens and Berserk
     does NOT trigger.
     """
-    if type(rolled_x) is not int or rolled_x < 0:
-        raise ValueError("rolled_x must be a non-negative integer")
-    if type(current_plus_one_counters) is not int or current_plus_one_counters < 0:
-        raise ValueError("current_plus_one_counters must be a non-negative integer")
+    require_nonneg_int(rolled_x, "rolled_x")
+    require_nonneg_int(current_plus_one_counters, "current_plus_one_counters")
     if not on_battlefield or is_monstrous:
         return {
             "source_ref": source_ref,

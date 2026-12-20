@@ -45,7 +45,7 @@ This module makes zero edits to locked files (``capability-registry.json``,
 wiring hooks are documented in ``p2_aura_flicker_hook_spec()``.
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 import hashlib
 import json
 import random
