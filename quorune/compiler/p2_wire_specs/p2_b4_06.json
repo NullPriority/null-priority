@@ -1,0 +1,83 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b4-06-urge-to-feed",
+      "card_name": "Urge to Feed",
+      "face_name": "Urge to Feed",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Target creature gets -3/-3 until end of turn. You may tap any number of untapped Vampire creatures you control. If you do, put a +1/+1 counter on each of those Vampires."
+          },
+          "node_index": 0,
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b4-06-urge-to-feed-v1",
+          "effects": [
+            {
+              "op": "p2_b4_06_urge_to_feed",
+              "p2_b4_06_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-06",
+            "cr-122-1a",
+            "cr-608-2b",
+            "cr-613-4c",
+            "cr-701-21a"
+          ],
+          "capability_deps": [
+            "spell.urge_to_feed.minus_3_tap_vampires_counters"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via UrgeToFeedChoiceHandler, UrgeToFeedTapVampiresChoiceHandler, and UrgeToFeedIntent: target creature gets -3/-3 until end of turn via Layer 7c continuous effect, then controller may tap any number of untapped Vampire creatures they control to put a +1/+1 counter on each of those Vampires before SBAs are checked."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b4-06-biogenic-upgrade",
+      "card_name": "Biogenic Upgrade",
+      "face_name": "Biogenic Upgrade",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Distribute three +1/+1 counters among one, two, or three target creatures, then double the number of +1/+1 counters on each of those creatures."
+          },
+          "node_index": 0,
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b4-06-biogenic-upgrade-v1",
+          "effects": [
+            {
+              "op": "p2_b4_06_biogenic_upgrade",
+              "p2_b4_06_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-06",
+            "cr-122-1a",
+            "cr-601-2d",
+            "cr-608-2b",
+            "cr-701-9e"
+          ],
+          "capability_deps": [
+            "spell.biogenic_upgrade.distribute_and_double_counters"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via BiogenicUpgradeChoiceHandler, BiogenicUpgradeDistributionChoiceHandler, and BiogenicUpgradeIntent: distributes three +1/+1 counters among one, two, or three distinct target creatures (each receiving at least one), skips illegal targets on resolution without redistributing, then doubles the number of +1/+1 counters on each legal target."
+        }
+      ]
+    }
+  ]
+}
