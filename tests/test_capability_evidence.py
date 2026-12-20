@@ -721,6 +721,105 @@ class VerifiedRegistryBackingTests(unittest.TestCase):
         self.assertEqual(expected, self.load().fingerprint)
 
 
+class PersistedComponentExportCacheTests(unittest.TestCase):
+    def test_persisted_export_cache_reuses_and_fails_closed_on_invalidation(self):
+        from quorune.rules import component_resolution
+
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            package = root / "quorune"
+            (package / "rules").mkdir(parents=True)
+            (package / "witness").mkdir()
+            module = package / "witness" / "__init__.py"
+            shadow = package / "witness.py"
+            origin = "class Export: pass\n"
+            module.write_text(origin, encoding="utf-8", newline="\n")
+            stamp = module.stat()
+            resolver = str(package / "rules" / "resolver.py")
+            cache_file = component_resolution._export_cache_path(package)
+            component = "quorune.witness.Export"
+
+            with patch("quorune.rules.component_resolution.__file__", resolver):
+                component_resolution._reset_persisted_export_cache()
+                component_resolution._cached_module_exports.cache_clear()
+                with component_resolution._component_source_snapshot(capture_bytes=True):
+                    self.assertTrue(component_resolution.implementation_component_resolves(component))
+                self.assertTrue(cache_file.is_file())
+
+                # Simulated cold restart: zero in-process caches; hits persisted JSON without ast.parse.
+                component_resolution._reset_persisted_export_cache()
+                component_resolution._cached_module_exports.cache_clear()
+                with patch.object(component_resolution, "_module_exports", side_effect=AssertionError("should hit disk cache")):
+                    with component_resolution._component_source_snapshot(capture_bytes=True):
+                        self.assertTrue(component_resolution.implementation_component_resolves(component))
+
+                # Same-size edit with restored mtime_ns MUST miss persisted cache on cold restart.
+                module.write_text(origin.replace("Export", "Absent"), encoding="utf-8", newline="\n")
+                os.utime(module, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+                self.assertEqual(stamp.st_size, module.stat().st_size)
+                self.assertEqual(stamp.st_mtime_ns, module.stat().st_mtime_ns)
+                component_resolution._reset_persisted_export_cache()
+                component_resolution._cached_module_exports.cache_clear()
+                with component_resolution._component_source_snapshot(capture_bytes=True):
+                    self.assertFalse(component_resolution.implementation_component_resolves(component))
+
+                # Restore valid module, then introduce a shadow module that overrides the package.
+                module.write_text(origin, encoding="utf-8", newline="\n")
+                component_resolution._reset_persisted_export_cache()
+                component_resolution._cached_module_exports.cache_clear()
+                with component_resolution._component_source_snapshot(capture_bytes=True):
+                    self.assertTrue(component_resolution.implementation_component_resolves(component))
+                shadow.write_text("class Absent: pass\n", encoding="utf-8", newline="\n")
+                component_resolution._reset_persisted_export_cache()
+                component_resolution._cached_module_exports.cache_clear()
+                with component_resolution._component_source_snapshot(capture_bytes=True):
+                    self.assertFalse(component_resolution.implementation_component_resolves(component))
+                shadow.unlink()
+
+                # Corrupt cache payloads fail closed and rebuild cleanly.
+                valid_payload = json.loads(cache_file.read_text(encoding="utf-8"))
+                bad_payloads = [
+                    "{not json",
+                    json.dumps({**valid_payload, "schema_version": True}),
+                    json.dumps({**valid_payload, "python_version": [0, 0]}),
+                    json.dumps({**valid_payload, "root": str(root / "moved")}),
+                    json.dumps({**valid_payload, "entries": {"witness/__init__.py": [1, "badhex", ["Export"]]}}),
+                    json.dumps({**valid_payload, "entries": {"witness/__init__.py": [1, "0" * 64, [123]]}}),
+                    json.dumps({**valid_payload, "extra": 1}),
+                ]
+                for payload in bad_payloads:
+                    cache_file.write_text(payload, encoding="utf-8")
+                    self.assertEqual({}, component_resolution._load_persisted_exports(package))
+                    component_resolution._reset_persisted_export_cache()
+                    component_resolution._cached_module_exports.cache_clear()
+                    with component_resolution._component_source_snapshot(capture_bytes=True):
+                        self.assertTrue(component_resolution.implementation_component_resolves(component))
+
+                # Missing cache file works and SyntaxError modules are never persisted.
+                cache_file.unlink()
+                syntax_mod = package / "broken.py"
+                syntax_mod.write_text("def broken(:\n", encoding="utf-8", newline="\n")
+                component_resolution._reset_persisted_export_cache()
+                component_resolution._cached_module_exports.cache_clear()
+                with component_resolution._component_source_snapshot(capture_bytes=True):
+                    self.assertTrue(component_resolution.implementation_component_resolves(component))
+                    self.assertFalse(component_resolution.implementation_component_resolves("quorune.broken.broken"))
+                persisted = json.loads(cache_file.read_text(encoding="utf-8"))
+                self.assertNotIn("broken.py", persisted["entries"])
+
+                # Moved root cannot reuse a copied cache file.
+                moved = root / "moved_copy"
+                moved_pkg = moved / "quorune"
+                (moved_pkg / "rules").mkdir(parents=True)
+                (moved_pkg / "witness").mkdir()
+                (moved_pkg / "witness" / "__init__.py").write_text(origin, encoding="utf-8", newline="\n")
+                moved_cache = component_resolution._export_cache_path(moved_pkg)
+                moved_cache.parent.mkdir(parents=True, exist_ok=True)
+                moved_cache.write_bytes(cache_file.read_bytes())
+                self.assertEqual({}, component_resolution._load_persisted_exports(moved_pkg))
+                component_resolution._reset_persisted_export_cache()
+
+
 
 
 class AssuranceSchemaVersionBoundaryTests(unittest.TestCase):
