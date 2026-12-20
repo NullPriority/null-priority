@@ -1,0 +1,139 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b5-38-casey-raph-hotheads",
+      "card_name": "Casey & Raph, Hotheads",
+      "face_name": "Casey & Raph, Hotheads",
+      "expected_node_count": 3,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "When Casey & Raph enter, choose one or both. Each mode must target a different player."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "enters",
+          "template_id": "p2-b5-38-casey-raph-hotheads-v1",
+          "effects": [
+            {
+              "op": "p2_b5_38_casey_raph_hotheads",
+              "p2_b5_38_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-38",
+            "cr-115-1",
+            "cr-400-7",
+            "cr-603-2",
+            "cr-608-2",
+            "cr-700-2"
+          ],
+          "capability_deps": [
+            "trigger.etb.casey_raph_modal_distinct_player_impulse_or_treasures"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via CaseyRaphHotheadsChoiceHandler: when Casey & Raph enter, choose one or both modes targeting distinct players."
+        },
+        {
+          "match": {
+            "exact_material": "• Target player exiles the top card of their library. Until that player's next end step, they may play that card without paying its mana cost."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "enters",
+          "template_id": "p2-b5-38-casey-raph-exile-top-v1",
+          "effects": [
+            {
+              "op": "p2_b5_38_casey_raph_exile_top",
+              "p2_b5_38_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-38",
+            "cr-400-7",
+            "cr-406-3",
+            "cr-608-2"
+          ],
+          "capability_deps": [
+            "trigger.etb.casey_raph_modal_distinct_player_impulse_or_treasures"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via CaseyRaphExileTopChoiceHandler and CaseyRaphExileTopIntent: target player exiles the top card of their library and may play it without paying its mana cost until that player's next end step."
+        },
+        {
+          "match": {
+            "exact_material": "• Target player creates two Treasure tokens."
+          },
+          "node_index": 2,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "enters",
+          "template_id": "p2-b5-38-casey-raph-treasures-v1",
+          "effects": [
+            {
+              "op": "p2_b5_38_casey_raph_treasures",
+              "p2_b5_38_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-38",
+            "cr-111-10a",
+            "cr-608-2"
+          ],
+          "capability_deps": [
+            "trigger.etb.casey_raph_modal_distinct_player_impulse_or_treasures"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via CaseyRaphTreasuresChoiceHandler and CaseyRaphTreasuresIntent: target player creates two untapped Treasure artifact tokens."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b5-38-donatello-science-lesson",
+      "card_name": "Donatello's Science Lesson",
+      "face_name": "Donatello's Science Lesson",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Tap up to two target creatures. Up to two target players each draw a card."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b5-38-donatello-science-lesson-v1",
+          "effects": [
+            {
+              "op": "p2_b5_38_donatello_science_lesson",
+              "p2_b5_38_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-38",
+            "cr-115-1",
+            "cr-121-1",
+            "cr-608-2b",
+            "cr-701-21a"
+          ],
+          "capability_deps": [
+            "spell.donatello_science_lesson.tap_creatures_players_draw"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via DonatelloScienceLessonChoiceHandler and DonatelloScienceLessonIntent: tap up to two target creatures and up to two target players each draw a card, respecting CR 608.2b legality on resolution."
+        }
+      ]
+    }
+  ]
+}
