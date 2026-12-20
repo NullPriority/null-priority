@@ -217,7 +217,7 @@ def _shuffle_library(sink: Any, player_id: str, reason: str) -> bool:
     player = sink.state.players.get(player_id)
     if player is None:
         return False
-    lib = list(getattr(player, "library", ()))
+    lib = list(player.zones.get("library", ()))
     rng = getattr(sink, "rng", None) or getattr(sink.state, "rng", None)
     if rng is not None and hasattr(rng, "shuffle"):
         rng.shuffle(lib)
@@ -226,7 +226,7 @@ def _shuffle_library(sink: Any, player_id: str, reason: str) -> bool:
 
         seed = getattr(getattr(sink.state, "config", None), "seed", 0)
         random.Random((seed, player_id, len(getattr(sink.state, "events", ())))).shuffle(lib)
-    player.library = lib
+    player.zones["library"] = lib
     _emit_event(
         sink,
         "zone.shuffle",
@@ -251,7 +251,7 @@ def _draw_one_card(sink: Any, player_id: str, reason: str) -> str | None:
     player = sink.state.players.get(player_id)
     if player is None:
         return None
-    library = getattr(player, "library", None)
+    library = player.zones.get("library")
     if not library:
         return None
     top_oid = library[0]

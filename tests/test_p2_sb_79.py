@@ -109,26 +109,20 @@ def _spawn_card(
         tapped=tapped,
     )
     engine.state.cards[oid] = card
-    if zone == "battlefield":
-        engine.state.players[owner].battlefield.append(oid)
-    elif zone == "hand":
-        engine.state.players[owner].hand.append(oid)
-    elif zone == "graveyard":
-        engine.state.players[owner].graveyard.append(oid)
-    elif zone == "library":
-        engine.state.players[owner].library.append(oid)
-    elif zone == "exile":
-        engine.state.players[owner].exile.append(oid)
-    elif zone == "stack":
+    if zone == "stack":
         engine.state.stack.append(
             StackItem(
                 stack_id=engine._stable_runtime_id("stack", ref),
                 ref=engine._next_ref("S"),
+                kind="spell",
                 controller=owner,
-                source_object_id=oid,
                 label=rec.name,
+                card_object_id=oid,
+                source_object_id=oid,
             )
         )
+    else:
+        engine.state.players[owner].zones[zone].append(oid)
     return card
 
 
@@ -280,7 +274,7 @@ class TestP2Sb79(unittest.TestCase):
             _spawn_card(engine, "A", "Wrath of God", zone="hand"),    # MV 4
         ]
 
-        start_hand = len(engine.state.players["A"].hand)
+        start_hand = len(engine.state.players["A"].zones["hand"])
         start_life = engine.state.players["A"].life
 
         # Draw intent moves 1 card from library to hand.
@@ -294,7 +288,7 @@ class TestP2Sb79(unittest.TestCase):
             ),
         )
         self.assertIsNotNone(draw_res["drawn"])
-        self.assertEqual(len(engine.state.players["A"].hand), start_hand + 1)
+        self.assertEqual(len(engine.state.players["A"].zones["hand"]), start_hand + 1)
 
         # Exile first 5 cards (MVs {0, 0, 1, 2, 3} -> only 4 distinct MVs).
         for c in cards_to_exile[:5]:
