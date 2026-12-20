@@ -68,20 +68,21 @@ def _make_card(
 
 
 def _make_state(cards: dict[str, CardInstance], *, turn_sequence: int = 3) -> GameState:
+    players = {
+        "p1": PlayerState(seat="p1", name="p1", in_game=True),
+        "p2": PlayerState(seat="p2", name="p2", in_game=True),
+    }
     state = GameState(
         game_id="test_p2_sb_234",
         config=GameConfig(seed=42),
+        players=players,
+        turn_order=["p1", "p2"],
         cards=cards,
         deck_names={"p1": "Deck1", "p2": "Deck2"},
         commander_oracle_ids={"p1": (), "p2": ()},
         current_turn=None,
         last_normal_turn_player=None,
     )
-    state.players = {
-        "p1": PlayerState(seat="p1", name="p1", in_game=True),
-        "p2": PlayerState(seat="p2", name="p2", in_game=True),
-    }
-    state.turn_order = ["p1", "p2"]
     state.active_player = "p1"
     state.phase = "main"
     state.step = "main1"
