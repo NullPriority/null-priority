@@ -112,14 +112,14 @@ P2_B2_49_ORACLE_IDS: dict[str, str] = {
 
 def junk_token_characteristics() -> dict[str, Any]:
     """Return a mutable copy of the canonical predefined Junk token characteristics."""
-    return dict(PREDEFINED_TOKENS["Junk"].characteristics)
+    return dict(PREDEFINED_TOKENS["junk token"].characteristics)
 
 
 def is_land_type_line(type_line: str | None) -> bool:
     """Classify a card's type line using CR 205 vocabulary-validated ``type_parts``."""
     if not isinstance(type_line, str) or not type_line.strip():
         return False
-    types, _supertypes, _subtypes = type_parts(type_line)
+    types, _subtypes, _supertypes = type_parts(type_line)
     return "land" in types
 
 
@@ -127,7 +127,7 @@ def is_junk_permanent(type_line: str | None) -> bool:
     """Return True if ``type_line`` carries the Junk artifact subtype."""
     if not isinstance(type_line, str) or not type_line.strip():
         return False
-    types, _supertypes, subtypes = type_parts(type_line)
+    types, subtypes, _supertypes = type_parts(type_line)
     return "junk" in subtypes and ("artifact" in types or "junk" in subtypes)
 
 

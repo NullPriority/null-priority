@@ -69,26 +69,37 @@ class VeronicaAttackLootChoiceHandler:
         if context.actor != controller or controller not in context.query.active_seats:
             raise SemanticChoiceError("Only Veronica's controller chooses whether to discard a card")
 
+        continuation = FrozenMap({
+            "p2_b2_49_version": 1,
+            "controller": controller,
+            "stack_ref": str(effect["stack_ref"]),
+            "source_object_id": str(effect.get("source_object_id") or ""),
+            "source_logical_object_id": str(effect.get("source_logical_object_id") or ""),
+        })
+
         hand_rows = _legal_hand_rows(context.query, controller)
         if not hand_rows:
-            return AutoContinue(intents=(_build_intent(effect, None),))
+            return SemanticChoicePreparation(
+                request=None,
+                continuation_effect=continuation,
+                preparation_intents=(_build_intent(effect, None),),
+                auto_continue=AutoContinue(reason="No cards in hand to discard"),
+            )
 
         legal_refs = tuple(row.ref for row in hand_rows)
-        return SemanticChoiceRequest(
-            actor=controller,
-            prompt="You may discard a card. If you do, draw a card.",
-            choice=ObjectChoice(
-                legal_refs=legal_refs,
-                min_select=0,
-                max_select=1,
+        return SemanticChoicePreparation(
+            request=SemanticChoiceRequest(
+                prompt="You may discard a card. If you do, draw a card.",
+                choice=ObjectChoice(
+                    field_name="card",
+                    legal_refs=legal_refs,
+                    zones=("hand",),
+                    minimum=0,
+                    maximum=1,
+                    optional=True,
+                ),
             ),
-            continuation=FrozenMap({
-                "p2_b2_49_version": 1,
-                "controller": controller,
-                "stack_ref": str(effect["stack_ref"]),
-                "source_object_id": str(effect.get("source_object_id") or ""),
-                "source_logical_object_id": str(effect.get("source_logical_object_id") or ""),
-            }),
+            continuation_effect=continuation,
         )
 
     def complete(self, response: Any, continuation: Mapping[str, Any], context: Any) -> SemanticChoiceCompletion:

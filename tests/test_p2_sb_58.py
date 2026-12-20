@@ -37,7 +37,12 @@ from quorune.rules.capabilities import (
 )
 from quorune.semantics import SemanticRegistry
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
-from quorune.semantic_choices.model import AutoContinue, SemanticChoiceError, SemanticChoiceRequest
+from quorune.semantic_choices.model import (
+    AutoContinue,
+    SemanticChoiceError,
+    SemanticChoicePreparation,
+    SemanticChoiceRequest,
+)
 from quorune.semantic_choices.p2_b2_49_choices import VeronicaAttackLootChoiceHandler
 from quorune.semantic_runtime import default_semantic_handler_registry
 from quorune.semantic_runtime.creation_execution import CREATION_INTENT_TYPES, execute_creation_intent
@@ -163,12 +168,12 @@ class _FakeQuery:
 class P2Sb58Tests(unittest.TestCase):
     def test_spec_and_registry_wiring_p2_sb_58(self) -> None:
         handlers = load_p2_wire_spec_handlers(_SPEC_PATH.parent)
-        handler_ids = {h.handler_id for h in handlers}
+        handler_sources = {h.source for h in handlers}
         self.assertTrue(
             {
-                "p2-b2-49-veronica-dissident-scribe",
-                "p2-b2-50-rose-cutthroat-raider",
-            }.issubset(handler_ids)
+                "p2_wire_specs.p2_b2_49:p2-b2-49-veronica-dissident-scribe",
+                "p2_wire_specs.p2_b2_49:p2-b2-50-rose-cutthroat-raider",
+            }.issubset(handler_sources)
         )
         self.assertRegex(VERONICA_ORACLE_TEXT_HASH, _HEX64_RE)
         self.assertRegex(ROSE_ORACLE_TEXT_HASH, _HEX64_RE)
@@ -201,7 +206,7 @@ class P2Sb58Tests(unittest.TestCase):
             for rule_id in cap["official_rules"]:
                 self.assertIn(rule_id, known_rules, f"Unknown CR rule {rule_id}")
             for dep in cap["dependencies"]:
-                self.assertIn(dep, reg.capabilities, f"Unknown dependency {dep}")
+                self.assertIsNotNone(reg.capability(dep), f"Unknown dependency {dep}")
         self.assertEqual(seen_ids, set(P2_B2_49_CAPABILITIES))
 
     def test_veronica_first_nonland_discard_rules_p2_sb_58(self) -> None:
@@ -243,15 +248,24 @@ class P2Sb58Tests(unittest.TestCase):
             "source_logical_object_id": "log-veronica",
         }
         prep = handler.prepare(effect, ctx)
-        self.assertIsInstance(prep, SemanticChoiceRequest)
-        self.assertEqual(prep.choice.min_select, 0)
-        self.assertEqual(prep.choice.max_select, 1)
+        self.assertIsInstance(prep, SemanticChoicePreparation)
+        self.assertIsInstance(prep.request, SemanticChoiceRequest)
+        self.assertEqual(prep.request.choice.minimum, 0)
+        self.assertEqual(prep.request.choice.maximum, 1)
 
         # Opponent cannot respond.
         with self.assertRaises(SemanticChoiceError):
-            handler.complete(SimpleNamespace(selected_refs=(chosen_ref,)), prep.continuation, SimpleNamespace(actor="B", query=ctx.query))
+            handler.complete(
+                SimpleNamespace(selected_refs=(chosen_ref,)),
+                prep.continuation_effect,
+                SimpleNamespace(actor="B", query=ctx.query),
+            )
 
-        completion = handler.complete(SimpleNamespace(selected_refs=(chosen_ref,)), prep.continuation, ctx)
+        completion = handler.complete(
+            SimpleNamespace(selected_refs=(chosen_ref,)),
+            prep.continuation_effect,
+            ctx,
+        )
         (intent,) = completion.intents
         self.assertIsInstance(intent, VeronicaAttackLootIntent)
 
@@ -288,8 +302,10 @@ class P2Sb58Tests(unittest.TestCase):
             "source_logical_object_id": "log-veronica",
         }
         prep = handler.prepare(effect, empty_ctx)
-        self.assertIsInstance(prep, AutoContinue)
-        (intent,) = prep.intents
+        self.assertIsInstance(prep, SemanticChoicePreparation)
+        self.assertIsNone(prep.request)
+        self.assertIsInstance(prep.auto_continue, AutoContinue)
+        (intent,) = prep.preparation_intents
         self.assertIsNone(intent.card_ref)
 
         _attach_resolving_trigger(
