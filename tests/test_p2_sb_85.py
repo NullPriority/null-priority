@@ -213,7 +213,7 @@ class P2Sb85NornsDecreeTests(unittest.TestCase):
         engine = _make_3p_engine(self.card_db)
         decree = _put_permanent(engine, "A", NORNS_DECREE_NAME)
         _give_poison(engine, "B", 1)
-        hand_before = len(engine.state.players["A"].hand)
+        hand_before = len(engine.state.players["A"].zones["hand"])
 
         item = _make_stack_item(
             engine,
@@ -231,12 +231,12 @@ class P2Sb85NornsDecreeTests(unittest.TestCase):
         actor, result = execute_p2_b3_25_intent(engine, intent)
         self.assertEqual(actor, "A")
         self.assertEqual(result["drew"], 1)
-        self.assertEqual(len(engine.state.players["A"].hand), hand_before + 1)
+        self.assertEqual(len(engine.state.players["A"].zones["hand"]), hand_before + 1)
 
     def test_norns_decree_attack_unpoisoned_draws_nothing_p2_sb_85(self) -> None:
         engine = _make_3p_engine(self.card_db)
         decree = _put_permanent(engine, "A", NORNS_DECREE_NAME)
-        hand_before = len(engine.state.players["B"].hand)
+        hand_before = len(engine.state.players["B"].zones["hand"])
 
         item = _make_stack_item(
             engine,
@@ -253,14 +253,14 @@ class P2Sb85NornsDecreeTests(unittest.TestCase):
         _, result = execute_p2_b3_25_intent(engine, intent)
         self.assertEqual(result["drew"], 0)
         self.assertEqual(result["skipped"], "no_poisoned_defender")
-        self.assertEqual(len(engine.state.players["B"].hand), hand_before)
+        self.assertEqual(len(engine.state.players["B"].zones["hand"]), hand_before)
 
     def test_norns_decree_multiplayer_attack_deduplicates_single_draw_p2_sb_85(self) -> None:
         engine = _make_3p_engine(self.card_db)
         decree = _put_permanent(engine, "A", NORNS_DECREE_NAME)
         _give_poison(engine, "B", 1)
         _give_poison(engine, "C", 2)
-        hand_before = len(engine.state.players["A"].hand)
+        hand_before = len(engine.state.players["A"].zones["hand"])
 
         item_b = _make_stack_item(
             engine,
@@ -284,7 +284,7 @@ class P2Sb85NornsDecreeTests(unittest.TestCase):
         self.assertEqual(res_b["drew"], 1)
         self.assertEqual(res_c["drew"], 0)
         self.assertEqual(res_c["skipped"], "duplicate_declaration")
-        self.assertEqual(len(engine.state.players["A"].hand), hand_before + 1)
+        self.assertEqual(len(engine.state.players["A"].zones["hand"]), hand_before + 1)
 
 
 class P2Sb85NoxiousAssaultTests(unittest.TestCase):
@@ -311,15 +311,15 @@ class P2Sb85NoxiousAssaultTests(unittest.TestCase):
 
         # Locked set: a creature entering after resolution does NOT get +2/+2.
         late_bear = _put_permanent(engine, "A", "Grizzly Bears")
-        self.assertEqual(engine._public_object_query_result(bear_a).power, 4)
-        self.assertEqual(engine._public_object_query_result(bear_a).toughness, 4)
-        self.assertEqual(engine._public_object_query_result(bear_b).power, 2)
-        self.assertEqual(engine._public_object_query_result(late_bear).power, 2)
+        self.assertEqual(engine._public_object_query_result(bear_a).effective_power, 4)
+        self.assertEqual(engine._public_object_query_result(bear_a).effective_toughness, 4)
+        self.assertEqual(engine._public_object_query_result(bear_b).effective_power, 2)
+        self.assertEqual(engine._public_object_query_result(late_bear).effective_power, 2)
 
         # Expires at end-of-turn cleanup.
         expire_end_of_turn_continuous_effects(engine.state)
-        self.assertEqual(engine._public_object_query_result(bear_a).power, 2)
-        self.assertEqual(engine._public_object_query_result(bear_a).toughness, 2)
+        self.assertEqual(engine._public_object_query_result(bear_a).effective_power, 2)
+        self.assertEqual(engine._public_object_query_result(bear_a).effective_toughness, 2)
 
     def test_noxious_assault_block_triggers_poison_per_blocker_p2_sb_85(self) -> None:
         engine = _make_3p_engine(self.card_db)
