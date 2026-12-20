@@ -1,0 +1,259 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b2-53-sierra-nukas-biggest-fan",
+      "card_name": "Sierra, Nuka's Biggest Fan",
+      "face_name": "Sierra, Nuka's Biggest Fan",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "The Nuka-Cola Challenge — Whenever one or more creatures you control deal combat damage to a player, put a quest counter on Sierra and create a Food token."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "damage.dealt",
+          "event_condition": {
+            "all": [
+              {
+                "field": "is_combat",
+                "op": "eq",
+                "value": true
+              },
+              {
+                "field": "target_kind",
+                "op": "eq",
+                "value": "player"
+              },
+              {
+                "field": "source_controller",
+                "op": "eq",
+                "value": "$source.controller"
+              }
+            ]
+          },
+          "template_id": "p2-b2-53-sierra-combat-damage-v1",
+          "effects": [
+            {
+              "op": "p2_b2_53_sierra_combat_damage",
+              "p2_b2_53_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b2-53",
+            "cr-111-10b-food-token",
+            "cr-122-1-counters",
+            "cr-510-2-combat-damage",
+            "cr-603-2c-one-or-more-batch"
+          ],
+          "capability_deps": [
+            "trigger.combat_damage.sierra_quest_food",
+            "counter.producer.fixed_effect",
+            "counter.placement.quantity_replacement",
+            "token.creation.fixed_definition",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via execute_sierra_combat_damage_intent; puts a quest counter on Sierra (if still same battlefield object) and creates a Food token even if Sierra left the battlefield (CR 608.2h)."
+        },
+        {
+          "match": {
+            "exact_material": "Whenever you sacrifice a Food, target creature you control gets +X/+X until end of turn, where X is the number of quest counters on Sierra."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "zone.change",
+          "event_condition": {
+            "all": [
+              {
+                "field": "cause",
+                "op": "eq",
+                "value": "sacrifice"
+              },
+              {
+                "field": "controller",
+                "op": "eq",
+                "value": "$source.controller"
+              },
+              {
+                "field": "subtypes",
+                "op": "contains",
+                "value": "food"
+              }
+            ]
+          },
+          "target_schema": {
+            "zones": [
+              "battlefield"
+            ],
+            "categories": [
+              "permanent"
+            ],
+            "types_any": [
+              "creature"
+            ],
+            "controller": "you",
+            "min": 1,
+            "max": 1,
+            "distinct": true
+          },
+          "template_id": "p2-b2-53-sierra-food-sacrifice-pump-v1",
+          "effects": [
+            {
+              "op": "p2_b2_53_sierra_food_sacrifice_pump",
+              "p2_b2_53_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b2-53",
+            "cr-111-10b-food-artifact-type",
+            "cr-608-2b-target-revalidation",
+            "cr-608-2h-last-known-information",
+            "cr-611-2-resolution-continuous-effect",
+            "cr-613-4c-layer-7c-pt-modification"
+          ],
+          "capability_deps": [
+            "trigger.sacrifice_food.sierra_quest_pump",
+            "continuous.resolution.fixed_characteristics_until_end_of_turn",
+            "target.revalidate_resolution",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via SierraFoodSacrificeTargetChoiceHandler and execute_sierra_food_sacrifice_pump_intent; triggers on any sacrificed Food artifact (token or nontoken, any reason per rulings 72322/72323), revalidates controlled creature target, and applies +X/+X until end of turn using live or LKI quest counters."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b2-54-sentry-bot",
+      "card_name": "Sentry Bot",
+      "face_name": "Sentry Bot",
+      "expected_node_count": 4,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "This spell costs {1} less to cast for each creature attacking you."
+          },
+          "node_index": 1,
+          "kind": "static_ability",
+          "active_zone": "stack",
+          "event": "cost_reduction",
+          "template_id": "p2-b2-54-sentry-bot-cost-reduction-v1",
+          "effects": [
+            {
+              "op": "p2_b2_54_sentry_bot_cost_reduction",
+              "p2_b2_54_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b2-54",
+            "cr-601-2f-total-cost-reduction",
+            "cr-702-8-flash"
+          ],
+          "capability_deps": [
+            "casting.cost.sentry_bot_attacking_reduction"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime helper compute_sentry_bot_cast_cost computes generic cost reduction of {1} per creature attacking the caster (never reducing colored {W} or changing mana value 5 per rulings 66160/66162)."
+        },
+        {
+          "match": {
+            "exact_material": "When this creature enters, you get {E} for each creature attacking you."
+          },
+          "node_index": 2,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "zone.change",
+          "event_condition": {
+            "all": [
+              {
+                "field": "object_id",
+                "op": "eq",
+                "value": "$source.object_id"
+              },
+              {
+                "field": "to_zone",
+                "op": "eq",
+                "value": "battlefield"
+              }
+            ]
+          },
+          "template_id": "p2-b2-54-sentry-bot-etb-energy-v1",
+          "effects": [
+            {
+              "op": "p2_b2_54_sentry_bot_etb_energy",
+              "p2_b2_54_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b2-54",
+            "cr-107-14-energy-symbol",
+            "cr-122-1c-player-counters",
+            "cr-603-2-enters-trigger",
+            "cr-608-2h-resolution-count"
+          ],
+          "capability_deps": [
+            "trigger.etb.sentry_bot_energy_per_attacker",
+            "counter.producer.fixed_player_effect",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via execute_sentry_bot_etb_energy_intent; counts creatures attacking controller as the ability resolves (ruling 66166) and grants that many energy counters via canonical counter transaction."
+        },
+        {
+          "match": {
+            "exact_material": "At the beginning of combat on your turn, you may pay {E}{E}{E}. If you do, put a +1/+1 counter on each creature you control."
+          },
+          "node_index": 3,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "step.begin",
+          "event_condition": {
+            "all": [
+              {
+                "field": "player",
+                "op": "eq",
+                "value": "$source.controller"
+              },
+              {
+                "field": "step",
+                "op": "eq",
+                "value": "beginning_combat"
+              }
+            ]
+          },
+          "template_id": "p2-b2-54-sentry-bot-combat-energy-pump-v1",
+          "effects": [
+            {
+              "op": "p2_b2_54_sentry_bot_combat_energy_pump",
+              "p2_b2_54_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b2-54",
+            "cr-107-14-energy-symbol",
+            "cr-118-12-if-you-do-optional-cost",
+            "cr-122-1a-plus-one-counter",
+            "cr-507-1-beginning-of-combat",
+            "cr-603-5-optional-effect"
+          ],
+          "capability_deps": [
+            "trigger.beginning_combat.sentry_bot_pay_energy_team_counters",
+            "cost.energy.fixed_resolution_payment",
+            "counter.producer.fixed_effect",
+            "counter.placement.quantity_replacement",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via SentryBotCombatEnergyChoiceHandler and execute_sentry_bot_combat_energy_intent; binary optional pay {E}{E}{E} during resolution (no priority window between paying and placing counters per ruling 66163, not repeatable per ruling 66167, auto-continues if energy < 3 per ruling 66169)."
+        }
+      ]
+    }
+  ]
+}
