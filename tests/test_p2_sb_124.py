@@ -134,6 +134,15 @@ def _put_card_in_zone(
     return card
 
 
+def _find_card_by_ref(engine: CommanderEngine, ref: str) -> CardInstance:
+    if ref in engine.state.cards:
+        return engine.state.cards[ref]
+    for card in engine.state.cards.values():
+        if card.ref == ref or card.object_id == ref:
+            return card
+    raise KeyError(f"Card with ref/object_id {ref!r} not found")
+
+
 class TestP2SB124(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
@@ -174,12 +183,12 @@ class TestP2SB124(unittest.TestCase):
             handler = registry.handler_for_operation(op)
             self.assertIsNotNone(handler)
             item = StackItem(
-                ref=f"stack_{op}",
-                stack_id=1,
+                stack_id=f"stack_{op}",
+                ref=f"S_{op}",
                 label=op,
                 kind="triggered_ability",
                 controller="A",
-                source_ref="src_perm_1",
+                source_object_id="obj_src_perm_1",
             )
             bound = bind_p2_b4_04_effect(
                 None,
@@ -188,7 +197,7 @@ class TestP2SB124(unittest.TestCase):
             )
             self.assertIsNotNone(bound)
             self.assertEqual(bound["_actor"], "A")
-            self.assertEqual(bound["_source_ref"], "src_perm_1")
+            self.assertEqual(bound["_source_ref"], "obj_src_perm_1")
 
     def test_choice_handlers_prepare_auto_continue_p2_sb_124(self) -> None:
         registry = default_semantic_choice_registry()
@@ -294,7 +303,7 @@ class TestP2SB124(unittest.TestCase):
                 name="Plains", type_line="Basic Land \u2014 Plains",
                 oracle_id=_PLAINS_ORACLE_ID,
             )
-        engine.state.players["D"].lost = True
+        engine.state.players["D"].in_game = False
 
         actor, result = execute_p2_b4_04_intent(
             engine,
@@ -305,7 +314,7 @@ class TestP2SB124(unittest.TestCase):
         self.assertEqual(result["opponents_with_more_lands"], 1)
         self.assertEqual(len(result["tokens_created"]), 1)
 
-        tok = engine.state.cards[result["tokens_created"][0]]
+        tok = _find_card_by_ref(engine, result["tokens_created"][0])
         self.assertEqual(tok.printed_name, "Spirit")
         self.assertEqual(tok.controller, "A")
         self.assertEqual(tok.zone, "battlefield")
@@ -338,8 +347,8 @@ class TestP2SB124(unittest.TestCase):
         self.assertIn(bunrei.object_id, engine.state.players["A"].zones["graveyard"])
         self.assertNotIn(bunrei.object_id, engine.state.players["A"].zones["battlefield"])
 
-        for oid in result["tokens_created"]:
-            tok = engine.state.cards[oid]
+        for tok_ref in result["tokens_created"]:
+            tok = _find_card_by_ref(engine, tok_ref)
             self.assertEqual(tok.printed_name, "Spirit")
             self.assertEqual(tok.controller, "A")
             self.assertEqual(tok.zone, "battlefield")

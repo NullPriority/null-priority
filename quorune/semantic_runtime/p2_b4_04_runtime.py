@@ -129,11 +129,7 @@ def _count_controlled_lands(sink: Any, seat: str) -> int:
 
 
 def _is_active_player(player: Any) -> bool:
-    if bool(getattr(player, "lost", False)):
-        return False
-    if bool(getattr(player, "eliminated", False)):
-        return False
-    if bool(getattr(player, "conceded", False)):
+    if not bool(getattr(player, "in_game", True)):
         return False
     return True
 
@@ -365,7 +361,13 @@ def bind_p2_b4_04_effect(
     if isinstance(actor, str) and actor:
         bound["_actor"] = actor
 
-    source_ref = getattr(item, "source_ref", None) or getattr(item, "ref", None)
+    ctx = getattr(item, "context", None)
+    source_ref = (
+        getattr(item, "source_object_id", None)
+        or getattr(item, "card_object_id", None)
+        or (ctx.get("source_ref") if isinstance(ctx, Mapping) else None)
+        or getattr(item, "ref", None)
+    )
     if isinstance(source_ref, str) and source_ref and not bound.get("_source_ref"):
         bound["_source_ref"] = source_ref
 
