@@ -57,10 +57,10 @@ _WIRE_SPEC_PATH = _ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b3_52.j
 _NEXT_OID = 900_000
 
 
-def _next_oid() -> int:
+def _next_oid() -> str:
     global _NEXT_OID
     _NEXT_OID += 1
-    return _NEXT_OID
+    return f"test-oid-{_NEXT_OID}"
 
 
 def _build_engine(
