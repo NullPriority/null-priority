@@ -20,8 +20,6 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
-from ..rules.activation_costs import FixedTapCostCandidate
-from ..rules.casting.additional_tap_costs import TeamworkDeclaration
 from .context import SemanticNodeError
 
 # ---------------------------------------------------------------------------
@@ -386,8 +384,11 @@ def build_teamwork_declaration(
     tap_refs: tuple[str, ...] = (),
     *,
     threshold: int = GO_NUTS_TEAMWORK_THRESHOLD,
-) -> TeamworkDeclaration:
+) -> Any:
     """Build a ``TeamworkDeclaration`` reusing the canonical casting owner."""
+    from ..rules.activation_costs import FixedTapCostCandidate
+    from ..rules.casting.additional_tap_costs import TeamworkDeclaration
+
     if not declared:
         return TeamworkDeclaration(threshold=threshold, declared=False, identities=())
     identities: list[FixedTapCostCandidate] = []
