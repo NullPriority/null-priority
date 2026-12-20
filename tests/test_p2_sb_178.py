@@ -91,7 +91,7 @@ def _make_state(
 
 
 def _make_player(seat: str, *, life: int = 40, in_game: bool = True, library: list[str] | None = None) -> PlayerState:
-    p = PlayerState(seat=seat, life=life, in_game=in_game)
+    p = PlayerState(seat=seat, name=seat, life=life, in_game=in_game)
     p.zones["library"] = list(library or [])
     p.zones["graveyard"] = []
     p.zones["battlefield"] = []
