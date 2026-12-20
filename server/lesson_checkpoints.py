@@ -30,7 +30,7 @@ def input_key(session, topic):
         "catalog": database_fingerprint(session.card_db)["metadata_hash"],
         "programs": session.engine.semantics.card_program_fingerprints(),
         "decks": session.deck_provenance,
-        "config": session.state.to_dict(include_ephemeral=False)["config"],
+        "config": session.state.to_dict(include_ephemeral=False, copy_journal_context=False)["config"],
     }
     return hashlib.sha256(json.dumps(key, sort_keys=True).encode("utf-8")).hexdigest()
 
