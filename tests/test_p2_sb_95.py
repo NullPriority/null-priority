@@ -35,7 +35,7 @@ from quorune.engine import CommanderEngine
 from quorune.model import CardInstance, GameConfig, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
-from quorune.semantic_choices.p2_b3_35_choices import (
+from quorune.semantic_choices.p2_reanimate_graveyard_02_choices import (
     NeyamShaiMuradChoiceHandler,
     OutOfTheTombsDrawChoiceHandler,
     P2_B3_35_CHOICE_HANDLERS,
@@ -44,7 +44,7 @@ from quorune.semantic_runtime.creation_execution import (
     CREATION_INTENT_TYPES,
     execute_creation_intent,
 )
-from quorune.semantic_runtime.p2_b3_35_runtime import (
+from quorune.semantic_runtime.p2_reanimate_graveyard_02_runtime import (
     NEYAM_SHAI_MURAD_NAME,
     NEYAM_SHAI_MURAD_OP,
     NEYAM_SHAI_MURAD_ORACLE_ID,

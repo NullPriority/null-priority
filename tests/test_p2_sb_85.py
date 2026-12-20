@@ -33,7 +33,7 @@ from quorune.semantic_runtime.creation_execution import (
     CREATION_INTENT_TYPES,
     execute_creation_intent,
 )
-from quorune.semantic_runtime.p2_b3_25_runtime import (
+from quorune.semantic_runtime.p2_combat_triggers_07_runtime import (
     NORNS_DECREE_ATTACK_DRAW_OP,
     NORNS_DECREE_COMBAT_DAMAGE_OP,
     NORNS_DECREE_NAME,

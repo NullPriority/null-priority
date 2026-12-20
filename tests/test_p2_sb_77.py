@@ -35,7 +35,7 @@ from quorune.model import CardInstance, GameConfig, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import AutoContinue, ObjectChoice
-from quorune.semantic_choices.p2_b3_17_choices import (
+from quorune.semantic_choices.p2_mana_casting_07_choices import (
     P2_B3_17_CHOICE_HANDLERS,
     SummonsOfSarumanCastChoiceHandler,
 )
@@ -43,7 +43,7 @@ from quorune.semantic_runtime.creation_execution import (
     CREATION_INTENT_TYPES,
     execute_creation_intent,
 )
-from quorune.semantic_runtime.p2_b3_17_runtime import (
+from quorune.semantic_runtime.p2_mana_casting_08_runtime import (
     P2_B3_17_INTENT_TYPES,
     P2_B3_17_OPS,
     SUBJUGATE_NAME,

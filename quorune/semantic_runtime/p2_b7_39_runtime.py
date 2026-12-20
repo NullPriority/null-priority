@@ -191,25 +191,6 @@ def _was_green_spent(effect: Mapping[str, Any], item: Any) -> bool:
     return False
 
 
-def _legal_graveyard_creature_refs(host_or_query: Any, controller: str) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(controller)
-    if pstate is None:
-        return ()
-    zones = getattr(pstate, "zones", None) or {}
-    graveyard = zones.get("graveyard") or []
-    cards = getattr(state, "cards", None) or {}
-    refs: list[str] = []
-    for oid in graveyard:
-        card = cards.get(oid)
-        if card is None:
-            continue
-        if str(getattr(card, "zone", "") or "") != "graveyard":
-            continue
-        if _is_creature_card(host_or_query, card):
-            refs.append(str(getattr(card, "ref", oid)))
-    return tuple(refs)
 
 
 def _move_to_battlefield(sink: Any, card: Any, controller: str) -> None:

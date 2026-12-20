@@ -14,7 +14,7 @@ import unittest
 
 from quorune.model import CardInstance, Event, PlayerState, StackItem
 from quorune.semantic_choices.defaults import _selection_and_replacement_handlers
-from quorune.semantic_choices.p2_b4_26_choices import (
+from quorune.semantic_choices.p2_damage_removal_07_choices import (
     ChanneledForceAdditionalCostChoiceHandler,
     ChanneledForceResolveChoiceHandler,
     CrystallineResonanceCycleCopyChoiceHandler,

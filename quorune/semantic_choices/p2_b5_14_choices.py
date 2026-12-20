@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..replacement.immutable import FrozenMap
-from ..semantic_runtime.p2_b5_14_runtime import (
+from ..semantic_runtime.p2_static_control_13_runtime import (
     BEAST_MODE_CAPABILITY,
     BEAST_MODE_HANDLER_ID,
     BEAST_MODE_KEYWORD_HANDLER_ID,

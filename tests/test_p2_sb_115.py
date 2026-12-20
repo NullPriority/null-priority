@@ -27,7 +27,7 @@ from quorune.semantic_choices.model import (
 )
 from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
-from quorune.semantic_runtime.p2_b3_55_runtime import (
+from quorune.semantic_runtime.p2_damage_removal_02_runtime import (
     IMPULSIVE_MANEUVERS_NAME,
     IMPULSIVE_MANEUVERS_OP,
     IMPULSIVE_MANEUVERS_ORACLE_ID,

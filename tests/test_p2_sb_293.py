@@ -17,7 +17,7 @@ from quorune.model import CardInstance, GameConfig, GameState, PlayerState, Stac
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import ObjectChoice, ScalarChoice, SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
-from quorune.semantic_runtime.p2_b6_53_runtime import (
+from quorune.semantic_runtime.p2_bounce_exile_04_runtime import (
     SPARK_CAPABILITY,
     SPARK_DECISION_OP,
     SPARK_MODE_DEAL_DAMAGE,

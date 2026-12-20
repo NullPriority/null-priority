@@ -44,7 +44,7 @@ from quorune.rules.capabilities import (
     read_capability_registry_document,
 )
 from quorune.semantic_choices import default_semantic_choice_registry
-from quorune.semantic_runtime.p2_b2_27_runtime import (
+from quorune.semantic_runtime.p2_combat_triggers_03_runtime import (
     ME_IMMORTAL_COMBAT_CAPABILITY,
     ME_IMMORTAL_COMBAT_CHOICES,
     ME_IMMORTAL_COMBAT_DEPS,

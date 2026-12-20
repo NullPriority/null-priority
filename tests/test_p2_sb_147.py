@@ -31,7 +31,7 @@ from quorune.semantic_choices.model import (
     ScalarChoice,
     SemanticChoiceError,
 )
-from quorune.semantic_choices.p2_b4_27_choices import (
+from quorune.semantic_choices.p2_tokens_counters_10_choices import (
     CuriousHerdChoiceHandler,
     DecoyGambitChoiceHandler,
 )

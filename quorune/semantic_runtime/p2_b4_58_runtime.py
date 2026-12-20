@@ -249,8 +249,6 @@ def _is_creature_card(host_or_query: Any, card: Any) -> bool:
     return False
 
 
-def _is_land_card(host_or_query: Any, card: Any) -> bool:
-    return "land" in _card_types(host_or_query, card)
 
 
 def _mana_value_of_card(host_or_query: Any, card: Any) -> int:

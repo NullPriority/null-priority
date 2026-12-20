@@ -10,7 +10,7 @@ from quorune.carddb import CardDatabase
 from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import ObjectChoice, ScalarChoice, SemanticChoiceError
-from quorune.semantic_choices.p2_b6_26_choices import (
+from quorune.semantic_choices.p2_damage_removal_09_choices import (
     CorporealProjectionChoiceHandler,
     CorporealProjectionTargetChoiceHandler,
     CovetousElegyChoiceHandler,

@@ -227,10 +227,6 @@ def _is_legal_battlefield_creature(host_or_query: Any, card: Any) -> bool:
     return "creature" in _card_types(host_or_query, card)
 
 
-def _is_legal_battlefield_planeswalker(host_or_query: Any, card: Any) -> bool:
-    if not _is_battlefield_permanent(card):
-        return False
-    return "planeswalker" in _card_types(host_or_query, card)
 
 
 def _is_legal_dragons_fire_target(host_or_query: Any, card: Any) -> bool:

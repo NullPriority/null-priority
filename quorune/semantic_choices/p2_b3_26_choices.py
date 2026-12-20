@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from ..replacement.immutable import FrozenMap
-from ..semantic_runtime.p2_b3_26_runtime import (
+from ..semantic_runtime.p2_damage_removal_07_runtime import (
     CRUEL_REVIVAL_DEPS,
     CRUEL_REVIVAL_NAME,
     CRUEL_REVIVAL_OP,

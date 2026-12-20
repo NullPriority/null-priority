@@ -56,12 +56,12 @@ from quorune.rules.library_surveillance import (
     commit_surveil_arrangement,
 )
 from quorune.semantic_choices import default_semantic_choice_registry
-from quorune.semantic_choices.p2_b2_07_choices import (
+from quorune.semantic_choices.p2_combat_triggers_01_choices import (
     NacatlWarPrideAttackChoiceHandler,
     UnexplainedAbsenceChoiceHandler,
 )
 from quorune.semantic_runtime import default_semantic_handler_registry
-from quorune.semantic_runtime.p2_b2_07_runtime import (
+from quorune.semantic_runtime.p2_combat_triggers_12_runtime import (
     NACATL_ATTACK_CAPABILITY,
     NACATL_ATTACK_OP,
     NACATL_ATTACK_RUNTIME_DEPS,

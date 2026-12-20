@@ -50,7 +50,7 @@ from quorune.rules.casting.costs import _compiled_payment_mechanics
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime import default_semantic_handler_registry
-from quorune.semantic_runtime.p2_b2_21_runtime import (
+from quorune.semantic_runtime.p2_draw_library_03_runtime import (
     HISTORIC_CAST_COUNT_FIELD,
     HISTORIC_CAST_TURN_FIELD,
     LEELA_CAPABILITY,

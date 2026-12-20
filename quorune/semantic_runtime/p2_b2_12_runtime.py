@@ -393,7 +393,7 @@ def execute_death_in_heaven_reanimate_cybermen_intent(
     from ..zone_object_state import turn_card_face_down
     from ..zone_transitions import ZoneTransitionOwner
     from ..zone_trigger_events import ZoneTransitionKind
-    from .p2_b1_14_runtime import CYBERSHIP_EFFECT_PREFIX
+    from .p2_bounce_exile_03_runtime import CYBERSHIP_EFFECT_PREFIX
 
     item = sink.state.stack[-1] if sink.state.stack else None
     if (

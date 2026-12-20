@@ -47,7 +47,7 @@ from quorune.rules.capabilities import (
     read_capability_registry_document,
 )
 from quorune.semantic_choices import default_semantic_choice_registry
-from quorune.semantic_runtime.p2_b2_45_runtime import (
+from quorune.semantic_runtime.p2_mana_casting_04_runtime import (
     P2_B2_45_OPS,
     PRISONERS_DILEMMA_CAPABILITY,
     PRISONERS_DILEMMA_DEPS,

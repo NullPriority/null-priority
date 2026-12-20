@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..replacement.immutable import FrozenMap
-from ..semantic_runtime.p2_b6_21_runtime import (
+from ..semantic_runtime.p2_damage_removal_07_runtime import (
     PURPHOROS_CAPABILITY,
     PURPHOROS_HANDLER_ID,
     PURPHOROS_MODE_DAMAGE,

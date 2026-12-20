@@ -16,7 +16,7 @@ from unittest.mock import patch
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
-from quorune.semantic_choices.p2_b4_08_choices import (
+from quorune.semantic_choices.p2_damage_removal_13_choices import (
     DarkSalvationChoiceHandler,
     EmptyTheLaboratoryChoiceHandler,
 )
@@ -24,7 +24,7 @@ from quorune.semantic_runtime.creation_execution import (
     CREATION_INTENT_TYPES,
     execute_creation_intent,
 )
-from quorune.semantic_runtime.p2_b4_08_runtime import (
+from quorune.semantic_runtime.p2_damage_removal_01_runtime import (
     DARK_SALVATION_CAPABILITY,
     DARK_SALVATION_EVENT,
     DARK_SALVATION_NAME,

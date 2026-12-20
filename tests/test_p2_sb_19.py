@@ -59,7 +59,7 @@ from quorune.rules.temporary_cast_restrictions import (
 )
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_runtime import default_semantic_handler_registry, executor
-from quorune.semantic_runtime.p2_b2_04_runtime import (
+from quorune.semantic_runtime.p2_combat_triggers_02_runtime import (
     IMMORTAL_OBLIGATION_ANNOTATION,
     IMMORTAL_OBLIGATION_CAPABILITY,
     IMMORTAL_OBLIGATION_OP,
@@ -446,7 +446,7 @@ class P2Sb19ImmortalObligationEngineTests(unittest.TestCase):
         target = _attach_card(engine, bear_rec, "B", "graveyard", ref="B-gy-bear")
         a_creature = _attach_card(engine, bear_rec, "A", "battlefield", ref="A-attacker")
 
-        from quorune.semantic_runtime.p2_b2_04_runtime import (
+        from quorune.semantic_runtime.p2_combat_triggers_02_runtime import (
             ImmortalObligationIntent,
             execute_immortal_obligation_intent,
         )
@@ -561,7 +561,7 @@ class P2Sb19InnocuousResearcherEngineTests(unittest.TestCase):
         b_land = _attach_card(engine, forest_rec, "B", "battlefield", tapped=True, ref="B-land-1")
         researcher = _attach_card(engine, self.db.by_oracle_id(INNOCUOUS_RESEARCHER_ORACLE_ID), "A", "battlefield")
 
-        from quorune.semantic_runtime.p2_b2_04_runtime import (
+        from quorune.semantic_runtime.p2_combat_triggers_02_runtime import (
             InnocuousResearcherEndStepIntent,
             execute_innocuous_researcher_end_step_intent,
         )
@@ -612,7 +612,7 @@ class P2Sb19InnocuousResearcherEngineTests(unittest.TestCase):
         researcher = _attach_card(engine, self.db.by_oracle_id(INNOCUOUS_RESEARCHER_ORACLE_ID), "A", "battlefield")
         # Move researcher to graveyard before resolving the ability (Scryfall 2024-02-02).
         researcher.zone = "graveyard"
-        from quorune.semantic_runtime.p2_b2_04_runtime import (
+        from quorune.semantic_runtime.p2_combat_triggers_02_runtime import (
             InnocuousResearcherEndStepIntent,
             execute_innocuous_researcher_end_step_intent,
         )

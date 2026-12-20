@@ -43,7 +43,7 @@ from quorune.rules.capabilities import (
     read_capability_registry_document,
 )
 from quorune.semantic_choices import default_semantic_choice_registry
-from quorune.semantic_runtime.p2_b3_09_runtime import (
+from quorune.semantic_runtime.p2_damage_removal_04_runtime import (
     GUFF_REWRITES_HISTORY_CAPABILITY,
     GUFF_REWRITES_HISTORY_HANDLER_ID,
     GUFF_REWRITES_HISTORY_NAME,

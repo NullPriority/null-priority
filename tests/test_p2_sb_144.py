@@ -35,7 +35,7 @@ from quorune.semantic_choices.model import (
     SemanticChoiceError,
 )
 from quorune.semantic_runtime.creation_execution import CREATION_INTENT_TYPES
-from quorune.semantic_runtime.p2_b4_24_runtime import (
+from quorune.semantic_runtime.p2_mana_casting_08_runtime import (
     NIKO_CHAPTER_1_CAPABILITY,
     NIKO_CHAPTER_1_EVENT,
     NIKO_CHAPTER_1_OP,

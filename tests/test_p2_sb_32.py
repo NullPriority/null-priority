@@ -47,7 +47,7 @@ from quorune.rules.capabilities import (
 from quorune.saga_progression import dispatch_saga_chapters
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_runtime import default_semantic_handler_registry
-from quorune.semantic_runtime.p2_b2_17_runtime import (
+from quorune.semantic_runtime.p2_tokens_counters_01_runtime import (
     CURSE_OF_FENRIC_CH1_CAPABILITY,
     CURSE_OF_FENRIC_CH1_OP,
     CURSE_OF_FENRIC_CH1_RUNTIME_DEPS,

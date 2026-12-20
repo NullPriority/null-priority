@@ -37,7 +37,7 @@ from quorune.semantic_runtime.creation_execution import (
     CREATION_INTENT_TYPES,
     execute_creation_intent,
 )
-from quorune.semantic_runtime.p2_b3_26_runtime import (
+from quorune.semantic_runtime.p2_damage_removal_07_runtime import (
     CRUEL_REVIVAL_NAME,
     CRUEL_REVIVAL_OP,
     CRUEL_REVIVAL_ORACLE_ID,

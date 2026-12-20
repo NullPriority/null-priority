@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..replacement.immutable import FrozenMap
-from ..semantic_runtime.p2_b4_47_runtime import (
+from ..semantic_runtime.p2_static_control_08_runtime import (
     KARMIC_JUSTICE_CAPABILITY,
     KARMIC_JUSTICE_HANDLER_ID,
     KARMIC_JUSTICE_NAME,

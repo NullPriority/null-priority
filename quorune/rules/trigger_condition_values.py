@@ -219,7 +219,7 @@ def _extended_action_condition_actual(host,condition,*,source,context):
         if field==QUALIFIED_SPELL_ORDINAL_FIELD:
             from .spell_history_ordinals import qualified_spell_cast_number
             return True,qualified_spell_cast_number(host.state,condition,context)
-        from ..semantic_runtime.p2_b1_19_runtime import (
+        from ..semantic_runtime.p2_draw_library_02_runtime import (
             CASE_VISAGE_CAN_SOLVE_FIELD,
             CASE_VISAGE_SOLVED_NONLEG_CAST_FIELD,
             case_visage_can_solve,

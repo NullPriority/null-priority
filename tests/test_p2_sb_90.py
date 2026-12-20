@@ -33,7 +33,7 @@ from quorune.model import CardInstance, GameConfig, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
-from quorune.semantic_choices.p2_b3_30_choices import MuzzioLookXChoiceHandler
+from quorune.semantic_choices.p2_bounce_exile_03_choices import MuzzioLookXChoiceHandler
 from quorune.semantic_runtime.creation_execution import (
     CREATION_INTENT_TYPES,
     execute_creation_intent,

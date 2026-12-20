@@ -17,7 +17,7 @@ from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerStat
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
-from quorune.semantic_runtime.p2_b6_29_runtime import (
+from quorune.semantic_runtime.p2_tokens_counters_12_runtime import (
     BILL_FERNY_HORSE_OP,
     BILL_FERNY_MODE_DONATE_HORSE,
     BILL_FERNY_MODE_TREASURE,

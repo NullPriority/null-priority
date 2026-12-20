@@ -441,16 +441,16 @@ def default_semantic_choice_registry() -> SemanticChoiceRegistry:
 
 
 def _selection_and_replacement_handlers():
-    from .p2_b1_w06_choices import (
+    from .p2_combat_triggers_07_choices import (
         MirkoEndStepReanimateChoiceHandler,
         YaoGuaiEtbDestroyChoiceHandler,
     )
-    from .p2_b1_w02_choices import (
+    from .p2_combat_triggers_07_choices import (
         FathomFleetCaptainAttackChoiceHandler,
         HavocEaterEtbChoiceHandler,
     )
-    from .p2_b1_18_choices import BoltbenderRetargetChoiceHandler
-    from .p2_b1_w05_choices import (
+    from .p2_tokens_counters_14_choices import BoltbenderRetargetChoiceHandler
+    from .p2_tokens_counters_04_choices import (
         AdmiralBrassReanimateChoiceHandler,
         MotherlodeAttackPayChoiceHandler,
         MotherlodeEtbEnergyChoiceHandler,
@@ -458,55 +458,55 @@ def _selection_and_replacement_handlers():
         ShaunAttackCopyChoiceHandler,
         ShaunAttackCopyDestChoiceHandler,
     )
-    from .p2_b1_15_choices import SynthAttackExileChoiceHandler
-    from .p2_b1_14_choices import (
+    from .p2_tokens_counters_09_choices import SynthAttackExileChoiceHandler
+    from .p2_bounce_exile_06_choices import (
         SteamboatAttackExileChoiceHandler,
         SteamboatEtbExileChoiceHandler,
     )
-    from .p2_b1_25_choices import PerceptionBobbleheadChoiceHandler
-    from .p2_b2_03_choices import (
+    from .p2_mana_casting_06_choices import PerceptionBobbleheadChoiceHandler
+    from .p2_tokens_counters_03_choices import (
         CounterpointChoiceHandler,
         Vault112Chapter3ChoiceHandler,
         Vault11SecretVoteChoiceHandler,
     )
-    from .p2_b2_04_choices import InnocuousResearcherEndStepChoiceHandler
-    from .p2_b2_11_choices import DayOfTheMoonChoiceHandler
-    from .p2_b2_15_choices import RenegadeSilentEndStepChoiceHandler
-    from .p2_b1_24_choices import LonisRevealPutChoiceHandler
-    from .p2_b1_16_choices import P2_B1_16_CHOICE_HANDLERS
-    from .p2_b1_17_choices import T45UpkeepPayAndCounterChoiceHandler
-    from .p2_b2_02_choices import P2_B2_02_CHOICE_HANDLERS
-    from .p2_b2_16_choices import P2_B2_16_CHOICE_HANDLERS
-    from .p2_b1_19_choices import DispersalBounceAndDiscardChoiceHandler
-    from .p2_b2_01_choices import TaggerdyBattalionEntryChoiceHandler
-    from .p2_b2_05_choices import (
+    from .p2_combat_triggers_03_choices import InnocuousResearcherEndStepChoiceHandler
+    from .p2_modal_spells_03_choices import DayOfTheMoonChoiceHandler
+    from .p2_mana_casting_06_choices import RenegadeSilentEndStepChoiceHandler
+    from .p2_combat_triggers_09_choices import LonisRevealPutChoiceHandler
+    from .p2_static_control_01_choices import P2_B1_16_CHOICE_HANDLERS
+    from .p2_tokens_counters_13_choices import T45UpkeepPayAndCounterChoiceHandler
+    from .p2_static_control_03_choices import P2_B2_02_CHOICE_HANDLERS
+    from .p2_draw_library_08_choices import P2_B2_16_CHOICE_HANDLERS
+    from .p2_draw_library_02_choices import DispersalBounceAndDiscardChoiceHandler
+    from .p2_combat_triggers_09_choices import TaggerdyBattalionEntryChoiceHandler
+    from .p2_draw_library_04_choices import (
         MissionBriefingChoiceHandler,
         MobVerdictSecretCouncilChoiceHandler,
     )
-    from .p2_b2_08_choices import ClavilenoAttackChoiceHandler
-    from .p2_b2_09_choices import P2_B2_09_CHOICE_HANDLERS
-    from .p2_b2_17_choices import (
+    from .p2_draw_library_08_choices import ClavilenoAttackChoiceHandler
+    from .p2_bounce_exile_03_choices import P2_B2_09_CHOICE_HANDLERS
+    from .p2_tokens_counters_05_choices import (
         CurseOfFenricCh1ChoiceHandler,
         CurseOfFenricCh2ChoiceHandler,
         CurseOfFenricCh3ChoiceHandler,
         DayOfTheDoctorCh4ChoiceHandler,
     )
-    from .p2_b2_20_choices import (
+    from .p2_mana_casting_06_choices import (
         BillPottsCopyChoiceHandler,
         ClaraPreGameColorChoiceHandler,
     )
-    from .p2_b2_23_choices import CharnelSerenadeReanimateChoiceHandler
-    from .p2_b2_10_choices import P2_B2_10_CHOICE_HANDLERS
-    from .p2_b2_12_choices import DoomsdayConfluenceChoiceHandler
-    from .p2_b2_07_choices import (
+    from .p2_tokens_counters_10_choices import CharnelSerenadeReanimateChoiceHandler
+    from .p2_tokens_counters_05_choices import P2_B2_10_CHOICE_HANDLERS
+    from .p2_modal_spells_04_choices import DoomsdayConfluenceChoiceHandler
+    from .p2_combat_triggers_01_choices import (
         NacatlWarPrideAttackChoiceHandler,
         UnexplainedAbsenceChoiceHandler,
     )
-    from .p2_b2_14_choices import P2_B2_14_CHOICE_HANDLERS
-    from .p2_b2_18_choices import P2_B2_18_CHOICE_HANDLERS
-    from .p2_b2_34_choices import P2_B2_34_CHOICE_HANDLERS
-    from .p2_b2_22_choices import P2_B2_22_CHOICE_HANDLERS
-    from .p2_b2_13_choices import (
+    from .p2_bounce_exile_01_choices import P2_B2_14_CHOICE_HANDLERS
+    from .p2_tokens_counters_08_choices import P2_B2_18_CHOICE_HANDLERS
+    from .p2_mana_casting_06_choices import P2_B2_34_CHOICE_HANDLERS
+    from .p2_static_control_08_choices import P2_B2_22_CHOICE_HANDLERS
+    from .p2_damage_removal_05_choices import (
         EnsnaredMaraCastChoiceHandler,
         EnsnaredMaraVillainousChoiceHandler,
         GreatIntelligenceDiscardChoiceHandler,
@@ -514,175 +514,175 @@ def _selection_and_replacement_handlers():
         GreatIntelligenceVillainousChoiceHandler,
         HuntedByTheFamilyChoiceHandler,
     )
-    from .p2_b2_25_choices import P2_B2_25_CHOICE_HANDLERS
-    from .p2_b2_27_choices import P2_B2_27_CHOICE_HANDLERS
-    from .p2_b2_21_choices import P2_B2_21_CHOICE_HANDLERS
-    from .p2_b2_28_choices import P2_B2_28_CHOICE_HANDLERS
-    from .p2_b2_30_choices import P2_B2_30_CHOICE_HANDLERS
-    from .p2_b2_26_choices import P2_B2_26_CHOICE_HANDLERS
-    from .p2_b2_31_choices import P2_B2_31_CHOICE_HANDLERS
-    from .p2_b2_32_choices import P2_B2_32_CHOICE_HANDLERS
-    from .p2_b2_35_choices import P2_B2_35_CHOICE_HANDLERS
-    from .p2_b2_37_choices import P2_B2_37_CHOICE_HANDLERS
-    from .p2_b2_43_choices import P2_B2_43_CHOICE_HANDLERS
-    from .p2_b2_49_choices import P2_B2_49_CHOICE_HANDLERS
-    from .p2_b2_36_choices import GallifreyUpkeepPutChoiceHandler
-    from .p2_b2_41_choices import P2_B2_41_CHOICE_HANDLERS
-    from .p2_b2_45_choices import P2_B2_45_CHOICE_HANDLERS
-    from .p2_b2_39_choices import P2_B2_39_CHOICE_HANDLERS
-    from .p2_b2_53_choices import P2_B2_53_CHOICE_HANDLERS
-    from .p2_b2_51_choices import P2_B2_51_CHOICE_HANDLERS
-    from .p2_b2_33_choices import P2_B2_33_CHOICE_HANDLERS
-    from .p2_b3_07_choices import P2_B3_07_CHOICE_HANDLERS
-    from .p2_b3_03_choices import P2_B3_03_CHOICE_HANDLERS
-    from .p2_b3_15_choices import P2_B3_15_CHOICE_HANDLERS
-    from .p2_b3_16_choices import P2_B3_16_CHOICE_HANDLERS
-    from .p2_b3_05_choices import P2_B3_05_CHOICE_HANDLERS
-    from .p2_b3_10_choices import P2_B3_10_CHOICE_HANDLERS
+    from .p2_combat_triggers_10_choices import P2_B2_25_CHOICE_HANDLERS
+    from .p2_combat_triggers_06_choices import P2_B2_27_CHOICE_HANDLERS
+    from .p2_draw_library_08_choices import P2_B2_21_CHOICE_HANDLERS
+    from .p2_tokens_counters_14_choices import P2_B2_28_CHOICE_HANDLERS
+    from .p2_tokens_counters_06_choices import P2_B2_30_CHOICE_HANDLERS
+    from .p2_static_control_06_choices import P2_B2_26_CHOICE_HANDLERS
+    from .p2_combat_triggers_08_choices import P2_B2_31_CHOICE_HANDLERS
+    from .p2_tokens_counters_11_choices import P2_B2_32_CHOICE_HANDLERS
+    from .p2_combat_triggers_10_choices import P2_B2_35_CHOICE_HANDLERS
+    from .p2_draw_library_08_choices import P2_B2_37_CHOICE_HANDLERS
+    from .p2_mana_casting_06_choices import P2_B2_43_CHOICE_HANDLERS
+    from .p2_tokens_counters_14_choices import P2_B2_49_CHOICE_HANDLERS
+    from .p2_static_control_09_choices import GallifreyUpkeepPutChoiceHandler
+    from .p2_combat_triggers_11_choices import P2_B2_41_CHOICE_HANDLERS
+    from .p2_mana_casting_03_choices import P2_B2_45_CHOICE_HANDLERS
+    from .p2_combat_triggers_04_choices import P2_B2_39_CHOICE_HANDLERS
+    from .p2_tokens_counters_14_choices import P2_B2_53_CHOICE_HANDLERS
+    from .p2_static_control_09_choices import P2_B2_51_CHOICE_HANDLERS
+    from .p2_bounce_exile_06_choices import P2_B2_33_CHOICE_HANDLERS
+    from .p2_tokens_counters_04_choices import P2_B3_07_CHOICE_HANDLERS
+    from .p2_static_control_11_choices import P2_B3_03_CHOICE_HANDLERS
+    from .p2_static_control_04_choices import P2_B3_15_CHOICE_HANDLERS
+    from .p2_draw_library_01_choices import P2_B3_16_CHOICE_HANDLERS
+    from .p2_draw_library_03_choices import P2_B3_05_CHOICE_HANDLERS
+    from .p2_mana_casting_06_choices import P2_B3_10_CHOICE_HANDLERS
     from .p2_b3_14_choices import P2_B3_14_CHOICE_HANDLERS
-    from .p2_b3_02_choices import P2_B3_02_CHOICE_HANDLERS
-    from .p2_b3_11_choices import P2_B3_11_CHOICE_HANDLERS
-    from .p2_b3_08_choices import P2_B3_08_CHOICE_HANDLERS
-    from .p2_b3_09_choices import P2_B3_09_CHOICE_HANDLERS
-    from .p2_b3_04_choices import P2_B3_04_CHOICE_HANDLERS
-    from .p2_b3_06_choices import P2_B3_06_CHOICE_HANDLERS
-    from .p2_b3_01_choices import P2_B3_01_CHOICE_HANDLERS
-    from .p2_b3_13_choices import P2_B3_13_CHOICE_HANDLERS
+    from .p2_mana_casting_05_choices import P2_B3_02_CHOICE_HANDLERS
+    from .p2_combat_triggers_11_choices import P2_B3_11_CHOICE_HANDLERS
+    from .p2_mana_casting_04_choices import P2_B3_08_CHOICE_HANDLERS
+    from .p2_damage_removal_02_choices import P2_B3_09_CHOICE_HANDLERS
+    from .p2_bounce_exile_02_choices import P2_B3_04_CHOICE_HANDLERS
+    from .p2_tokens_counters_07_choices import P2_B3_06_CHOICE_HANDLERS
+    from .p2_combat_triggers_03_choices import P2_B3_01_CHOICE_HANDLERS
+    from .p2_draw_library_01_choices import P2_B3_13_CHOICE_HANDLERS
     from .p2_b3_19_choices import P2_B3_19_CHOICE_HANDLERS
-    from .p2_b3_23_choices import P2_B3_23_CHOICE_HANDLERS
-    from .p2_b3_27_choices import P2_B3_27_CHOICE_HANDLERS
-    from .p2_b3_30_choices import P2_B3_30_CHOICE_HANDLERS
-    from .p2_b3_17_choices import P2_B3_17_CHOICE_HANDLERS
-    from .p2_b3_18_choices import P2_B3_18_CHOICE_HANDLERS
-    from .p2_b3_24_choices import P2_B3_24_CHOICE_HANDLERS
-    from .p2_b3_21_choices import P2_B3_21_CHOICE_HANDLERS
+    from .p2_mana_casting_07_choices import P2_B3_23_CHOICE_HANDLERS
+    from .p2_damage_removal_07_choices import P2_B3_27_CHOICE_HANDLERS
+    from .p2_bounce_exile_03_choices import P2_B3_30_CHOICE_HANDLERS
+    from .p2_mana_casting_07_choices import P2_B3_17_CHOICE_HANDLERS
+    from .p2_reanimate_graveyard_03_choices import P2_B3_18_CHOICE_HANDLERS
+    from .p2_combat_triggers_05_choices import P2_B3_24_CHOICE_HANDLERS
+    from .p2_tokens_counters_03_choices import P2_B3_21_CHOICE_HANDLERS
     from .p2_b3_26_choices import P2_B3_26_CHOICE_HANDLERS
-    from .p2_b3_20_choices import P2_B3_20_CHOICE_HANDLERS
-    from .p2_b3_22_choices import P2_B3_22_CHOICE_HANDLERS
-    from .p2_b3_39_choices import P2_B3_39_CHOICE_HANDLERS
-    from .p2_b3_41_choices import P2_B3_41_CHOICE_HANDLERS
-    from .p2_b3_38_choices import P2_B3_38_CHOICE_HANDLERS
-    from .p2_b3_32_choices import P2_B3_32_CHOICE_HANDLERS
-    from .p2_b3_31_choices import P2_B3_31_CHOICE_HANDLERS
-    from .p2_b3_44_choices import P2_B3_44_CHOICE_HANDLERS
-    from .p2_b3_33_choices import P2_B3_33_CHOICE_HANDLERS
-    from .p2_b3_35_choices import P2_B3_35_CHOICE_HANDLERS
-    from .p2_b3_45_choices import P2_B3_45_CHOICE_HANDLERS
-    from .p2_b3_54_choices import P2_B3_54_CHOICE_HANDLERS
-    from .p2_b3_40_choices import P2_B3_40_CHOICE_HANDLERS
-    from .p2_b3_42_choices import P2_B3_42_CHOICE_HANDLERS
-    from .p2_b3_43_choices import P2_B3_43_CHOICE_HANDLERS
-    from .p2_b3_34_choices import P2_B3_34_CHOICE_HANDLERS
-    from .p2_b3_37_choices import P2_B3_37_CHOICE_HANDLERS
-    from .p2_b3_36_choices import P2_B3_36_CHOICE_HANDLERS
-    from .p2_b3_59_choices import P2_B3_59_CHOICE_HANDLERS
-    from .p2_b4_01_choices import P2_B4_01_CHOICE_HANDLERS
-    from .p2_b3_53_choices import P2_B3_53_CHOICE_HANDLERS
-    from .p2_b3_56_choices import P2_B3_56_CHOICE_HANDLERS
-    from .p2_b3_47_choices import P2_B3_47_CHOICE_HANDLERS
-    from .p2_b3_52_choices import P2_B3_52_CHOICE_HANDLERS
-    from .p2_b3_48_choices import P2_B3_48_CHOICE_HANDLERS
-    from .p2_b3_46_choices import P2_B3_46_CHOICE_HANDLERS
-    from .p2_b3_49_choices import P2_B3_49_CHOICE_HANDLERS
-    from .p2_b3_55_choices import P2_B3_55_CHOICE_HANDLERS
-    from .p2_b3_58_choices import P2_B3_58_CHOICE_HANDLERS
-    from .p2_b3_50_choices import P2_B3_50_CHOICE_HANDLERS
-    from .p2_b3_57_choices import P2_B3_57_CHOICE_HANDLERS
-    from .p2_b3_60_choices import P2_B3_60_CHOICE_HANDLERS
-    from .p2_b3_51_choices import P2_B3_51_CHOICE_HANDLERS
-    from .p2_b4_02_choices import P2_B4_02_CHOICE_HANDLERS
-    from .p2_b4_07_choices import P2_B4_07_CHOICE_HANDLERS
-    from .p2_b4_11_choices import P2_B4_11_CHOICE_HANDLERS
-    from .p2_b4_04_choices import P2_B4_04_CHOICE_HANDLERS
-    from .p2_b4_05_choices import P2_B4_05_CHOICE_HANDLERS
-    from .p2_b4_10_choices import P2_B4_10_CHOICE_HANDLERS
-    from .p2_b4_14_choices import P2_B4_14_CHOICE_HANDLERS
-    from .p2_b4_06_choices import P2_B4_06_CHOICE_HANDLERS
-    from .p2_b4_08_choices import P2_B4_08_CHOICE_HANDLERS
-    from .p2_b4_15_choices import P2_B4_15_CHOICE_HANDLERS
-    from .p2_b4_16_choices import P2_B4_16_CHOICE_HANDLERS
-    from .p2_b4_03_choices import P2_B4_03_CHOICE_HANDLERS
-    from .p2_b4_09_choices import P2_B4_09_CHOICE_HANDLERS
-    from .p2_b4_13_choices import P2_B4_13_CHOICE_HANDLERS
-    from .p2_b4_17_choices import P2_B4_17_CHOICE_HANDLERS
-    from .p2_b4_18_choices import P2_B4_18_CHOICE_HANDLERS
-    from .p2_b4_23_choices import P2_B4_23_CHOICE_HANDLERS
-    from .p2_b4_19_choices import P2_B4_19_CHOICE_HANDLERS
-    from .p2_b4_12_choices import P2_B4_12_CHOICE_HANDLERS
-    from .p2_b4_20_choices import P2_B4_20_CHOICE_HANDLERS
-    from .p2_b4_25_choices import P2_B4_25_CHOICE_HANDLERS
-    from .p2_b4_30_choices import P2_B4_30_CHOICE_HANDLERS
-    from .p2_b4_26_choices import P2_B4_26_CHOICE_HANDLERS
-    from .p2_b4_33_choices import P2_B4_33_CHOICE_HANDLERS
-    from .p2_b4_27_choices import P2_B4_27_CHOICE_HANDLERS
-    from .p2_b4_28_choices import P2_B4_28_CHOICE_HANDLERS
-    from .p2_b4_32_choices import P2_B4_32_CHOICE_HANDLERS
-    from .p2_b4_34_choices import P2_B4_34_CHOICE_HANDLERS
-    from .p2_b4_35_choices import P2_B4_35_CHOICE_HANDLERS
-    from .p2_b4_37_choices import P2_B4_37_CHOICE_HANDLERS
-    from .p2_b4_46_choices import P2_B4_46_CHOICE_HANDLERS
-    from .p2_b4_59_choices import P2_B4_59_CHOICE_HANDLERS
-    from .p2_b4_45_choices import P2_B4_45_CHOICE_HANDLERS
-    from .p2_b4_42_choices import P2_B4_42_CHOICE_HANDLERS
-    from .p2_b4_54_choices import P2_B4_54_CHOICE_HANDLERS
-    from .p2_b4_52_choices import P2_B4_52_CHOICE_HANDLERS
+    from .p2_modal_spells_01_choices import P2_B3_20_CHOICE_HANDLERS
+    from .p2_tokens_counters_15_choices import P2_B3_22_CHOICE_HANDLERS
+    from .p2_mana_casting_04_choices import P2_B3_39_CHOICE_HANDLERS
+    from .p2_bounce_exile_06_choices import P2_B3_41_CHOICE_HANDLERS
+    from .p2_combat_triggers_11_choices import P2_B3_38_CHOICE_HANDLERS
+    from .p2_static_control_07_choices import P2_B3_32_CHOICE_HANDLERS
+    from .p2_static_control_07_choices import P2_B3_31_CHOICE_HANDLERS
+    from .p2_tokens_counters_15_choices import P2_B3_44_CHOICE_HANDLERS
+    from .p2_mana_casting_05_choices import P2_B3_33_CHOICE_HANDLERS
+    from .p2_reanimate_graveyard_02_choices import P2_B3_35_CHOICE_HANDLERS
+    from .p2_tokens_counters_09_choices import P2_B3_45_CHOICE_HANDLERS
+    from .p2_damage_removal_15_choices import P2_B3_54_CHOICE_HANDLERS
+    from .p2_static_control_08_choices import P2_B3_40_CHOICE_HANDLERS
+    from .p2_tokens_counters_08_choices import P2_B3_42_CHOICE_HANDLERS
+    from .p2_tokens_counters_04_choices import P2_B3_43_CHOICE_HANDLERS
+    from .p2_static_control_06_choices import P2_B3_34_CHOICE_HANDLERS
+    from .p2_bounce_exile_04_choices import P2_B3_37_CHOICE_HANDLERS
+    from .p2_tokens_counters_12_choices import P2_B3_36_CHOICE_HANDLERS
+    from .p2_draw_library_05_choices import P2_B3_59_CHOICE_HANDLERS
+    from .p2_combat_triggers_10_choices import P2_B4_01_CHOICE_HANDLERS
+    from .p2_static_control_04_choices import P2_B3_53_CHOICE_HANDLERS
+    from .p2_static_control_03_choices import P2_B3_56_CHOICE_HANDLERS
+    from .p2_combat_triggers_02_choices import P2_B3_47_CHOICE_HANDLERS
+    from .p2_draw_library_03_choices import P2_B3_52_CHOICE_HANDLERS
+    from .p2_damage_removal_03_choices import P2_B3_48_CHOICE_HANDLERS
+    from .p2_combat_triggers_08_choices import P2_B3_46_CHOICE_HANDLERS
+    from .p2_modal_spells_03_choices import P2_B3_49_CHOICE_HANDLERS
+    from .p2_damage_removal_04_choices import P2_B3_55_CHOICE_HANDLERS
+    from .p2_static_control_05_choices import P2_B3_58_CHOICE_HANDLERS
+    from .p2_combat_triggers_04_choices import P2_B3_50_CHOICE_HANDLERS
+    from .p2_static_control_06_choices import P2_B3_57_CHOICE_HANDLERS
+    from .p2_static_control_09_choices import P2_B3_60_CHOICE_HANDLERS
+    from .p2_bounce_exile_05_choices import P2_B3_51_CHOICE_HANDLERS
+    from .p2_static_control_07_choices import P2_B4_02_CHOICE_HANDLERS
+    from .p2_damage_removal_11_choices import P2_B4_07_CHOICE_HANDLERS
+    from .p2_draw_library_06_choices import P2_B4_11_CHOICE_HANDLERS
+    from .p2_tokens_counters_14_choices import P2_B4_04_CHOICE_HANDLERS
+    from .p2_reanimate_graveyard_03_choices import P2_B4_05_CHOICE_HANDLERS
+    from .p2_static_control_11_choices import P2_B4_10_CHOICE_HANDLERS
+    from .p2_damage_removal_12_choices import P2_B4_14_CHOICE_HANDLERS
+    from .p2_tokens_counters_01_choices import P2_B4_06_CHOICE_HANDLERS
+    from .p2_damage_removal_13_choices import P2_B4_08_CHOICE_HANDLERS
+    from .p2_draw_library_06_choices import P2_B4_15_CHOICE_HANDLERS
+    from .p2_static_control_09_choices import P2_B4_16_CHOICE_HANDLERS
+    from .p2_draw_library_07_choices import P2_B4_03_CHOICE_HANDLERS
+    from .p2_reanimate_graveyard_03_choices import P2_B4_09_CHOICE_HANDLERS
+    from .p2_draw_library_02_choices import P2_B4_13_CHOICE_HANDLERS
+    from .p2_tokens_counters_07_choices import P2_B4_17_CHOICE_HANDLERS
+    from .p2_damage_removal_14_choices import P2_B4_18_CHOICE_HANDLERS
+    from .p2_draw_library_06_choices import P2_B4_23_CHOICE_HANDLERS
+    from .p2_tokens_counters_09_choices import P2_B4_19_CHOICE_HANDLERS
+    from .p2_combat_triggers_06_choices import P2_B4_12_CHOICE_HANDLERS
+    from .p2_bounce_exile_04_choices import P2_B4_20_CHOICE_HANDLERS
+    from .p2_combat_triggers_09_choices import P2_B4_25_CHOICE_HANDLERS
+    from .p2_tokens_counters_06_choices import P2_B4_30_CHOICE_HANDLERS
+    from .p2_damage_removal_07_choices import P2_B4_26_CHOICE_HANDLERS
+    from .p2_static_control_10_choices import P2_B4_33_CHOICE_HANDLERS
+    from .p2_tokens_counters_10_choices import P2_B4_27_CHOICE_HANDLERS
+    from .p2_combat_triggers_12_choices import P2_B4_28_CHOICE_HANDLERS
+    from .p2_bounce_exile_06_choices import P2_B4_32_CHOICE_HANDLERS
+    from .p2_modal_spells_02_choices import P2_B4_34_CHOICE_HANDLERS
+    from .p2_static_control_08_choices import P2_B4_35_CHOICE_HANDLERS
+    from .p2_combat_triggers_02_choices import P2_B4_37_CHOICE_HANDLERS
+    from .p2_damage_removal_16_choices import P2_B4_46_CHOICE_HANDLERS
+    from .p2_static_control_09_choices import P2_B4_59_CHOICE_HANDLERS
+    from .p2_draw_library_03_choices import P2_B4_45_CHOICE_HANDLERS
+    from .p2_static_control_04_choices import P2_B4_42_CHOICE_HANDLERS
+    from .p2_reanimate_graveyard_01_choices import P2_B4_54_CHOICE_HANDLERS
+    from .p2_tokens_counters_01_choices import P2_B4_52_CHOICE_HANDLERS
     from .p2_b4_60_choices import P2_B4_60_CHOICE_HANDLERS
-    from .p2_b4_55_choices import P2_B4_55_CHOICE_HANDLERS
-    from .p2_b5_15_choices import P2_B5_15_CHOICE_HANDLERS
-    from .p2_b5_26_choices import P2_B5_26_CHOICE_HANDLERS
-    from .p2_b5_36_choices import P2_B5_36_CHOICE_HANDLERS
-    from .p2_b5_46_choices import P2_B5_46_CHOICE_HANDLERS
+    from .p2_damage_removal_03_choices import P2_B4_55_CHOICE_HANDLERS
+    from .p2_bounce_exile_01_choices import P2_B5_15_CHOICE_HANDLERS
+    from .p2_damage_removal_13_choices import P2_B5_26_CHOICE_HANDLERS
+    from .p2_mana_casting_02_choices import P2_B5_36_CHOICE_HANDLERS
+    from .p2_draw_library_04_choices import P2_B5_46_CHOICE_HANDLERS
     from .p2_b6_02_choices import P2_B6_02_CHOICE_HANDLERS
     from .p2_b6_06_choices import P2_B6_06_CHOICE_HANDLERS
-    from .p2_b5_52_choices import P2_B5_52_CHOICE_HANDLERS
-    from .p2_b5_51_choices import P2_B5_51_CHOICE_HANDLERS
-    from .p2_b5_53_choices import P2_B5_53_CHOICE_HANDLERS
-    from .p2_b5_54_choices import P2_B5_54_CHOICE_HANDLERS
-    from .p2_b6_01_choices import P2_B6_01_CHOICE_HANDLERS
-    from .p2_b5_33_choices import P2_B5_33_CHOICE_HANDLERS
-    from .p2_b5_39_choices import P2_B5_39_CHOICE_HANDLERS
-    from .p2_b5_38_choices import P2_B5_38_CHOICE_HANDLERS
-    from .p2_b5_18_choices import P2_B5_18_CHOICE_HANDLERS
-    from .p2_b5_06_choices import P2_B5_06_CHOICE_HANDLERS
-    from .p2_b5_03_choices import P2_B5_03_CHOICE_HANDLERS
-    from .p2_b5_02_choices import P2_B5_02_CHOICE_HANDLERS
-    from .p2_b5_19_choices import P2_B5_19_CHOICE_HANDLERS
-    from .p2_b5_01_choices import P2_B5_01_CHOICE_HANDLERS
+    from .p2_tokens_counters_07_choices import P2_B5_52_CHOICE_HANDLERS
+    from .p2_draw_library_05_choices import P2_B5_51_CHOICE_HANDLERS
+    from .p2_combat_triggers_04_choices import P2_B5_53_CHOICE_HANDLERS
+    from .p2_mana_casting_01_choices import P2_B5_54_CHOICE_HANDLERS
+    from .p2_combat_triggers_08_choices import P2_B6_01_CHOICE_HANDLERS
+    from .p2_combat_triggers_03_choices import P2_B5_33_CHOICE_HANDLERS
+    from .p2_static_control_06_choices import P2_B5_39_CHOICE_HANDLERS
+    from .p2_tokens_counters_02_choices import P2_B5_38_CHOICE_HANDLERS
+    from .p2_static_control_01_choices import P2_B5_18_CHOICE_HANDLERS
+    from .p2_combat_triggers_01_choices import P2_B5_06_CHOICE_HANDLERS
+    from .p2_damage_removal_04_choices import P2_B5_03_CHOICE_HANDLERS
+    from .p2_bounce_exile_03_choices import P2_B5_02_CHOICE_HANDLERS
+    from .p2_combat_triggers_05_choices import P2_B5_19_CHOICE_HANDLERS
+    from .p2_damage_removal_05_choices import P2_B5_01_CHOICE_HANDLERS
     from .p2_b5_08_choices import P2_B5_08_CHOICE_HANDLERS
     from .p2_b5_09_choices import P2_B5_09_CHOICE_HANDLERS
-    from .p2_b5_12_choices import P2_B5_12_CHOICE_HANDLERS
+    from .p2_bounce_exile_04_choices import P2_B5_12_CHOICE_HANDLERS
     from .p2_b5_07_choices import P2_B5_07_CHOICE_HANDLERS
-    from .p2_b5_11_choices import P2_B5_11_CHOICE_HANDLERS
+    from .p2_mana_casting_04_choices import P2_B5_11_CHOICE_HANDLERS
     from .p2_b5_17_choices import P2_B5_17_CHOICE_HANDLERS
-    from .p2_b5_10_choices import P2_B5_10_CHOICE_HANDLERS
-    from .p2_b5_16_choices import P2_B5_16_CHOICE_HANDLERS
-    from .p2_b5_13_choices import P2_B5_13_CHOICE_HANDLERS
+    from .p2_combat_triggers_09_choices import P2_B5_10_CHOICE_HANDLERS
+    from .p2_static_control_07_choices import P2_B5_16_CHOICE_HANDLERS
+    from .p2_static_control_05_choices import P2_B5_13_CHOICE_HANDLERS
     from .p2_b5_14_choices import P2_B5_14_CHOICE_HANDLERS
-    from .p2_b5_23_choices import P2_B5_23_CHOICE_HANDLERS
+    from .p2_static_control_03_choices import P2_B5_23_CHOICE_HANDLERS
     from .p2_b5_22_choices import P2_B5_22_CHOICE_HANDLERS
-    from .p2_b5_20_choices import P2_B5_20_CHOICE_HANDLERS
+    from .p2_tokens_counters_03_choices import P2_B5_20_CHOICE_HANDLERS
     from .p2_b5_30_choices import P2_B5_30_CHOICE_HANDLERS
-    from .p2_b5_34_choices import P2_B5_34_CHOICE_HANDLERS
-    from .p2_b5_44_choices import P2_B5_44_CHOICE_HANDLERS
-    from .p2_b5_45_choices import P2_B5_45_CHOICE_HANDLERS
-    from .p2_b5_47_choices import P2_B5_47_CHOICE_HANDLERS
-    from .p2_b5_43_choices import P2_B5_43_CHOICE_HANDLERS
-    from .p2_b5_48_choices import P2_B5_48_CHOICE_HANDLERS
-    from .p2_b5_27_choices import P2_B5_27_CHOICE_HANDLERS
-    from .p2_b5_24_choices import P2_B5_24_CHOICE_HANDLERS
+    from .p2_mana_casting_07_choices import P2_B5_34_CHOICE_HANDLERS
+    from .p2_damage_removal_08_choices import P2_B5_44_CHOICE_HANDLERS
+    from .p2_damage_removal_10_choices import P2_B5_45_CHOICE_HANDLERS
+    from .p2_mana_casting_05_choices import P2_B5_47_CHOICE_HANDLERS
+    from .p2_tokens_counters_14_choices import P2_B5_43_CHOICE_HANDLERS
+    from .p2_combat_triggers_06_choices import P2_B5_48_CHOICE_HANDLERS
+    from .p2_draw_library_06_choices import P2_B5_27_CHOICE_HANDLERS
+    from .p2_combat_triggers_07_choices import P2_B5_24_CHOICE_HANDLERS
     from .p2_b5_29_choices import P2_B5_29_CHOICE_HANDLERS
-    from .p2_b5_25_choices import P2_B5_25_CHOICE_HANDLERS
-    from .p2_b5_32_choices import P2_B5_32_CHOICE_HANDLERS
+    from .p2_damage_removal_02_choices import P2_B5_25_CHOICE_HANDLERS
+    from .p2_tokens_counters_13_choices import P2_B5_32_CHOICE_HANDLERS
     from .p2_b5_35_choices import P2_B5_35_CHOICE_HANDLERS
     from .p2_b5_31_choices import P2_B5_31_CHOICE_HANDLERS
-    from .p2_b5_57_choices import P2_B5_57_CHOICE_HANDLERS
-    from .p2_b5_41_choices import P2_B5_41_CHOICE_HANDLERS
-    from .p2_b5_40_choices import P2_B5_40_CHOICE_HANDLERS
-    from .p2_b5_42_choices import P2_B5_42_CHOICE_HANDLERS
-    from .p2_b5_50_choices import P2_B5_50_CHOICE_HANDLERS
+    from .p2_mana_casting_06_choices import P2_B5_57_CHOICE_HANDLERS
+    from .p2_modal_spells_03_choices import P2_B5_41_CHOICE_HANDLERS
+    from .p2_modal_spells_01_choices import P2_B5_40_CHOICE_HANDLERS
+    from .p2_damage_removal_01_choices import P2_B5_42_CHOICE_HANDLERS
+    from .p2_combat_triggers_11_choices import P2_B5_50_CHOICE_HANDLERS
     from .p2_b5_49_choices import P2_B5_49_CHOICE_HANDLERS
-    from .p2_b5_21_choices import P2_B5_21_CHOICE_HANDLERS
-    from .p2_b5_28_choices import P2_B5_28_CHOICE_HANDLERS
+    from .p2_damage_removal_11_choices import P2_B5_21_CHOICE_HANDLERS
+    from .p2_reanimate_graveyard_02_choices import P2_B5_28_CHOICE_HANDLERS
     from .p2_b5_37_choices import P2_B5_37_CHOICE_HANDLERS
     from .p2_b5_58_choices import P2_B5_58_CHOICE_HANDLERS
     from .p2_b5_55_choices import P2_B5_55_CHOICE_HANDLERS
@@ -690,127 +690,127 @@ def _selection_and_replacement_handlers():
     from .p2_b5_60_choices import P2_B5_60_CHOICE_HANDLERS
     from .p2_b5_59_choices import P2_B5_59_CHOICE_HANDLERS
     from .p2_b6_03_choices import P2_B6_03_CHOICE_HANDLERS
-    from .p2_b6_08_choices import P2_B6_08_CHOICE_HANDLERS
+    from .p2_tokens_counters_11_choices import P2_B6_08_CHOICE_HANDLERS
     from .p2_b6_07_choices import P2_B6_07_CHOICE_HANDLERS
-    from .p2_b6_11_choices import P2_B6_11_CHOICE_HANDLERS
-    from .p2_b6_12_choices import P2_B6_12_CHOICE_HANDLERS
+    from .p2_damage_removal_09_choices import P2_B6_11_CHOICE_HANDLERS
+    from .p2_mana_casting_03_choices import P2_B6_12_CHOICE_HANDLERS
     from .p2_b6_19_choices import P2_B6_19_CHOICE_HANDLERS
     from .p2_b6_21_choices import P2_B6_21_CHOICE_HANDLERS
-    from .p2_b6_22_choices import P2_B6_22_CHOICE_HANDLERS
+    from .p2_damage_removal_10_choices import P2_B6_22_CHOICE_HANDLERS
     from .p2_b6_23_choices import P2_B6_23_CHOICE_HANDLERS
     from .p2_b6_24_choices import P2_B6_24_CHOICE_HANDLERS
-    from .p2_b6_25_choices import P2_B6_25_CHOICE_HANDLERS
-    from .p2_b6_26_choices import P2_B6_26_CHOICE_HANDLERS
+    from .p2_combat_triggers_11_choices import P2_B6_25_CHOICE_HANDLERS
+    from .p2_damage_removal_09_choices import P2_B6_26_CHOICE_HANDLERS
     from .p2_b6_27_choices import P2_B6_27_CHOICE_HANDLERS
-    from .p2_b6_30_choices import P2_B6_30_CHOICE_HANDLERS
+    from .p2_combat_triggers_11_choices import P2_B6_30_CHOICE_HANDLERS
     from .p2_b6_20_choices import P2_B6_20_CHOICE_HANDLERS
-    from .p2_b6_28_choices import P2_B6_28_CHOICE_HANDLERS
-    from .p2_b6_29_choices import P2_B6_29_CHOICE_HANDLERS
-    from .p2_b4_24_choices import P2_B4_24_CHOICE_HANDLERS
-    from .p2_b4_21_choices import P2_B4_21_CHOICE_HANDLERS
-    from .p2_b4_29_choices import P2_B4_29_CHOICE_HANDLERS
-    from .p2_b4_31_choices import P2_B4_31_CHOICE_HANDLERS
-    from .p2_b4_22_choices import P2_B4_22_CHOICE_HANDLERS
-    from .p2_b4_49_choices import P2_B4_49_CHOICE_HANDLERS
-    from .p2_b4_43_choices import P2_B4_43_CHOICE_HANDLERS
-    from .p2_b4_44_choices import P2_B4_44_CHOICE_HANDLERS
-    from .p2_b4_48_choices import P2_B4_48_CHOICE_HANDLERS
-    from .p2_b4_41_choices import P2_B4_41_CHOICE_HANDLERS
-    from .p2_b4_38_choices import P2_B4_38_CHOICE_HANDLERS
-    from .p2_b4_36_choices import P2_B4_36_CHOICE_HANDLERS
-    from .p2_b4_50_choices import P2_B4_50_CHOICE_HANDLERS
+    from .p2_modal_spells_05_choices import P2_B6_28_CHOICE_HANDLERS
+    from .p2_tokens_counters_11_choices import P2_B6_29_CHOICE_HANDLERS
+    from .p2_mana_casting_03_choices import P2_B4_24_CHOICE_HANDLERS
+    from .p2_reanimate_graveyard_02_choices import P2_B4_21_CHOICE_HANDLERS
+    from .p2_tokens_counters_06_choices import P2_B4_29_CHOICE_HANDLERS
+    from .p2_damage_removal_09_choices import P2_B4_31_CHOICE_HANDLERS
+    from .p2_combat_triggers_07_choices import P2_B4_22_CHOICE_HANDLERS
+    from .p2_damage_removal_14_choices import P2_B4_49_CHOICE_HANDLERS
+    from .p2_damage_removal_12_choices import P2_B4_43_CHOICE_HANDLERS
+    from .p2_damage_removal_17_choices import P2_B4_44_CHOICE_HANDLERS
+    from .p2_tokens_counters_12_choices import P2_B4_48_CHOICE_HANDLERS
+    from .p2_static_control_01_choices import P2_B4_41_CHOICE_HANDLERS
+    from .p2_combat_triggers_05_choices import P2_B4_38_CHOICE_HANDLERS
+    from .p2_modal_spells_05_choices import P2_B4_36_CHOICE_HANDLERS
+    from .p2_damage_removal_15_choices import P2_B4_50_CHOICE_HANDLERS
     from .p2_b4_47_choices import P2_B4_47_CHOICE_HANDLERS
-    from .p2_b4_39_choices import P2_B4_39_CHOICE_HANDLERS
-    from .p2_b4_53_choices import P2_B4_53_CHOICE_HANDLERS
-    from .p2_b4_40_choices import P2_B4_40_CHOICE_HANDLERS
-    from .p2_b4_51_choices import P2_B4_51_CHOICE_HANDLERS
-    from .p2_b4_56_choices import P2_B4_56_CHOICE_HANDLERS
+    from .p2_damage_removal_18_choices import P2_B4_39_CHOICE_HANDLERS
+    from .p2_static_control_02_choices import P2_B4_53_CHOICE_HANDLERS
+    from .p2_modal_spells_04_choices import P2_B4_40_CHOICE_HANDLERS
+    from .p2_damage_removal_06_choices import P2_B4_51_CHOICE_HANDLERS
+    from .p2_tokens_counters_08_choices import P2_B4_56_CHOICE_HANDLERS
     from .p2_b4_58_choices import P2_B4_58_CHOICE_HANDLERS
-    from .p2_b4_57_choices import P2_B4_57_CHOICE_HANDLERS
+    from .p2_tokens_counters_05_choices import P2_B4_57_CHOICE_HANDLERS
     from .p2_b5_05_choices import P2_B5_05_CHOICE_HANDLERS
-    from .p2_b5_04_choices import P2_B5_04_CHOICE_HANDLERS
-    from .p2_b6_04_choices import P2_B6_04_CHOICE_HANDLERS
-    from .p2_b6_05_choices import P2_B6_05_CHOICE_HANDLERS
-    from .p2_b6_09_choices import P2_B6_09_CHOICE_HANDLERS
+    from .p2_bounce_exile_02_choices import P2_B5_04_CHOICE_HANDLERS
+    from .p2_damage_removal_18_choices import P2_B6_04_CHOICE_HANDLERS
+    from .p2_draw_library_07_choices import P2_B6_05_CHOICE_HANDLERS
+    from .p2_tokens_counters_13_choices import P2_B6_09_CHOICE_HANDLERS
     from .p2_b6_10_choices import P2_B6_10_CHOICE_HANDLERS
-    from .p2_b6_13_choices import P2_B6_13_CHOICE_HANDLERS
-    from .p2_b6_14_choices import P2_B6_14_CHOICE_HANDLERS
-    from .p2_b6_15_choices import P2_B6_15_CHOICE_HANDLERS
+    from .p2_tokens_counters_13_choices import P2_B6_13_CHOICE_HANDLERS
+    from .p2_mana_casting_01_choices import P2_B6_14_CHOICE_HANDLERS
+    from .p2_draw_library_02_choices import P2_B6_15_CHOICE_HANDLERS
     from .p2_b6_16_choices import P2_B6_16_CHOICE_HANDLERS
     from .p2_b6_17_choices import P2_B6_17_CHOICE_HANDLERS
     from .p2_b6_18_choices import P2_B6_18_CHOICE_HANDLERS
-    from .p2_b6_31_choices import P2_B6_31_CHOICE_HANDLERS
-    from .p2_b6_32_choices import P2_B6_32_CHOICE_HANDLERS
+    from .p2_combat_triggers_06_choices import P2_B6_31_CHOICE_HANDLERS
+    from .p2_tokens_counters_12_choices import P2_B6_32_CHOICE_HANDLERS
     from .p2_b6_33_choices import P2_B6_33_CHOICE_HANDLERS
-    from .p2_b6_34_choices import P2_B6_34_CHOICE_HANDLERS
-    from .p2_b6_35_choices import P2_B6_35_CHOICE_HANDLERS
-    from .p2_b6_36_choices import P2_B6_36_CHOICE_HANDLERS
-    from .p2_b6_37_choices import P2_B6_37_CHOICE_HANDLERS
-    from .p2_b6_39_choices import P2_B6_39_CHOICE_HANDLERS
+    from .p2_damage_removal_17_choices import P2_B6_34_CHOICE_HANDLERS
+    from .p2_tokens_counters_09_choices import P2_B6_35_CHOICE_HANDLERS
+    from .p2_modal_spells_02_choices import P2_B6_36_CHOICE_HANDLERS
+    from .p2_tokens_counters_10_choices import P2_B6_37_CHOICE_HANDLERS
+    from .p2_damage_removal_08_choices import P2_B6_39_CHOICE_HANDLERS
     from .p2_b6_40_choices import P2_B6_40_CHOICE_HANDLERS
     from .p2_b6_41_choices import P2_B6_41_CHOICE_HANDLERS
-    from .p2_b6_38_choices import P2_B6_38_CHOICE_HANDLERS
-    from .p2_b6_42_choices import P2_B6_42_CHOICE_HANDLERS
+    from .p2_tokens_counters_13_choices import P2_B6_38_CHOICE_HANDLERS
+    from .p2_combat_triggers_12_choices import P2_B6_42_CHOICE_HANDLERS
     from .p2_b6_43_choices import P2_B6_43_CHOICE_HANDLERS
-    from .p2_b6_44_choices import P2_B6_44_CHOICE_HANDLERS
+    from .p2_damage_removal_15_choices import P2_B6_44_CHOICE_HANDLERS
     from .p2_b6_45_choices import P2_B6_45_CHOICE_HANDLERS
-    from .p2_b6_46_choices import P2_B6_46_CHOICE_HANDLERS
+    from .p2_reanimate_graveyard_04_choices import P2_B6_46_CHOICE_HANDLERS
     from .p2_b6_47_choices import P2_B6_47_CHOICE_HANDLERS
-    from .p2_b6_48_choices import P2_B6_48_CHOICE_HANDLERS
-    from .p2_b6_49_choices import P2_B6_49_CHOICE_HANDLERS
+    from .p2_combat_triggers_11_choices import P2_B6_48_CHOICE_HANDLERS
+    from .p2_tokens_counters_02_choices import P2_B6_49_CHOICE_HANDLERS
     from .p2_b6_50_choices import P2_B6_50_CHOICE_HANDLERS
-    from .p2_b6_51_choices import P2_B6_51_CHOICE_HANDLERS
+    from .p2_tokens_counters_14_choices import P2_B6_51_CHOICE_HANDLERS
     from .p2_b6_52_choices import P2_B6_52_CHOICE_HANDLERS
-    from .p2_b6_53_choices import P2_B6_53_CHOICE_HANDLERS
-    from .p2_b6_54_choices import P2_B6_54_CHOICE_HANDLERS
-    from .p2_b6_55_choices import P2_B6_55_CHOICE_HANDLERS
-    from .p2_b6_57_choices import P2_B6_57_CHOICE_HANDLERS
-    from .p2_b6_58_choices import P2_B6_58_CHOICE_HANDLERS
-    from .p2_b6_60_choices import P2_B6_60_CHOICE_HANDLERS
-    from .p2_b6_56_choices import P2_B6_56_CHOICE_HANDLERS
-    from .p2_b6_59_choices import P2_B6_59_CHOICE_HANDLERS
+    from .p2_bounce_exile_05_choices import P2_B6_53_CHOICE_HANDLERS
+    from .p2_static_control_09_choices import P2_B6_54_CHOICE_HANDLERS
+    from .p2_draw_library_05_choices import P2_B6_55_CHOICE_HANDLERS
+    from .p2_damage_removal_15_choices import P2_B6_57_CHOICE_HANDLERS
+    from .p2_draw_library_07_choices import P2_B6_58_CHOICE_HANDLERS
+    from .p2_reanimate_graveyard_01_choices import P2_B6_60_CHOICE_HANDLERS
+    from .p2_combat_triggers_10_choices import P2_B6_56_CHOICE_HANDLERS
+    from .p2_damage_removal_07_choices import P2_B6_59_CHOICE_HANDLERS
     from .p2_b7_01_choices import P2_B7_01_CHOICE_HANDLERS
-    from .p2_b7_02_choices import P2_B7_02_CHOICE_HANDLERS
-    from .p2_b7_03_choices import P2_B7_03_CHOICE_HANDLERS
-    from .p2_b7_04_choices import P2_B7_04_CHOICE_HANDLERS
-    from .p2_b7_05_choices import P2_B7_05_CHOICE_HANDLERS
-    from .p2_b7_06_choices import P2_B7_06_CHOICE_HANDLERS
-    from .p2_b7_07_choices import P2_B7_07_CHOICE_HANDLERS
-    from .p2_b7_08_choices import P2_B7_08_CHOICE_HANDLERS
-    from .p2_b7_09_choices import P2_B7_09_CHOICE_HANDLERS
-    from .p2_b7_10_choices import P2_B7_10_CHOICE_HANDLERS
-    from .p2_b7_11_choices import P2_B7_11_CHOICE_HANDLERS
-    from .p2_b7_12_choices import P2_B7_12_CHOICE_HANDLERS
-    from .p2_b7_13_choices import P2_B7_13_CHOICE_HANDLERS
-    from .p2_b7_14_choices import P2_B7_14_CHOICE_HANDLERS
-    from .p2_b7_17_choices import P2_B7_17_CHOICE_HANDLERS
-    from .p2_b7_18_choices import P2_B7_18_CHOICE_HANDLERS
-    from .p2_b7_24_choices import P2_B7_24_CHOICE_HANDLERS
+    from .p2_damage_removal_14_choices import P2_B7_02_CHOICE_HANDLERS
+    from .p2_damage_removal_16_choices import P2_B7_03_CHOICE_HANDLERS
+    from .p2_tokens_counters_11_choices import P2_B7_04_CHOICE_HANDLERS
+    from .p2_draw_library_04_choices import P2_B7_05_CHOICE_HANDLERS
+    from .p2_draw_library_07_choices import P2_B7_06_CHOICE_HANDLERS
+    from .p2_static_control_05_choices import P2_B7_07_CHOICE_HANDLERS
+    from .p2_damage_removal_12_choices import P2_B7_08_CHOICE_HANDLERS
+    from .p2_mana_casting_02_choices import P2_B7_09_CHOICE_HANDLERS
+    from .p2_draw_library_08_choices import P2_B7_10_CHOICE_HANDLERS
+    from .p2_damage_removal_16_choices import P2_B7_11_CHOICE_HANDLERS
+    from .p2_draw_library_08_choices import P2_B7_12_CHOICE_HANDLERS
+    from .p2_modal_spells_04_choices import P2_B7_13_CHOICE_HANDLERS
+    from .p2_static_control_10_choices import P2_B7_14_CHOICE_HANDLERS
+    from .p2_static_control_08_choices import P2_B7_17_CHOICE_HANDLERS
+    from .p2_damage_removal_10_choices import P2_B7_18_CHOICE_HANDLERS
+    from .p2_combat_triggers_10_choices import P2_B7_24_CHOICE_HANDLERS
     from .p2_b7_15_choices import P2_B7_15_CHOICE_HANDLERS
-    from .p2_b7_16_choices import P2_B7_16_CHOICE_HANDLERS
-    from .p2_b7_19_choices import P2_B7_19_CHOICE_HANDLERS
-    from .p2_b7_20_choices import P2_B7_20_CHOICE_HANDLERS
-    from .p2_b7_21_choices import P2_B7_21_CHOICE_HANDLERS
-    from .p2_b7_22_choices import P2_B7_22_CHOICE_HANDLERS
-    from .p2_b7_23_choices import P2_B7_23_CHOICE_HANDLERS
-    from .p2_b7_25_choices import P2_B7_25_CHOICE_HANDLERS
-    from .p2_b7_26_choices import P2_B7_26_CHOICE_HANDLERS
-    from .p2_b7_29_choices import P2_B7_29_CHOICE_HANDLERS
-    from .p2_b7_30_choices import P2_B7_30_CHOICE_HANDLERS
-    from .p2_b7_27_choices import P2_B7_27_CHOICE_HANDLERS
-    from .p2_b7_28_choices import P2_B7_28_CHOICE_HANDLERS
-    from .p2_b7_31_choices import P2_B7_31_CHOICE_HANDLERS
-    from .p2_b7_32_choices import P2_B7_32_CHOICE_HANDLERS
-    from .p2_b7_33_choices import P2_B7_33_CHOICE_HANDLERS
-    from .p2_b7_34_choices import P2_B7_34_CHOICE_HANDLERS
-    from .p2_b7_35_choices import P2_B7_35_CHOICE_HANDLERS
-    from .p2_b7_36_choices import P2_B7_36_CHOICE_HANDLERS
-    from .p2_b7_38_choices import P2_B7_38_CHOICE_HANDLERS
-    from .p2_b7_39_choices import P2_B7_39_CHOICE_HANDLERS
-    from .p2_b7_40_choices import P2_B7_40_CHOICE_HANDLERS
-    from .p2_b7_41_choices import P2_B7_41_CHOICE_HANDLERS
-    from .p2_b7_42_choices import P2_B7_42_CHOICE_HANDLERS
-    from .p2_b7_37_choices import P2_B7_37_CHOICE_HANDLERS
+    from .p2_reanimate_graveyard_04_choices import P2_B7_16_CHOICE_HANDLERS
+    from .p2_mana_casting_05_choices import P2_B7_19_CHOICE_HANDLERS
+    from .p2_bounce_exile_05_choices import P2_B7_20_CHOICE_HANDLERS
+    from .p2_damage_removal_14_choices import P2_B7_21_CHOICE_HANDLERS
+    from .p2_combat_triggers_08_choices import P2_B7_22_CHOICE_HANDLERS
+    from .p2_damage_removal_06_choices import P2_B7_23_CHOICE_HANDLERS
+    from .p2_damage_removal_08_choices import P2_B7_25_CHOICE_HANDLERS
+    from .p2_mana_casting_04_choices import P2_B7_26_CHOICE_HANDLERS
+    from .p2_static_control_02_choices import P2_B7_29_CHOICE_HANDLERS
+    from .p2_reanimate_graveyard_03_choices import P2_B7_30_CHOICE_HANDLERS
+    from .p2_tokens_counters_12_choices import P2_B7_27_CHOICE_HANDLERS
+    from .p2_combat_triggers_08_choices import P2_B7_28_CHOICE_HANDLERS
+    from .p2_static_control_02_choices import P2_B7_31_CHOICE_HANDLERS
+    from .p2_reanimate_graveyard_03_choices import P2_B7_32_CHOICE_HANDLERS
+    from .p2_tokens_counters_10_choices import P2_B7_33_CHOICE_HANDLERS
+    from .p2_draw_library_07_choices import P2_B7_34_CHOICE_HANDLERS
+    from .p2_combat_triggers_09_choices import P2_B7_35_CHOICE_HANDLERS
+    from .p2_damage_removal_01_choices import P2_B7_36_CHOICE_HANDLERS
+    from .p2_damage_removal_11_choices import P2_B7_38_CHOICE_HANDLERS
+    from .p2_combat_triggers_10_choices import P2_B7_39_CHOICE_HANDLERS
+    from .p2_damage_removal_13_choices import P2_B7_40_CHOICE_HANDLERS
+    from .p2_damage_removal_16_choices import P2_B7_41_CHOICE_HANDLERS
+    from .p2_modal_spells_05_choices import P2_B7_42_CHOICE_HANDLERS
+    from .p2_draw_library_05_choices import P2_B7_37_CHOICE_HANDLERS
     return (
         Vault112Chapter3ChoiceHandler(),
         Vault11SecretVoteChoiceHandler(),

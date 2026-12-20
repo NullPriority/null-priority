@@ -31,7 +31,7 @@ from quorune.semantic_choices.model import (
     ObjectChoice,
     SemanticChoiceError,
 )
-from quorune.semantic_choices.p2_b4_51_choices import (
+from quorune.semantic_choices.p2_damage_removal_06_choices import (
     FromTheAshesChoiceHandler,
     FromTheAshesSearchChoiceHandler,
     FromTheAshesShuffleChoiceHandler,

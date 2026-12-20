@@ -18,7 +18,7 @@ from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
 from quorune.model import CardInstance, GameConfig, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
-from quorune.semantic_choices.p2_b3_31_choices import (
+from quorune.semantic_choices.p2_static_control_07_choices import (
     P2_B3_31_CHOICE_HANDLERS,
     SanwellTapExileChoiceHandler,
 )
@@ -26,7 +26,7 @@ from quorune.semantic_runtime.creation_execution import (
     CREATION_INTENT_TYPES,
     execute_creation_intent,
 )
-from quorune.semantic_runtime.p2_b3_31_runtime import (
+from quorune.semantic_runtime.p2_static_control_11_runtime import (
     P2_B3_31_INTENT_TYPES,
     P2_B3_31_OPS,
     SANWELL_NAME,

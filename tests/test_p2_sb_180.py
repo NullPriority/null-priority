@@ -28,7 +28,7 @@ from quorune.semantic_runtime.creation_execution import (
     CREATION_INTENT_TYPES,
     execute_creation_intent,
 )
-from quorune.semantic_runtime.p2_b4_60_runtime import (
+from quorune.semantic_runtime.p2_static_control_04_runtime import (
     RAY_OF_COMMAND_EVENT,
     RAY_OF_COMMAND_OP,
     RAY_OF_COMMAND_ORACLE_ID,

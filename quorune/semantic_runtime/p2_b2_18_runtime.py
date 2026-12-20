@@ -326,19 +326,6 @@ def _girl_noble_token_characteristics() -> dict[str, Any]:
     }
 
 
-def _girl_noble_copy_snapshot() -> dict[str, Any]:
-    from ..entry_copy import COPIABLE_ORACLE_FIELD
-
-    chars = _girl_noble_token_characteristics()
-    chars_with_oracle = {**chars, COPIABLE_ORACLE_FIELD: GIRL_NOBLE_TOKEN_ORACLE_ID}
-    return {
-        "oracle_id": GIRL_NOBLE_TOKEN_ORACLE_ID,
-        "printed_name": "Human Noble Token",
-        "annotations": {
-            "copy_overrides": dict(chars_with_oracle),
-        },
-        "characteristics": dict(chars_with_oracle),
-    }
 
 
 @dataclass(frozen=True, slots=True)

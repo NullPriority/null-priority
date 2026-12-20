@@ -1497,7 +1497,7 @@ def expire_counter_bound_attack_restrictions(state: Any, card: Any, counter_name
     )]
     if len(retained) != len(journal):
         state.continuous_effects = retained
-    from .semantic_runtime.p2_b2_04_runtime import expire_immortal_obligation_on_counter_loss
+    from .semantic_runtime.p2_combat_triggers_02_runtime import expire_immortal_obligation_on_counter_loss
     expire_immortal_obligation_on_counter_loss(state, card, counter_name)
 
 

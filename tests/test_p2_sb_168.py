@@ -18,7 +18,7 @@ from quorune.engine import CommanderEngine
 from quorune.model import CardInstance, GameConfig
 from tests.common import resolve_pinned_card_db
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
-from quorune.semantic_choices.p2_b4_48_choices import (
+from quorune.semantic_choices.p2_tokens_counters_12_choices import (
     LorthosAttacksChoiceHandler,
     PromiseOfPowerChoiceHandler,
 )

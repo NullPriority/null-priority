@@ -15,7 +15,7 @@ from types import SimpleNamespace
 from quorune.model import CardInstance, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
-from quorune.semantic_choices.p2_b4_56_choices import (
+from quorune.semantic_choices.p2_tokens_counters_08_choices import (
     TemptWithReflectionsChoiceHandler,
     WidespreadPanicChoiceHandler,
 )

@@ -51,7 +51,7 @@ from quorune.semantic_runtime import (
     default_continuous_effect_component_registry,
     default_semantic_handler_registry,
 )
-from quorune.semantic_runtime.p2_b2_05_runtime import (
+from quorune.semantic_runtime.p2_draw_library_04_runtime import (
     KNOWLEDGE_IS_POWER_CAPABILITY,
     KNOWLEDGE_IS_POWER_HANDLER_ID,
     KNOWLEDGE_IS_POWER_NAME,

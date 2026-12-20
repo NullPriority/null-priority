@@ -94,15 +94,6 @@ def _ensure_stats_list(pstate: Any, key: str) -> list[Any]:
 from .p2_runtime_helpers_2 import shared_card_by_ref_fb1de3e9 as _card_by_ref
 
 
-def _card_oid_by_ref(host_or_query: Any, ref: str) -> str | None:
-    if not ref:
-        return None
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    for oid, card in cards.items():
-        if getattr(card, "ref", None) == ref:
-            return str(oid)
-    return None
 
 
 from .p2_runtime_helpers_1 import shared_card_record_for_1d70c5ca as _card_record_for

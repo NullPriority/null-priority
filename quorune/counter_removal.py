@@ -630,7 +630,7 @@ def _commit_removal_counter_plan(
             from .suspend import suspend_last_counter_trigger_items
             extra_triggers.extend(suspend_last_counter_trigger_items(host, transitions))
         if has_exile_time:
-            from .semantic_runtime.p2_b2_23_runtime import exile_time_counter_removed_trigger_items
+            from .semantic_runtime.p2_tokens_counters_07_runtime import exile_time_counter_removed_trigger_items
             extra_triggers.extend(
                 exile_time_counter_removed_trigger_items(host, transitions, removing_player=actor)
             )

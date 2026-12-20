@@ -24,7 +24,7 @@ from quorune.rules.capabilities import (
 )
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
-from quorune.semantic_choices.p2_b4_14_choices import (
+from quorune.semantic_choices.p2_damage_removal_12_choices import (
     GraveEndeavorChoiceHandler,
     GraveEndeavorReturnChoiceHandler,
     HellishRebukeChoiceHandler,
@@ -34,7 +34,7 @@ from quorune.semantic_runtime.creation_execution import (
     CREATION_INTENT_TYPES,
     execute_creation_intent,
 )
-from quorune.semantic_runtime.p2_b4_14_runtime import (
+from quorune.semantic_runtime.p2_damage_removal_05_runtime import (
     GRAVE_ENDEAVOR_CAPABILITY,
     GRAVE_ENDEAVOR_EVENT,
     GRAVE_ENDEAVOR_NAME,

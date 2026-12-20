@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..replacement.immutable import FrozenMap
-from ..semantic_runtime.p2_b4_60_runtime import (
+from ..semantic_runtime.p2_static_control_04_runtime import (
     RAY_OF_COMMAND_CAPABILITY,
     RAY_OF_COMMAND_HANDLER_ID,
     RAY_OF_COMMAND_NAME,

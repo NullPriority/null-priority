@@ -21,12 +21,12 @@ from quorune.model import CardInstance, GameConfig, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import AutoContinue, SemanticChoiceError
-from quorune.semantic_choices.p2_b3_39_choices import (
+from quorune.semantic_choices.p2_mana_casting_04_choices import (
     ArchpriestOfIonaCombatChoiceHandler,
     ManaCannonsTargetChoiceHandler,
 )
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
-from quorune.semantic_runtime.p2_b3_39_runtime import (
+from quorune.semantic_runtime.p2_mana_casting_01_runtime import (
     ARCHPRIEST_COMBAT_OP,
     ARCHPRIEST_NAME,
     ARCHPRIEST_ORACLE_ID,

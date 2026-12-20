@@ -23,7 +23,7 @@ from quorune.semantic_runtime.creation_execution import (
     CREATION_INTENT_TYPES,
     execute_creation_intent,
 )
-from quorune.semantic_runtime.p2_b4_57_runtime import (
+from quorune.semantic_runtime.p2_tokens_counters_10_runtime import (
     ALLIANCE_OF_ARMS_OP,
     ALLIANCE_OF_ARMS_ORACLE_ID,
     ALLIANCE_OF_ARMS_RESOLVED_EVENT,

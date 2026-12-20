@@ -22,7 +22,7 @@ from quorune.model import CardInstance, GameConfig, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import AutoContinue, SemanticChoiceError
-from quorune.semantic_choices.p2_b3_23_choices import RiseAndShineTargetChoiceHandler
+from quorune.semantic_choices.p2_mana_casting_07_choices import RiseAndShineTargetChoiceHandler
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
 from quorune.semantic_runtime.p2_b3_23_runtime import (
     P2_B3_23_ORACLE_IDS,

@@ -15,7 +15,7 @@ from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
-from quorune.semantic_runtime.p2_b7_33_runtime import (
+from quorune.semantic_runtime.p2_tokens_counters_15_runtime import (
     BLOOD_FOR_BONES_COST_EVENT,
     BLOOD_FOR_BONES_COST_OP,
     BLOOD_FOR_BONES_OP,

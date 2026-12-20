@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..replacement.immutable import FrozenMap
-from ..semantic_runtime.p2_b5_56_runtime import (
+from ..semantic_runtime.p2_mana_casting_07_runtime import (
     RUINOUS_WATERBENDING_ADDITIONAL_COST_CAPABILITY,
     RUINOUS_WATERBENDING_ADDITIONAL_COST_HANDLER_ID,
     RUINOUS_WATERBENDING_ADDITIONAL_COST_OP,

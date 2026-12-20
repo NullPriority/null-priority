@@ -16,7 +16,7 @@ from quorune.engine import CommanderEngine, GameConfig
 from quorune.model import CardInstance, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
-from quorune.semantic_choices.p2_b4_36_choices import (
+from quorune.semantic_choices.p2_modal_spells_05_choices import (
     MoonlightBargainChoiceHandler,
     MythUnboundDrawChoiceHandler,
 )
@@ -24,7 +24,7 @@ from quorune.semantic_runtime.creation_execution import (
     CREATION_INTENT_TYPES,
     execute_creation_intent,
 )
-from quorune.semantic_runtime.p2_b4_36_runtime import (
+from quorune.semantic_runtime.p2_modal_spells_02_runtime import (
     MOONLIGHT_BARGAIN_EVENT,
     MOONLIGHT_BARGAIN_NAME,
     MOONLIGHT_BARGAIN_OP,

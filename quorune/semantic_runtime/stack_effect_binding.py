@@ -249,7 +249,7 @@ def _bind_original_occurrence_result(host, item, raw_effect):
         )
         if raw_effect.get("op") == BRIMAZ_BLOCK_OP:
             return item, bind_brimaz_block_token(host, item, raw_effect)
-        from .p2_b2_09_runtime import (
+        from .p2_bounce_exile_04_runtime import (
             HAKBAL_ATTACK_OP,
             HAKBAL_COMBAT_EXPLORE_OP,
             NARFI_CH1_EXILE_OP,
@@ -283,7 +283,7 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             return item, bind_yao_guai_etb_destroy(host, item, raw_effect)
         if raw_effect.get("op") == MIRKO_END_STEP_OP:
             return item, bind_mirko_end_step_reanimate(host, item, raw_effect)
-        from .p2_b2_01_runtime import (
+        from .p2_combat_triggers_11_runtime import (
             MR_HOUSE_ACTIVATE_OP,
             MR_HOUSE_TRIGGER_OP,
             TAGGERDY_BATTALION_OP,
@@ -297,7 +297,7 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             return item, bind_mr_house_roll_dice(host, item, raw_effect)
         if raw_effect.get("op") == TAGGERDY_BATTALION_OP:
             return item, bind_taggerdy_battalion(host, item, raw_effect)
-        from .p2_b2_07_runtime import NACATL_ATTACK_OP, bind_nacatl_attack_copies
+        from .p2_combat_triggers_12_runtime import NACATL_ATTACK_OP, bind_nacatl_attack_copies
         if raw_effect.get("op") == NACATL_ATTACK_OP:
             return item, bind_nacatl_attack_copies(host, item, raw_effect)
         from ..rules.p2_b1_w02 import (
@@ -314,7 +314,7 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             return item, bind_fathom_fleet_captain_attack(host, item, raw_effect)
         if raw_effect.get("op") == BREECHES_IMPULSE_OP:
             return item, bind_breeches_pirate_impulse(host, item, raw_effect)
-        from .p2_b1_18_runtime import (
+        from .p2_tokens_counters_03_runtime import (
             BOLTBENDER_OP,
             EXPERIMENT_TWELVE_OP,
             PRINTLIFTER_OOZE_OP,
@@ -328,7 +328,7 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             return item, bind_experiment_twelve_power_counters(host, item, raw_effect)
         if raw_effect.get("op") == PRINTLIFTER_OOZE_OP:
             return item, bind_printlifter_ooze_token(host, item, raw_effect)
-        from .p2_b1_17_runtime import (
+        from .p2_tokens_counters_09_runtime import (
             NUKA_NUKE_ARM_OP,
             NUKA_NUKE_GRANT_OP,
             PRE_WAR_ETB_OP,
@@ -372,29 +372,29 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             return item, bind_motherlode_reflexive_resolve(host, item, raw_effect)
         if raw_effect.get("op") == ADMIRAL_BRASS_OP:
             return item, bind_admiral_brass_reanimate(host, item, raw_effect)
-        from .p2_b1_13_runtime import bind_p2_b1_13_effect
+        from .p2_draw_library_06_runtime import bind_p2_b1_13_effect
         bound_b1_13 = bind_p2_b1_13_effect(host, item, raw_effect)
         if bound_b1_13 is not None:
             return item, bound_b1_13
-        from .p2_b1_19_runtime import P2_B1_19_OPS, bind_p2_b1_19_effect
+        from .p2_draw_library_02_runtime import P2_B1_19_OPS, bind_p2_b1_19_effect
         if raw_effect.get("op") in P2_B1_19_OPS:
             bound_b1_19 = bind_p2_b1_19_effect(host, item, raw_effect)
             if bound_b1_19 is not None:
                 return item, bound_b1_19
-        from .p2_b1_15_runtime import P2_B1_15_OPS, bind_p2_b1_15_effect
+        from .p2_tokens_counters_08_runtime import P2_B1_15_OPS, bind_p2_b1_15_effect
         if raw_effect.get("op") in P2_B1_15_OPS:
             bound = bind_p2_b1_15_effect(host, item, raw_effect)
             if bound is not None:
                 return item, bound
-        from .p2_b2_19_runtime import P2_B2_19_OPS, bind_p2_b2_19_effect
+        from .p2_combat_triggers_09_runtime import P2_B2_19_OPS, bind_p2_b2_19_effect
         if raw_effect.get("op") in P2_B2_19_OPS:
             bound = bind_p2_b2_19_effect(host, item, raw_effect)
-        from .p2_b2_20_runtime import P2_B2_20_OPS, bind_p2_b2_20_effect
+        from .p2_mana_casting_07_runtime import P2_B2_20_OPS, bind_p2_b2_20_effect
         if raw_effect.get("op") in P2_B2_20_OPS:
             bound = bind_p2_b2_20_effect(host, item, raw_effect)
             if bound is not None:
                 return item, bound
-        from .p2_b1_14_runtime import (
+        from .p2_bounce_exile_03_runtime import (
             CYBERSHIP_OP,
             PRYDWEN_OP,
             STEAMBOAT_ATTACK_OP,
@@ -412,23 +412,23 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             return item, bind_steamboat_attack_process_exiled(host, item, raw_effect)
         if raw_effect.get("op") == CYBERSHIP_OP:
             return item, bind_cybership_combat_damage(host, item, raw_effect)
-        from .p2_b1_25_runtime import P2_B1_25_OPS, bind_p2_b1_25_effect
+        from .p2_mana_casting_02_runtime import P2_B1_25_OPS, bind_p2_b1_25_effect
         if raw_effect.get("op") in P2_B1_25_OPS:
             bound_b1_25 = bind_p2_b1_25_effect(host, item, raw_effect)
             if bound_b1_25 is not None:
                 return item, bound_b1_25
-        from .p2_b2_03_runtime import P2_B2_03_OPS, bind_p2_b2_03_effect
+        from .p2_tokens_counters_04_runtime import P2_B2_03_OPS, bind_p2_b2_03_effect
         if raw_effect.get("op") in P2_B2_03_OPS:
             return item, bind_p2_b2_03_effect(host, item, raw_effect)
         from .p2_b2_06_runtime import P2_B2_06_OPS, bind_p2_b2_06_effect
         if raw_effect.get("op") in P2_B2_06_OPS:
             bound = bind_p2_b2_06_effect(host, item, raw_effect)
-        from .p2_b2_04_runtime import P2_B2_04_OPS, bind_p2_b2_04_effect
+        from .p2_combat_triggers_02_runtime import P2_B2_04_OPS, bind_p2_b2_04_effect
         if raw_effect.get("op") in P2_B2_04_OPS:
             bound = bind_p2_b2_04_effect(host, item, raw_effect)
             if bound is not None:
                 return item, bound
-        from .p2_b2_11_runtime import (
+        from .p2_modal_spells_01_runtime import (
             CULT_OF_SKARO_OP,
             CYBER_CONVERSION_OP,
             DAY_OF_THE_MOON_OP,
@@ -442,7 +442,7 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             return item, bind_cyber_conversion(host, item, raw_effect)
         if raw_effect.get("op") == DAY_OF_THE_MOON_OP:
             return item, bind_day_of_the_moon_chapter(host, item, raw_effect)
-        from .p2_b2_15_runtime import (
+        from .p2_mana_casting_06_runtime import (
             RASSILON_UPKEEP_OP,
             RENEGADE_SILENT_END_STEP_OP,
             bind_rassilon_upkeep,
@@ -452,15 +452,15 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             return item, bind_rassilon_upkeep(host, item, raw_effect)
         if raw_effect.get("op") == RENEGADE_SILENT_END_STEP_OP:
             return item, bind_renegade_silent_end_step(host, item, raw_effect)
-        from .p2_b1_24_runtime import P2_B1_24_OPS, bind_p2_b1_24_effect
+        from .p2_combat_triggers_13_runtime import P2_B1_24_OPS, bind_p2_b1_24_effect
         if raw_effect.get("op") in P2_B1_24_OPS:
             bound = bind_p2_b1_24_effect(host, item, raw_effect)
-        from .p2_b1_16_runtime import P2_B1_16_OPS, bind_p2_b1_16_effect
+        from .p2_static_control_01_runtime import P2_B1_16_OPS, bind_p2_b1_16_effect
         if raw_effect.get("op") in P2_B1_16_OPS:
             bound = bind_p2_b1_16_effect(host, item, raw_effect)
             if bound is not None:
                 return item, bound
-        from .p2_b2_02_runtime import P2_B2_02_OPS, bind_p2_b2_02_effect
+        from .p2_static_control_05_runtime import P2_B2_02_OPS, bind_p2_b2_02_effect
         if raw_effect.get("op") in P2_B2_02_OPS:
             bound_b2_02 = bind_p2_b2_02_effect(host, item, raw_effect)
             if bound_b2_02 is not None:
@@ -468,19 +468,19 @@ def _bind_original_occurrence_result(host, item, raw_effect):
         from .p2_b2_16_runtime import P2_B2_16_OPS, bind_p2_b2_16_effect
         if raw_effect.get("op") in P2_B2_16_OPS:
             bound = bind_p2_b2_16_effect(host, item, raw_effect)
-        from .p2_b2_05_runtime import P2_B2_05_OPS, bind_p2_b2_05_effect
+        from .p2_draw_library_04_runtime import P2_B2_05_OPS, bind_p2_b2_05_effect
         if raw_effect.get("op") in P2_B2_05_OPS:
             bound = bind_p2_b2_05_effect(host, item, raw_effect)
-        from .p2_b2_08_runtime import P2_B2_08_OPS, bind_p2_b2_08_effect
+        from .p2_draw_library_01_runtime import P2_B2_08_OPS, bind_p2_b2_08_effect
         if raw_effect.get("op") in P2_B2_08_OPS:
             bound = bind_p2_b2_08_effect(host, item, raw_effect)
-        from .p2_b2_17_runtime import P2_B2_17_OPS, bind_p2_b2_17_effect
+        from .p2_tokens_counters_01_runtime import P2_B2_17_OPS, bind_p2_b2_17_effect
         if raw_effect.get("op") in P2_B2_17_OPS:
             bound = bind_p2_b2_17_effect(host, item, raw_effect)
-        from .p2_b2_23_runtime import P2_B2_23_OPS, bind_p2_b2_23_effect
+        from .p2_tokens_counters_07_runtime import P2_B2_23_OPS, bind_p2_b2_23_effect
         if raw_effect.get("op") in P2_B2_23_OPS:
             bound = bind_p2_b2_23_effect(host, item, raw_effect)
-        from .p2_b2_24_runtime import P2_B2_24_OPS, bind_p2_b2_24_effect
+        from .p2_mana_casting_05_runtime import P2_B2_24_OPS, bind_p2_b2_24_effect
         if raw_effect.get("op") in P2_B2_24_OPS:
             bound_b2_24 = bind_p2_b2_24_effect(host, item, raw_effect)
             if bound_b2_24 is not None:
@@ -495,7 +495,7 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b3_07 = bind_p2_b3_07_effect(host, item, raw_effect)
             if bound_b3_07 is not None:
                 return item, bound_b3_07
-        from .p2_b3_14_runtime import P2_B3_14_OPS, bind_p2_b3_14_effect
+        from .p2_draw_library_05_runtime import P2_B3_14_OPS, bind_p2_b3_14_effect
         if raw_effect.get("op") in P2_B3_14_OPS:
             bound_b3_14 = bind_p2_b3_14_effect(host, item, raw_effect)
             if bound_b3_14 is not None:
@@ -505,12 +505,12 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b3_22 = bind_p2_b3_22_effect(host, item, raw_effect)
             if bound_b3_22 is not None:
                 return item, bound_b3_22
-        from .p2_b2_47_runtime import P2_B2_47_OPS, bind_p2_b2_47_effect
+        from .p2_mana_casting_03_runtime import P2_B2_47_OPS, bind_p2_b2_47_effect
         if raw_effect.get("op") in P2_B2_47_OPS:
             bound_b2_47 = bind_p2_b2_47_effect(host, item, raw_effect)
             if bound_b2_47 is not None:
                 return item, bound_b2_47
-        from .p2_b2_10_runtime import P2_B2_10_OPS, bind_p2_b2_10_effect
+        from .p2_tokens_counters_02_runtime import P2_B2_10_OPS, bind_p2_b2_10_effect
         if raw_effect.get("op") in P2_B2_10_OPS:
             bound = bind_p2_b2_10_effect(host, item, raw_effect)
             if bound is not None:
@@ -520,7 +520,7 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b2_12 = bind_p2_b2_12_effect(host, item, raw_effect)
             if bound_b2_12 is not None:
                 return item, bound_b2_12
-        from .p2_b2_14_runtime import P2_B2_14_OPS, bind_p2_b2_14_effect
+        from .p2_bounce_exile_01_runtime import P2_B2_14_OPS, bind_p2_b2_14_effect
         if raw_effect.get("op") in P2_B2_14_OPS:
             bound_b2_14 = bind_p2_b2_14_effect(host, item, raw_effect)
             if bound_b2_14 is not None:
@@ -530,7 +530,7 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b2_18 = bind_p2_b2_18_effect(host, item, raw_effect)
             if bound_b2_18 is not None:
                 return item, bound_b2_18
-        from .p2_b2_13_runtime import P2_B2_13_OPS, bind_p2_b2_13_effect
+        from .p2_damage_removal_01_runtime import P2_B2_13_OPS, bind_p2_b2_13_effect
         if raw_effect.get("op") in P2_B2_13_OPS:
             bound = bind_p2_b2_13_effect(host, item, raw_effect)
             if bound is not None:
@@ -540,45 +540,45 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b2_25 = bind_p2_b2_25_effect(host, item, raw_effect)
             if bound_b2_25 is not None:
                 return item, bound_b2_25
-        from .p2_b2_27_runtime import P2_B2_27_OPS, bind_p2_b2_27_effect
+        from .p2_combat_triggers_03_runtime import P2_B2_27_OPS, bind_p2_b2_27_effect
         if raw_effect.get("op") in P2_B2_27_OPS:
             bound = bind_p2_b2_27_effect(host, item, raw_effect)
             if bound is not None:
                 return item, bound
-        from .p2_b2_21_runtime import P2_B2_21_OPS, bind_p2_b2_21_effect
+        from .p2_draw_library_03_runtime import P2_B2_21_OPS, bind_p2_b2_21_effect
         if raw_effect.get("op") in P2_B2_21_OPS:
             bound_b2_21 = bind_p2_b2_21_effect(host, item, raw_effect)
             if bound_b2_21 is not None:
                 return item, bound_b2_21
-        from .p2_b2_28_runtime import P2_B2_28_OPS, bind_p2_b2_28_effect
+        from .p2_tokens_counters_06_runtime import P2_B2_28_OPS, bind_p2_b2_28_effect
         if raw_effect.get("op") in P2_B2_28_OPS:
             bound = bind_p2_b2_28_effect(host, item, raw_effect)
-        from .p2_b2_30_runtime import P2_B2_30_OPS, bind_p2_b2_30_effect
+        from .p2_tokens_counters_13_runtime import P2_B2_30_OPS, bind_p2_b2_30_effect
         if raw_effect.get("op") in P2_B2_30_OPS:
             bound = bind_p2_b2_30_effect(host, item, raw_effect)
-        from .p2_b2_34_runtime import P2_B2_34_OPS, bind_p2_b2_34_effect
+        from .p2_mana_casting_02_runtime import P2_B2_34_OPS, bind_p2_b2_34_effect
         if raw_effect.get("op") in P2_B2_34_OPS:
             bound_b2_34 = bind_p2_b2_34_effect(host, item, raw_effect)
             if bound_b2_34 is not None:
                 return item, bound_b2_34
-        from .p2_b2_26_runtime import P2_B2_26_OPS, bind_p2_b2_26_effect
+        from .p2_static_control_06_runtime import P2_B2_26_OPS, bind_p2_b2_26_effect
         if raw_effect.get("op") in P2_B2_26_OPS:
             bound = bind_p2_b2_26_effect(host, item, raw_effect)
-        from .p2_b2_31_runtime import P2_B2_31_OPS, bind_p2_b2_31_effect
+        from .p2_combat_triggers_04_runtime import P2_B2_31_OPS, bind_p2_b2_31_effect
         if raw_effect.get("op") in P2_B2_31_OPS:
             bound = bind_p2_b2_31_effect(host, item, raw_effect)
-        from .p2_b2_32_runtime import P2_B2_32_OPS, bind_p2_b2_32_effect
+        from .p2_tokens_counters_02_runtime import P2_B2_32_OPS, bind_p2_b2_32_effect
         if raw_effect.get("op") in P2_B2_32_OPS:
             bound = bind_p2_b2_32_effect(host, item, raw_effect)
-        from .p2_b2_35_runtime import P2_B2_35_OPS, bind_p2_b2_35_effect
+        from .p2_combat_triggers_05_runtime import P2_B2_35_OPS, bind_p2_b2_35_effect
         if raw_effect.get("op") in P2_B2_35_OPS:
             bound_b2_35 = bind_p2_b2_35_effect(host, item, raw_effect)
             if bound_b2_35 is not None:
                 return item, bound_b2_35
-        from .p2_b2_29_runtime import P2_B2_29_OPS, bind_p2_b2_29_effect
+        from .p2_tokens_counters_05_runtime import P2_B2_29_OPS, bind_p2_b2_29_effect
         if raw_effect.get("op") in P2_B2_29_OPS:
             return item, bind_p2_b2_29_effect(host, item, raw_effect)
-        from .p2_b2_37_runtime import P2_B2_37_OPS, bind_p2_b2_37_effect
+        from .p2_draw_library_05_runtime import P2_B2_37_OPS, bind_p2_b2_37_effect
         if raw_effect.get("op") in P2_B2_37_OPS:
             bound_b2_37 = bind_p2_b2_37_effect(host, item, raw_effect)
             if bound_b2_37 is not None:
@@ -588,10 +588,10 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b2_43 = bind_p2_b2_43_effect(host, item, raw_effect)
             if bound_b2_43 is not None:
                 return item, bound_b2_43
-        from .p2_b2_22_runtime import P2_B2_22_OPS, bind_p2_b2_22_effect
+        from .p2_static_control_09_runtime import P2_B2_22_OPS, bind_p2_b2_22_effect
         if raw_effect.get("op") in P2_B2_22_OPS:
             bound = bind_p2_b2_22_effect(host, item, raw_effect)
-        from .p2_b2_36_runtime import P2_B2_36_OPS, bind_p2_b2_36_effect
+        from .p2_static_control_07_runtime import P2_B2_36_OPS, bind_p2_b2_36_effect
         if raw_effect.get("op") in P2_B2_36_OPS:
             bound = bind_p2_b2_36_effect(host, item, raw_effect)
         from .p2_b2_41_runtime import P2_B2_41_OPS, bind_p2_b2_41_effect
@@ -599,12 +599,12 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b2_41 = bind_p2_b2_41_effect(host, item, raw_effect)
             if bound_b2_41 is not None:
                 return item, bound_b2_41
-        from .p2_b3_11_runtime import P2_B3_11_OPS, bind_p2_b3_11_effect
+        from .p2_combat_triggers_17_runtime import P2_B3_11_OPS, bind_p2_b3_11_effect
         if raw_effect.get("op") in P2_B3_11_OPS:
             bound_b3_11 = bind_p2_b3_11_effect(host, item, raw_effect)
             if bound_b3_11 is not None:
                 return item, bound_b3_11
-        from .p2_b2_45_runtime import P2_B2_45_OPS, bind_p2_b2_45_effect
+        from .p2_mana_casting_04_runtime import P2_B2_45_OPS, bind_p2_b2_45_effect
         if raw_effect.get("op") in P2_B2_45_OPS:
             bound = bind_p2_b2_45_effect(host, item, raw_effect)
             if bound is not None:
@@ -614,15 +614,15 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b2_39 = bind_p2_b2_39_effect(host, item, raw_effect)
             if bound_b2_39 is not None:
                 return item, bound_b2_39
-        from .p2_b2_53_runtime import P2_B2_53_OPS, bind_p2_b2_53_effect
+        from .p2_tokens_counters_12_runtime import P2_B2_53_OPS, bind_p2_b2_53_effect
         if raw_effect.get("op") in P2_B2_53_OPS:
             bound_b2_53 = bind_p2_b2_53_effect(host, item, raw_effect)
             if bound_b2_53 is not None:
                 return item, bound_b2_53
-        from .p2_b2_51_runtime import P2_B2_51_OPS, bind_p2_b2_51_effect
+        from .p2_static_control_02_runtime import P2_B2_51_OPS, bind_p2_b2_51_effect
         if raw_effect.get("op") in P2_B2_51_OPS:
             bound = bind_p2_b2_51_effect(host, item, raw_effect)
-        from .p2_b2_33_runtime import P2_B2_33_OPS, bind_p2_b2_33_effect
+        from .p2_bounce_exile_02_runtime import P2_B2_33_OPS, bind_p2_b2_33_effect
         if raw_effect.get("op") in P2_B2_33_OPS:
             bound_b2_33 = bind_p2_b2_33_effect(host, item, raw_effect)
             if bound_b2_33 is not None:
@@ -632,7 +632,7 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b3_03 = bind_p2_b3_03_effect(host, item, raw_effect)
             if bound_b3_03 is not None:
                 return item, bound_b3_03
-        from .p2_b3_15_runtime import P2_B3_15_OPS, bind_p2_b3_15_effect
+        from .p2_static_control_14_runtime import P2_B3_15_OPS, bind_p2_b3_15_effect
         if raw_effect.get("op") in P2_B3_15_OPS:
             bound_b3_15 = bind_p2_b3_15_effect(host, item, raw_effect)
             if bound_b3_15 is not None:
@@ -647,7 +647,7 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b3_27 = bind_p2_b3_27_effect(host, item, raw_effect)
             if bound_b3_27 is not None:
                 return item, bound_b3_27
-        from .p2_b3_39_runtime import P2_B3_39_OPS, bind_p2_b3_39_effect
+        from .p2_mana_casting_01_runtime import P2_B3_39_OPS, bind_p2_b3_39_effect
         if raw_effect.get("op") in P2_B3_39_OPS:
             bound_b3_39 = bind_p2_b3_39_effect(host, item, raw_effect)
             if bound_b3_39 is not None:
@@ -657,12 +657,12 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b3_41 = bind_p2_b3_41_effect(host, item, raw_effect)
             if bound_b3_41 is not None:
                 return item, bound_b3_41
-        from .p2_b3_38_runtime import P2_B3_38_OPS, bind_p2_b3_38_effect
+        from .p2_combat_triggers_15_runtime import P2_B3_38_OPS, bind_p2_b3_38_effect
         if raw_effect.get("op") in P2_B3_38_OPS:
             bound_b3_38 = bind_p2_b3_38_effect(host, item, raw_effect)
             if bound_b3_38 is not None:
                 return item, bound_b3_38
-        from .p2_b3_32_runtime import P2_B3_32_OPS, bind_p2_b3_32_effect
+        from .p2_static_control_09_runtime import P2_B3_32_OPS, bind_p2_b3_32_effect
         if raw_effect.get("op") in P2_B3_32_OPS:
             bound_b3_32 = bind_p2_b3_32_effect(host, item, raw_effect)
             if bound_b3_32 is not None:
@@ -682,22 +682,22 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b3_54 = bind_p2_b3_54_effect(host, item, raw_effect)
             if bound_b3_54 is not None:
                 return item, bound_b3_54
-        from .p2_b3_40_runtime import P2_B3_40_OPS, bind_p2_b3_40_effect
+        from .p2_static_control_03_runtime import P2_B3_40_OPS, bind_p2_b3_40_effect
         if raw_effect.get("op") in P2_B3_40_OPS:
             bound_b3_40 = bind_p2_b3_40_effect(host, item, raw_effect)
             if bound_b3_40 is not None:
                 return item, bound_b3_40
-        from .p2_b3_42_runtime import P2_B3_42_OPS, bind_p2_b3_42_effect
+        from .p2_tokens_counters_11_runtime import P2_B3_42_OPS, bind_p2_b3_42_effect
         if raw_effect.get("op") in P2_B3_42_OPS:
             bound_b3_42 = bind_p2_b3_42_effect(host, item, raw_effect)
             if bound_b3_42 is not None:
                 return item, bound_b3_42
-        from .p2_b3_43_runtime import P2_B3_43_OPS, bind_p2_b3_43_effect
+        from .p2_tokens_counters_16_runtime import P2_B3_43_OPS, bind_p2_b3_43_effect
         if raw_effect.get("op") in P2_B3_43_OPS:
             bound_b3_43 = bind_p2_b3_43_effect(host, item, raw_effect)
             if bound_b3_43 is not None:
                 return item, bound_b3_43
-        from .p2_b3_34_runtime import P2_B3_34_OPS, bind_p2_b3_34_effect
+        from .p2_static_control_10_runtime import P2_B3_34_OPS, bind_p2_b3_34_effect
         if raw_effect.get("op") in P2_B3_34_OPS:
             bound_b3_34 = bind_p2_b3_34_effect(host, item, raw_effect)
             if bound_b3_34 is not None:
@@ -707,12 +707,12 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b3_37 = bind_p2_b3_37_effect(host, item, raw_effect)
             if bound_b3_37 is not None:
                 return item, bound_b3_37
-        from .p2_b3_59_runtime import P2_B3_59_OPS, bind_p2_b3_59_effect
+        from .p2_draw_library_09_runtime import P2_B3_59_OPS, bind_p2_b3_59_effect
         if raw_effect.get("op") in P2_B3_59_OPS:
             bound_b3_59 = bind_p2_b3_59_effect(host, item, raw_effect)
             if bound_b3_59 is not None:
                 return item, bound_b3_59
-        from .p2_b4_04_runtime import P2_B4_04_OPS, bind_p2_b4_04_effect
+        from .p2_tokens_counters_01_runtime import P2_B4_04_OPS, bind_p2_b4_04_effect
         if raw_effect.get("op") in P2_B4_04_OPS:
             bound_b4_04 = bind_p2_b4_04_effect(host, item, raw_effect)
             if bound_b4_04 is not None:
@@ -722,12 +722,12 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b4_10 = bind_p2_b4_10_effect(host, item, raw_effect)
             if bound_b4_10 is not None:
                 return item, bound_b4_10
-        from .p2_b4_01_runtime import P2_B4_01_OPS, bind_p2_b4_01_effect
+        from .p2_combat_triggers_10_runtime import P2_B4_01_OPS, bind_p2_b4_01_effect
         if raw_effect.get("op") in P2_B4_01_OPS:
             bound_b4_01 = bind_p2_b4_01_effect(host, item, raw_effect)
             if bound_b4_01 is not None:
                 return item, bound_b4_01
-        from .p2_b4_14_runtime import P2_B4_14_OPS, bind_p2_b4_14_effect
+        from .p2_damage_removal_05_runtime import P2_B4_14_OPS, bind_p2_b4_14_effect
         if raw_effect.get("op") in P2_B4_14_OPS:
             bound_b4_14 = bind_p2_b4_14_effect(host, item, raw_effect)
             if bound_b4_14 is not None:
@@ -737,12 +737,12 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b3_53 = bind_p2_b3_53_effect(host, item, raw_effect)
             if bound_b3_53 is not None:
                 return item, bound_b3_53
-        from .p2_b3_56_runtime import P2_B3_56_OPS, bind_p2_b3_56_effect
+        from .p2_static_control_11_runtime import P2_B3_56_OPS, bind_p2_b3_56_effect
         if raw_effect.get("op") in P2_B3_56_OPS:
             bound_b3_56 = bind_p2_b3_56_effect(host, item, raw_effect)
             if bound_b3_56 is not None:
                 return item, bound_b3_56
-        from .p2_b3_47_runtime import P2_B3_47_OPS, bind_p2_b3_47_effect
+        from .p2_combat_triggers_04_runtime import P2_B3_47_OPS, bind_p2_b3_47_effect
         if raw_effect.get("op") in P2_B3_47_OPS:
             bound_b3_47 = bind_p2_b3_47_effect(host, item, raw_effect)
             if bound_b3_47 is not None:
@@ -757,17 +757,17 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b3_48 = bind_p2_b3_48_effect(host, item, raw_effect)
             if bound_b3_48 is not None:
                 return item, bound_b3_48
-        from .p2_b3_46_runtime import P2_B3_46_OPS, bind_p2_b3_46_effect
+        from .p2_combat_triggers_01_runtime import P2_B3_46_OPS, bind_p2_b3_46_effect
         if raw_effect.get("op") in P2_B3_46_OPS:
             bound_b3_46 = bind_p2_b3_46_effect(host, item, raw_effect)
             if bound_b3_46 is not None:
                 return item, bound_b3_46
-        from .p2_b3_49_runtime import P2_B3_49_OPS, bind_p2_b3_49_effect
+        from .p2_modal_spells_01_runtime import P2_B3_49_OPS, bind_p2_b3_49_effect
         if raw_effect.get("op") in P2_B3_49_OPS:
             bound_b3_49 = bind_p2_b3_49_effect(host, item, raw_effect)
             if bound_b3_49 is not None:
                 return item, bound_b3_49
-        from .p2_b3_55_runtime import P2_B3_55_OPS, bind_p2_b3_55_effect
+        from .p2_damage_removal_02_runtime import P2_B3_55_OPS, bind_p2_b3_55_effect
         if raw_effect.get("op") in P2_B3_55_OPS:
             bound_b3_55 = bind_p2_b3_55_effect(host, item, raw_effect)
             if bound_b3_55 is not None:
@@ -787,7 +787,7 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b3_57 = bind_p2_b3_57_effect(host, item, raw_effect)
             if bound_b3_57 is not None:
                 return item, bound_b3_57
-        from .p2_b3_60_runtime import P2_B3_60_OPS, bind_p2_b3_60_effect
+        from .p2_static_control_07_runtime import P2_B3_60_OPS, bind_p2_b3_60_effect
         if raw_effect.get("op") in P2_B3_60_OPS:
             bound_b3_60 = bind_p2_b3_60_effect(host, item, raw_effect)
             if bound_b3_60 is not None:
@@ -822,22 +822,22 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b4_06 = bind_p2_b4_06_effect(host, item, raw_effect)
             if bound_b4_06 is not None:
                 return item, bound_b4_06
-        from .p2_b4_08_runtime import P2_B4_08_OPS, bind_p2_b4_08_effect
+        from .p2_damage_removal_01_runtime import P2_B4_08_OPS, bind_p2_b4_08_effect
         if raw_effect.get("op") in P2_B4_08_OPS:
             bound_b4_08 = bind_p2_b4_08_effect(host, item, raw_effect)
             if bound_b4_08 is not None:
                 return item, bound_b4_08
-        from .p2_b4_15_runtime import P2_B4_15_OPS, bind_p2_b4_15_effect
+        from .p2_draw_library_08_runtime import P2_B4_15_OPS, bind_p2_b4_15_effect
         if raw_effect.get("op") in P2_B4_15_OPS:
             bound_b4_15 = bind_p2_b4_15_effect(host, item, raw_effect)
             if bound_b4_15 is not None:
                 return item, bound_b4_15
-        from .p2_b4_16_runtime import P2_B4_16_OPS, bind_p2_b4_16_effect
+        from .p2_static_control_14_runtime import P2_B4_16_OPS, bind_p2_b4_16_effect
         if raw_effect.get("op") in P2_B4_16_OPS:
             bound_b4_16 = bind_p2_b4_16_effect(host, item, raw_effect)
             if bound_b4_16 is not None:
                 return item, bound_b4_16
-        from .p2_b4_03_runtime import P2_B4_03_OPS, bind_p2_b4_03_effect
+        from .p2_draw_library_03_runtime import P2_B4_03_OPS, bind_p2_b4_03_effect
         if raw_effect.get("op") in P2_B4_03_OPS:
             bound_b4_03 = bind_p2_b4_03_effect(host, item, raw_effect)
             if bound_b4_03 is not None:
@@ -852,7 +852,7 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b4_13 = bind_p2_b4_13_effect(host, item, raw_effect)
             if bound_b4_13 is not None:
                 return item, bound_b4_13
-        from .p2_b4_17_runtime import P2_B4_17_OPS, bind_p2_b4_17_effect
+        from .p2_tokens_counters_06_runtime import P2_B4_17_OPS, bind_p2_b4_17_effect
         if raw_effect.get("op") in P2_B4_17_OPS:
             bound_b4_17 = bind_p2_b4_17_effect(host, item, raw_effect)
             if bound_b4_17 is not None:
@@ -862,12 +862,12 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b4_18 = bind_p2_b4_18_effect(host, item, raw_effect)
             if bound_b4_18 is not None:
                 return item, bound_b4_18
-        from .p2_b4_23_runtime import P2_B4_23_OPS, bind_p2_b4_23_effect
+        from .p2_draw_library_08_runtime import P2_B4_23_OPS, bind_p2_b4_23_effect
         if raw_effect.get("op") in P2_B4_23_OPS:
             bound_b4_23 = bind_p2_b4_23_effect(host, item, raw_effect)
             if bound_b4_23 is not None:
                 return item, bound_b4_23
-        from .p2_b4_19_runtime import P2_B4_19_OPS, bind_p2_b4_19_effect
+        from .p2_tokens_counters_13_runtime import P2_B4_19_OPS, bind_p2_b4_19_effect
         if raw_effect.get("op") in P2_B4_19_OPS:
             bound_b4_19 = bind_p2_b4_19_effect(host, item, raw_effect)
             if bound_b4_19 is not None:
@@ -882,12 +882,12 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b4_20 = bind_p2_b4_20_effect(host, item, raw_effect)
             if bound_b4_20 is not None:
                 return item, bound_b4_20
-        from .p2_b4_25_runtime import P2_B4_25_OPS, bind_p2_b4_25_effect
+        from .p2_combat_triggers_14_runtime import P2_B4_25_OPS, bind_p2_b4_25_effect
         if raw_effect.get("op") in P2_B4_25_OPS:
             bound_b4_25 = bind_p2_b4_25_effect(host, item, raw_effect)
             if bound_b4_25 is not None:
                 return item, bound_b4_25
-        from .p2_b4_30_runtime import P2_B4_30_OPS, bind_p2_b4_30_effect
+        from .p2_tokens_counters_03_runtime import P2_B4_30_OPS, bind_p2_b4_30_effect
         if raw_effect.get("op") in P2_B4_30_OPS:
             bound_b4_30 = bind_p2_b4_30_effect(host, item, raw_effect)
             if bound_b4_30 is not None:
@@ -907,12 +907,12 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b4_27 = bind_p2_b4_27_effect(host, item, raw_effect)
             if bound_b4_27 is not None:
                 return item, bound_b4_27
-        from .p2_b4_28_runtime import P2_B4_28_OPS, bind_p2_b4_28_effect
+        from .p2_combat_triggers_13_runtime import P2_B4_28_OPS, bind_p2_b4_28_effect
         if raw_effect.get("op") in P2_B4_28_OPS:
             bound_b4_28 = bind_p2_b4_28_effect(host, item, raw_effect)
             if bound_b4_28 is not None:
                 return item, bound_b4_28
-        from .p2_b4_32_runtime import P2_B4_32_OPS, bind_p2_b4_32_effect
+        from .p2_bounce_exile_02_runtime import P2_B4_32_OPS, bind_p2_b4_32_effect
         if raw_effect.get("op") in P2_B4_32_OPS:
             bound_b4_32 = bind_p2_b4_32_effect(host, item, raw_effect)
             if bound_b4_32 is not None:
@@ -927,12 +927,12 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b4_35 = bind_p2_b4_35_effect(host, item, raw_effect)
             if bound_b4_35 is not None:
                 return item, bound_b4_35
-        from .p2_b4_37_runtime import P2_B4_37_OPS, bind_p2_b4_37_effect
+        from .p2_combat_triggers_07_runtime import P2_B4_37_OPS, bind_p2_b4_37_effect
         if raw_effect.get("op") in P2_B4_37_OPS:
             bound_b4_37 = bind_p2_b4_37_effect(host, item, raw_effect)
             if bound_b4_37 is not None:
                 return item, bound_b4_37
-        from .p2_b4_46_runtime import P2_B4_46_OPS, bind_p2_b4_46_effect
+        from .p2_damage_removal_04_runtime import P2_B4_46_OPS, bind_p2_b4_46_effect
         if raw_effect.get("op") in P2_B4_46_OPS:
             bound_b4_46 = bind_p2_b4_46_effect(host, item, raw_effect)
             if bound_b4_46 is not None:
@@ -972,7 +972,7 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b4_50 = bind_p2_b4_50_effect(host, item, raw_effect)
             if bound_b4_50 is not None:
                 return item, bound_b4_50
-        from .p2_b4_47_runtime import P2_B4_47_OPS, bind_p2_b4_47_effect
+        from .p2_static_control_08_runtime import P2_B4_47_OPS, bind_p2_b4_47_effect
         if raw_effect.get("op") in P2_B4_47_OPS:
             bound_b4_47 = bind_p2_b4_47_effect(host, item, raw_effect)
             if bound_b4_47 is not None:
@@ -992,12 +992,12 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b4_51 = bind_p2_b4_51_effect(host, item, raw_effect)
             if bound_b4_51 is not None:
                 return item, bound_b4_51
-        from .p2_b4_52_runtime import P2_B4_52_OPS, bind_p2_b4_52_effect
+        from .p2_tokens_counters_07_runtime import P2_B4_52_OPS, bind_p2_b4_52_effect
         if raw_effect.get("op") in P2_B4_52_OPS:
             bound_b4_52 = bind_p2_b4_52_effect(host, item, raw_effect)
             if bound_b4_52 is not None:
                 return item, bound_b4_52
-        from .p2_b4_60_runtime import P2_B4_60_OPS, bind_p2_b4_60_effect
+        from .p2_static_control_04_runtime import P2_B4_60_OPS, bind_p2_b4_60_effect
         if raw_effect.get("op") in P2_B4_60_OPS:
             bound_b4_60 = bind_p2_b4_60_effect(host, item, raw_effect)
             if bound_b4_60 is not None:
@@ -1007,17 +1007,17 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b4_55 = bind_p2_b4_55_effect(host, item, raw_effect)
             if bound_b4_55 is not None:
                 return item, bound_b4_55
-        from .p2_b4_57_runtime import P2_B4_57_OPS, bind_p2_b4_57_effect
+        from .p2_tokens_counters_10_runtime import P2_B4_57_OPS, bind_p2_b4_57_effect
         if raw_effect.get("op") in P2_B4_57_OPS:
             bound_b4_57 = bind_p2_b4_57_effect(host, item, raw_effect)
             if bound_b4_57 is not None:
                 return item, bound_b4_57
-        from .p2_b5_06_runtime import P2_B5_06_OPS, bind_p2_b5_06_effect
+        from .p2_combat_triggers_08_runtime import P2_B5_06_OPS, bind_p2_b5_06_effect
         if raw_effect.get("op") in P2_B5_06_OPS:
             bound_b5_06 = bind_p2_b5_06_effect(host, item, raw_effect)
             if bound_b5_06 is not None:
                 return item, bound_b5_06
-        from .p2_b5_17_runtime import P2_B5_17_OPS, bind_p2_b5_17_effect
+        from .p2_combat_triggers_03_runtime import P2_B5_17_OPS, bind_p2_b5_17_effect
         if raw_effect.get("op") in P2_B5_17_OPS:
             bound_b5_17 = bind_p2_b5_17_effect(host, item, raw_effect)
             if bound_b5_17 is not None:
@@ -1027,7 +1027,7 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b5_15 = bind_p2_b5_15_effect(host, item, raw_effect)
             if bound_b5_15 is not None:
                 return item, bound_b5_15
-        from .p2_b5_26_runtime import P2_B5_26_OPS, bind_p2_b5_26_effect
+        from .p2_damage_removal_06_runtime import P2_B5_26_OPS, bind_p2_b5_26_effect
         if raw_effect.get("op") in P2_B5_26_OPS:
             bound_b5_26 = bind_p2_b5_26_effect(host, item, raw_effect)
             if bound_b5_26 is not None:
@@ -1042,27 +1042,27 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b5_46 = bind_p2_b5_46_effect(host, item, raw_effect)
             if bound_b5_46 is not None:
                 return item, bound_b5_46
-        from .p2_b6_06_runtime import P2_B6_06_OPS, bind_p2_b6_06_effect
+        from .p2_combat_triggers_10_runtime import P2_B6_06_OPS, bind_p2_b6_06_effect
         if raw_effect.get("op") in P2_B6_06_OPS:
             bound_b6_06 = bind_p2_b6_06_effect(host, item, raw_effect)
             if bound_b6_06 is not None:
                 return item, bound_b6_06
-        from .p2_b5_52_runtime import P2_B5_52_OPS, bind_p2_b5_52_effect
+        from .p2_tokens_counters_08_runtime import P2_B5_52_OPS, bind_p2_b5_52_effect
         if raw_effect.get("op") in P2_B5_52_OPS:
             bound_b5_52 = bind_p2_b5_52_effect(host, item, raw_effect)
             if bound_b5_52 is not None:
                 return item, bound_b5_52
-        from .p2_b5_51_runtime import P2_B5_51_OPS, bind_p2_b5_51_effect
+        from .p2_draw_library_07_runtime import P2_B5_51_OPS, bind_p2_b5_51_effect
         if raw_effect.get("op") in P2_B5_51_OPS:
             bound_b5_51 = bind_p2_b5_51_effect(host, item, raw_effect)
             if bound_b5_51 is not None:
                 return item, bound_b5_51
-        from .p2_b5_53_runtime import P2_B5_53_OPS, bind_p2_b5_53_effect
+        from .p2_combat_triggers_08_runtime import P2_B5_53_OPS, bind_p2_b5_53_effect
         if raw_effect.get("op") in P2_B5_53_OPS:
             bound_b5_53 = bind_p2_b5_53_effect(host, item, raw_effect)
             if bound_b5_53 is not None:
                 return item, bound_b5_53
-        from .p2_b5_54_runtime import P2_B5_54_OPS, bind_p2_b5_54_effect
+        from .p2_mana_casting_06_runtime import P2_B5_54_OPS, bind_p2_b5_54_effect
         if raw_effect.get("op") in P2_B5_54_OPS:
             bound_b5_54 = bind_p2_b5_54_effect(host, item, raw_effect)
             if bound_b5_54 is not None:
@@ -1072,17 +1072,17 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b6_01 = bind_p2_b6_01_effect(host, item, raw_effect)
             if bound_b6_01 is not None:
                 return item, bound_b6_01
-        from .p2_b5_33_runtime import P2_B5_33_OPS, bind_p2_b5_33_effect
+        from .p2_combat_triggers_15_runtime import P2_B5_33_OPS, bind_p2_b5_33_effect
         if raw_effect.get("op") in P2_B5_33_OPS:
             bound_b5_33 = bind_p2_b5_33_effect(host, item, raw_effect)
             if bound_b5_33 is not None:
                 return item, bound_b5_33
-        from .p2_b5_39_runtime import P2_B5_39_OPS, bind_p2_b5_39_effect
+        from .p2_static_control_12_runtime import P2_B5_39_OPS, bind_p2_b5_39_effect
         if raw_effect.get("op") in P2_B5_39_OPS:
             bound_b5_39 = bind_p2_b5_39_effect(host, item, raw_effect)
             if bound_b5_39 is not None:
                 return item, bound_b5_39
-        from .p2_b5_37_runtime import P2_B5_37_OPS, bind_p2_b5_37_effect
+        from .p2_static_control_12_runtime import P2_B5_37_OPS, bind_p2_b5_37_effect
         if raw_effect.get("op") in P2_B5_37_OPS:
             bound_b5_37 = bind_p2_b5_37_effect(host, item, raw_effect)
             if bound_b5_37 is not None:
@@ -1102,12 +1102,12 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b6_08 = bind_p2_b6_08_effect(host, item, raw_effect)
             if bound_b6_08 is not None:
                 return item, bound_b6_08
-        from .p2_b6_07_runtime import P2_B6_07_OPS, bind_p2_b6_07_effect
+        from .p2_static_control_08_runtime import P2_B6_07_OPS, bind_p2_b6_07_effect
         if raw_effect.get("op") in P2_B6_07_OPS:
             bound_b6_07 = bind_p2_b6_07_effect(host, item, raw_effect)
             if bound_b6_07 is not None:
                 return item, bound_b6_07
-        from .p2_b6_12_runtime import P2_B6_12_OPS, bind_p2_b6_12_effect
+        from .p2_mana_casting_09_runtime import P2_B6_12_OPS, bind_p2_b6_12_effect
         if raw_effect.get("op") in P2_B6_12_OPS:
             bound_b6_12 = bind_p2_b6_12_effect(host, item, raw_effect)
             if bound_b6_12 is not None:
@@ -1132,7 +1132,7 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b6_24 = bind_p2_b6_24_effect(host, item, raw_effect)
             if bound_b6_24 is not None:
                 return item, bound_b6_24
-        from .p2_b6_25_runtime import P2_B6_25_OPS, bind_p2_b6_25_effect
+        from .p2_combat_triggers_12_runtime import P2_B6_25_OPS, bind_p2_b6_25_effect
         if raw_effect.get("op") in P2_B6_25_OPS:
             bound_b6_25 = bind_p2_b6_25_effect(host, item, raw_effect)
             if bound_b6_25 is not None:
@@ -1162,7 +1162,7 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b6_28 = bind_p2_b6_28_effect(host, item, raw_effect)
             if bound_b6_28 is not None:
                 return item, bound_b6_28
-        from .p2_b6_29_runtime import P2_B6_29_OPS, bind_p2_b6_29_effect
+        from .p2_tokens_counters_12_runtime import P2_B6_29_OPS, bind_p2_b6_29_effect
         if raw_effect.get("op") in P2_B6_29_OPS:
             bound_b6_29 = bind_p2_b6_29_effect(host, item, raw_effect)
             if bound_b6_29 is not None:
@@ -1172,12 +1172,12 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b5_38 = bind_p2_b5_38_effect(host, item, raw_effect)
             if bound_b5_38 is not None:
                 return item, bound_b5_38
-        from .p2_b5_03_runtime import P2_B5_03_OPS, bind_p2_b5_03_effect
+        from .p2_damage_removal_06_runtime import P2_B5_03_OPS, bind_p2_b5_03_effect
         if raw_effect.get("op") in P2_B5_03_OPS:
             bound_b5_03 = bind_p2_b5_03_effect(host, item, raw_effect)
             if bound_b5_03 is not None:
                 return item, bound_b5_03
-        from .p2_b5_18_runtime import P2_B5_18_OPS, bind_p2_b5_18_effect
+        from .p2_static_control_06_runtime import P2_B5_18_OPS, bind_p2_b5_18_effect
         if raw_effect.get("op") in P2_B5_18_OPS:
             bound_b5_18 = bind_p2_b5_18_effect(host, item, raw_effect)
             if bound_b5_18 is not None:
@@ -1197,7 +1197,7 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b5_05 = bind_p2_b5_05_effect(host, item, raw_effect)
             if bound_b5_05 is not None:
                 return item, bound_b5_05
-        from .p2_b5_01_runtime import P2_B5_01_OPS, bind_p2_b5_01_effect
+        from .p2_damage_removal_03_runtime import P2_B5_01_OPS, bind_p2_b5_01_effect
         if raw_effect.get("op") in P2_B5_01_OPS:
             bound_b5_01 = bind_p2_b5_01_effect(host, item, raw_effect)
             if bound_b5_01 is not None:
@@ -1207,7 +1207,7 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b5_08 = bind_p2_b5_08_effect(host, item, raw_effect)
             if bound_b5_08 is not None:
                 return item, bound_b5_08
-        from .p2_b5_09_runtime import P2_B5_09_OPS, bind_p2_b5_09_effect
+        from .p2_tokens_counters_14_runtime import P2_B5_09_OPS, bind_p2_b5_09_effect
         if raw_effect.get("op") in P2_B5_09_OPS:
             bound_b5_09 = bind_p2_b5_09_effect(host, item, raw_effect)
             if bound_b5_09 is not None:
@@ -1227,7 +1227,7 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b5_07 = bind_p2_b5_07_effect(host, item, raw_effect)
             if bound_b5_07 is not None:
                 return item, bound_b5_07
-        from .p2_b5_11_runtime import P2_B5_11_OPS, bind_p2_b5_11_effect
+        from .p2_mana_casting_03_runtime import P2_B5_11_OPS, bind_p2_b5_11_effect
         if raw_effect.get("op") in P2_B5_11_OPS:
             bound_b5_11 = bind_p2_b5_11_effect(host, item, raw_effect)
             if bound_b5_11 is not None:
@@ -1247,17 +1247,17 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b5_13 = bind_p2_b5_13_effect(host, item, raw_effect)
             if bound_b5_13 is not None:
                 return item, bound_b5_13
-        from .p2_b5_14_runtime import P2_B5_14_OPS, bind_p2_b5_14_effect
+        from .p2_static_control_13_runtime import P2_B5_14_OPS, bind_p2_b5_14_effect
         if raw_effect.get("op") in P2_B5_14_OPS:
             bound_b5_14 = bind_p2_b5_14_effect(host, item, raw_effect)
             if bound_b5_14 is not None:
                 return item, bound_b5_14
-        from .p2_b5_23_runtime import P2_B5_23_OPS, bind_p2_b5_23_effect
+        from .p2_static_control_02_runtime import P2_B5_23_OPS, bind_p2_b5_23_effect
         if raw_effect.get("op") in P2_B5_23_OPS:
             bound_b5_23 = bind_p2_b5_23_effect(host, item, raw_effect)
             if bound_b5_23 is not None:
                 return item, bound_b5_23
-        from .p2_b5_22_runtime import P2_B5_22_OPS, bind_p2_b5_22_effect
+        from .p2_static_control_04_runtime import P2_B5_22_OPS, bind_p2_b5_22_effect
         if raw_effect.get("op") in P2_B5_22_OPS:
             bound_b5_22 = bind_p2_b5_22_effect(host, item, raw_effect)
             if bound_b5_22 is not None:
@@ -1272,12 +1272,12 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b5_30 = bind_p2_b5_30_effect(host, item, raw_effect)
             if bound_b5_30 is not None:
                 return item, bound_b5_30
-        from .p2_b5_34_runtime import P2_B5_34_OPS, bind_p2_b5_34_effect
+        from .p2_mana_casting_04_runtime import P2_B5_34_OPS, bind_p2_b5_34_effect
         if raw_effect.get("op") in P2_B5_34_OPS:
             bound_b5_34 = bind_p2_b5_34_effect(host, item, raw_effect)
             if bound_b5_34 is not None:
                 return item, bound_b5_34
-        from .p2_b5_44_runtime import P2_B5_44_OPS, bind_p2_b5_44_effect
+        from .p2_damage_removal_08_runtime import P2_B5_44_OPS, bind_p2_b5_44_effect
         if raw_effect.get("op") in P2_B5_44_OPS:
             bound_b5_44 = bind_p2_b5_44_effect(host, item, raw_effect)
             if bound_b5_44 is not None:
@@ -1297,7 +1297,7 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b5_43 = bind_p2_b5_43_effect(host, item, raw_effect)
             if bound_b5_43 is not None:
                 return item, bound_b5_43
-        from .p2_b5_48_runtime import P2_B5_48_OPS, bind_p2_b5_48_effect
+        from .p2_combat_triggers_06_runtime import P2_B5_48_OPS, bind_p2_b5_48_effect
         if raw_effect.get("op") in P2_B5_48_OPS:
             bound_b5_48 = bind_p2_b5_48_effect(host, item, raw_effect)
             if bound_b5_48 is not None:
@@ -1307,27 +1307,27 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b5_27 = bind_p2_b5_27_effect(host, item, raw_effect)
             if bound_b5_27 is not None:
                 return item, bound_b5_27
-        from .p2_b5_24_runtime import P2_B5_24_OPS, bind_p2_b5_24_effect
+        from .p2_combat_triggers_11_runtime import P2_B5_24_OPS, bind_p2_b5_24_effect
         if raw_effect.get("op") in P2_B5_24_OPS:
             bound_b5_24 = bind_p2_b5_24_effect(host, item, raw_effect)
             if bound_b5_24 is not None:
                 return item, bound_b5_24
-        from .p2_b5_29_runtime import P2_B5_29_OPS, bind_p2_b5_29_effect
+        from .p2_static_control_13_runtime import P2_B5_29_OPS, bind_p2_b5_29_effect
         if raw_effect.get("op") in P2_B5_29_OPS:
             bound_b5_29 = bind_p2_b5_29_effect(host, item, raw_effect)
             if bound_b5_29 is not None:
                 return item, bound_b5_29
-        from .p2_b5_25_runtime import P2_B5_25_OPS, bind_p2_b5_25_effect
+        from .p2_damage_removal_05_runtime import P2_B5_25_OPS, bind_p2_b5_25_effect
         if raw_effect.get("op") in P2_B5_25_OPS:
             bound_b5_25 = bind_p2_b5_25_effect(host, item, raw_effect)
             if bound_b5_25 is not None:
                 return item, bound_b5_25
-        from .p2_b5_32_runtime import P2_B5_32_OPS, bind_p2_b5_32_effect
+        from .p2_tokens_counters_09_runtime import P2_B5_32_OPS, bind_p2_b5_32_effect
         if raw_effect.get("op") in P2_B5_32_OPS:
             bound_b5_32 = bind_p2_b5_32_effect(host, item, raw_effect)
             if bound_b5_32 is not None:
                 return item, bound_b5_32
-        from .p2_b5_35_runtime import P2_B5_35_OPS, bind_p2_b5_35_effect
+        from .p2_combat_triggers_02_runtime import P2_B5_35_OPS, bind_p2_b5_35_effect
         if raw_effect.get("op") in P2_B5_35_OPS:
             bound_b5_35 = bind_p2_b5_35_effect(host, item, raw_effect)
             if bound_b5_35 is not None:
@@ -1392,7 +1392,7 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b6_32 = bind_p2_b6_32_effect(host, item, raw_effect)
             if bound_b6_32 is not None:
                 return item, bound_b6_32
-        from .p2_b6_33_runtime import P2_B6_33_OPS, bind_p2_b6_33_effect
+        from .p2_static_control_05_runtime import P2_B6_33_OPS, bind_p2_b6_33_effect
         if raw_effect.get("op") in P2_B6_33_OPS:
             bound_b6_33 = bind_p2_b6_33_effect(host, item, raw_effect)
             if bound_b6_33 is not None:
@@ -1412,7 +1412,7 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b6_36 = bind_p2_b6_36_effect(host, item, raw_effect)
             if bound_b6_36 is not None:
                 return item, bound_b6_36
-        from .p2_b6_37_runtime import P2_B6_37_OPS, bind_p2_b6_37_effect
+        from .p2_tokens_counters_16_runtime import P2_B6_37_OPS, bind_p2_b6_37_effect
         if raw_effect.get("op") in P2_B6_37_OPS:
             bound_b6_37 = bind_p2_b6_37_effect(host, item, raw_effect)
             if bound_b6_37 is not None:
@@ -1432,7 +1432,7 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b6_41 = bind_p2_b6_41_effect(host, item, raw_effect)
             if bound_b6_41 is not None:
                 return item, bound_b6_41
-        from .p2_b6_38_runtime import P2_B6_38_OPS, bind_p2_b6_38_effect
+        from .p2_tokens_counters_18_runtime import P2_B6_38_OPS, bind_p2_b6_38_effect
         if raw_effect.get("op") in P2_B6_38_OPS:
             bound_b6_38 = bind_p2_b6_38_effect(host, item, raw_effect)
             if bound_b6_38 is not None:
@@ -1452,7 +1452,7 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b6_44 = bind_p2_b6_44_effect(host, item, raw_effect)
             if bound_b6_44 is not None:
                 return item, bound_b6_44
-        from .p2_b6_45_runtime import P2_B6_45_OPS, bind_p2_b6_45_effect
+        from .p2_combat_triggers_09_runtime import P2_B6_45_OPS, bind_p2_b6_45_effect
         if raw_effect.get("op") in P2_B6_45_OPS:
             bound_b6_45 = bind_p2_b6_45_effect(host, item, raw_effect)
             if bound_b6_45 is not None:
@@ -1462,7 +1462,7 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b6_46 = bind_p2_b6_46_effect(host, item, raw_effect)
             if bound_b6_46 is not None:
                 return item, bound_b6_46
-        from .p2_b6_47_runtime import P2_B6_47_OPS, bind_p2_b6_47_effect
+        from .p2_combat_triggers_19_runtime import P2_B6_47_OPS, bind_p2_b6_47_effect
         if raw_effect.get("op") in P2_B6_47_OPS:
             bound_b6_47 = bind_p2_b6_47_effect(host, item, raw_effect)
             if bound_b6_47 is not None:
@@ -1472,7 +1472,7 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b6_48 = bind_p2_b6_48_effect(host, item, raw_effect)
             if bound_b6_48 is not None:
                 return item, bound_b6_48
-        from .p2_b6_49_runtime import P2_B6_49_OPS, bind_p2_b6_49_effect
+        from .p2_tokens_counters_05_runtime import P2_B6_49_OPS, bind_p2_b6_49_effect
         if raw_effect.get("op") in P2_B6_49_OPS:
             bound_b6_49 = bind_p2_b6_49_effect(host, item, raw_effect)
             if bound_b6_49 is not None:
@@ -1482,7 +1482,7 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b6_50 = bind_p2_b6_50_effect(host, item, raw_effect)
             if bound_b6_50 is not None:
                 return item, bound_b6_50
-        from .p2_b6_51_runtime import P2_B6_51_OPS, bind_p2_b6_51_effect
+        from .p2_tokens_counters_04_runtime import P2_B6_51_OPS, bind_p2_b6_51_effect
         if raw_effect.get("op") in P2_B6_51_OPS:
             bound_b6_51 = bind_p2_b6_51_effect(host, item, raw_effect)
             if bound_b6_51 is not None:
@@ -1492,17 +1492,17 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b6_52 = bind_p2_b6_52_effect(host, item, raw_effect)
             if bound_b6_52 is not None:
                 return item, bound_b6_52
-        from .p2_b6_53_runtime import P2_B6_53_OPS, bind_p2_b6_53_effect
+        from .p2_bounce_exile_04_runtime import P2_B6_53_OPS, bind_p2_b6_53_effect
         if raw_effect.get("op") in P2_B6_53_OPS:
             bound_b6_53 = bind_p2_b6_53_effect(host, item, raw_effect)
             if bound_b6_53 is not None:
                 return item, bound_b6_53
-        from .p2_b6_54_runtime import P2_B6_54_OPS, bind_p2_b6_54_effect
+        from .p2_static_control_01_runtime import P2_B6_54_OPS, bind_p2_b6_54_effect
         if raw_effect.get("op") in P2_B6_54_OPS:
             bound_b6_54 = bind_p2_b6_54_effect(host, item, raw_effect)
             if bound_b6_54 is not None:
                 return item, bound_b6_54
-        from .p2_b6_55_runtime import P2_B6_55_OPS, bind_p2_b6_55_effect
+        from .p2_draw_library_04_runtime import P2_B6_55_OPS, bind_p2_b6_55_effect
         if raw_effect.get("op") in P2_B6_55_OPS:
             bound_b6_55 = bind_p2_b6_55_effect(host, item, raw_effect)
             if bound_b6_55 is not None:
@@ -1512,7 +1512,7 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b6_57 = bind_p2_b6_57_effect(host, item, raw_effect)
             if bound_b6_57 is not None:
                 return item, bound_b6_57
-        from .p2_b6_58_runtime import P2_B6_58_OPS, bind_p2_b6_58_effect
+        from .p2_draw_library_09_runtime import P2_B6_58_OPS, bind_p2_b6_58_effect
         if raw_effect.get("op") in P2_B6_58_OPS:
             bound_b6_58 = bind_p2_b6_58_effect(host, item, raw_effect)
             if bound_b6_58 is not None:
@@ -1522,22 +1522,22 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b6_60 = bind_p2_b6_60_effect(host, item, raw_effect)
             if bound_b6_60 is not None:
                 return item, bound_b6_60
-        from .p2_b6_56_runtime import P2_B6_56_OPS, bind_p2_b6_56_effect
+        from .p2_combat_triggers_16_runtime import P2_B6_56_OPS, bind_p2_b6_56_effect
         if raw_effect.get("op") in P2_B6_56_OPS:
             bound_b6_56 = bind_p2_b6_56_effect(host, item, raw_effect)
             if bound_b6_56 is not None:
                 return item, bound_b6_56
-        from .p2_b6_59_runtime import P2_B6_59_OPS, bind_p2_b6_59_effect
+        from .p2_damage_removal_09_runtime import P2_B6_59_OPS, bind_p2_b6_59_effect
         if raw_effect.get("op") in P2_B6_59_OPS:
             bound_b6_59 = bind_p2_b6_59_effect(host, item, raw_effect)
             if bound_b6_59 is not None:
                 return item, bound_b6_59
-        from .p2_b7_01_runtime import P2_B7_01_OPS, bind_p2_b7_01_effect
+        from .p2_combat_triggers_18_runtime import P2_B7_01_OPS, bind_p2_b7_01_effect
         if raw_effect.get("op") in P2_B7_01_OPS:
             bound_b7_01 = bind_p2_b7_01_effect(host, item, raw_effect)
             if bound_b7_01 is not None:
                 return item, bound_b7_01
-        from .p2_b7_02_runtime import P2_B7_02_OPS, bind_p2_b7_02_effect
+        from .p2_damage_removal_10_runtime import P2_B7_02_OPS, bind_p2_b7_02_effect
         if raw_effect.get("op") in P2_B7_02_OPS:
             bound_b7_02 = bind_p2_b7_02_effect(host, item, raw_effect)
             if bound_b7_02 is not None:
@@ -1547,17 +1547,17 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b7_03 = bind_p2_b7_03_effect(host, item, raw_effect)
             if bound_b7_03 is not None:
                 return item, bound_b7_03
-        from .p2_b7_04_runtime import P2_B7_04_OPS, bind_p2_b7_04_effect
+        from .p2_tokens_counters_15_runtime import P2_B7_04_OPS, bind_p2_b7_04_effect
         if raw_effect.get("op") in P2_B7_04_OPS:
             bound_b7_04 = bind_p2_b7_04_effect(host, item, raw_effect)
             if bound_b7_04 is not None:
                 return item, bound_b7_04
-        from .p2_b7_05_runtime import P2_B7_05_OPS, bind_p2_b7_05_effect
+        from .p2_draw_library_10_runtime import P2_B7_05_OPS, bind_p2_b7_05_effect
         if raw_effect.get("op") in P2_B7_05_OPS:
             bound_b7_05 = bind_p2_b7_05_effect(host, item, raw_effect)
             if bound_b7_05 is not None:
                 return item, bound_b7_05
-        from .p2_b7_06_runtime import P2_B7_06_OPS, bind_p2_b7_06_effect
+        from .p2_draw_library_02_runtime import P2_B7_06_OPS, bind_p2_b7_06_effect
         if raw_effect.get("op") in P2_B7_06_OPS:
             bound_b7_06 = bind_p2_b7_06_effect(host, item, raw_effect)
             if bound_b7_06 is not None:
@@ -1567,12 +1567,12 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b7_07 = bind_p2_b7_07_effect(host, item, raw_effect)
             if bound_b7_07 is not None:
                 return item, bound_b7_07
-        from .p2_b7_08_runtime import P2_B7_08_OPS, bind_p2_b7_08_effect
+        from .p2_damage_removal_09_runtime import P2_B7_08_OPS, bind_p2_b7_08_effect
         if raw_effect.get("op") in P2_B7_08_OPS:
             bound_b7_08 = bind_p2_b7_08_effect(host, item, raw_effect)
             if bound_b7_08 is not None:
                 return item, bound_b7_08
-        from .p2_b7_09_runtime import P2_B7_09_OPS, bind_p2_b7_09_effect
+        from .p2_mana_casting_05_runtime import P2_B7_09_OPS, bind_p2_b7_09_effect
         if raw_effect.get("op") in P2_B7_09_OPS:
             bound_b7_09 = bind_p2_b7_09_effect(host, item, raw_effect)
             if bound_b7_09 is not None:
@@ -1597,32 +1597,32 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b7_13 = bind_p2_b7_13_effect(host, item, raw_effect)
             if bound_b7_13 is not None:
                 return item, bound_b7_13
-        from .p2_b7_14_runtime import P2_B7_14_OPS, bind_p2_b7_14_effect
+        from .p2_static_control_15_runtime import P2_B7_14_OPS, bind_p2_b7_14_effect
         if raw_effect.get("op") in P2_B7_14_OPS:
             bound_b7_14 = bind_p2_b7_14_effect(host, item, raw_effect)
             if bound_b7_14 is not None:
                 return item, bound_b7_14
-        from .p2_b7_17_runtime import P2_B7_17_OPS, bind_p2_b7_17_effect
+        from .p2_static_control_15_runtime import P2_B7_17_OPS, bind_p2_b7_17_effect
         if raw_effect.get("op") in P2_B7_17_OPS:
             bound_b7_17 = bind_p2_b7_17_effect(host, item, raw_effect)
             if bound_b7_17 is not None:
                 return item, bound_b7_17
-        from .p2_b7_18_runtime import P2_B7_18_OPS, bind_p2_b7_18_effect
+        from .p2_damage_removal_10_runtime import P2_B7_18_OPS, bind_p2_b7_18_effect
         if raw_effect.get("op") in P2_B7_18_OPS:
             bound_b7_18 = bind_p2_b7_18_effect(host, item, raw_effect)
             if bound_b7_18 is not None:
                 return item, bound_b7_18
-        from .p2_b7_24_runtime import P2_B7_24_OPS, bind_p2_b7_24_effect
+        from .p2_combat_triggers_19_runtime import P2_B7_24_OPS, bind_p2_b7_24_effect
         if raw_effect.get("op") in P2_B7_24_OPS:
             bound_b7_24 = bind_p2_b7_24_effect(host, item, raw_effect)
             if bound_b7_24 is not None:
                 return item, bound_b7_24
-        from .p2_b7_15_runtime import P2_B7_15_OPS, bind_p2_b7_15_effect
+        from .p2_tokens_counters_18_runtime import P2_B7_15_OPS, bind_p2_b7_15_effect
         if raw_effect.get("op") in P2_B7_15_OPS:
             bound_b7_15 = bind_p2_b7_15_effect(host, item, raw_effect)
             if bound_b7_15 is not None:
                 return item, bound_b7_15
-        from .p2_b7_16_runtime import P2_B7_16_OPS, bind_p2_b7_16_effect
+        from .p2_reanimate_graveyard_03_runtime import P2_B7_16_OPS, bind_p2_b7_16_effect
         if raw_effect.get("op") in P2_B7_16_OPS:
             bound_b7_16 = bind_p2_b7_16_effect(host, item, raw_effect)
             if bound_b7_16 is not None:
@@ -1632,7 +1632,7 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b7_19 = bind_p2_b7_19_effect(host, item, raw_effect)
             if bound_b7_19 is not None:
                 return item, bound_b7_19
-        from .p2_b7_20_runtime import P2_B7_20_OPS, bind_p2_b7_20_effect
+        from .p2_bounce_exile_01_runtime import P2_B7_20_OPS, bind_p2_b7_20_effect
         if raw_effect.get("op") in P2_B7_20_OPS:
             bound_b7_20 = bind_p2_b7_20_effect(host, item, raw_effect)
             if bound_b7_20 is not None:
@@ -1642,7 +1642,7 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b7_21 = bind_p2_b7_21_effect(host, item, raw_effect)
             if bound_b7_21 is not None:
                 return item, bound_b7_21
-        from .p2_b7_22_runtime import P2_B7_22_OPS, bind_p2_b7_22_effect
+        from .p2_combat_triggers_19_runtime import P2_B7_22_OPS, bind_p2_b7_22_effect
         if raw_effect.get("op") in P2_B7_22_OPS:
             bound_b7_22 = bind_p2_b7_22_effect(host, item, raw_effect)
             if bound_b7_22 is not None:
@@ -1662,7 +1662,7 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b7_26 = bind_p2_b7_26_effect(host, item, raw_effect)
             if bound_b7_26 is not None:
                 return item, bound_b7_26
-        from .p2_b7_29_runtime import P2_B7_29_OPS, bind_p2_b7_29_effect
+        from .p2_static_control_10_runtime import P2_B7_29_OPS, bind_p2_b7_29_effect
         if raw_effect.get("op") in P2_B7_29_OPS:
             bound_b7_29 = bind_p2_b7_29_effect(host, item, raw_effect)
             if bound_b7_29 is not None:
@@ -1682,32 +1682,32 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b7_28 = bind_p2_b7_28_effect(host, item, raw_effect)
             if bound_b7_28 is not None:
                 return item, bound_b7_28
-        from .p2_b7_31_runtime import P2_B7_31_OPS, bind_p2_b7_31_effect
+        from .p2_static_control_15_runtime import P2_B7_31_OPS, bind_p2_b7_31_effect
         if raw_effect.get("op") in P2_B7_31_OPS:
             bound_b7_31 = bind_p2_b7_31_effect(host, item, raw_effect)
             if bound_b7_31 is not None:
                 return item, bound_b7_31
-        from .p2_b7_32_runtime import P2_B7_32_OPS, bind_p2_b7_32_effect
+        from .p2_reanimate_graveyard_03_runtime import P2_B7_32_OPS, bind_p2_b7_32_effect
         if raw_effect.get("op") in P2_B7_32_OPS:
             bound_b7_32 = bind_p2_b7_32_effect(host, item, raw_effect)
             if bound_b7_32 is not None:
                 return item, bound_b7_32
-        from .p2_b7_33_runtime import P2_B7_33_OPS, bind_p2_b7_33_effect
+        from .p2_tokens_counters_15_runtime import P2_B7_33_OPS, bind_p2_b7_33_effect
         if raw_effect.get("op") in P2_B7_33_OPS:
             bound_b7_33 = bind_p2_b7_33_effect(host, item, raw_effect)
             if bound_b7_33 is not None:
                 return item, bound_b7_33
-        from .p2_b7_34_runtime import P2_B7_34_OPS, bind_p2_b7_34_effect
+        from .p2_draw_library_10_runtime import P2_B7_34_OPS, bind_p2_b7_34_effect
         if raw_effect.get("op") in P2_B7_34_OPS:
             bound_b7_34 = bind_p2_b7_34_effect(host, item, raw_effect)
             if bound_b7_34 is not None:
                 return item, bound_b7_34
-        from .p2_b7_35_runtime import P2_B7_35_OPS, bind_p2_b7_35_effect
+        from .p2_combat_triggers_18_runtime import P2_B7_35_OPS, bind_p2_b7_35_effect
         if raw_effect.get("op") in P2_B7_35_OPS:
             bound_b7_35 = bind_p2_b7_35_effect(host, item, raw_effect)
             if bound_b7_35 is not None:
                 return item, bound_b7_35
-        from .p2_b7_36_runtime import P2_B7_36_OPS, bind_p2_b7_36_effect
+        from .p2_damage_removal_10_runtime import P2_B7_36_OPS, bind_p2_b7_36_effect
         if raw_effect.get("op") in P2_B7_36_OPS:
             bound_b7_36 = bind_p2_b7_36_effect(host, item, raw_effect)
             if bound_b7_36 is not None:
@@ -1737,7 +1737,7 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b7_42 = bind_p2_b7_42_effect(host, item, raw_effect)
             if bound_b7_42 is not None:
                 return item, bound_b7_42
-        from .p2_b7_37_runtime import P2_B7_37_OPS, bind_p2_b7_37_effect
+        from .p2_draw_library_06_runtime import P2_B7_37_OPS, bind_p2_b7_37_effect
         if raw_effect.get("op") in P2_B7_37_OPS:
             bound_b7_37 = bind_p2_b7_37_effect(host, item, raw_effect)
             if bound_b7_37 is not None:
@@ -1747,17 +1747,17 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b5_58 = bind_p2_b5_58_effect(host, item, raw_effect)
             if bound_b5_58 is not None:
                 return item, bound_b5_58
-        from .p2_b5_56_runtime import P2_B5_56_OPS, bind_p2_b5_56_effect
+        from .p2_mana_casting_07_runtime import P2_B5_56_OPS, bind_p2_b5_56_effect
         if raw_effect.get("op") in P2_B5_56_OPS:
             bound_b5_56 = bind_p2_b5_56_effect(host, item, raw_effect)
             if bound_b5_56 is not None:
                 return item, bound_b5_56
-        from .p2_b5_57_runtime import P2_B5_57_OPS, bind_p2_b5_57_effect
+        from .p2_mana_casting_09_runtime import P2_B5_57_OPS, bind_p2_b5_57_effect
         if raw_effect.get("op") in P2_B5_57_OPS:
             bound_b5_57 = bind_p2_b5_57_effect(host, item, raw_effect)
             if bound_b5_57 is not None:
                 return item, bound_b5_57
-        from .p2_b6_02_runtime import P2_B6_02_OPS, bind_p2_b6_02_effect
+        from .p2_bounce_exile_03_runtime import P2_B6_02_OPS, bind_p2_b6_02_effect
         if raw_effect.get("op") in P2_B6_02_OPS:
             bound_b6_02 = bind_p2_b6_02_effect(host, item, raw_effect)
             if bound_b6_02 is not None:
@@ -1782,17 +1782,17 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b5_40 = bind_p2_b5_40_effect(host, item, raw_effect)
             if bound_b5_40 is not None:
                 return item, bound_b5_40
-        from .p2_b5_42_runtime import P2_B5_42_OPS, bind_p2_b5_42_effect
+        from .p2_damage_removal_08_runtime import P2_B5_42_OPS, bind_p2_b5_42_effect
         if raw_effect.get("op") in P2_B5_42_OPS:
             bound_b5_42 = bind_p2_b5_42_effect(host, item, raw_effect)
             if bound_b5_42 is not None:
                 return item, bound_b5_42
-        from .p2_b5_37_runtime import P2_B5_37_OPS, bind_p2_b5_37_effect
+        from .p2_static_control_12_runtime import P2_B5_37_OPS, bind_p2_b5_37_effect
         if raw_effect.get("op") in P2_B5_37_OPS:
             bound_b5_37 = bind_p2_b5_37_effect(host, item, raw_effect)
             if bound_b5_37 is not None:
                 return item, bound_b5_37
-        from .p2_b5_50_runtime import P2_B5_50_OPS, bind_p2_b5_50_effect
+        from .p2_combat_triggers_05_runtime import P2_B5_50_OPS, bind_p2_b5_50_effect
         if raw_effect.get("op") in P2_B5_50_OPS:
             bound_b5_50 = bind_p2_b5_50_effect(host, item, raw_effect)
             if bound_b5_50 is not None:
@@ -1812,12 +1812,12 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b5_59 = bind_p2_b5_59_effect(host, item, raw_effect)
             if bound_b5_59 is not None:
                 return item, bound_b5_59
-        from .p2_b6_07_runtime import P2_B6_07_OPS, bind_p2_b6_07_effect
+        from .p2_static_control_08_runtime import P2_B6_07_OPS, bind_p2_b6_07_effect
         if raw_effect.get("op") in P2_B6_07_OPS:
             bound_b6_07 = bind_p2_b6_07_effect(host, item, raw_effect)
             if bound_b6_07 is not None:
                 return item, bound_b6_07
-        from .p2_b6_12_runtime import P2_B6_12_OPS, bind_p2_b6_12_effect
+        from .p2_mana_casting_09_runtime import P2_B6_12_OPS, bind_p2_b6_12_effect
         if raw_effect.get("op") in P2_B6_12_OPS:
             bound_b6_12 = bind_p2_b6_12_effect(host, item, raw_effect)
             if bound_b6_12 is not None:
@@ -1827,7 +1827,7 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b6_19 = bind_p2_b6_19_effect(host, item, raw_effect)
             if bound_b6_19 is not None:
                 return item, bound_b6_19
-        from .p2_b6_21_runtime import P2_B6_21_OPS, bind_p2_b6_21_effect
+        from .p2_damage_removal_07_runtime import P2_B6_21_OPS, bind_p2_b6_21_effect
         if raw_effect.get("op") in P2_B6_21_OPS:
             bound_b6_21 = bind_p2_b6_21_effect(host, item, raw_effect)
             if bound_b6_21 is not None:
@@ -1847,7 +1847,7 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b6_24 = bind_p2_b6_24_effect(host, item, raw_effect)
             if bound_b6_24 is not None:
                 return item, bound_b6_24
-        from .p2_b6_25_runtime import P2_B6_25_OPS, bind_p2_b6_25_effect
+        from .p2_combat_triggers_12_runtime import P2_B6_25_OPS, bind_p2_b6_25_effect
         if raw_effect.get("op") in P2_B6_25_OPS:
             bound_b6_25 = bind_p2_b6_25_effect(host, item, raw_effect)
             if bound_b6_25 is not None:
@@ -1877,7 +1877,7 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b6_28 = bind_p2_b6_28_effect(host, item, raw_effect)
             if bound_b6_28 is not None:
                 return item, bound_b6_28
-        from .p2_b6_29_runtime import P2_B6_29_OPS, bind_p2_b6_29_effect
+        from .p2_tokens_counters_12_runtime import P2_B6_29_OPS, bind_p2_b6_29_effect
         if raw_effect.get("op") in P2_B6_29_OPS:
             bound_b6_29 = bind_p2_b6_29_effect(host, item, raw_effect)
             if bound_b6_29 is not None:
@@ -1887,7 +1887,7 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b5_21 = bind_p2_b5_21_effect(host, item, raw_effect)
             if bound_b5_21 is not None:
                 return item, bound_b5_21
-        from .p2_b5_28_runtime import P2_B5_28_OPS, bind_p2_b5_28_effect
+        from .p2_reanimate_graveyard_01_runtime import P2_B5_28_OPS, bind_p2_b5_28_effect
         if raw_effect.get("op") in P2_B5_28_OPS:
             bound_b5_28 = bind_p2_b5_28_effect(host, item, raw_effect)
             if bound_b5_28 is not None:
@@ -1902,12 +1902,12 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b6_03 = bind_p2_b6_03_effect(host, item, raw_effect)
             if bound_b6_03 is not None:
                 return item, bound_b6_03
-        from .p2_b4_24_runtime import P2_B4_24_OPS, bind_p2_b4_24_effect
+        from .p2_mana_casting_08_runtime import P2_B4_24_OPS, bind_p2_b4_24_effect
         if raw_effect.get("op") in P2_B4_24_OPS:
             bound_b4_24 = bind_p2_b4_24_effect(host, item, raw_effect)
             if bound_b4_24 is not None:
                 return item, bound_b4_24
-        from .p2_b4_21_runtime import P2_B4_21_OPS, bind_p2_b4_21_effect
+        from .p2_reanimate_graveyard_02_runtime import P2_B4_21_OPS, bind_p2_b4_21_effect
         if raw_effect.get("op") in P2_B4_21_OPS:
             bound_b4_21 = bind_p2_b4_21_effect(host, item, raw_effect)
             if bound_b4_21 is not None:
@@ -1927,12 +1927,12 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b4_22 = bind_p2_b4_22_effect(host, item, raw_effect)
             if bound_b4_22 is not None:
                 return item, bound_b4_22
-        from .p2_b4_43_runtime import P2_B4_43_OPS, bind_p2_b4_43_effect
+        from .p2_damage_removal_02_runtime import P2_B4_43_OPS, bind_p2_b4_43_effect
         if raw_effect.get("op") in P2_B4_43_OPS:
             bound_b4_43 = bind_p2_b4_43_effect(host, item, raw_effect)
             if bound_b4_43 is not None:
                 return item, bound_b4_43
-        from .p2_b4_44_runtime import P2_B4_44_OPS, bind_p2_b4_44_effect
+        from .p2_damage_removal_03_runtime import P2_B4_44_OPS, bind_p2_b4_44_effect
         if raw_effect.get("op") in P2_B4_44_OPS:
             bound_b4_44 = bind_p2_b4_44_effect(host, item, raw_effect)
             if bound_b4_44 is not None:
@@ -1947,12 +1947,12 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b4_41 = bind_p2_b4_41_effect(host, item, raw_effect)
             if bound_b4_41 is not None:
                 return item, bound_b4_41
-        from .p2_b4_38_runtime import P2_B4_38_OPS, bind_p2_b4_38_effect
+        from .p2_combat_triggers_17_runtime import P2_B4_38_OPS, bind_p2_b4_38_effect
         if raw_effect.get("op") in P2_B4_38_OPS:
             bound_b4_38 = bind_p2_b4_38_effect(host, item, raw_effect)
             if bound_b4_38 is not None:
                 return item, bound_b4_38
-        from .p2_b4_36_runtime import P2_B4_36_OPS, bind_p2_b4_36_effect
+        from .p2_modal_spells_02_runtime import P2_B4_36_OPS, bind_p2_b4_36_effect
         if raw_effect.get("op") in P2_B4_36_OPS:
             bound_b4_36 = bind_p2_b4_36_effect(host, item, raw_effect)
             if bound_b4_36 is not None:
@@ -1962,12 +1962,12 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b4_39 = bind_p2_b4_39_effect(host, item, raw_effect)
             if bound_b4_39 is not None:
                 return item, bound_b4_39
-        from .p2_b4_40_runtime import P2_B4_40_OPS, bind_p2_b4_40_effect
+        from .p2_modal_spells_02_runtime import P2_B4_40_OPS, bind_p2_b4_40_effect
         if raw_effect.get("op") in P2_B4_40_OPS:
             bound_b4_40 = bind_p2_b4_40_effect(host, item, raw_effect)
             if bound_b4_40 is not None:
                 return item, bound_b4_40
-        from .p2_b3_05_runtime import P2_B3_05_OPS, bind_p2_b3_05_effect
+        from .p2_draw_library_07_runtime import P2_B3_05_OPS, bind_p2_b3_05_effect
         if raw_effect.get("op") in P2_B3_05_OPS:
             bound_b3_05 = bind_p2_b3_05_effect(host, item, raw_effect)
             if bound_b3_05 is not None:
@@ -1977,7 +1977,7 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b3_10 = bind_p2_b3_10_effect(host, item, raw_effect)
             if bound_b3_10 is not None:
                 return item, bound_b3_10
-        from .p2_b3_12_runtime import P2_B3_12_OPS, bind_p2_b3_12_effect
+        from .p2_combat_triggers_16_runtime import P2_B3_12_OPS, bind_p2_b3_12_effect
         if raw_effect.get("op") in P2_B3_12_OPS:
             bound_b3_12 = bind_p2_b3_12_effect(host, item, raw_effect)
             if bound_b3_12 is not None:
@@ -1987,12 +1987,12 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b3_02 = bind_p2_b3_02_effect(host, item, raw_effect)
             if bound_b3_02 is not None:
                 return item, bound_b3_02
-        from .p2_b3_08_runtime import P2_B3_08_OPS, bind_p2_b3_08_effect
+        from .p2_mana_casting_01_runtime import P2_B3_08_OPS, bind_p2_b3_08_effect
         if raw_effect.get("op") in P2_B3_08_OPS:
             bound_b3_08 = bind_p2_b3_08_effect(host, item, raw_effect)
             if bound_b3_08 is not None:
                 return item, bound_b3_08
-        from .p2_b3_09_runtime import P2_B3_09_OPS, bind_p2_b3_09_effect
+        from .p2_damage_removal_04_runtime import P2_B3_09_OPS, bind_p2_b3_09_effect
         if raw_effect.get("op") in P2_B3_09_OPS:
             bound_b3_09 = bind_p2_b3_09_effect(host, item, raw_effect)
             if bound_b3_09 is not None:
@@ -2002,12 +2002,12 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b3_04 = bind_p2_b3_04_effect(host, item, raw_effect)
             if bound_b3_04 is not None:
                 return item, bound_b3_04
-        from .p2_b3_06_runtime import P2_B3_06_OPS, bind_p2_b3_06_effect
+        from .p2_tokens_counters_17_runtime import P2_B3_06_OPS, bind_p2_b3_06_effect
         if raw_effect.get("op") in P2_B3_06_OPS:
             bound_b3_06 = bind_p2_b3_06_effect(host, item, raw_effect)
             if bound_b3_06 is not None:
                 return item, bound_b3_06
-        from .p2_b3_01_runtime import P2_B3_01_OPS, bind_p2_b3_01_effect
+        from .p2_combat_triggers_06_runtime import P2_B3_01_OPS, bind_p2_b3_01_effect
         if raw_effect.get("op") in P2_B3_01_OPS:
             bound_b3_01 = bind_p2_b3_01_effect(host, item, raw_effect)
             if bound_b3_01 is not None:
@@ -2017,12 +2017,12 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b3_13 = bind_p2_b3_13_effect(host, item, raw_effect)
             if bound_b3_13 is not None:
                 return item, bound_b3_13
-        from .p2_b3_29_runtime import P2_B3_29_OPS, bind_p2_b3_29_effect
+        from .p2_static_control_03_runtime import P2_B3_29_OPS, bind_p2_b3_29_effect
         if raw_effect.get("op") in P2_B3_29_OPS:
             bound_b3_29 = bind_p2_b3_29_effect(host, item, raw_effect)
             if bound_b3_29 is not None:
                 return item, bound_b3_29
-        from .p2_b3_31_runtime import P2_B3_31_OPS, bind_p2_b3_31_effect
+        from .p2_static_control_11_runtime import P2_B3_31_OPS, bind_p2_b3_31_effect
         if raw_effect.get("op") in P2_B3_31_OPS:
             bound_b3_31 = bind_p2_b3_31_effect(host, item, raw_effect)
             if bound_b3_31 is not None:
@@ -2037,7 +2037,7 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b3_23 = bind_p2_b3_23_effect(host, item, raw_effect)
             if bound_b3_23 is not None:
                 return item, bound_b3_23
-        from .p2_b3_28_runtime import P2_B3_28_OPS, bind_p2_b3_28_effect
+        from .p2_draw_library_01_runtime import P2_B3_28_OPS, bind_p2_b3_28_effect
         if raw_effect.get("op") in P2_B3_28_OPS:
             bound_b3_28 = bind_p2_b3_28_effect(host, item, raw_effect)
             if bound_b3_28 is not None:
@@ -2047,12 +2047,12 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b3_30 = bind_p2_b3_30_effect(host, item, raw_effect)
             if bound_b3_30 is not None:
                 return item, bound_b3_30
-        from .p2_b3_17_runtime import P2_B3_17_OPS, bind_p2_b3_17_effect
+        from .p2_mana_casting_08_runtime import P2_B3_17_OPS, bind_p2_b3_17_effect
         if raw_effect.get("op") in P2_B3_17_OPS:
             bound_b3_17 = bind_p2_b3_17_effect(host, item, raw_effect)
             if bound_b3_17 is not None:
                 return item, bound_b3_17
-        from .p2_b3_18_runtime import P2_B3_18_OPS, bind_p2_b3_18_effect
+        from .p2_reanimate_graveyard_01_runtime import P2_B3_18_OPS, bind_p2_b3_18_effect
         if raw_effect.get("op") in P2_B3_18_OPS:
             bound_b3_18 = bind_p2_b3_18_effect(host, item, raw_effect)
             if bound_b3_18 is not None:
@@ -2062,17 +2062,17 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b3_24 = bind_p2_b3_24_effect(host, item, raw_effect)
             if bound_b3_24 is not None:
                 return item, bound_b3_24
-        from .p2_b3_25_runtime import P2_B3_25_OPS, bind_p2_b3_25_effect
+        from .p2_combat_triggers_07_runtime import P2_B3_25_OPS, bind_p2_b3_25_effect
         if raw_effect.get("op") in P2_B3_25_OPS:
             bound_b3_25 = bind_p2_b3_25_effect(host, item, raw_effect)
             if bound_b3_25 is not None:
                 return item, bound_b3_25
-        from .p2_b3_21_runtime import P2_B3_21_OPS, bind_p2_b3_21_effect
+        from .p2_tokens_counters_10_runtime import P2_B3_21_OPS, bind_p2_b3_21_effect
         if raw_effect.get("op") in P2_B3_21_OPS:
             bound_b3_21 = bind_p2_b3_21_effect(host, item, raw_effect)
             if bound_b3_21 is not None:
                 return item, bound_b3_21
-        from .p2_b3_26_runtime import P2_B3_26_OPS, bind_p2_b3_26_effect
+        from .p2_damage_removal_07_runtime import P2_B3_26_OPS, bind_p2_b3_26_effect
         if raw_effect.get("op") in P2_B3_26_OPS:
             bound_b3_26 = bind_p2_b3_26_effect(host, item, raw_effect)
             if bound_b3_26 is not None:
@@ -2082,17 +2082,17 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b3_20 = bind_p2_b3_20_effect(host, item, raw_effect)
             if bound_b3_20 is not None:
                 return item, bound_b3_20
-        from .p2_b3_44_runtime import P2_B3_44_OPS, bind_p2_b3_44_effect
+        from .p2_tokens_counters_17_runtime import P2_B3_44_OPS, bind_p2_b3_44_effect
         if raw_effect.get("op") in P2_B3_44_OPS:
             bound_b3_44 = bind_p2_b3_44_effect(host, item, raw_effect)
             if bound_b3_44 is not None:
                 return item, bound_b3_44
-        from .p2_b3_35_runtime import P2_B3_35_OPS, bind_p2_b3_35_effect
+        from .p2_reanimate_graveyard_02_runtime import P2_B3_35_OPS, bind_p2_b3_35_effect
         if raw_effect.get("op") in P2_B3_35_OPS:
             bound_b3_35 = bind_p2_b3_35_effect(host, item, raw_effect)
             if bound_b3_35 is not None:
                 return item, bound_b3_35
-        from .p2_b3_36_runtime import P2_B3_36_OPS, bind_p2_b3_36_effect
+        from .p2_tokens_counters_11_runtime import P2_B3_36_OPS, bind_p2_b3_36_effect
         if raw_effect.get("op") in P2_B3_36_OPS:
             bound_b3_36 = bind_p2_b3_36_effect(host, item, raw_effect)
             if bound_b3_36 is not None:

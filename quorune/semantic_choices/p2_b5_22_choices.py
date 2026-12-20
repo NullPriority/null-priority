@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..replacement.immutable import FrozenMap
-from ..semantic_runtime.p2_b5_22_runtime import (
+from ..semantic_runtime.p2_static_control_04_runtime import (
     MARVEL_BOY_CAPABILITY,
     MARVEL_BOY_HANDLER_ID,
     MARVEL_BOY_NAME,

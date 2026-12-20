@@ -47,7 +47,7 @@ from quorune.saga_progression import advance_active_player_sagas, dispatch_saga_
 from quorune.trigger_processing import begin_pending_trigger_batch, enqueue_trigger_batch
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_runtime import default_semantic_handler_registry
-from quorune.semantic_runtime.p2_b2_10_runtime import (
+from quorune.semantic_runtime.p2_tokens_counters_02_runtime import (
     BLINK_ANGEL_EFFECT_PREFIX,
     BLINK_ANGEL_TRIGGER_OP,
     BLINK_ANGEL_TRIGGER_SEMANTIC_KEY,

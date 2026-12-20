@@ -50,7 +50,7 @@ from quorune.rules.capabilities import (
     read_capability_registry_document,
 )
 from quorune.permissions import CapabilityManager
-from quorune.semantic_runtime.p2_b2_29_runtime import (
+from quorune.semantic_runtime.p2_tokens_counters_05_runtime import (
     ARTIFACT_ACTIVATIONS_TURN_STATS_KEY,
     P2_B2_29_CAPABILITIES,
     P2_B2_29_OPS,

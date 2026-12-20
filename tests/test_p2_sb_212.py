@@ -15,7 +15,7 @@ from quorune.model import CardInstance, GameConfig, GameState, PlayerState, Stac
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
-from quorune.semantic_runtime.p2_b5_32_runtime import (
+from quorune.semantic_runtime.p2_tokens_counters_09_runtime import (
     PLAN_COUNTER_KEY,
     ROBOT_DOMINATION_GRAVEYARD_EVENT,
     ROBOT_DOMINATION_GRAVEYARD_OP,

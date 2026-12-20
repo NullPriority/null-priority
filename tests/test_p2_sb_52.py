@@ -39,13 +39,13 @@ from quorune.projection import ProjectionCursor, StateProjector
 from quorune.record import authoritative_state_hash
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
-from quorune.semantic_choices.p2_b2_37_choices import (
+from quorune.semantic_choices.p2_draw_library_08_choices import (
     MidnightCrusaderShuttleVillainousChoiceHandler,
 )
 from quorune.semantic_runtime import default_semantic_handler_registry
 from quorune.semantic_runtime.context import ReadOnlyHandlerContext, SemanticNodeError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
-from quorune.semantic_runtime.p2_b2_37_runtime import (
+from quorune.semantic_runtime.p2_draw_library_05_runtime import (
     DONT_BLINK_NAME,
     DONT_BLINK_OP,
     DONT_BLINK_ORACLE_ID,

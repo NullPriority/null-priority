@@ -23,7 +23,7 @@ from quorune.projection import ProjectionCursor, StateProjector
 from quorune.rules.capabilities import CapabilityRegistry
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import AutoContinue, ScalarChoice, SemanticChoiceError
-from quorune.semantic_choices.p2_b3_02_choices import (
+from quorune.semantic_choices.p2_mana_casting_05_choices import (
     ToymakersTrapGuessChoiceHandler,
     ToymakersTrapOpponentChoiceHandler,
     ToymakersTrapSecretChoiceHandler,

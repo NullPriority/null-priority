@@ -236,7 +236,7 @@ def _special_chapter_body(
         from ..rules.yojimbo_target import template as mixed_tapped_exile_template
         prepared = mixed_tapped_exile_template(parsed.body)
     if prepared is None and printed_saga and chapter_set_closed and parsed.chapters in {(1,), (2, 3)}:
-        from ..semantic_runtime.p2_b2_09_runtime import narfi_chapter_template
+        from ..semantic_runtime.p2_bounce_exile_04_runtime import narfi_chapter_template
         narfi = narfi_chapter_template(parsed.chapters, parsed.body)
         if narfi is not None:
             prepared, children, grant_dependencies = narfi
@@ -249,7 +249,7 @@ def _special_chapter_body(
             if vault_101 is not None:
                 prepared, children, grant_dependencies = vault_101
             else:
-                from ..semantic_runtime.p2_b2_03_runtime import (
+                from ..semantic_runtime.p2_tokens_counters_04_runtime import (
                     VAULT_11_VOTE_BODY,
                     VAULT_11_VOTE_CAPABILITY,
                     VAULT_11_VOTE_DEPS,
@@ -353,7 +353,7 @@ def ordinary_saga_chapter_nodes(
         else:
             from ..rules.legend_of_yangchen import yangchen_chapter_template
             from ..rules.summon_brynhildr import brynhildr_chapter_template
-            from ..semantic_runtime.p2_b2_11_runtime import (
+            from ..semantic_runtime.p2_modal_spells_01_runtime import (
                 DAY_OF_THE_MOON_CAPABILITY,
                 DAY_OF_THE_MOON_RUNTIME_DEPS,
                 day_of_the_moon_chapter_template,

@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..replacement.immutable import FrozenMap
-from ..semantic_runtime.p2_b7_01_runtime import (
+from ..semantic_runtime.p2_combat_triggers_18_runtime import (
     TAINTED_INDULGENCE_CAPABILITY,
     TAINTED_INDULGENCE_DISCARD_HANDLER_ID,
     TAINTED_INDULGENCE_DISCARD_OP,

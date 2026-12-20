@@ -122,8 +122,6 @@ def _is_planeswalker(host_or_query: Any, card: Any) -> bool:
     return "planeswalker" in _card_types(host_or_query, card)
 
 
-def _is_battle(host_or_query: Any, card: Any) -> bool:
-    return "battle" in _card_types(host_or_query, card)
 
 
 def _card_power(host_or_query: Any, card: Any, explicit_power: int | None = None) -> int | None:

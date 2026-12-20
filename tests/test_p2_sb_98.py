@@ -38,7 +38,7 @@ from quorune.semantic_choices.model import (
     ScalarChoice,
     SemanticChoiceError,
 )
-from quorune.semantic_runtime.p2_b3_38_runtime import (
+from quorune.semantic_runtime.p2_combat_triggers_15_runtime import (
     ASHLING_THE_PILGRIM_CAPABILITY,
     ASHLING_THE_PILGRIM_EVENT,
     ASHLING_THE_PILGRIM_NAME,

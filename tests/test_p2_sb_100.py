@@ -37,7 +37,7 @@ from quorune.semantic_choices.model import (
     SemanticChoiceError,
     SemanticChoiceRequest,
 )
-from quorune.semantic_runtime.p2_b3_40_runtime import (
+from quorune.semantic_runtime.p2_static_control_03_runtime import (
     GRELL_PHILOSOPHER_CAPABILITY,
     GRELL_PHILOSOPHER_CARD_ANNOTATION_KEY,
     GRELL_PHILOSOPHER_EVENT,

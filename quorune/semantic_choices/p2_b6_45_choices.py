@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..replacement.immutable import FrozenMap
-from ..semantic_runtime.p2_b6_45_runtime import (
+from ..semantic_runtime.p2_combat_triggers_09_runtime import (
     FEAST_ON_THE_FALLEN_CAPABILITY,
     FEAST_ON_THE_FALLEN_HANDLER_ID,
     FEAST_ON_THE_FALLEN_NAME,

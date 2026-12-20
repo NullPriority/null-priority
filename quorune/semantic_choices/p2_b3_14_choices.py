@@ -14,7 +14,7 @@ from typing import Any
 
 from ..replacement.immutable import FrozenMap, thaw_value
 from ..ring_model import RingBearerChoicePlan, RingStateError
-from ..semantic_runtime.p2_b3_14_runtime import (
+from ..semantic_runtime.p2_draw_library_05_runtime import (
     GALADRIEL_DEPS,
     GALADRIEL_HANDLER_ID,
     GALADRIEL_NAME,

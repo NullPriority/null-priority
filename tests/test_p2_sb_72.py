@@ -38,7 +38,7 @@ from quorune.semantic_runtime.creation_execution import (
     CREATION_INTENT_TYPES,
     execute_creation_intent,
 )
-from quorune.semantic_runtime.p2_b3_12_runtime import (
+from quorune.semantic_runtime.p2_combat_triggers_16_runtime import (
     BUTTERBUR_NAME,
     BUTTERBUR_OP,
     BUTTERBUR_ORACLE_ID,

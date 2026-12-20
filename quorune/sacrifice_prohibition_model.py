@@ -54,7 +54,7 @@ class ResolvedSacrificeProhibition:
 
 def sacrifice_is_prohibited(state, subject) -> bool:
     from .maximum_hand_size import collect_game_rule_effects
-    from .semantic_runtime.p2_b3_15_runtime import is_static_sacrifice_prohibited
+    from .semantic_runtime.p2_static_control_14_runtime import is_static_sacrifice_prohibited
 
     if is_static_sacrifice_prohibited(state, subject):
         return True

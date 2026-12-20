@@ -55,7 +55,7 @@ from quorune.rules.zone_action_permissions import (
     compiled_land_play_permission,
     compiled_zone_cast_permission,
 )
-from quorune.semantic_runtime.p2_b2_15_runtime import (
+from quorune.semantic_runtime.p2_mana_casting_06_runtime import (
     P2_B2_15_CAPABILITIES,
     RASSILON_CONSPIRE_CAPABILITY,
     RASSILON_CONSPIRE_RUNTIME_DEPS,

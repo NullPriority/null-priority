@@ -42,7 +42,7 @@ from quorune.semantic_choices.model import (
     SemanticChoiceError,
     SemanticChoiceRequest,
 )
-from quorune.semantic_runtime.p2_b3_43_runtime import (
+from quorune.semantic_runtime.p2_tokens_counters_16_runtime import (
     CONTRACTUAL_SAFEGUARD_ADDENDUM_CAPABILITY,
     CONTRACTUAL_SAFEGUARD_ADDENDUM_OP,
     CONTRACTUAL_SAFEGUARD_NAME,

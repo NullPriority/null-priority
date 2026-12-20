@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..replacement.immutable import FrozenMap
-from ..semantic_runtime.p2_b5_37_runtime import (
+from ..semantic_runtime.p2_static_control_12_runtime import (
     DAYS_UNDOING_CAPABILITY,
     DAYS_UNDOING_HANDLER_ID,
     DAYS_UNDOING_NAME,

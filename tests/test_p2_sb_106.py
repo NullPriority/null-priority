@@ -41,7 +41,7 @@ from quorune.semantic_runtime.creation_execution import (
     CREATION_INTENT_TYPES,
     execute_creation_intent,
 )
-from quorune.semantic_runtime.p2_b3_46_runtime import (
+from quorune.semantic_runtime.p2_combat_triggers_01_runtime import (
     FAMILYS_FAVOR_ATTACK_OP,
     FAMILYS_FAVOR_CAPABILITY,
     FAMILYS_FAVOR_COMBAT_DAMAGE_OP,

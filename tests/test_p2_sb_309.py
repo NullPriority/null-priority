@@ -20,7 +20,7 @@ from quorune.model import CardInstance, GameConfig, GameState, PlayerState, Stac
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
-from quorune.semantic_runtime.p2_b7_09_runtime import (
+from quorune.semantic_runtime.p2_mana_casting_05_runtime import (
     DEMILICH_ATTACK_CAPABILITY,
     DEMILICH_ATTACK_OP,
     DEMILICH_ATTACK_STATS_KEY,

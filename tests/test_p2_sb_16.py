@@ -48,7 +48,7 @@ from quorune.rules.die_roll_occurrence import (
 )
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_runtime import default_semantic_handler_registry
-from quorune.semantic_runtime.p2_b2_01_runtime import (
+from quorune.semantic_runtime.p2_combat_triggers_11_runtime import (
     CAMP_ORACLE_ID,
     MR_HOUSE_ACTIVATE_CAPABILITY,
     MR_HOUSE_ACTIVATE_DEPS,

@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..replacement.immutable import FrozenMap
-from ..semantic_runtime.p2_b6_07_runtime import (
+from ..semantic_runtime.p2_static_control_08_runtime import (
     PYROPHOBIA_CAPABILITY,
     PYROPHOBIA_HANDLER_ID,
     PYROPHOBIA_NAME,

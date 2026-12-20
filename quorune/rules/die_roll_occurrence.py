@@ -232,6 +232,6 @@ def publish_roll_event(host, occurrence):
     dispatch = getattr(host, "_dispatch_semantic_event", None)
     if dispatch is not None:
         dispatch("random.dice.rolled", {"player": occurrence.seat})
-    from ..semantic_runtime.p2_b2_01_runtime import dispatch_numeric_die_results
+    from ..semantic_runtime.p2_combat_triggers_11_runtime import dispatch_numeric_die_results
 
     dispatch_numeric_die_results(host, occurrence)

@@ -27,7 +27,7 @@ from quorune.model import (
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
-from quorune.semantic_runtime.p2_b6_07_runtime import (
+from quorune.semantic_runtime.p2_static_control_08_runtime import (
     PYROPHOBIA_CAPABILITY,
     PYROPHOBIA_EVENT,
     PYROPHOBIA_NAME,

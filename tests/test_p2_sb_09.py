@@ -44,7 +44,7 @@ from quorune.rules.capabilities import (
 from quorune.rules.morph_actions import dispatch_permanent_turn_face_up
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_runtime import default_semantic_handler_registry, executor
-from quorune.semantic_runtime.p2_b1_18_runtime import (
+from quorune.semantic_runtime.p2_tokens_counters_03_runtime import (
     BOLTBENDER_CAPABILITY,
     BOLTBENDER_NAME,
     BOLTBENDER_OP,

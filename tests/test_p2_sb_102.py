@@ -38,7 +38,7 @@ from quorune.semantic_choices.model import (
     SemanticChoiceError,
     SemanticChoiceRequest,
 )
-from quorune.semantic_runtime.p2_b3_42_runtime import (
+from quorune.semantic_runtime.p2_tokens_counters_11_runtime import (
     BESS_ATTACK_CAPABILITY,
     BESS_ATTACK_EVENT,
     BESS_ATTACK_OP,

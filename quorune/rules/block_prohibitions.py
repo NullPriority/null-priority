@@ -66,7 +66,7 @@ def block_prohibition_verdict(host, attacker, blocker):
                 return (False, f'declaration_restriction:{template.template_id}')
     if source_block_pair_prohibits(host.state, attacker, blocker):
         return False, 'declaration_restriction:source_block_pair'
-    from ..semantic_runtime.p2_b2_04_runtime import immortal_obligation_block_prohibits
+    from ..semantic_runtime.p2_combat_triggers_02_runtime import immortal_obligation_block_prohibits
     if immortal_obligation_block_prohibits(host.state, attacker, blocker):
         return False, 'declaration_restriction:immortal_obligation'
     return None

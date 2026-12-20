@@ -30,7 +30,7 @@ from quorune.semantic_choices.model import (
     ScalarChoice,
     SemanticChoiceError,
 )
-from quorune.semantic_choices.p2_b4_34_choices import (
+from quorune.semantic_choices.p2_modal_spells_02_choices import (
     RoadOfReturnChoiceHandler,
     RunicRepetitionChoiceHandler,
 )

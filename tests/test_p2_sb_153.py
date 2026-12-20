@@ -35,7 +35,7 @@ from quorune.semantic_choices.model import (
     ScalarChoice,
     SemanticChoiceError,
 )
-from quorune.semantic_choices.p2_b4_33_choices import (
+from quorune.semantic_choices.p2_static_control_10_choices import (
     PrismaticStrandsFlashbackChoiceHandler,
     PrismaticStrandsPreventChoiceHandler,
     RayamiDeathReplacementChoiceHandler,

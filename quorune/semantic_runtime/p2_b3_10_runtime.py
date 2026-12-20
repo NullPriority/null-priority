@@ -26,7 +26,7 @@ from ..model import DelayedTrigger, StackItem
 from ..replacement.immutable import FrozenMap, freeze_value, thaw_value
 from .context import ReadOnlyHandlerContext, SemanticNodeError
 from .intents import IntentPlan
-from .p2_b2_20_runtime import (
+from .p2_mana_casting_07_runtime import (
     _capture_stack_copy_snapshot,
     legal_retarget_candidates_for_snapshot,
     parse_ordinary_mana_cost_requirements,

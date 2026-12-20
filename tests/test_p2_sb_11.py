@@ -50,7 +50,7 @@ from quorune.rules.capabilities import (
 from quorune.rules.next_spell_payment import expire_temporary_cast_ability_grants
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_runtime import default_semantic_handler_registry
-from quorune.semantic_runtime.p2_b1_16_runtime import (
+from quorune.semantic_runtime.p2_static_control_01_runtime import (
     BIGGER_ON_THE_INSIDE_ABILITY_PREFIX,
     BIGGER_ON_THE_INSIDE_ACTIVATED_KEY,
     BIGGER_ON_THE_INSIDE_CAPABILITY,

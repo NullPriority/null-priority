@@ -30,7 +30,7 @@ from quorune.semantic_choices.model import (
     ObjectChoice,
     SemanticChoiceError,
 )
-from quorune.semantic_choices.p2_b4_54_choices import (
+from quorune.semantic_choices.p2_reanimate_graveyard_01_choices import (
     ReincarnationChoiceHandler,
     ReincarnationReturnChoiceHandler,
     SereneMasterChoiceHandler,

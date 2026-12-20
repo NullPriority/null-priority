@@ -16,7 +16,7 @@ from quorune.model import CardInstance, Event, PlayerState, StackItem
 from quorune.rules.casting.additional_tap_costs import TeamworkDeclaration
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
-from quorune.semantic_choices.p2_b5_21_choices import (
+from quorune.semantic_choices.p2_damage_removal_11_choices import (
     HulkSmashChoiceHandler,
     JessicaJonesImpulseChoiceHandler,
 )

@@ -12,7 +12,7 @@ from quorune.carddb import CardDatabase
 from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import ObjectChoice, SemanticChoiceError
-from quorune.semantic_choices.p2_b6_42_choices import (
+from quorune.semantic_choices.p2_combat_triggers_12_choices import (
     ChandrasPyrelingChoiceHandler,
     HexgoldSlashChoiceHandler,
 )

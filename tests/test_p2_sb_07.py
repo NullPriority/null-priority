@@ -52,7 +52,7 @@ from quorune.rules.capabilities import (
     read_capability_registry_document,
 )
 from quorune.semantic_runtime import default_semantic_handler_registry, executor
-from quorune.semantic_runtime.p2_b1_13_runtime import (
+from quorune.semantic_runtime.p2_draw_library_06_runtime import (
     DUSK_LEGION_SERGEANT_CAPABILITY,
     DUSK_LEGION_SERGEANT_NAME,
     DUSK_LEGION_SERGEANT_OP,

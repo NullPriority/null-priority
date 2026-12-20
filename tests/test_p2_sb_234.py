@@ -16,7 +16,7 @@ from quorune.semantic_runtime.creation_execution import (
     CREATION_INTENT_TYPES,
     execute_creation_intent,
 )
-from quorune.semantic_runtime.p2_b5_54_runtime import (
+from quorune.semantic_runtime.p2_mana_casting_06_runtime import (
     CRASHING_WAVE_OP,
     CRASHING_WAVE_ORACLE_ID,
     CRASHING_WAVE_STATS_KEY,

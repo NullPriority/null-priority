@@ -34,7 +34,7 @@ from quorune.semantic_choices.model import (
     ObjectChoice,
     SemanticChoiceError,
 )
-from quorune.semantic_choices.p2_b4_35_choices import (
+from quorune.semantic_choices.p2_static_control_08_choices import (
     GyrusAttackReanimateChoiceHandler,
     GyrusEtbCountersChoiceHandler,
     WallOfStolenIdentityChoiceHandler,

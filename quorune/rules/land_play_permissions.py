@@ -297,7 +297,7 @@ def selected_land_play_permission(
         card=host._resolve_object(player,str(raw_card),zones={str(response.get('from') or 'hand')},owned_only=False)
         choices = source_land_play_choices(host, player, card, face_name=response.get("face"))
         if not choices and card.zone == "graveyard":
-            from ..semantic_runtime.p2_b2_36_runtime import eighth_doctor_land_play_selection
+            from ..semantic_runtime.p2_static_control_07_runtime import eighth_doctor_land_play_selection
             eighth = eighth_doctor_land_play_selection(
                 host, player, card, face_name=response.get("face"), requested=selected,
             )
@@ -330,7 +330,7 @@ def consume_land_play_permission(
     type_line: str | None = None,
 ) -> None:
     from .source_land_plays import SourceLandPlayChoice,commit_source_land_choice
-    from ..semantic_runtime.p2_b2_36_runtime import EighthDoctorLandPlayChoice,commit_eighth_doctor_land_play
+    from ..semantic_runtime.p2_static_control_07_runtime import EighthDoctorLandPlayChoice,commit_eighth_doctor_land_play
     eighth_choice = selected if isinstance(selected, EighthDoctorLandPlayChoice) else None
     if eighth_choice is not None:
         selected = eighth_choice.numeric_permission

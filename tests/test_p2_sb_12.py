@@ -48,7 +48,7 @@ from quorune.rules.capabilities import (
 )
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_runtime import default_semantic_handler_registry
-from quorune.semantic_runtime.p2_b1_17_runtime import (
+from quorune.semantic_runtime.p2_tokens_counters_09_runtime import (
     NUKA_NUKE_ARM_HANDLER_ID,
     NUKA_NUKE_ARM_OP,
     NUKA_NUKE_ARM_TEMPLATE_ID,

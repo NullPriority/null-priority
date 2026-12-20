@@ -15,7 +15,7 @@ from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
 from quorune.rules.random_selection import flip_fixed_coin
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import AutoContinue, ScalarChoice, SemanticChoiceError
-from quorune.semantic_choices.p2_b3_56_choices import (
+from quorune.semantic_choices.p2_static_control_03_choices import (
     KrarksThumbFlipReplacementChoiceHandler,
     MirrorMarchEtbTriggerChoiceHandler,
 )
@@ -23,7 +23,7 @@ from quorune.semantic_runtime.creation_execution import (
     CREATION_INTENT_TYPES,
     execute_creation_intent,
 )
-from quorune.semantic_runtime.p2_b3_56_runtime import (
+from quorune.semantic_runtime.p2_static_control_11_runtime import (
     KRARKS_THUMB_NAME,
     KRARKS_THUMB_OP,
     KRARKS_THUMB_ORACLE_ID,
@@ -540,7 +540,7 @@ class TestMirrorMarchP2SB116(unittest.TestCase):
             "_instruction_key": "mm-thumb-test",
         }
         with patch(
-            "quorune.semantic_choices.p2_b3_56_choices.sample_coins_with_krarks_thumb",
+            "quorune.semantic_choices.p2_static_control_03_choices.sample_coins_with_krarks_thumb",
             side_effect=_fake_sample_coins,
         ):
             prep1 = handler.prepare(effect, sink)

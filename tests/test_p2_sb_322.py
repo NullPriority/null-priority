@@ -17,7 +17,7 @@ from quorune.model import CardInstance, GameConfig, GameState, PlayerState, Stac
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
-from quorune.semantic_runtime.p2_b7_22_runtime import (
+from quorune.semantic_runtime.p2_combat_triggers_19_runtime import (
     EXHUME_CAPABILITY,
     EXHUME_EVENT,
     EXHUME_OP,

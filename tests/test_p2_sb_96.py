@@ -26,7 +26,7 @@ from quorune.model import CardInstance, GameConfig, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import ObjectChoice, SemanticChoiceError
-from quorune.semantic_choices.p2_b3_36_choices import (
+from quorune.semantic_choices.p2_tokens_counters_12_choices import (
     HorusHeresyChapter1ChoiceHandler,
     HorusHeresyChapter3ChoiceHandler,
     P2_B3_36_CHOICE_HANDLERS,
@@ -35,7 +35,7 @@ from quorune.semantic_runtime.creation_execution import (
     CREATION_INTENT_TYPES,
     execute_creation_intent,
 )
-from quorune.semantic_runtime.p2_b3_36_runtime import (
+from quorune.semantic_runtime.p2_tokens_counters_11_runtime import (
     HORUS_HERESY_CH1_OP,
     HORUS_HERESY_CH1_TEMPLATE_ID,
     HORUS_HERESY_CH2_OP,

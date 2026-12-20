@@ -35,7 +35,7 @@ def current_umbra_armor_protections(host: UmbraArmorQuery) -> tuple[UmbraArmorPr
         if recipient is aura or (isinstance(aura, CardInstance)
                                  and attached_object_identity(host.state.cards, aura) is None):
             continue
-        from .semantic_runtime.p2_b3_08_runtime import umbra_mystic_bonus_instances
+        from .semantic_runtime.p2_mana_casting_01_runtime import umbra_mystic_bonus_instances
         instances += umbra_mystic_bonus_instances(host, recipient.controller)
         if not instances:
             continue

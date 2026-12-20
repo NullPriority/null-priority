@@ -48,7 +48,7 @@ from quorune.rules.capabilities import (
 )
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_runtime import default_semantic_handler_registry
-from quorune.semantic_runtime.p2_b1_14_runtime import (
+from quorune.semantic_runtime.p2_bounce_exile_03_runtime import (
     CYBERSHIP_CAPABILITY,
     CYBERSHIP_EFFECT_PREFIX,
     CYBERSHIP_NAME,

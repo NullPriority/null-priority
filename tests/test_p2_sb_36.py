@@ -39,7 +39,7 @@ from quorune.rules.capabilities import (
     read_capability_registry_document,
 )
 from quorune.rules.suspend_external import add_or_remove_counter_choice, adjust_time_counters
-from quorune.semantic_runtime.p2_b2_23_runtime import (
+from quorune.semantic_runtime.p2_tokens_counters_07_runtime import (
     CHARNEL_CAPABILITY,
     CHARNEL_EXILE_SELF_OP,
     CHARNEL_NAME,

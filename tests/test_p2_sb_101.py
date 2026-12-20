@@ -43,7 +43,7 @@ from quorune.semantic_choices.model import (
     ScalarChoice,
     SemanticChoiceError,
 )
-from quorune.semantic_choices.p2_b3_41_choices import (
+from quorune.semantic_choices.p2_bounce_exile_06_choices import (
     JourneyToTheLostCityChoiceHandler,
     PsionicRitualExileSelfChoiceHandler,
     PsionicRitualReplicateTriggerHandler,

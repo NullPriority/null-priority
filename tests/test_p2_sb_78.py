@@ -19,8 +19,8 @@ from quorune.model import CardInstance, GameConfig, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import AutoContinue, SemanticChoiceError
-from quorune.semantic_choices.p2_b3_18_choices import TrapTheTrespassersVoteChoiceHandler
-from quorune.semantic_runtime.p2_b3_18_runtime import (
+from quorune.semantic_choices.p2_reanimate_graveyard_03_choices import TrapTheTrespassersVoteChoiceHandler
+from quorune.semantic_runtime.p2_reanimate_graveyard_01_runtime import (
     P2_B3_18_ORACLE_IDS,
     TOO_GREEDILY_NAME,
     TOO_GREEDILY_OP,

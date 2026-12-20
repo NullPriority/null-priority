@@ -17,7 +17,7 @@ from quorune.model import CardInstance, Event, GameConfig, PlayerState, StackIte
 from tests.common import resolve_pinned_card_db
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
-from quorune.semantic_runtime.p2_b5_11_runtime import (
+from quorune.semantic_runtime.p2_mana_casting_03_runtime import (
     GALION_ANNOTATION,
     GALION_EVENT,
     GALION_NAME,

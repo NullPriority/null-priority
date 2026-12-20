@@ -241,7 +241,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.etb.support_mission_quest_counter_and_plus_counters",
       "implementation_components": [
-        "quorune.semantic_runtime.p2_b5_09_runtime"
+        "quorune.semantic_runtime.p2_tokens_counters_14_runtime"
       ],
       "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_189.TestP2Sb189.test_support_mission_left_battlefield_cases_p2_sb_189.",
       "implementation_mutation_status": "killed",
@@ -373,7 +373,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.etb.x23_other_mutant_counters_both",
       "implementation_components": [
-        "quorune.semantic_runtime.p2_b5_35_runtime"
+        "quorune.semantic_runtime.p2_combat_triggers_02_runtime"
       ],
       "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_215.TestP2Sb215.test_x23_triggers_only_on_other_mutant_you_control_p2_sb_215.",
       "implementation_mutation_status": "killed",
@@ -1126,9 +1126,9 @@
       "id": "trigger.etb_or_attack.flood_counter_add_island",
       "implementation_components": [
         "quorune.compiler.p2_wire_specs.p2_b2_10",
-        "quorune.semantic_runtime.p2_b2_10_runtime.XolatoyacFloodLandIntent",
-        "quorune.semantic_runtime.p2_b2_10_runtime.execute_xolatoyac_flood_land_intent",
-        "quorune.semantic_choices.p2_b2_10_choices.XolatoyacFloodChoiceHandler"
+        "quorune.semantic_runtime.p2_tokens_counters_02_runtime.XolatoyacFloodLandIntent",
+        "quorune.semantic_runtime.p2_tokens_counters_02_runtime.execute_xolatoyac_flood_land_intent",
+        "quorune.semantic_choices.p2_tokens_counters_05_choices.XolatoyacFloodChoiceHandler"
       ],
       "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_25.P2Sb25XolatoyacEngineTests.test_xolatoyac_etb_floods_land_persists_after_departure_and_clears_when_counter_removed.",
       "implementation_mutation_status": "killed",
@@ -1419,7 +1419,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.etb_or_cast_four.fantastic_four_modal_once_per_turn",
       "implementation_components": [
-        "quorune.semantic_runtime.p2_b5_34_runtime"
+        "quorune.semantic_runtime.p2_mana_casting_04_runtime"
       ],
       "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_214.TestP2Sb214.test_fantastic_four_all_four_modes_once_per_turn_p2_sb_214.",
       "implementation_mutation_status": "killed",
@@ -1554,7 +1554,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.etb_or_haunted_dies.orzhov_pontiff_modal_anthem_or_debuff",
       "implementation_components": [
-        "quorune.semantic_runtime.p2_b7_37_runtime"
+        "quorune.semantic_runtime.p2_draw_library_06_runtime"
       ],
       "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_337.TestP2Sb337.test_momir_vig_and_orzhov_pontiff_db_oracle_text_p2_sb_337.",
       "implementation_mutation_status": "killed",
@@ -13194,9 +13194,9 @@
       "id": "trigger.exile_time_removed.create_dinosaur_token",
       "implementation_components": [
         "quorune.compiler.p2_wire_specs.p2_b2_23",
-        "quorune.semantic_runtime.p2_b2_23_runtime.DinosaursTokenHandler",
-        "quorune.semantic_runtime.p2_b2_23_runtime.execute_dinosaurs_token_intent",
-        "quorune.semantic_runtime.p2_b2_23_runtime.exile_time_counter_removed_trigger_items"
+        "quorune.semantic_runtime.p2_tokens_counters_07_runtime.DinosaursTokenHandler",
+        "quorune.semantic_runtime.p2_tokens_counters_07_runtime.execute_dinosaurs_token_intent",
+        "quorune.semantic_runtime.p2_tokens_counters_07_runtime.exile_time_counter_removed_trigger_items"
       ],
       "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_36.P2Sb36DinosaursOnASpaceshipEngineTests.test_dinosaurs_time_counter_removal_creates_flying_haste_dinosaur_token.",
       "implementation_mutation_status": "killed",
@@ -13265,7 +13265,7 @@
       "id": "trigger.exile_time_removed_by_owner.surveil_1",
       "implementation_components": [
         "quorune.compiler.p2_wire_specs.p2_b2_23",
-        "quorune.semantic_runtime.p2_b2_23_runtime.exile_time_counter_removed_trigger_items",
+        "quorune.semantic_runtime.p2_tokens_counters_07_runtime.exile_time_counter_removed_trigger_items",
         "quorune.counter_removal._commit_removal_counter_plan",
         "quorune.rules.time_travel.execute_time_travel"
       ],
@@ -13469,7 +13469,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.familys_favor.attack_shield_and_draw_grant",
       "implementation_components": [
-        "quorune.semantic_runtime.p2_b3_46_runtime"
+        "quorune.semantic_runtime.p2_combat_triggers_01_runtime"
       ],
       "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_106.TestP2SB106.test_familys_favor_attack_shield_and_combat_damage_draw.",
       "implementation_mutation_status": "killed",
@@ -13531,7 +13531,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.feast_on_the_fallen.upkeep_opponent_lost_life_counter",
       "implementation_components": [
-        "quorune.semantic_runtime.p2_b6_45_runtime"
+        "quorune.semantic_runtime.p2_combat_triggers_09_runtime"
       ],
       "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_285.TestP2Sb285.test_feast_fizzles_on_illegal_target_at_resolution_p2_sb_285.",
       "implementation_mutation_status": "killed",
@@ -14458,7 +14458,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.graveyard.robot_domination_draw_lose_plan_counter",
       "implementation_components": [
-        "quorune.semantic_runtime.p2_b5_32_runtime"
+        "quorune.semantic_runtime.p2_tokens_counters_09_runtime"
       ],
       "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_212.TestP2Sb212.test_robot_domination_empty_library_and_already_gone_p2_sb_212.",
       "implementation_mutation_status": "killed",
@@ -14520,9 +14520,9 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.grell_philosopher.horrors_gain_artifact_abilities",
       "implementation_components": [
-        "quorune.semantic_runtime.p2_b3_40_runtime.GrellPhilosopherGrantIntent",
-        "quorune.semantic_runtime.p2_b3_40_runtime.execute_p2_b3_40_intent",
-        "quorune.semantic_choices.p2_b3_40_choices.GrellPhilosopherChoiceHandler"
+        "quorune.semantic_runtime.p2_static_control_03_runtime.GrellPhilosopherGrantIntent",
+        "quorune.semantic_runtime.p2_static_control_03_runtime.execute_p2_b3_40_intent",
+        "quorune.semantic_choices.p2_static_control_08_choices.GrellPhilosopherChoiceHandler"
       ],
       "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_100.TestGrellPhilosopherSB100.test_choice_handler_prompts_and_validates_opponent_artifacts.",
       "implementation_mutation_status": "killed",
@@ -14804,7 +14804,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.identity_thief.attack_exile_copy_delayed_return",
       "implementation_components": [
-        "quorune.semantic_runtime.p2_b3_46_runtime"
+        "quorune.semantic_runtime.p2_combat_triggers_01_runtime"
       ],
       "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_106.TestP2SB106.test_familys_favor_attack_shield_and_combat_damage_draw.",
       "implementation_mutation_status": "killed",
@@ -14936,7 +14936,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.jagged_poppet.dealt_damage_discard",
       "implementation_components": [
-        "quorune.semantic_runtime.p2_b7_36_runtime"
+        "quorune.semantic_runtime.p2_damage_removal_10_runtime"
       ],
       "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_336.TestP2Sb336.test_jagged_poppet_dealt_damage_auto_discards_entire_hand_p2_sb_336.",
       "implementation_mutation_status": "killed",
@@ -14999,7 +14999,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.jagged_poppet.hellbent_combat_damage_discard",
       "implementation_components": [
-        "quorune.semantic_runtime.p2_b7_36_runtime"
+        "quorune.semantic_runtime.p2_damage_removal_10_runtime"
       ],
       "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_336.TestP2Sb336.test_jagged_poppet_dealt_damage_auto_discards_entire_hand_p2_sb_336.",
       "implementation_mutation_status": "killed",
@@ -15191,7 +15191,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.kaima.end_step_goad_aura_enchanted",
       "implementation_components": [
-        "quorune.semantic_runtime.p2_b3_60_runtime"
+        "quorune.semantic_runtime.p2_static_control_07_runtime"
       ],
       "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_120.TestP2Sb120KaimaAndKosei.test_kaima_end_step_goads_matching_creatures_and_adds_counters_p2_sb_120.",
       "implementation_mutation_status": "killed",
@@ -15254,7 +15254,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.kamiz_obscura_oculus.attack_unblockable_connive_double_strike",
       "implementation_components": [
-        "quorune.semantic_runtime.p2_b3_47_runtime"
+        "quorune.semantic_runtime.p2_combat_triggers_04_runtime"
       ],
       "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_107.TestP2Sb107Kamiz.test_p2_sb_107_kamiz_land_discard_no_counter_and_no_lesser_power.",
       "implementation_mutation_status": "killed",
@@ -19051,10 +19051,10 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.leela.opponent_extra_draw_counter",
       "implementation_components": [
-        "quorune.semantic_runtime.p2_b2_21_runtime",
-        "quorune.semantic_runtime.p2_b2_21_runtime.bind_leela_add_counter_effect",
-        "quorune.semantic_runtime.p2_b2_21_runtime.execute_leela_add_counter_intent",
-        "quorune.semantic_runtime.p2_b2_21_runtime.LeelaExtraDrawCounterHandler"
+        "quorune.semantic_runtime.p2_draw_library_03_runtime",
+        "quorune.semantic_runtime.p2_draw_library_03_runtime.bind_leela_add_counter_effect",
+        "quorune.semantic_runtime.p2_draw_library_03_runtime.execute_leela_add_counter_intent",
+        "quorune.semantic_runtime.p2_draw_library_03_runtime.LeelaExtraDrawCounterHandler"
       ],
       "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_37.P2Sb37LeelaEngineTests.test_leela_triggers_on_opponent_extra_draws_and_off_step_draws_p2_sb_37.",
       "implementation_mutation_status": "killed",
@@ -19978,7 +19978,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.lucky_clover.copy_adventure_spell_new_targets",
       "implementation_components": [
-        "quorune.semantic_runtime.p2_b7_29_runtime"
+        "quorune.semantic_runtime.p2_static_control_10_runtime"
       ],
       "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_329.TestP2SB329.test_lucky_clover_copies_adventure_and_chooses_new_target_p2_sb_329.",
       "implementation_mutation_status": "killed",
@@ -20333,7 +20333,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.marvel_boy_noh_varr.creature_enters_or_power_up_counter",
       "implementation_components": [
-        "quorune.semantic_runtime.p2_b5_22_runtime"
+        "quorune.semantic_runtime.p2_static_control_04_runtime"
       ],
       "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_202.TestP2Sb202.test_marvel_boy_trigger_and_counter_placement_p2_sb_202.",
       "implementation_mutation_status": "killed",
@@ -20674,7 +20674,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.moku_meandering_drummer.cast_noncreature_pay_pump_haste",
       "implementation_components": [
-        "quorune.semantic_runtime.p2_b5_50_runtime"
+        "quorune.semantic_runtime.p2_combat_triggers_05_runtime"
       ],
       "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_230.TestP2SB230.test_moku_decline_and_insufficient_mana_p2_sb_230.",
       "implementation_mutation_status": "killed",
@@ -21303,9 +21303,9 @@
       "id": "trigger.norns_decree.attack_poisoned_draw",
       "implementation_components": [
         "quorune.compiler.p2_wire_specs.p2_b3_25",
-        "quorune.semantic_runtime.p2_b3_25_runtime.NornsDecreeAttackDrawIntent",
-        "quorune.semantic_runtime.p2_b3_25_runtime.bind_p2_b3_25_effect",
-        "quorune.semantic_runtime.p2_b3_25_runtime.execute_p2_b3_25_intent"
+        "quorune.semantic_runtime.p2_combat_triggers_07_runtime.NornsDecreeAttackDrawIntent",
+        "quorune.semantic_runtime.p2_combat_triggers_07_runtime.bind_p2_b3_25_effect",
+        "quorune.semantic_runtime.p2_combat_triggers_07_runtime.execute_p2_b3_25_intent"
       ],
       "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_85.P2Sb85NornsDecreeTests.test_norns_decree_attack_poisoned_player_draws_card_p2_sb_85.",
       "implementation_mutation_status": "killed",
@@ -21370,9 +21370,9 @@
       "id": "trigger.norns_decree.combat_damage_poison",
       "implementation_components": [
         "quorune.compiler.p2_wire_specs.p2_b3_25",
-        "quorune.semantic_runtime.p2_b3_25_runtime.NornsDecreeCombatDamagePoisonIntent",
-        "quorune.semantic_runtime.p2_b3_25_runtime.bind_p2_b3_25_effect",
-        "quorune.semantic_runtime.p2_b3_25_runtime.execute_p2_b3_25_intent"
+        "quorune.semantic_runtime.p2_combat_triggers_07_runtime.NornsDecreeCombatDamagePoisonIntent",
+        "quorune.semantic_runtime.p2_combat_triggers_07_runtime.bind_p2_b3_25_effect",
+        "quorune.semantic_runtime.p2_combat_triggers_07_runtime.execute_p2_b3_25_intent"
       ],
       "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_85.P2Sb85NornsDecreeTests.test_norns_decree_combat_damage_gives_one_poison_per_opponent_p2_sb_85.",
       "implementation_mutation_status": "killed",
@@ -21447,14 +21447,14 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.nyssa.sonic_booster_artifact_sacrifice_reflexive",
       "implementation_components": [
-        "quorune.semantic_runtime.p2_b2_21_runtime",
-        "quorune.semantic_runtime.p2_b2_21_runtime.bind_nyssa_effect",
-        "quorune.semantic_runtime.p2_b2_21_runtime.execute_nyssa_sacrifice_artifacts_intent",
-        "quorune.semantic_runtime.p2_b2_21_runtime.execute_nyssa_enqueue_reflexive_intent",
-        "quorune.semantic_runtime.p2_b2_21_runtime.execute_nyssa_reflexive_resolve_intent",
-        "quorune.semantic_runtime.p2_b2_21_runtime.NyssaReflexiveResolveHandler",
-        "quorune.semantic_choices.p2_b2_21_choices.NyssaSacrificeArtifactsChoiceHandler",
-        "quorune.semantic_choices.p2_b2_21_choices.NyssaReflexiveTargetChoiceHandler"
+        "quorune.semantic_runtime.p2_draw_library_03_runtime",
+        "quorune.semantic_runtime.p2_draw_library_03_runtime.bind_nyssa_effect",
+        "quorune.semantic_runtime.p2_draw_library_03_runtime.execute_nyssa_sacrifice_artifacts_intent",
+        "quorune.semantic_runtime.p2_draw_library_03_runtime.execute_nyssa_enqueue_reflexive_intent",
+        "quorune.semantic_runtime.p2_draw_library_03_runtime.execute_nyssa_reflexive_resolve_intent",
+        "quorune.semantic_runtime.p2_draw_library_03_runtime.NyssaReflexiveResolveHandler",
+        "quorune.semantic_choices.p2_draw_library_08_choices.NyssaSacrificeArtifactsChoiceHandler",
+        "quorune.semantic_choices.p2_draw_library_08_choices.NyssaReflexiveTargetChoiceHandler"
       ],
       "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_37.P2Sb37NyssaEngineTests.test_nyssa_sacrifices_artifacts_taps_creatures_and_draws_p2_sb_37.",
       "implementation_mutation_status": "killed",
@@ -21522,7 +21522,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.old_rutstein.etb_upkeep_mill_create_token",
       "implementation_components": [
-        "quorune.semantic_runtime.p2_b6_59_runtime"
+        "quorune.semantic_runtime.p2_damage_removal_09_runtime"
       ],
       "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_299.TestP2Sb299.test_old_rutstein_land_creature_blood_and_dual_p2_sb_299.",
       "implementation_mutation_status": "killed",
@@ -21882,7 +21882,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.oracle_of_tragedy.etb_or_dies_loot_or_shuffle_mv3",
       "implementation_components": [
-        "quorune.semantic_runtime.p2_b6_37_runtime"
+        "quorune.semantic_runtime.p2_tokens_counters_16_runtime"
       ],
       "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_277.TestP2SB277.test_oracle_of_tragedy_empty_graveyard_auto_continues_p2_sb_277.",
       "implementation_mutation_status": "killed",
@@ -22028,10 +22028,10 @@
       "id": "trigger.paradox.nonhand_cast_damage_loot_counter",
       "implementation_components": [
         "quorune.compiler.p2_wire_specs.p2_b2_14",
-        "quorune.semantic_runtime.p2_b2_14_runtime.MemoryWormDamageHandler",
-        "quorune.semantic_runtime.p2_b2_14_runtime.execute_memory_worm_damage_intent",
-        "quorune.semantic_runtime.p2_b2_14_runtime.execute_memory_worm_discard_draw_counter_intent",
-        "quorune.semantic_choices.p2_b2_14_choices.MemoryWormDiscardChoiceHandler"
+        "quorune.semantic_runtime.p2_bounce_exile_01_runtime.MemoryWormDamageHandler",
+        "quorune.semantic_runtime.p2_bounce_exile_01_runtime.execute_memory_worm_damage_intent",
+        "quorune.semantic_runtime.p2_bounce_exile_01_runtime.execute_memory_worm_discard_draw_counter_intent",
+        "quorune.semantic_choices.p2_bounce_exile_01_choices.MemoryWormDiscardChoiceHandler"
       ],
       "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_29.P2Sb29MemoryWormTests.test_memory_worm_triggers_from_exile_damage_discard_draw_counter.",
       "implementation_mutation_status": "killed",
@@ -22095,10 +22095,10 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.parnesse.copy_spell_share_with_opponent",
       "implementation_components": [
-        "quorune.semantic_runtime.p2_b3_49_runtime.ParnesseCopyIntent",
-        "quorune.semantic_runtime.p2_b3_49_runtime.execute_p2_b3_49_intent",
-        "quorune.semantic_runtime.p2_b3_49_runtime.bind_p2_b3_49_effect",
-        "quorune.semantic_choices.p2_b3_49_choices.ParnesseCopyTriggerChoiceHandler"
+        "quorune.semantic_runtime.p2_modal_spells_01_runtime.ParnesseCopyIntent",
+        "quorune.semantic_runtime.p2_modal_spells_01_runtime.execute_p2_b3_49_intent",
+        "quorune.semantic_runtime.p2_modal_spells_01_runtime.bind_p2_b3_49_effect",
+        "quorune.semantic_choices.p2_modal_spells_03_choices.ParnesseCopyTriggerChoiceHandler"
       ],
       "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_109.TestParnesseTheSubtleBrushP2Sb109.test_bind_p2_b3_49_effect_p2_sb_109.",
       "implementation_mutation_status": "killed",
@@ -22161,10 +22161,10 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.parnesse.target_tax_counter_unless_pay_4_life",
       "implementation_components": [
-        "quorune.semantic_runtime.p2_b3_49_runtime.ParnesseTaxIntent",
-        "quorune.semantic_runtime.p2_b3_49_runtime.execute_p2_b3_49_intent",
-        "quorune.semantic_runtime.p2_b3_49_runtime.bind_p2_b3_49_effect",
-        "quorune.semantic_choices.p2_b3_49_choices.ParnesseTaxTriggerChoiceHandler"
+        "quorune.semantic_runtime.p2_modal_spells_01_runtime.ParnesseTaxIntent",
+        "quorune.semantic_runtime.p2_modal_spells_01_runtime.execute_p2_b3_49_intent",
+        "quorune.semantic_runtime.p2_modal_spells_01_runtime.bind_p2_b3_49_effect",
+        "quorune.semantic_choices.p2_modal_spells_03_choices.ParnesseTaxTriggerChoiceHandler"
       ],
       "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_109.TestObscuraCharmP2Sb109.test_mode_counter_instant_or_sorcery_only_p2_sb_109.",
       "implementation_mutation_status": "killed",
@@ -23205,7 +23205,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.prismari_apprentice.magecraft_unblockable_conditional_counter",
       "implementation_components": [
-        "quorune.semantic_runtime.p2_b7_14_runtime"
+        "quorune.semantic_runtime.p2_static_control_15_runtime"
       ],
       "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_314.TestP2Sb314.test_prismari_apprentice_left_battlefield_noop_p2_sb_314.",
       "implementation_mutation_status": "killed",
@@ -27490,7 +27490,7 @@
       "implementation_components": [
         "quorune.semantic_runtime.p2_b4_22_runtime.RuxaReturnIntent",
         "quorune.semantic_runtime.p2_b4_22_runtime.execute_p2_b4_22_intent",
-        "quorune.semantic_choices.p2_b4_22_choices.RuxaReturnChoiceHandler"
+        "quorune.semantic_choices.p2_combat_triggers_07_choices.RuxaReturnChoiceHandler"
       ],
       "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_142.TestP2Sb142.test_ruxa_no_abilities_helper_and_return_trigger_p2_sb_142.",
       "implementation_mutation_status": "killed",
@@ -27837,10 +27837,10 @@
       "id": "trigger.sacrifice_food.sierra_quest_pump",
       "implementation_components": [
         "quorune.compiler.p2_wire_specs.p2_b2_53",
-        "quorune.semantic_runtime.p2_b2_53_runtime.SierraFoodSacrificePumpIntent",
-        "quorune.semantic_runtime.p2_b2_53_runtime.execute_sierra_food_sacrifice_pump_intent",
-        "quorune.semantic_runtime.p2_b2_53_runtime.sierra_food_sacrifice_matches",
-        "quorune.semantic_choices.p2_b2_53_choices.SierraFoodSacrificeTargetChoiceHandler"
+        "quorune.semantic_runtime.p2_tokens_counters_12_runtime.SierraFoodSacrificePumpIntent",
+        "quorune.semantic_runtime.p2_tokens_counters_12_runtime.execute_sierra_food_sacrifice_pump_intent",
+        "quorune.semantic_runtime.p2_tokens_counters_12_runtime.sierra_food_sacrifice_matches",
+        "quorune.semantic_choices.p2_tokens_counters_14_choices.SierraFoodSacrificeTargetChoiceHandler"
       ],
       "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_60.P2Sb60SierraTests.test_food_sacrifice_pump_choice_and_lki_and_replay_p2_sb_60.",
       "implementation_mutation_status": "killed",
@@ -28262,7 +28262,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.sanwell.becomes_tapped_exile_six_cast_vehicle_or_artifact_creature",
       "implementation_components": [
-        "quorune.semantic_runtime.p2_b3_31_runtime"
+        "quorune.semantic_runtime.p2_static_control_11_runtime"
       ],
       "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_91.P2Sb91SanwellTests.test_sanwell_prevents_damage_while_artifact_creature_attacking_p2_sb_91.",
       "implementation_mutation_status": "killed",
@@ -28828,7 +28828,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.self_dies.return_battlefield_face_down",
       "implementation_components": [
-        "quorune.semantic_runtime.p2_b2_47_runtime"
+        "quorune.semantic_runtime.p2_mana_casting_03_runtime"
       ],
       "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_57.P2Sb57AshcloudPhoenixEngineTests.test_ashcloud_phoenix_leaves_graveyard_does_not_return_p2_sb_57.",
       "implementation_mutation_status": "killed",
@@ -29099,7 +29099,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.sokenzan_smelter.begin_combat_pay_sac_artifact_construct",
       "implementation_components": [
-        "quorune.semantic_runtime.p2_b6_47_runtime"
+        "quorune.semantic_runtime.p2_combat_triggers_19_runtime"
       ],
       "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_287.TestP2Sb287.test_sokenzan_smelter_decline_and_no_mana_p2_sb_287.",
       "implementation_mutation_status": "killed",
@@ -32015,7 +32015,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.stonebinders_familiar.exile_during_turn_once_counter",
       "implementation_components": [
-        "quorune.semantic_runtime.p2_b7_15_runtime"
+        "quorune.semantic_runtime.p2_tokens_counters_18_runtime"
       ],
       "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_315.TestP2Sb315.test_stonebinders_familiar_ignores_opponent_turn_and_tokens_p2_sb_315.",
       "implementation_mutation_status": "killed",
@@ -32562,7 +32562,7 @@
       "id": "trigger.surveil.first_each_turn_drain_opponents",
       "implementation_components": [
         "quorune.compiler.p2_wire_specs.p2_b2_07",
-        "quorune.semantic_runtime.p2_b2_07_runtime"
+        "quorune.semantic_runtime.p2_combat_triggers_12_runtime"
       ],
       "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_22.P2Sb22WhisperingSnitchTests.test_first_surveil_each_turn_deals_1_to_each_opponent_and_gains_1_life.",
       "implementation_mutation_status": "killed",
@@ -32998,9 +32998,9 @@
       "id": "trigger.the_rani.etb_or_attack_mark_aura_token",
       "implementation_components": [
         "quorune.compiler.p2_wire_specs.p2_b3_01",
-        "quorune.semantic_runtime.p2_b3_01_runtime.bind_p2_b3_01_effect",
-        "quorune.semantic_runtime.p2_b3_01_runtime.execute_the_rani_mark_token_intent",
-        "quorune.semantic_choices.p2_b3_01_choices.TheRaniMarkTokenChoiceHandler"
+        "quorune.semantic_runtime.p2_combat_triggers_06_runtime.bind_p2_b3_01_effect",
+        "quorune.semantic_runtime.p2_combat_triggers_06_runtime.execute_the_rani_mark_token_intent",
+        "quorune.semantic_choices.p2_combat_triggers_03_choices.TheRaniMarkTokenChoiceHandler"
       ],
       "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_61.P2Sb61TheRaniTests.test_the_rani_mark_token_creates_attached_aura_plus2_goad_p2_sb_61.",
       "implementation_mutation_status": "killed",
@@ -33066,9 +33066,9 @@
       "id": "trigger.the_rani.goaded_combat_damage_investigate",
       "implementation_components": [
         "quorune.compiler.p2_wire_specs.p2_b3_01",
-        "quorune.semantic_runtime.p2_b3_01_runtime.bind_p2_b3_01_effect",
-        "quorune.semantic_runtime.p2_b3_01_runtime.execute_p2_b3_01_investigate_intent",
-        "quorune.semantic_choices.p2_b3_01_choices.TheRaniInvestigateChoiceHandler"
+        "quorune.semantic_runtime.p2_combat_triggers_06_runtime.bind_p2_b3_01_effect",
+        "quorune.semantic_runtime.p2_combat_triggers_06_runtime.execute_p2_b3_01_investigate_intent",
+        "quorune.semantic_choices.p2_combat_triggers_03_choices.TheRaniInvestigateChoiceHandler"
       ],
       "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_61.P2Sb61TheRaniTests.test_the_rani_goaded_combat_damage_investigates_p2_sb_61.",
       "implementation_mutation_status": "killed",
@@ -33134,9 +33134,9 @@
       "id": "trigger.the_seventh_doctor.attack_guess_mv_free_cast_or_investigate",
       "implementation_components": [
         "quorune.compiler.p2_wire_specs.p2_b3_01",
-        "quorune.semantic_runtime.p2_b3_01_runtime.bind_p2_b3_01_effect",
-        "quorune.semantic_runtime.p2_b3_01_runtime.execute_the_seventh_doctor_cast_intent",
-        "quorune.semantic_choices.p2_b3_01_choices.TheSeventhDoctorAttackChoiceHandler"
+        "quorune.semantic_runtime.p2_combat_triggers_06_runtime.bind_p2_b3_01_effect",
+        "quorune.semantic_runtime.p2_combat_triggers_06_runtime.execute_the_seventh_doctor_cast_intent",
+        "quorune.semantic_choices.p2_combat_triggers_03_choices.TheSeventhDoctorAttackChoiceHandler"
       ],
       "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_61.P2Sb61TheSeventhDoctorTests.test_the_seventh_doctor_wrong_guess_cast_free_p2_sb_61.",
       "implementation_mutation_status": "killed",
@@ -33334,7 +33334,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.tiller_of_flesh.cast_spell_targets_permanent_incubate_2",
       "implementation_components": [
-        "quorune.semantic_runtime.p2_b6_38_runtime"
+        "quorune.semantic_runtime.p2_tokens_counters_18_runtime"
       ],
       "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_278.TestP2Sb278.test_tiller_of_flesh_prepare_and_execute_incubate_2_p2_sb_278.",
       "implementation_mutation_status": "killed",
@@ -33556,7 +33556,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.triarch_stalker.targeting_relay_choose_opponent",
       "implementation_components": [
-        "quorune.semantic_runtime.p2_b3_38_runtime"
+        "quorune.semantic_runtime.p2_combat_triggers_15_runtime"
       ],
       "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_98.TestTriarchStalkerP2SB98.test_targeting_relay_auto_continues_with_single_opponent.",
       "implementation_mutation_status": "killed",
@@ -33618,7 +33618,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.tribune_of_rot.attack_mill_two_saproling_tokens",
       "implementation_components": [
-        "quorune.semantic_runtime.p2_b6_25_runtime"
+        "quorune.semantic_runtime.p2_combat_triggers_12_runtime"
       ],
       "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_265.TestP2SB265.test_tribune_of_rot_empty_library_and_db_type_lookup_p2_sb_265.",
       "implementation_mutation_status": "killed",
@@ -33681,7 +33681,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.triskaidekaphobia.upkeep_modal_thirteen_life",
       "implementation_components": [
-        "quorune.semantic_runtime.p2_b6_54_runtime"
+        "quorune.semantic_runtime.p2_static_control_01_runtime"
       ],
       "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_294.TestP2Sb294.test_triskaidekaphobia_gain_1_eliminates_13_first_p2_sb_294.",
       "implementation_mutation_status": "killed",
@@ -33744,7 +33744,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.trueheart_twins.exert_creature_team_pump",
       "implementation_components": [
-        "quorune.semantic_runtime.p2_b6_07_runtime"
+        "quorune.semantic_runtime.p2_static_control_08_runtime"
       ],
       "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_247.TestP2Sb247.test_trueheart_twins_exert_and_decline_p2_sb_247.",
       "implementation_mutation_status": "killed",
@@ -33806,7 +33806,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.tui_and_la.becomes_tapped_draw",
       "implementation_components": [
-        "quorune.semantic_runtime.p2_b5_56_runtime"
+        "quorune.semantic_runtime.p2_mana_casting_07_runtime"
       ],
       "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_236.TestP2Sb236.test_tui_and_la_tapped_draws_card_p2_sb_236.",
       "implementation_mutation_status": "killed",
@@ -33868,7 +33868,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.tui_and_la.becomes_untapped_plus_one_counter",
       "implementation_components": [
-        "quorune.semantic_runtime.p2_b5_56_runtime"
+        "quorune.semantic_runtime.p2_mana_casting_07_runtime"
       ],
       "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_236.TestP2Sb236.test_tui_and_la_untapped_adds_counter_p2_sb_236.",
       "implementation_mutation_status": "killed",
@@ -33936,9 +33936,9 @@
       "id": "trigger.turn_face_up.controlled_creature_ooze_token_other_creatures",
       "implementation_components": [
         "quorune.compiler.p2_wire_specs.p2_b1_18",
-        "quorune.semantic_runtime.p2_b1_18_runtime.bind_printlifter_ooze_token",
-        "quorune.semantic_runtime.p2_b1_18_runtime.PrintlifterOozeTokenHandler",
-        "quorune.semantic_runtime.p2_b1_18_runtime.execute_printlifter_ooze_token_intent"
+        "quorune.semantic_runtime.p2_tokens_counters_03_runtime.bind_printlifter_ooze_token",
+        "quorune.semantic_runtime.p2_tokens_counters_03_runtime.PrintlifterOozeTokenHandler",
+        "quorune.semantic_runtime.p2_tokens_counters_03_runtime.execute_printlifter_ooze_token_intent"
       ],
       "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_09.P2Sb09PrintlifterOozeEngineTests.test_printlifter_ooze_self_flip_counts_itself_and_replays_deterministically.",
       "implementation_mutation_status": "killed",
@@ -34008,9 +34008,9 @@
       "id": "trigger.turn_face_up.controlled_creature_power_counters",
       "implementation_components": [
         "quorune.compiler.p2_wire_specs.p2_b1_18",
-        "quorune.semantic_runtime.p2_b1_18_runtime.bind_experiment_twelve_power_counters",
-        "quorune.semantic_runtime.p2_b1_18_runtime.ExperimentTwelvePowerCountersHandler",
-        "quorune.semantic_runtime.p2_b1_18_runtime.execute_experiment_twelve_power_counters_intent"
+        "quorune.semantic_runtime.p2_tokens_counters_03_runtime.bind_experiment_twelve_power_counters",
+        "quorune.semantic_runtime.p2_tokens_counters_03_runtime.ExperimentTwelvePowerCountersHandler",
+        "quorune.semantic_runtime.p2_tokens_counters_03_runtime.execute_experiment_twelve_power_counters_intent"
       ],
       "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_09.P2Sb09ExperimentTwelveEngineTests.test_experiment_twelve_self_flip_and_double_trigger_checks_power_on_resolution.",
       "implementation_mutation_status": "killed",
@@ -34083,8 +34083,8 @@
       "id": "trigger.turn_face_up.retarget_any_number_other_stack_items",
       "implementation_components": [
         "quorune.compiler.p2_wire_specs.p2_b1_18",
-        "quorune.semantic_runtime.p2_b1_18_runtime.bind_boltbender_retarget",
-        "quorune.semantic_choices.p2_b1_18_choices.BoltbenderRetargetChoiceHandler",
+        "quorune.semantic_runtime.p2_tokens_counters_03_runtime.bind_boltbender_retarget",
+        "quorune.semantic_choices.p2_tokens_counters_14_choices.BoltbenderRetargetChoiceHandler",
         "quorune.semantic_choices.stack_targets.StackTargetChoiceHandler"
       ],
       "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_09.P2Sb09BoltbenderEngineTests.test_boltbender_retargets_multiple_other_spells_and_replays_deterministically.",
@@ -34788,10 +34788,10 @@
       "id": "trigger.upkeep.gallifrey_stands_doctor_put_and_win",
       "implementation_components": [
         "quorune.compiler.p2_wire_specs.p2_b2_36",
-        "quorune.semantic_choices.p2_b2_36_choices.GallifreyUpkeepPutChoiceHandler",
-        "quorune.semantic_runtime.p2_b2_36_runtime.GallifreyWinCheckHandler",
-        "quorune.semantic_runtime.p2_b2_36_runtime.execute_gallifrey_upkeep_put_intent",
-        "quorune.semantic_runtime.p2_b2_36_runtime.execute_gallifrey_win_check_intent"
+        "quorune.semantic_choices.p2_static_control_09_choices.GallifreyUpkeepPutChoiceHandler",
+        "quorune.semantic_runtime.p2_static_control_07_runtime.GallifreyWinCheckHandler",
+        "quorune.semantic_runtime.p2_static_control_07_runtime.execute_gallifrey_upkeep_put_intent",
+        "quorune.semantic_runtime.p2_static_control_07_runtime.execute_gallifrey_win_check_intent"
       ],
       "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_51.P2Sb51GallifreyStandsTests.test_upkeep_puts_doctor_creature_and_wins_at_thirteen_p2_sb_51.",
       "implementation_mutation_status": "killed",
@@ -35134,7 +35134,7 @@
       "implementation_components": [
         "quorune.compiler.p2_wire_specs.p2_b2_16",
         "quorune.semantic_runtime.p2_b2_16_runtime.collect_river_songs_diary_upkeep_triggers",
-        "quorune.semantic_choices.p2_b2_16_choices.RiverSongsDiaryUpkeepCastChoiceHandler",
+        "quorune.semantic_choices.p2_draw_library_08_choices.RiverSongsDiaryUpkeepCastChoiceHandler",
         "quorune.semantic_runtime.p2_b2_16_runtime.DiaryUpkeepCastIntent",
         "quorune.semantic_runtime.p2_b2_16_runtime.execute_diary_upkeep_cast_intent"
       ],
@@ -35276,8 +35276,8 @@
       "id": "trigger.upkeep.lose_life_exile_top_play_while_exiled",
       "implementation_components": [
         "quorune.compiler.p2_wire_specs.p2_b2_15",
-        "quorune.semantic_runtime.p2_b2_15_runtime.RassilonUpkeepHandler",
-        "quorune.semantic_runtime.p2_b2_15_runtime.execute_rassilon_upkeep_intent"
+        "quorune.semantic_runtime.p2_mana_casting_06_runtime.RassilonUpkeepHandler",
+        "quorune.semantic_runtime.p2_mana_casting_06_runtime.execute_rassilon_upkeep_intent"
       ],
       "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_30.P2Sb30RassilonEngineTests.test_rassilon_upkeep_loses_2_life_exiles_top_and_remains_playable_across_turns.",
       "implementation_mutation_status": "killed",
@@ -35773,8 +35773,8 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.upkeep.out_of_the_tombs_eon_mill",
       "implementation_components": [
-        "quorune.semantic_runtime.p2_b3_35_runtime.bind_p2_b3_35_effect",
-        "quorune.semantic_runtime.p2_b3_35_runtime.execute_out_of_the_tombs_upkeep_intent"
+        "quorune.semantic_runtime.p2_reanimate_graveyard_02_runtime.bind_p2_b3_35_effect",
+        "quorune.semantic_runtime.p2_reanimate_graveyard_02_runtime.execute_out_of_the_tombs_upkeep_intent"
       ],
       "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_95.OutOfTheTombsRuntimeTests.test_bind_custom_effect_dispatch.",
       "implementation_mutation_status": "killed",
@@ -36005,9 +36005,9 @@
         "quorune.semantic_runtime.p2_b3_02_runtime.ToymakersTrapResolveGuessIntent",
         "quorune.semantic_runtime.p2_b3_02_runtime.bind_p2_b3_02_effect",
         "quorune.semantic_runtime.p2_b3_02_runtime.execute_p2_b3_02_intent",
-        "quorune.semantic_choices.p2_b3_02_choices.ToymakersTrapSecretChoiceHandler",
-        "quorune.semantic_choices.p2_b3_02_choices.ToymakersTrapOpponentChoiceHandler",
-        "quorune.semantic_choices.p2_b3_02_choices.ToymakersTrapGuessChoiceHandler"
+        "quorune.semantic_choices.p2_mana_casting_05_choices.ToymakersTrapSecretChoiceHandler",
+        "quorune.semantic_choices.p2_mana_casting_05_choices.ToymakersTrapOpponentChoiceHandler",
+        "quorune.semantic_choices.p2_mana_casting_05_choices.ToymakersTrapGuessChoiceHandler"
       ],
       "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_62.P2Sb62TheToymakersTrapTests.test_duel_wrong_guess_privacy_life_loss_and_draw_p2_sb_62.",
       "implementation_mutation_status": "killed",
@@ -36074,9 +36074,9 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.upkeep.wilfred_mott_look_to_the_stars",
       "implementation_components": [
-        "quorune.semantic_runtime.p2_b3_06_runtime.bind_p2_b3_06_effect",
-        "quorune.semantic_runtime.p2_b3_06_runtime.execute_p2_b3_06_intent",
-        "quorune.semantic_choices.p2_b3_06_choices.WilfredMottUpkeepChoiceHandler"
+        "quorune.semantic_runtime.p2_tokens_counters_17_runtime.bind_p2_b3_06_effect",
+        "quorune.semantic_runtime.p2_tokens_counters_17_runtime.execute_p2_b3_06_intent",
+        "quorune.semantic_choices.p2_tokens_counters_07_choices.WilfredMottUpkeepChoiceHandler"
       ],
       "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_66.TestP2Sb66WilfredAndZygon.test_wilfred_eligibility_filter.",
       "implementation_mutation_status": "killed",
@@ -36519,7 +36519,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.venom_connoisseur.alliance_deathtouch_and_team_second",
       "implementation_components": [
-        "quorune.semantic_runtime.p2_b7_02_runtime"
+        "quorune.semantic_runtime.p2_damage_removal_10_runtime"
       ],
       "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_302.TestP2SB302.test_venom_connoisseur_first_second_third_and_reset_p2_sb_302.",
       "implementation_mutation_status": "killed",
@@ -37006,7 +37006,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.wildwood_tracker.attacks_or_blocks_non_human_pump",
       "implementation_components": [
-        "quorune.semantic_runtime.p2_b7_22_runtime"
+        "quorune.semantic_runtime.p2_combat_triggers_19_runtime"
       ],
       "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_322.TestP2Sb322.test_wildwood_tracker_does_not_count_self_human_or_opponent_p2_sb_322.",
       "implementation_mutation_status": "killed",
@@ -37329,7 +37329,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "triggered.bill_ferny.becomes_blocked_treasure_or_donate_horse",
       "implementation_components": [
-        "quorune.semantic_runtime.p2_b6_29_runtime"
+        "quorune.semantic_runtime.p2_tokens_counters_12_runtime"
       ],
       "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_269.TestP2Sb269.test_bill_ferny_mode_one_creates_single_treasure_p2_sb_269.",
       "implementation_mutation_status": "killed",
@@ -37396,7 +37396,7 @@
         "quorune.semantic_runtime.p2_b3_20_runtime.BrimazIncubateIntent",
         "quorune.semantic_runtime.p2_b3_20_runtime.execute_p2_b3_20_intent",
         "quorune.semantic_runtime.p2_b3_20_runtime.bind_p2_b3_20_effect",
-        "quorune.semantic_choices.p2_b3_20_choices.BrimazIncubateChoiceHandler"
+        "quorune.semantic_choices.p2_modal_spells_01_choices.BrimazIncubateChoiceHandler"
       ],
       "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_80.P2Sb80BrimazTests.test_brimaz_incubates_mana_value_for_phyrexian_and_artifact_creature_p2_sb_80.",
       "implementation_mutation_status": "killed",
@@ -37464,7 +37464,7 @@
         "quorune.semantic_runtime.p2_b3_20_runtime.phyrexian_died_under_control_this_turn",
         "quorune.semantic_runtime.p2_b3_20_runtime.execute_p2_b3_20_intent",
         "quorune.semantic_runtime.p2_b3_20_runtime.bind_p2_b3_20_effect",
-        "quorune.semantic_choices.p2_b3_20_choices.BrimazProliferateChoiceHandler"
+        "quorune.semantic_choices.p2_modal_spells_01_choices.BrimazProliferateChoiceHandler"
       ],
       "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_80.P2Sb80BrimazTests.test_brimaz_end_step_proliferate_when_phyrexian_died_p2_sb_80.",
       "implementation_mutation_status": "killed",
@@ -37713,7 +37713,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "triggered.fairgrounds_trumpeter.end_step_plus_one_counter",
       "implementation_components": [
-        "quorune.semantic_runtime.p2_b6_29_runtime"
+        "quorune.semantic_runtime.p2_tokens_counters_12_runtime"
       ],
       "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_269.TestP2Sb269.test_fairgrounds_trumpeter_intervening_if_and_cr_400_7_p2_sb_269.",
       "implementation_mutation_status": "killed",
@@ -55451,7 +55451,7 @@
       "id": "zone.exile_until_source_departure.bronzebeak_foragers",
       "implementation_components": [
         "quorune.compiler.p2_wire_specs.p2_b2_39",
-        "quorune.semantic_choices.p2_b2_39_choices.BronzebeakForagersEtbChoiceHandler",
+        "quorune.semantic_choices.p2_combat_triggers_04_choices.BronzebeakForagersEtbChoiceHandler",
         "quorune.semantic_runtime.p2_b2_39_runtime.bind_p2_b2_39_effect",
         "quorune.semantic_runtime.p2_b2_39_runtime.execute_p2_b2_39_intent"
       ],

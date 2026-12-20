@@ -183,13 +183,6 @@ def _numeric_power(host_or_query: Any, card: Any, fallback: int = 0) -> int:
     return base + plus - minus
 
 
-def _is_token(card: Any) -> bool:
-    if bool(getattr(card, "is_token", False)):
-        return True
-    annotations = getattr(card, "annotations", None)
-    if isinstance(annotations, Mapping):
-        return bool(annotations.get("is_token", False))
-    return False
 
 
 from .p2_runtime_helpers_1 import shared_log_event_94dfe0c7 as _log_event

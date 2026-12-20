@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..replacement.immutable import FrozenMap
-from ..semantic_runtime.p2_b5_09_runtime import (
+from ..semantic_runtime.p2_tokens_counters_14_runtime import (
     SHIELDS_UP_CAPABILITY,
     SHIELDS_UP_HANDLER_ID,
     SHIELDS_UP_NAME,

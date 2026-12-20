@@ -19,7 +19,7 @@ from quorune.model import CardInstance, GameConfig, PlayerState, StackItem
 from tests.common import resolve_pinned_card_db
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import ObjectChoice, SemanticChoiceError
-from quorune.semantic_choices.p2_b4_39_choices import (
+from quorune.semantic_choices.p2_damage_removal_18_choices import (
     LeoninArbiterIgnoreChoiceHandler,
     MagusOfTheAbyssUpkeepChoiceHandler,
 )

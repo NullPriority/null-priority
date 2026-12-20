@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..replacement.immutable import FrozenMap
-from ..semantic_runtime.p2_b6_06_runtime import (
+from ..semantic_runtime.p2_combat_triggers_10_runtime import (
     GOMA_FADA_VANGUARD_CAPABILITY,
     GOMA_FADA_VANGUARD_HANDLER_ID,
     GOMA_FADA_VANGUARD_NAME,

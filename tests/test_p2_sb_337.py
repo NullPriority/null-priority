@@ -17,7 +17,7 @@ from quorune.model import CardInstance, GameConfig, GameState, PlayerState, Stac
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import ObjectChoice, ScalarChoice, SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
-from quorune.semantic_runtime.p2_b7_37_runtime import (
+from quorune.semantic_runtime.p2_draw_library_06_runtime import (
     MOMIR_VIG_BLUE_OP,
     MOMIR_VIG_BLUE_STATS_KEY,
     MOMIR_VIG_GREEN_OP,

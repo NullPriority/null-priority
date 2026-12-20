@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..replacement.immutable import FrozenMap
-from ..semantic_runtime.p2_b6_33_runtime import (
+from ..semantic_runtime.p2_static_control_05_runtime import (
     UGLUK_CAPABILITY,
     UGLUK_HANDLER_ID,
     UGLUK_NAME,

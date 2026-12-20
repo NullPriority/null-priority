@@ -32,7 +32,7 @@ from quorune.engine import CommanderEngine
 from quorune.model import CardInstance, Event, GameConfig, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
-from quorune.semantic_choices.p2_b3_22_choices import RashmiAndRagavanChoiceHandler
+from quorune.semantic_choices.p2_tokens_counters_15_choices import RashmiAndRagavanChoiceHandler
 from quorune.semantic_runtime.creation_execution import CREATION_INTENT_TYPES, execute_creation_intent
 from quorune.semantic_runtime.p2_b3_22_runtime import (
     MIRROR_STYLE_MASTER_ATTACK_OP,

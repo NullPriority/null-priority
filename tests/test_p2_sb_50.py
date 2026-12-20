@@ -44,13 +44,13 @@ from quorune.rules.capabilities import (
 )
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
-from quorune.semantic_choices.p2_b2_35_choices import (
+from quorune.semantic_choices.p2_combat_triggers_10_choices import (
     KateStewartAttackChoiceHandler,
     ThrillKillSquadDiscardChoiceHandler,
 )
 from quorune.semantic_runtime import default_semantic_handler_registry
 from quorune.semantic_runtime.context import SemanticNodeError
-from quorune.semantic_runtime.p2_b2_35_runtime import (
+from quorune.semantic_runtime.p2_combat_triggers_05_runtime import (
     KATE_STEWART_ATTACK_HANDLER_ID,
     KATE_STEWART_ATTACK_OP,
     KATE_STEWART_CAPABILITY,

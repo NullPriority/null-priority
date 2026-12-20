@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..replacement.immutable import FrozenMap
-from ..semantic_runtime.p2_b6_47_runtime import (
+from ..semantic_runtime.p2_combat_triggers_19_runtime import (
     BLESSED_DEFIANCE_CAPABILITY,
     BLESSED_DEFIANCE_HANDLER_ID,
     BLESSED_DEFIANCE_NAME,

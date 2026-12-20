@@ -33,7 +33,7 @@ from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.p2_b3_14_choices import GaladrielWillOfTheCouncilChoiceHandler
 from quorune.semantic_runtime import default_semantic_handler_registry
 from quorune.semantic_runtime.creation_execution import CREATION_INTENT_TYPES, execute_creation_intent
-from quorune.semantic_runtime.p2_b3_14_runtime import (
+from quorune.semantic_runtime.p2_draw_library_05_runtime import (
     GALADRIEL_HANDLER_ID,
     GALADRIEL_NAME,
     GALADRIEL_OP,

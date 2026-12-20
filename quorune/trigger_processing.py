@@ -520,7 +520,7 @@ class TriggerProcessingOwner:
             from .rules.summon_brynhildr import BRYNHILDR_HASTE_FIELD, next_creature_cast_haste_matches
             if BRYNHILDR_HASTE_FIELD in trigger.condition:
                 return next_creature_cast_haste_matches(trigger, context)
-            from .semantic_runtime.p2_b1_17_runtime import NUKA_RAD_WATCH_FIELD, nuka_rad_watch_matches
+            from .semantic_runtime.p2_tokens_counters_09_runtime import NUKA_RAD_WATCH_FIELD, nuka_rad_watch_matches
             if NUKA_RAD_WATCH_FIELD in trigger.condition:
                 return nuka_rad_watch_matches(trigger, context)
             return NEXT_CAST_COPY_FIELD in trigger.condition and next_cast_copy_matches(trigger, context)
@@ -699,8 +699,8 @@ class TriggerProcessingOwner:
                 binder = bind_next_creature_cast_entry_occurrence
             elif __import__("quorune.rules.summon_brynhildr", fromlist=("BRYNHILDR_HASTE_FIELD")).BRYNHILDR_HASTE_FIELD in trigger.condition:
                 binder = __import__("quorune.rules.summon_brynhildr", fromlist=("bind_next_creature_cast_haste_occurrence")).bind_next_creature_cast_haste_occurrence
-            elif __import__("quorune.semantic_runtime.p2_b1_17_runtime", fromlist=("NUKA_RAD_WATCH_FIELD")).NUKA_RAD_WATCH_FIELD in trigger.condition:
-                binder = __import__("quorune.semantic_runtime.p2_b1_17_runtime", fromlist=("bind_nuka_rad_watch_occurrence")).bind_nuka_rad_watch_occurrence
+            elif __import__("quorune.semantic_runtime.p2_tokens_counters_09_runtime", fromlist=("NUKA_RAD_WATCH_FIELD")).NUKA_RAD_WATCH_FIELD in trigger.condition:
+                binder = __import__("quorune.semantic_runtime.p2_tokens_counters_09_runtime", fromlist=("bind_nuka_rad_watch_occurrence")).bind_nuka_rad_watch_occurrence
             else:
                 binder = bind_next_cast_copy_occurrence
             binder(self.host, trigger, item, event_context)
@@ -1103,7 +1103,7 @@ def _watched_combat_draw_triggers(host, events):
 
 def additional_damage_batch_triggers(host, events):
     from .initiative_runtime import initiative_combat_triggers
-    from .semantic_runtime.p2_b1_w02_runtime import collect_breeches_damage_batch_triggers
+    from .semantic_runtime.p2_combat_triggers_14_runtime import collect_breeches_damage_batch_triggers
 
     return (
         *initiative_combat_triggers(host, events),

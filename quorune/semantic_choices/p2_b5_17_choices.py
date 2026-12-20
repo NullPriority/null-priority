@@ -28,7 +28,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..replacement.immutable import FrozenMap
-from ..semantic_runtime.p2_b5_17_runtime import (
+from ..semantic_runtime.p2_combat_triggers_03_runtime import (
     SCOUT_THE_CITY_BRING_DOWN_HANDLER_ID,
     SCOUT_THE_CITY_BRING_DOWN_OP,
     SCOUT_THE_CITY_CAPABILITY,

@@ -33,7 +33,7 @@ from quorune.semantic_choices.model import (
     ObjectChoice,
     SemanticChoiceError,
 )
-from quorune.semantic_choices.p2_b4_29_choices import (
+from quorune.semantic_choices.p2_tokens_counters_06_choices import (
     NetherbornAltarChoiceHandler,
     SelectiveAdaptationChoiceHandler,
 )

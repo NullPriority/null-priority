@@ -16,7 +16,7 @@ from quorune.model import CardInstance, StackItem
 from tests.common import resolve_pinned_card_db
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
-from quorune.semantic_choices.p2_b4_22_choices import (
+from quorune.semantic_choices.p2_combat_triggers_07_choices import (
     RevivalExperimentChoiceHandler,
     RuxaReturnChoiceHandler,
 )

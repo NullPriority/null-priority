@@ -19,7 +19,7 @@ from quorune.semantic_runtime.creation_execution import (
     CREATION_INTENT_TYPES,
     execute_creation_intent,
 )
-from quorune.semantic_runtime.p2_b5_53_runtime import (
+from quorune.semantic_runtime.p2_combat_triggers_08_runtime import (
     BISON_WHISTLE_DEST_BATTLEFIELD,
     BISON_WHISTLE_DEST_DECLINE,
     BISON_WHISTLE_DEST_GRAVEYARD,

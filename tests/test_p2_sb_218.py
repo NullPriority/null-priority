@@ -19,7 +19,7 @@ from quorune.engine import CommanderEngine, GameConfig
 from quorune.model import CardInstance, GameState, PlayerState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import ObjectChoice, ScalarChoice, SemanticChoiceError
-from quorune.semantic_choices.p2_b5_38_choices import (
+from quorune.semantic_choices.p2_tokens_counters_02_choices import (
     CaseyRaphExileTopChoiceHandler,
     CaseyRaphHotheadsChoiceHandler,
     CaseyRaphTreasuresChoiceHandler,

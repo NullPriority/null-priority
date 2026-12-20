@@ -13,7 +13,7 @@ from quorune.carddb import CardDatabase
 from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
-from quorune.semantic_choices.p2_b6_38_choices import (
+from quorune.semantic_choices.p2_tokens_counters_13_choices import (
     AngelicInterventionChoiceHandler,
     AngelicInterventionQualityChoiceHandler,
     TillerOfFleshChoiceHandler,
@@ -22,7 +22,7 @@ from quorune.semantic_runtime.creation_execution import (
     CREATION_INTENT_TYPES,
     execute_creation_intent,
 )
-from quorune.semantic_runtime.p2_b6_38_runtime import (
+from quorune.semantic_runtime.p2_tokens_counters_18_runtime import (
     ANGELIC_INTERVENTION_CAPABILITY,
     ANGELIC_INTERVENTION_EVENT,
     ANGELIC_INTERVENTION_FIZZLE_EVENT,

@@ -16,7 +16,7 @@ from quorune.engine import CommanderEngine
 from quorune.model import CardInstance, GameConfig, StackItem
 from tests.common import resolve_pinned_card_db
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
-from quorune.semantic_choices.p2_b4_49_choices import (
+from quorune.semantic_choices.p2_damage_removal_14_choices import (
     CapriciousEfreetUpkeepChoiceHandler,
     CruelUltimatumChoiceHandler,
 )

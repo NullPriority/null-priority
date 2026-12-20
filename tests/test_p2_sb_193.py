@@ -9,7 +9,7 @@ from quorune.model import CardInstance, GameConfig, GameState, PlayerState, Stac
 from quorune.rules.casting.additional_tap_costs import TeamworkDeclaration
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import ObjectChoice, ScalarChoice, SemanticChoiceError
-from quorune.semantic_choices.p2_b5_13_choices import (
+from quorune.semantic_choices.p2_static_control_05_choices import (
     GoNutsChoiceHandler,
     VowToEreborChoiceHandler,
     VowToEreborEquipChoiceHandler,

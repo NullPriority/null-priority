@@ -15,7 +15,7 @@ from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
-from quorune.semantic_runtime.p2_b7_24_runtime import (
+from quorune.semantic_runtime.p2_combat_triggers_19_runtime import (
     ELEMENTAL_UPRISING_EVENT,
     ELEMENTAL_UPRISING_OP,
     ELEMENTAL_UPRISING_STATS_KEY,

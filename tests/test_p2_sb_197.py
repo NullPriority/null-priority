@@ -26,7 +26,7 @@ from quorune.semantic_choices.p2_b5_17_choices import (
     TrickstersStratagemTuckChoiceHandler,
 )
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
-from quorune.semantic_runtime.p2_b5_17_runtime import (
+from quorune.semantic_runtime.p2_combat_triggers_03_runtime import (
     SCOUT_THE_CITY_BRING_DOWN_OP,
     SCOUT_THE_CITY_CHOOSE_ONE_OP,
     SCOUT_THE_CITY_LAST_MILLED_STAT_KEY,

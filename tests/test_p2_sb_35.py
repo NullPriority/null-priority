@@ -60,7 +60,7 @@ from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime import default_semantic_handler_registry
 from quorune.semantic_runtime.context import SemanticNodeError
-from quorune.semantic_runtime.p2_b2_20_runtime import (
+from quorune.semantic_runtime.p2_mana_casting_07_runtime import (
     BILL_POTTS_CAPABILITY,
     BILL_POTTS_EVENT,
     BILL_POTTS_NAME,

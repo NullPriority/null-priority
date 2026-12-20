@@ -20,7 +20,7 @@ from quorune.engine import CommanderEngine
 from quorune.model import CardInstance, GameConfig, StackItem
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
-from quorune.semantic_choices.p2_b4_45_choices import (
+from quorune.semantic_choices.p2_draw_library_03_choices import (
     BlatantThieveryChoiceHandler,
     FiremindsForesightChoiceHandler,
 )

@@ -54,7 +54,7 @@ from quorune.rules.capabilities import (
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_runtime import default_semantic_handler_registry
 from quorune.semantic_runtime.combat_metadata import active_goading_players
-from quorune.semantic_runtime.p2_b1_24_runtime import (
+from quorune.semantic_runtime.p2_combat_triggers_13_runtime import (
     LONIS_CAPABILITY,
     LONIS_NAME,
     LONIS_OP,

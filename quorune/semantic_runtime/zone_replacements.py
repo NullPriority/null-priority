@@ -658,7 +658,7 @@ def collect_zone_change_replacement_effects(
         "p2_b2_36_eighth_doctor_ltb_exile" in c.annotations
         for c in host.state.cards.values()
     ):
-        from .p2_b2_36_runtime import eighth_doctor_ltb_exile_replacements
+        from .p2_static_control_07_runtime import eighth_doctor_ltb_exile_replacements
 
         effects.extend(eighth_doctor_ltb_exile_replacements(host.state))
     if host.state.continuous_effects:

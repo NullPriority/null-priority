@@ -19,7 +19,7 @@ from quorune.model import CardInstance, GameState, PlayerState, StackItem
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
-from quorune.semantic_runtime.p2_b5_03_runtime import (
+from quorune.semantic_runtime.p2_damage_removal_06_runtime import (
     CHAIN_LIGHTNING_COPY_OP,
     CHAIN_LIGHTNING_NAME,
     CHAIN_LIGHTNING_OP,

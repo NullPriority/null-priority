@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..replacement.immutable import FrozenMap
-from ..semantic_runtime.p2_b5_29_runtime import (
+from ..semantic_runtime.p2_static_control_13_runtime import (
     HYPERIONS_ATOMIC_VISION_BEHOLD_CAPABILITY,
     HYPERIONS_ATOMIC_VISION_BEHOLD_HANDLER_ID,
     HYPERIONS_ATOMIC_VISION_BEHOLD_OP,

@@ -72,7 +72,7 @@ def _available_escape_grants(host, seat, card):
 
 
 def compiled_granted_escape_permission(host, seat, card) -> bool:
-    from ...semantic_runtime.p2_b1_19_runtime import locker_escape_grants_for_card
+    from ...semantic_runtime.p2_draw_library_02_runtime import locker_escape_grants_for_card
 
     if locker_escape_grants_for_card(host.state, seat, card):
         return True
@@ -90,7 +90,7 @@ def _grant_use(source, key, card, *, seat, face, mana_cost, printed_id):
 def granted_escape_base_options(host, seat, card, printed):
     if card.zone != "graveyard":
         return []
-    from ...semantic_runtime.p2_b1_19_runtime import locker_escape_base_options
+    from ...semantic_runtime.p2_draw_library_02_runtime import locker_escape_base_options
 
     locker_options = locker_escape_base_options(host, seat, card)
     price = graveyard_printed_cast_price(host, seat, card)

@@ -258,7 +258,7 @@ def typed_attacker_block_requirements(
                     ),
                 )
             )
-    from .semantic_runtime.p2_b2_07_runtime import nacatl_exact_one_blocker_requirement
+    from .semantic_runtime.p2_combat_triggers_12_runtime import nacatl_exact_one_blocker_requirement
 
     exact_one = nacatl_exact_one_blocker_requirement(host, attacker)
     if exact_one is not None:

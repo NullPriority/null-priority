@@ -20,7 +20,7 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.projection import ProjectionCursor, StateProjector
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
-from quorune.semantic_choices.p2_b3_07_choices import (
+from quorune.semantic_choices.p2_tokens_counters_04_choices import (
     GylwainRoleChoiceHandler,
     RetetherAuraAttachChoiceHandler,
 )

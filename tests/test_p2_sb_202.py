@@ -25,7 +25,7 @@ from quorune.semantic_runtime.creation_execution import (
     CREATION_INTENT_TYPES,
     execute_creation_intent,
 )
-from quorune.semantic_runtime.p2_b5_22_runtime import (
+from quorune.semantic_runtime.p2_static_control_04_runtime import (
     MARVEL_BOY_EVENT,
     MARVEL_BOY_NAME,
     MARVEL_BOY_OP,

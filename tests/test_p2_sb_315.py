@@ -15,7 +15,7 @@ from typing import Any
 from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
-from quorune.semantic_runtime.p2_b7_15_runtime import (
+from quorune.semantic_runtime.p2_tokens_counters_18_runtime import (
     STARNHEIM_UNLEASHED_CAPABILITY,
     STARNHEIM_UNLEASHED_OP,
     STARNHEIM_UNLEASHED_STATS_KEY,

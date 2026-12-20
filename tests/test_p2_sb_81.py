@@ -20,9 +20,9 @@ from quorune.model import CardInstance, GameConfig, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import ObjectChoice
-from quorune.semantic_choices.p2_b3_21_choices import WoodwurmAttackChoiceHandler
+from quorune.semantic_choices.p2_tokens_counters_03_choices import WoodwurmAttackChoiceHandler
 from quorune.semantic_runtime.creation_execution import CREATION_INTENT_TYPES, execute_creation_intent
-from quorune.semantic_runtime.p2_b3_21_runtime import (
+from quorune.semantic_runtime.p2_tokens_counters_10_runtime import (
     EMERGENT_WOODWURM_NAME,
     EMERGENT_WOODWURM_ORACLE_ID,
     EXCISE_CAPABILITY,

@@ -17,7 +17,7 @@ from quorune.carddb import CardDatabase
 from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
-from quorune.semantic_runtime.p2_b5_56_runtime import (
+from quorune.semantic_runtime.p2_mana_casting_07_runtime import (
     RUINOUS_WATERBENDING_ADDITIONAL_COST_OP,
     RUINOUS_WATERBENDING_DEBUFF_ANNOTATION,
     RUINOUS_WATERBENDING_DELAYED_TRIGGER_STATS_KEY,

@@ -41,8 +41,8 @@ from quorune.rules.capabilities import (
     load_default_capability_registry,
     read_capability_registry_document,
 )
-from quorune.semantic_choices.p2_b2_51_choices import DECLINE_CHOICE, GhostOfRamirezChoiceHandler
-from quorune.semantic_runtime.p2_b2_51_runtime import (
+from quorune.semantic_choices.p2_static_control_09_choices import DECLINE_CHOICE, GhostOfRamirezChoiceHandler
+from quorune.semantic_runtime.p2_static_control_02_runtime import (
     CYBER_CONTROLLER_CAPABILITY,
     CYBER_CONTROLLER_DEPS,
     CYBER_CONTROLLER_NAME,

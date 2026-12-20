@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..replacement.immutable import FrozenMap
-from ..semantic_runtime.p2_b6_02_runtime import (
+from ..semantic_runtime.p2_bounce_exile_03_runtime import (
     BLEED_DRY_CAPABILITY,
     BLEED_DRY_HANDLER_ID,
     BLEED_DRY_NAME,

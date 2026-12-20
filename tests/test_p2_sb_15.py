@@ -54,7 +54,7 @@ from quorune.rules.capabilities import (
 from quorune.rules.die_roll_occurrence import FixedDieRollOccurrence
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_runtime import default_semantic_handler_registry, executor
-from quorune.semantic_runtime.p2_b1_25_runtime import (
+from quorune.semantic_runtime.p2_mana_casting_02_runtime import (
     LUCK_BOBBLEHEAD_CAPABILITY,
     LUCK_BOBBLEHEAD_NAME,
     LUCK_BOBBLEHEAD_OP,

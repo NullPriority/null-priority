@@ -48,7 +48,7 @@ from quorune.rules.capabilities import (
     read_capability_registry_document,
 )
 from quorune.semantic_choices import default_semantic_choice_registry
-from quorune.semantic_runtime.p2_b2_13_runtime import (
+from quorune.semantic_runtime.p2_damage_removal_01_runtime import (
     ENSNARED_MARA_CAPABILITY,
     ENSNARED_MARA_CAST_HANDLER_ID,
     ENSNARED_MARA_CAST_OP,

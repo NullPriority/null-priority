@@ -437,67 +437,67 @@ def default_semantic_handler_registry() -> SemanticHandlerRegistry:
     from .additional_end_step import ScheduleAdditionalEndStepHandler
     from .suspect_handler import HarnessHandler, SuspectHandler
     from .combat_removal_handler import CombatRemovalHandler
-    from .p2_b1_w06_runtime import BrimazBlockTokenHandler
-    from .p2_b1_w02_runtime import (
+    from .p2_combat_triggers_01_runtime import BrimazBlockTokenHandler
+    from .p2_combat_triggers_14_runtime import (
         BreechesPirateImpulseHandler,
         FathomFleetCaptainTokenHandler,
     )
-    from .p2_b1_18_runtime import P2_B1_18_HANDLERS
-    from .p2_b1_w05_runtime import MotherlodeReflexiveResolveHandler, ShaunLtbExileSynthsHandler
-    from .p2_b1_13_runtime import P2_B1_13_HANDLERS
-    from .p2_b1_15_runtime import P2_B1_15_HANDLERS
-    from .p2_b1_14_runtime import CybershipCybermanHandler, PrydwenKnightTokenHandler
-    from .p2_b1_25_runtime import P2_B1_25_HANDLERS
-    from .p2_b2_03_runtime import P2_B2_03_HANDLERS
+    from .p2_tokens_counters_03_runtime import P2_B1_18_HANDLERS
+    from .p2_tokens_counters_14_runtime import MotherlodeReflexiveResolveHandler, ShaunLtbExileSynthsHandler
+    from .p2_draw_library_06_runtime import P2_B1_13_HANDLERS
+    from .p2_tokens_counters_08_runtime import P2_B1_15_HANDLERS
+    from .p2_bounce_exile_03_runtime import CybershipCybermanHandler, PrydwenKnightTokenHandler
+    from .p2_mana_casting_02_runtime import P2_B1_25_HANDLERS
+    from .p2_tokens_counters_04_runtime import P2_B2_03_HANDLERS
     from .p2_b2_06_runtime import P2_B2_06_HANDLERS
-    from .p2_b2_04_runtime import P2_B2_04_HANDLERS
-    from .p2_b2_11_runtime import CultOfSkaroAttackHandler, CyberConversionHandler
-    from .p2_b2_15_runtime import P2_B2_15_HANDLERS
-    from .p2_b1_24_runtime import SereneSleuthCombatHandler
-    from .p2_b2_19_runtime import P2_B2_19_HANDLERS
-    from .p2_b1_16_runtime import P2_B1_16_HANDLERS
-    from .p2_b1_17_runtime import P2_B1_17_HANDLERS
-    from .p2_b2_02_runtime import P2_B2_02_HANDLERS
+    from .p2_combat_triggers_02_runtime import P2_B2_04_HANDLERS
+    from .p2_modal_spells_01_runtime import CultOfSkaroAttackHandler, CyberConversionHandler
+    from .p2_mana_casting_06_runtime import P2_B2_15_HANDLERS
+    from .p2_combat_triggers_13_runtime import SereneSleuthCombatHandler
+    from .p2_combat_triggers_09_runtime import P2_B2_19_HANDLERS
+    from .p2_static_control_01_runtime import P2_B1_16_HANDLERS
+    from .p2_tokens_counters_09_runtime import P2_B1_17_HANDLERS
+    from .p2_static_control_05_runtime import P2_B2_02_HANDLERS
     from .p2_b2_16_runtime import P2_B2_16_HANDLERS
-    from .p2_b1_19_runtime import P2_B1_19_HANDLERS
-    from .p2_b2_01_runtime import P2_B2_01_HANDLERS
-    from .p2_b2_08_runtime import P2_B2_08_HANDLERS
-    from .p2_b2_09_runtime import P2_B2_09_HANDLERS
-    from .p2_b2_17_runtime import P2_B2_17_HANDLERS
-    from .p2_b2_20_runtime import P2_B2_20_HANDLERS
-    from .p2_b2_23_runtime import P2_B2_23_HANDLERS
-    from .p2_b2_24_runtime import P2_B2_24_HANDLERS
-    from .p2_b2_10_runtime import P2_B2_10_HANDLERS
+    from .p2_draw_library_02_runtime import P2_B1_19_HANDLERS
+    from .p2_combat_triggers_11_runtime import P2_B2_01_HANDLERS
+    from .p2_draw_library_01_runtime import P2_B2_08_HANDLERS
+    from .p2_bounce_exile_04_runtime import P2_B2_09_HANDLERS
+    from .p2_tokens_counters_01_runtime import P2_B2_17_HANDLERS
+    from .p2_mana_casting_07_runtime import P2_B2_20_HANDLERS
+    from .p2_tokens_counters_07_runtime import P2_B2_23_HANDLERS
+    from .p2_mana_casting_05_runtime import P2_B2_24_HANDLERS
+    from .p2_tokens_counters_02_runtime import P2_B2_10_HANDLERS
     from .p2_b2_12_runtime import P2_B2_12_HANDLERS
-    from .p2_b2_07_runtime import P2_B2_07_HANDLERS
-    from .p2_b2_14_runtime import P2_B2_14_HANDLERS
+    from .p2_combat_triggers_12_runtime import P2_B2_07_HANDLERS
+    from .p2_bounce_exile_01_runtime import P2_B2_14_HANDLERS
     from .p2_b2_18_runtime import P2_B2_18_HANDLERS
     from .p2_b2_25_runtime import P2_B2_25_HANDLERS
-    from .p2_b2_27_runtime import P2_B2_27_HANDLERS
-    from .p2_b2_21_runtime import P2_B2_21_HANDLERS
-    from .p2_b2_28_runtime import P2_B2_28_HANDLERS
-    from .p2_b2_34_runtime import P2_B2_34_HANDLERS
-    from .p2_b2_26_runtime import P2_B2_26_HANDLERS
-    from .p2_b2_31_runtime import P2_B2_31_HANDLERS
-    from .p2_b2_35_runtime import P2_B2_35_HANDLERS
-    from .p2_b2_29_runtime import P2_B2_29_HANDLERS
-    from .p2_b2_37_runtime import P2_B2_37_HANDLERS
+    from .p2_combat_triggers_03_runtime import P2_B2_27_HANDLERS
+    from .p2_draw_library_03_runtime import P2_B2_21_HANDLERS
+    from .p2_tokens_counters_06_runtime import P2_B2_28_HANDLERS
+    from .p2_mana_casting_02_runtime import P2_B2_34_HANDLERS
+    from .p2_static_control_06_runtime import P2_B2_26_HANDLERS
+    from .p2_combat_triggers_04_runtime import P2_B2_31_HANDLERS
+    from .p2_combat_triggers_05_runtime import P2_B2_35_HANDLERS
+    from .p2_tokens_counters_05_runtime import P2_B2_29_HANDLERS
+    from .p2_draw_library_05_runtime import P2_B2_37_HANDLERS
     from .p2_b2_43_runtime import P2_B2_43_HANDLERS
-    from .p2_b2_22_runtime import P2_B2_22_HANDLERS
+    from .p2_static_control_09_runtime import P2_B2_22_HANDLERS
     from .p2_b2_49_runtime import P2_B2_49_HANDLERS
-    from .p2_b2_47_runtime import P2_B2_47_HANDLERS
+    from .p2_mana_casting_03_runtime import P2_B2_47_HANDLERS
     from .p2_b3_07_runtime import P2_B3_07_HANDLERS
-    from .p2_b2_36_runtime import P2_B2_36_HANDLERS
+    from .p2_static_control_07_runtime import P2_B2_36_HANDLERS
     from .p2_b2_41_runtime import P2_B2_41_HANDLERS
-    from .p2_b2_53_runtime import P2_B2_53_HANDLERS
-    from .p2_b2_51_runtime import P2_B2_51_HANDLERS
-    from .p2_b2_33_runtime import P2_B2_33_HANDLERS
+    from .p2_tokens_counters_12_runtime import P2_B2_53_HANDLERS
+    from .p2_static_control_02_runtime import P2_B2_51_HANDLERS
+    from .p2_bounce_exile_02_runtime import P2_B2_33_HANDLERS
     from .p2_b3_10_runtime import P2_B3_10_HANDLERS
-    from .p2_b3_14_runtime import P2_B3_14_HANDLERS
-    from .p2_b3_11_runtime import P2_B3_11_HANDLERS
-    from .p2_b3_17_runtime import P2_B3_17_HANDLERS
+    from .p2_draw_library_05_runtime import P2_B3_14_HANDLERS
+    from .p2_combat_triggers_17_runtime import P2_B3_11_HANDLERS
+    from .p2_mana_casting_08_runtime import P2_B3_17_HANDLERS
     from .p2_b3_22_runtime import P2_B3_22_HANDLERS
-    from .p2_b3_36_runtime import P2_B3_36_HANDLERS
+    from .p2_tokens_counters_11_runtime import P2_B3_36_HANDLERS
     registry = SemanticHandlerRegistry(
         (
             *P2_B2_04_HANDLERS,

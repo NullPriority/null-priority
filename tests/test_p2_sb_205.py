@@ -30,7 +30,7 @@ from quorune.semantic_runtime.creation_execution import (
     CREATION_INTENT_TYPES,
     execute_creation_intent,
 )
-from quorune.semantic_runtime.p2_b5_25_runtime import (
+from quorune.semantic_runtime.p2_damage_removal_05_runtime import (
     P2_B5_25_INTENT_TYPES,
     P2_B5_25_OPS,
     VISION_OF_LOVE_DISCARD_OP,

@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..replacement.immutable import FrozenMap
-from ..semantic_runtime.p2_b5_35_runtime import (
+from ..semantic_runtime.p2_combat_triggers_02_runtime import (
     WISECRACK_CAPABILITY,
     WISECRACK_HANDLER_ID,
     WISECRACK_NAME,

@@ -85,7 +85,7 @@ def commit_face_up_status(owner,card,*,viewers,copy_selections=(),prospective_co
             or planned_face_up_timestamp(owner.state) != timestamp):
         raise GameRuleError("Face-up replacement subject changed before commitment")
     turn_card_face_up(card,viewers=viewers,timestamp=timestamp)
-    from .semantic_runtime.p2_b1_14_runtime import expire_cybership_cyberman_effect
+    from .semantic_runtime.p2_bounce_exile_03_runtime import expire_cybership_cyberman_effect
     expire_cybership_cyberman_effect(owner.state, card)
     if timestamp is not None and owner.next_timestamp()!=timestamp:
         raise StateInvariantError('Face-up timestamp changed during commitment')

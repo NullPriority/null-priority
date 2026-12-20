@@ -397,7 +397,7 @@ class CapabilityManager:
             from .opening_hand_model import OpeningOrder
             OpeningOrder.read(self.state).validate_declaration(self.state, decision, capability.actor)
         from .rules.secret_number_choices import is_secret_number_decision, parse_secret_number_response
-        from .semantic_runtime.p2_b2_03_runtime import (
+        from .semantic_runtime.p2_tokens_counters_04_runtime import (
             extract_vault11_legal_refs,
             is_vault11_secret_vote_decision,
             parse_vault11_vote_response,

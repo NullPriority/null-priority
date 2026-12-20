@@ -268,11 +268,6 @@ def _strip_reminder_text(text: str) -> str:
 # Card 1: Netherborn Altar helpers
 # ---------------------------------------------------------------------------
 
-def _card_counters(card: Any) -> dict[str, int]:
-    counters = getattr(card, "counters", None)
-    if isinstance(counters, Mapping):
-        return {str(k): int(v) for k, v in counters.items()}
-    return {}
 
 
 def get_soul_counters(card: Any) -> int:

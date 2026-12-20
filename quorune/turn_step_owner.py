@@ -1271,7 +1271,7 @@ class TurnStepOwner:
         from .delayed_triggers import expire_same_turn_entry_draws
         from .semantic_runtime.turn_graveyard_loss import expire_turn_opponent_graveyard_losses
         from .semantic_runtime.graveyard_adventure import expire_graveyard_adventure_permissions
-        from .semantic_runtime.p2_b1_17_runtime import expire_nuka_nuke_rad_triggers
+        from .semantic_runtime.p2_tokens_counters_09_runtime import expire_nuka_nuke_rad_triggers
 
         expire_same_turn_entry_draws(self.state)
         expire_turn_opponent_graveyard_losses(self.state)

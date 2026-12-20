@@ -21,7 +21,7 @@ from quorune.semantic_choices.p2_b5_35_choices import (
     X23DeadlyWeaponChoiceHandler,
 )
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
-from quorune.semantic_runtime.p2_b5_35_runtime import (
+from quorune.semantic_runtime.p2_combat_triggers_02_runtime import (
     WISECRACK_ATTACKING_DAMAGE,
     WISECRACK_EVENT,
     WISECRACK_NAME,

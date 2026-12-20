@@ -15,12 +15,12 @@ import unittest
 from quorune.model import CardInstance, Event, PlayerState
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
-from quorune.semantic_choices.p2_b5_28_choices import (
+from quorune.semantic_choices.p2_reanimate_graveyard_02_choices import (
     GrimReaperAttacksChoiceHandler,
     HulksThunderclapBeholdChoiceHandler,
     HulksThunderclapChoiceHandler,
 )
-from quorune.semantic_runtime.p2_b5_28_runtime import (
+from quorune.semantic_runtime.p2_reanimate_graveyard_01_runtime import (
     GRIM_REAPER_EVENT_CANNOT_PAY,
     GRIM_REAPER_EVENT_DECLINED,
     GRIM_REAPER_EVENT_RESOLVED,

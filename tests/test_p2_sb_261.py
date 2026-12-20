@@ -18,7 +18,7 @@ from quorune.semantic_runtime.creation_execution import (
     CREATION_INTENT_TYPES,
     execute_creation_intent,
 )
-from quorune.semantic_runtime.p2_b6_21_runtime import (
+from quorune.semantic_runtime.p2_damage_removal_07_runtime import (
     P2_B6_21_INTENT_TYPES,
     PURPHOROS_END_STEP_SAC_EVENT,
     PURPHOROS_END_STEP_SAC_STATS_KEY,

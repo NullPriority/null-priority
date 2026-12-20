@@ -58,7 +58,7 @@ from quorune.rules.capabilities import CapabilityRegistry, read_capability_regis
 from quorune.rules.random_selection import flip_fixed_coin
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_runtime import default_semantic_handler_registry, executor
-from quorune.semantic_runtime.p2_b1_15_runtime import (
+from quorune.semantic_runtime.p2_tokens_counters_08_runtime import (
     PLASMA_CASTER_ATTACK_CAPABILITY,
     PLASMA_CASTER_COIN_CAPABILITY,
     PLASMA_CASTER_COIN_DEPS,
@@ -312,7 +312,7 @@ class P2Sb10CompilerBindingTests(unittest.TestCase):
         self.assertEqual(len(handlers), 3)
 
     def test_compile_register_and_bind_all_three_cards(self) -> None:
-        from quorune.semantic_runtime.p2_b1_15_runtime import (
+        from quorune.semantic_runtime.p2_tokens_counters_08_runtime import (
             PLASMA_CASTER_COIN_OP,
             REX_COMBAT_OP,
             REX_EXILE_OP,

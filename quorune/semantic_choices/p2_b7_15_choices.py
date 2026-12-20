@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..replacement.immutable import FrozenMap
-from ..semantic_runtime.p2_b7_15_runtime import (
+from ..semantic_runtime.p2_tokens_counters_18_runtime import (
     STARNHEIM_UNLEASHED_CAPABILITY,
     STARNHEIM_UNLEASHED_HANDLER_ID,
     STARNHEIM_UNLEASHED_OP,

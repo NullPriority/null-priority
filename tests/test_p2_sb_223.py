@@ -15,7 +15,7 @@ from typing import Any
 from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
-from quorune.semantic_choices.p2_b5_43_choices import (
+from quorune.semantic_choices.p2_tokens_counters_14_choices import (
     SoldOutChoiceHandler,
     WaterbendingLessonChoiceHandler,
 )
