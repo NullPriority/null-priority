@@ -122,7 +122,7 @@ def _card_is_permanent_card(card: Any, card_db: Any = None) -> bool:
         if is_permanent_type_line(type_line):
             return True
         parsed = type_parts(type_line)
-        if any(t.casefold() in PERMANENT_TYPES for t in parsed[1]):
+        if any(t.casefold() in PERMANENT_TYPES for t in parsed[0]):
             return True
     raw_types = getattr(card, "types", None)
     if raw_types:
@@ -136,7 +136,7 @@ def _card_is_creature(card: Any, card_db: Any = None) -> bool:
     type_line = _card_type_line(card, card_db)
     if type_line:
         parsed = type_parts(type_line)
-        if "creature" in {t.casefold() for t in parsed[1]}:
+        if "creature" in {t.casefold() for t in parsed[0]}:
             return True
     raw_types = getattr(card, "types", None)
     if raw_types and "creature" in {str(t).strip().casefold() for t in raw_types}:
@@ -780,12 +780,13 @@ def _execute_adipose_offspring_etb(sink: Any, intent: AdiposeOffspringEtbIntent)
 
     token_spec = {
         "name": "Alien",
-        "type_line": "Token Creature — Alien",
-        "types": ["creature"],
-        "subtypes": ["alien"],
-        "colors": ["W"],
-        "power": 2,
-        "toughness": 2,
+        "quantity": token_count,
+        "characteristics": {
+            "type_line": "Token Creature — Alien",
+            "colors": ["W"],
+            "power": "2",
+            "toughness": "2",
+        },
     }
     created = create_distributed_tokens(
         sink,

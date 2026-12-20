@@ -85,7 +85,7 @@ def _cloned_registry_with_sb55_trusted() -> CapabilityRegistry:
             blockers=[],
         )
         raw["capabilities"].append(row)
-    return CapabilityRegistry.from_dict(raw)
+    return CapabilityRegistry(raw)
 
 
 def _make_engine(seats: tuple[str, ...] = ("A", "B")) -> CommanderEngine:
