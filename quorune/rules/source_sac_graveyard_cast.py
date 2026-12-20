@@ -3,12 +3,11 @@ from _quorune_rules_native import (
     native_fixed_activation_profile, native_nonzero_mana_profile, native_source_sac_graveyard_cast_text,
     native_turn_result_fields,
 )
-from ..continuous_effect_state import ResolutionEffectSource
-from ..errors import GameRuleError
-from ..replacement.immutable import FrozenMap,thaw_value
+from ..replacement.immutable import thaw_value
 from .loyalty_graveyard_cast import (
     LOYALTY_GRAVEYARD_CAST_FIELD,loyalty_graveyard_cast_effect,loyalty_graveyard_targets,
 )
+from .rdup_6_common import grant_targeted_graveyard_cast_permission
 
 CAPABILITY='casting.permission.targeted_graveyard_source_sacrifice'
 MECHANIC='targeted-graveyard-source-sacrifice-cast-permission'
@@ -76,27 +75,20 @@ def template(ability,text,*,public_timing):
 
 
 def grant(host,value,*,actor,reason):
-    source=ResolutionEffectSource.from_effect(value)
-    item=next((entry for entry in host.state.stack if entry.ref==source.stack_ref),None)
-    if (item is None or item.kind not in {'activated_ability','activated_ability_copy'} or item.controller!=actor
-            or item.context.get('currently_resolving') is not True or item.context.get('targets_revalidated') is not True
-            or tuple(item.targets)!=(value.get('card'),) or source.object_id!=item.source_object_id):
-        raise GameRuleError('The selected graveyard cast requires its original revalidated ability')
-    program=host.semantics.get(item.semantic_key)
-    expected={**effect(),'card':value['card'],'player':actor}
-    if (program is None or not host.semantic_program_is_current_trusted(program) or not runtime_dependencies(program)
-            or not set(DEPENDENCIES)<=set(program.capability_dependencies)
-            or {key:entry for key,entry in thaw_value(value).items() if key not in {'reason','_runtime_source'}}!=expected):
-        raise GameRuleError('The selected graveyard cast lost its source-sacrifice authority')
-    card=host._resolve_object(actor,value['card'],zones={'graveyard'},owned_only=True)
-    if not card.is_card_object or card.face_down:raise GameRuleError('The target must remain its original public card')
-    card.annotations[LOYALTY_GRAVEYARD_CAST_FIELD]={
-        'schema_version':1,'player':actor,'identity':card.logical_object_id,
-        'turn_sequence':host.state.turn_sequence,'source':source.stack_ref}
-    host._log(actor,'permission.cast','The selected card may be cast from its graveyard this turn.',
-        {'object':card.ref,'player':actor,'reason':reason},importance=2,
-        changed_objects=[card.object_id],changed_players=[actor])
-    return card.ref
+    return grant_targeted_graveyard_cast_permission(
+        host,
+        value,
+        actor=actor,
+        reason=reason,
+        annotation_field=LOYALTY_GRAVEYARD_CAST_FIELD,
+        allowed_kinds={"activated_ability","activated_ability_copy"},
+        expected_effect=effect(),
+        runtime_deps_fn=runtime_dependencies,
+        target_error="The selected graveyard cast requires its original revalidated ability",
+        authority_error="The selected graveyard cast lost its source-sacrifice authority",
+        card_error="The target must remain its original public card",
+        required_deps=DEPENDENCIES,
+    )
 
 
 def is_closed(program):

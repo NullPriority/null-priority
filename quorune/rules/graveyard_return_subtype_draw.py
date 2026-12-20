@@ -7,10 +7,16 @@ from dataclasses import dataclass
 import re
 from typing import Any
 
-from ..creature_subtypes import canonical_creature_subtype
-from ..replacement.immutable import FrozenMap, thaw_value
+from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.intents import ReturnGraveyardCardToOwnerHandIntent
 from .committed_quantity_followups import CommittedQuantityFollowup
+from .rdup_6_common import (
+    build_subtype_marker_effect,
+    canonical_subtype_or_raise,
+    match_subtype_marker_template,
+    subtype_marker_node_capabilities,
+    validate_subtype_marker_effect,
+)
 
 FIELD = "graveyard_return_subtype_draw"
 VERSION = 115
@@ -29,7 +35,6 @@ DEPENDENCIES = (
     "zone.change.destination_replacement",
     "zone.draw.library_to_hand",
 )
-_RUNTIME_FIELDS = frozenset({"_runtime_source", "_replacement_selections", "reason"})
 _PATTERN = re.compile(
     r"Return target creature card from your graveyard to your hand\. "
     r"If it['’]s an? (?P<subtype>[A-Za-z][A-Za-z'-]*) card, draw a card\.",
@@ -42,17 +47,14 @@ def graveyard_return_subtype_draw_effect(
     *,
     card: str = "$target.0",
 ) -> dict[str, Any]:
-    canonical = canonical_creature_subtype(subtype)
-    if canonical is None:
-        raise ValueError(f"Unsupported graveyard return subtype check: {subtype!r}")
-    return {
-        "op": "return_graveyard_card_to_owner_hand",
-        "card": card,
-        FIELD: {
-            "schema_version": VERSION,
-            "subtype": canonical.casefold(),
-        },
-    }
+    return build_subtype_marker_effect(
+        op="return_graveyard_card_to_owner_hand",
+        field=FIELD,
+        version=VERSION,
+        subtype=subtype,
+        error_prefix="Unsupported graveyard return subtype check",
+        card=card,
+    )
 
 
 def validate_graveyard_return_subtype_draw(
@@ -60,44 +62,24 @@ def validate_graveyard_return_subtype_draw(
     *,
     materialized: bool = False,
 ) -> str:
-    if (
-        not isinstance(effect, Mapping)
-        or set(effect) - _RUNTIME_FIELDS != {"op", "card", FIELD}
-        or effect.get("op") != "return_graveyard_card_to_owner_hand"
-    ):
-        raise ValueError("Graveyard return subtype draw descriptor is malformed")
-    card = effect.get("card")
-    if not materialized and card != "$target.0":
-        raise ValueError("Graveyard return subtype draw requires $target.0")
-    if materialized and (type(card) is not str or not card or card.startswith("$")):
-        raise ValueError("Resolved graveyard return subtype draw requires a bound card")
-    marker = effect.get(FIELD)
-    if (
-        not isinstance(marker, Mapping)
-        or set(marker) != {"schema_version", "subtype"}
-        or type(marker.get("schema_version")) is not int
-        or marker["schema_version"] != VERSION
-        or type(marker.get("subtype")) is not str
-    ):
-        raise ValueError("Graveyard return subtype draw marker is malformed")
-    canonical = canonical_creature_subtype(marker["subtype"])
-    if canonical is None or canonical.casefold() != marker["subtype"]:
-        raise ValueError("Graveyard return subtype draw requires a canonical creature subtype")
-    return marker["subtype"]
+    return validate_subtype_marker_effect(
+        effect,
+        op="return_graveyard_card_to_owner_hand",
+        field=FIELD,
+        version=VERSION,
+        label="Graveyard return subtype draw",
+        materialized=materialized,
+    )
 
 
 def graveyard_return_subtype_draw_template(text: str):
-    match = _PATTERN.fullmatch(" ".join(text.strip().split()))
-    if match is None:
-        return None
-    canonical = canonical_creature_subtype(match.group("subtype"))
-    if canonical is None:
-        return None
-    return (
-        TEMPLATE,
-        (graveyard_return_subtype_draw_effect(canonical),),
-        dict(OWN_CREATURE_TARGET),
-        (MECHANIC, "cr-115-targets", "cr-121-drawing-a-card"),
+    return match_subtype_marker_template(
+        text,
+        pattern=_PATTERN,
+        template_id=TEMPLATE,
+        effect_builder=graveyard_return_subtype_draw_effect,
+        target_schema=OWN_CREATURE_TARGET,
+        mechanics=(MECHANIC, "cr-115-targets", "cr-121-drawing-a-card"),
     )
 
 
@@ -106,18 +88,15 @@ def graveyard_return_subtype_draw_node_capabilities(
     target_schema,
     mechanics,
 ) -> tuple[str, ...]:
-    if (
-        len(effects) != 1
-        or not isinstance(effects[0], Mapping)
-        or not {MECHANIC, "cr-115-targets", "cr-121-drawing-a-card"}.issubset(mechanics)
-        or thaw_value(target_schema) != OWN_CREATURE_TARGET
-    ):
-        return ()
-    try:
-        validate_graveyard_return_subtype_draw(effects[0])
-    except (TypeError, ValueError):
-        return ()
-    return DEPENDENCIES
+    return subtype_marker_node_capabilities(
+        effects,
+        target_schema,
+        mechanics,
+        required_mechanics={MECHANIC, "cr-115-targets", "cr-121-drawing-a-card"},
+        expected_target=OWN_CREATURE_TARGET,
+        validator=validate_graveyard_return_subtype_draw,
+        dependencies=DEPENDENCIES,
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -126,9 +105,10 @@ class ReturnGraveyardCardSubtypeDrawIntent(ReturnGraveyardCardToOwnerHandIntent)
 
     def __post_init__(self) -> None:
         ReturnGraveyardCardToOwnerHandIntent.__post_init__(self)
-        canonical = canonical_creature_subtype(self.draw_if_subtype)
-        if canonical is None or canonical.casefold() != self.draw_if_subtype:
-            raise ValueError("Graveyard return subtype draw requires a canonical subtype")
+        canonical_subtype_or_raise(
+            self.draw_if_subtype,
+            error_message="Graveyard return subtype draw requires a canonical subtype",
+        )
 
 
 def commit_graveyard_return_subtype_draw(

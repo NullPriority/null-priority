@@ -8,6 +8,7 @@ from typing import Any
 from ..errors import GameRuleError
 from ..replacement.immutable import thaw_value
 from ..team import TeamLedger
+from .rdup_6_common import resolve_die_roll_receipt, validate_unique_ref_selection
 
 
 CAPABILITY = "activation.d20_opponents_exile_until_spell_free_cast"
@@ -56,27 +57,14 @@ def _is_instant_or_sorcery(host, card) -> bool:
 
 
 def resolve_roll(host, item, *, instruction_pointer: int) -> int:
-    saved = item.context.get(OUTCOME_CONTEXT)
-    if saved is not None:
-        if (
-            not isinstance(saved, Mapping)
-            or saved.get("stack_ref") != item.ref
-            or saved.get("instruction_pointer") != instruction_pointer
-            or type(saved.get("result")) is not int
-        ):
-            raise GameRuleError("Wand of Wonder roll receipt is stale or malformed")
-        return saved["result"]
-    from .night_shift_dice import roll_adjusted_game_die
-
-    rolled = roll_adjusted_game_die(host, item, sides=SIDES, instruction_pointer=instruction_pointer)
-    result = rolled.single_result
-    item.context[OUTCOME_CONTEXT] = {
-        "schema_version": 1,
-        "stack_ref": item.ref,
-        "instruction_pointer": instruction_pointer,
-        "result": result,
-    }
-    return result
+    return resolve_die_roll_receipt(
+        host,
+        item,
+        instruction_pointer=instruction_pointer,
+        outcome_context=OUTCOME_CONTEXT,
+        sides=SIDES,
+        error_message="Wand of Wonder roll receipt is stale or malformed",
+    )
 
 
 def exile_until_instant_or_sorcery_per_opponent(
@@ -164,20 +152,13 @@ def validate_free_cast_selection(
     castable_refs: Sequence[str],
     limit: int,
 ) -> tuple[str, ...]:
-    if isinstance(chosen_refs, (str, bytes)) or not isinstance(chosen_refs, Sequence):
-        raise ValueError("Wand of Wonder cast selection must be a sequence of exiled spell refs")
-    if len(chosen_refs) > limit:
-        raise ValueError(f"May cast at most {limit} spell(s) from Wand of Wonder")
-    allowed = set(castable_refs)
-    seen: set[str] = set()
-    ordered: list[str] = []
-    for ref in chosen_refs:
-        if type(ref) is not str or not ref:
-            raise ValueError("Each cast spell must be a canonical card ref")
-        if ref in seen:
-            raise ValueError(f"Duplicate spell ref in Wand of Wonder selection: {ref}")
-        if ref not in allowed:
-            raise ValueError(f"Card was not exiled as a castable spell by Wand of Wonder: {ref}")
-        seen.add(ref)
-        ordered.append(ref)
-    return tuple(ordered)
+    return validate_unique_ref_selection(
+        chosen_refs,
+        allowed_refs=castable_refs,
+        max_count=limit,
+        max_count_error=f"May cast at most {limit} spell(s) from Wand of Wonder",
+        sequence_error="Wand of Wonder cast selection must be a sequence of exiled spell refs",
+        item_error="Each cast spell must be a canonical card ref",
+        duplicate_template="Duplicate spell ref in Wand of Wonder selection: {ref}",
+        disallowed_template="Card was not exiled as a castable spell by Wand of Wonder: {ref}",
+    )

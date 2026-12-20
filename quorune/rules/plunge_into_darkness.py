@@ -9,6 +9,7 @@ from ..entwine_model import ENTWINE_FIXED_CAPABILITY, ENTWINE_FIXED_MECHANIC, En
 from ..errors import GameRuleError
 from ..life_state import LifeStateError, pay_life_cost
 from ..util import mana_cost_to_vector
+from .rdup_6_common import controlled_battlefield_creatures, validate_unique_ref_selection
 
 
 CAPABILITY = "spell.modal.entwine_plunge_into_darkness"
@@ -91,23 +92,15 @@ def validate_sacrifice_selection(
     *,
     controlled_creatures: Sequence[str],
 ) -> tuple[str, ...]:
-    if selected_raw is None:
-        return ()
-    if isinstance(selected_raw, (str, bytes)) or not isinstance(selected_raw, Sequence):
-        raise ValueError("Sacrifice selection must be a list of creature refs")
-    allowed = set(controlled_creatures)
-    seen: set[str] = set()
-    chosen: list[str] = []
-    for ref in selected_raw:
-        if type(ref) is not str or not ref:
-            raise ValueError("Each sacrificed creature must be a canonical ref")
-        if ref in seen:
-            raise ValueError(f"Duplicate creature ref in sacrifice selection: {ref}")
-        if ref not in allowed:
-            raise ValueError(f"Creature is not a controlled creature on the battlefield: {ref}")
-        seen.add(ref)
-        chosen.append(ref)
-    return tuple(chosen)
+    return validate_unique_ref_selection(
+        selected_raw,
+        allowed_refs=controlled_creatures,
+        allow_none=True,
+        sequence_error="Sacrifice selection must be a list of creature refs",
+        item_error="Each sacrificed creature must be a canonical ref",
+        duplicate_template="Duplicate creature ref in sacrifice selection: {ref}",
+        disallowed_template="Creature is not a controlled creature on the battlefield: {ref}",
+    )
 
 
 def validate_life_payment_amount(amount_raw: Any, *, max_payable: int) -> int:
@@ -137,17 +130,9 @@ def execute_plunge_sacrifice(
     """Sacrifice chosen controlled creatures simultaneously and gain 3 life for each sacrificed."""
     if type(life_per_creature) is not int or life_per_creature < 0:
         raise GameRuleError("Invalid life per sacrificed creature")
-    controlled = []
-    by_ref: dict[str, Any] = {}
-    for oid in sorted(host.state.players[actor].zones["battlefield"]):
-        card = host.state.cards.get(oid)
-        if card is None or card.zone != "battlefield" or card.phased_out or card.controller != actor:
-            continue
-        effective = host._effective_card_data(card)
-        types = host._type_parts(str(effective.get("type_line") or ""))[0]
-        if "creature" in types:
-            controlled.append(card.ref)
-            by_ref[card.ref] = card
+    creatures = controlled_battlefield_creatures(host, actor)
+    controlled = [card.ref for card in creatures]
+    by_ref = {card.ref: card for card in creatures}
     chosen = validate_sacrifice_selection(list(selected_refs), controlled_creatures=controlled)
     if not chosen:
         return {"sacrificed": (), "life_gained": 0}
