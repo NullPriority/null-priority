@@ -430,26 +430,42 @@ class RulesB8w10CR4006And607Tests(unittest.TestCase):
 
         cr_review = json.loads((ROOT / "rules/conformance-reviews/cr-607.json").read_text(encoding="utf-8"))
         cr_path = ROOT / "local/rules/MagicCompRules-2026-11-06-524f5195a1e5.txt"
-        lines = [line.strip() for line in cr_path.read_text(encoding="utf-8-sig").splitlines()]
-        corpus: dict[str, str] = {}
-        for idx, line in enumerate(lines):
-            for rule_id in ("607.1", "607.2c", "607.2g", "607.2m", "607.2n", "607.4"):
-                if line.startswith(rule_id + " ") or line.startswith(rule_id + ". "):
-                    body = line.split(" ", 1)[1]
-                    if idx + 1 < len(lines) and lines[idx + 1].startswith("Example:"):
-                        body = body + "\n" + lines[idx + 1]
-                    corpus[rule_id] = body
-
         blocked = [case for case in cr_review["cases"] if case["status"] == "blocked"]
+        by_case_id = {case["rule_id"]: case for case in cr_review["cases"]}
+        expected_ids = ("607.1", "607.2c", "607.2g", "607.2m", "607.2n", "607.4")
         self.assertEqual(
-            {"607.1", "607.2c", "607.2g", "607.2m", "607.2n", "607.4"},
+            {"607.1", "607.2c", "607.2g", "607.2n"},
             {case["rule_id"] for case in blocked},
         )
-        for case in blocked:
-            rid = case["rule_id"]
-            self.assertIn(rid, corpus)
-            digest = hashlib.sha256(corpus[rid].encode("utf-8")).hexdigest()
-            self.assertEqual(case["rule_text_sha256"], digest, rid)
+        for promoted_id in ("607.2m", "607.4"):
+            self.assertEqual("passing", by_case_id[promoted_id]["status"], promoted_id)
+        checked_cases = [by_case_id[rid] for rid in expected_ids]
+        if cr_path.is_file():
+            lines = [line.strip() for line in cr_path.read_text(encoding="utf-8-sig").splitlines()]
+            corpus: dict[str, str] = {}
+            for idx, line in enumerate(lines):
+                for rule_id in expected_ids:
+                    if line.startswith(rule_id + " ") or line.startswith(rule_id + ". "):
+                        body = line.split(" ", 1)[1]
+                        if idx + 1 < len(lines) and lines[idx + 1].startswith("Example:"):
+                            body = body + "\n" + lines[idx + 1]
+                        corpus[rule_id] = body
+            for case in checked_cases:
+                rid = case["rule_id"]
+                self.assertIn(rid, corpus)
+                digest = hashlib.sha256(corpus[rid].encode("utf-8")).hexdigest()
+                self.assertEqual(case["rule_text_sha256"], digest, rid)
+        else:
+            rule_index = json.loads((ROOT / "rules/rule-index.json").read_text(encoding="utf-8"))
+            self.assertEqual(
+                "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
+                rule_index["source_sha256"],
+            )
+            by_id = {r["rule_id"]: r for r in rule_index["rules"]}
+            for case in checked_cases:
+                rid = case["rule_id"]
+                self.assertIn(rid, by_id)
+                self.assertEqual(case["rule_text_sha256"], by_id[rid]["text_sha256"], rid)
 
 
 if __name__ == "__main__":

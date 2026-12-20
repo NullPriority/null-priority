@@ -9,6 +9,7 @@ from .loop_observed_record import ObservedLoopRecord, apply_observed_priority_pr
 from .loop_priority_interval import PriorityInterval
 from .loop_shortcut import _BounceCycle, _CYCLE_JOURNAL_FIELDS
 from .rules.evidence import _capability_validation_snapshot
+from .rules.object_continuation import CAST_COST_PROVENANCE_FIELD
 from .shortcut_priority import observed_stack_targets
 from .stack_resolution_authority_model import permanent_entry_counter
 
@@ -47,6 +48,17 @@ def _project_recasts(session, before, seat, outcome, extra, holds) -> bool:
     source.zone_timestamp = source.acquired_control_timestamp = state.timestamp_sequence
     alternate.zone_timestamp = state.timestamp_sequence - 1
     alternate.acquired_control_timestamp = state.timestamp_sequence - 3
+    if CAST_COST_PROVENANCE_FIELD in source.annotations:
+        prov = dict(source.annotations[CAST_COST_PROVENANCE_FIELD])
+        binding = dict(prov["binding"])
+        last_src_base = source_counter + cycle_step * (extra - 1)
+        binding["origin_logical_object_id"] = f"{source.object_id}@{last_src_base + 2}"
+        binding["destination_logical_object_id"] = source.logical_object_id
+        prov["binding"] = binding
+        stack_ref = prov.get("stack_ref")
+        if isinstance(stack_ref, str) and stack_ref.startswith("S") and stack_ref[1:].isdigit():
+            prov["stack_ref"] = f"S{int(stack_ref[1:]) + 4 * extra}"
+        source.annotations = {**source.annotations, CAST_COST_PROVENANCE_FIELD: prov}
     for color, amount in outcome.gain:
         state.players[seat].mana_pool[color] += amount * extra
     player_stats = state.players[seat].stats

@@ -6,6 +6,7 @@ from dataclasses import dataclass, replace
 from .mana import MANA_COLORS
 from .loop_transcript import public_effect_events, state_changed_outside
 from .model import Event, GameState
+from .rules.object_continuation import CAST_COST_PROVENANCE_FIELD
 from .stack_resolution_authority_model import permanent_entry_counter
 
 
@@ -124,14 +125,44 @@ def verify_bounce_recast(before: GameState, after: GameState, seat: str, outcome
         return False
     cycle_step = permanent_entry_counter(2, before.permanent_entry_identity_version)
     current_source, current_alternate = after.cards[source.object_id], after.cards[alternate.object_id]
+    recast_events = _recast_effects(after.events[len(before.events):])
+    source_cast_stack_ref = recast_events[6].details.get("stack")
+    expected_source_provenance = {
+        "schema_version": 1,
+        "binding": {
+            "object_id": source.object_id,
+            "origin_zone": "stack",
+            "destination_zone": "battlefield",
+            "origin_logical_object_id": f"{source.object_id}@{source.zone_change_counter + 2}",
+            "destination_logical_object_id": current_source.logical_object_id,
+            "rule_id": "400.7d",
+        },
+        "caster": seat,
+        "cast_origin": "hand",
+        "origin_owner": seat,
+        "stack_ref": source_cast_stack_ref,
+        "declared_costs": [],
+        "mana_spent_by_type": {},
+        "treasure_mana_spent": 0,
+        "is_spell_copy": False,
+    }
     for prior, current, zone_delta, control_delta in ((source, current_source, 6, 6), (alternate, current_alternate, 5, 3)):
+        prior_annotations = prior.annotations
+        current_annotations = current.annotations
+        if prior is source and current_annotations != prior_annotations:
+            if current_annotations.get(CAST_COST_PROVENANCE_FIELD) != expected_source_provenance:
+                return False
+            prior_annotations = {k: v for k, v in prior_annotations.items() if k != CAST_COST_PROVENANCE_FIELD}
+            current_annotations = {k: v for k, v in current_annotations.items() if k != CAST_COST_PROVENANCE_FIELD}
         if (prior.is_token or prior.is_commander or prior.face_down or prior.phased_out or prior.owner != seat
                 or prior.attachments or prior.attached_to is not None
                 or current.zone_change_counter != prior.zone_change_counter + cycle_step
                 or current.zone_timestamp != before.timestamp_sequence + zone_delta
                 or current.acquired_control_timestamp != before.timestamp_sequence + control_delta
                 or replace(current, zone_change_counter=prior.zone_change_counter, zone_timestamp=prior.zone_timestamp,
-                           acquired_control_timestamp=prior.acquired_control_timestamp) != prior):
+                           acquired_control_timestamp=prior.acquired_control_timestamp,
+                           annotations=prior_annotations) != replace(prior, annotations=prior_annotations)
+                or current_annotations != prior_annotations):
             return False
     if any(card != after.cards[key] for key, card in before.cards.items() if key not in {source.object_id, alternate.object_id}):
         return False

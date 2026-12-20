@@ -62,7 +62,10 @@ class CumulativeObjectUpkeepModelTests(unittest.TestCase):
         from quorune.fixed_effect_payment import FixedEffectPaymentSpec
         from quorune.object_predicate import ObjectQuerySpec
         base=FixedEffectPaymentSpec('sacrifice',predicate=ObjectQuerySpec(zones=('battlefield',),controller='A',types_all=('creature',)))
-        with self.assertRaises(ValueError):replace(base,amount=2)
+        # schema_version=2 sacrifice now allows bounded amounts 1..5 (batch1_commit21_unlocks);
+        # 0 and >5 remain rejected, and explicit schema_version=12 carries repeated upkeep costs.
+        self.assertEqual(2, replace(base, amount=2).amount)
+        with self.assertRaises(ValueError):replace(base, amount=6)
         repeated=replace(base,schema_version=12,amount=3)
         self.assertEqual(repeated,FixedEffectPaymentSpec.from_dict(repeated.to_dict()))
         self.assertIn('cost.object.repeated_resolution',repeated.capabilities)

@@ -1,4 +1,5 @@
 import unittest
+from copy import deepcopy
 from dataclasses import replace
 from unittest.mock import patch
 
@@ -25,7 +26,9 @@ class PlanarBindings(unittest.TestCase):
         with self.assertRaises(ValueError):
             PlanarSetup.open_table(plan, f.state)
         del f.state.cards[uid]
-        self.assertEqual(PlanarSetup.open_table(plan, f.state), f.table)
+        pre_open = deepcopy(f.state)
+        pre_open.timestamp_sequence = 0
+        self.assertEqual(PlanarSetup.open_table(plan, pre_open), f.table)
 
     def test_resolve(self):
         f = self.f

@@ -3,6 +3,7 @@
 from .color_set_mana_abilities import COLOR_SET_MANA_HANDLER_ID
 from .loop_rule_closure import fixed_loop_activation
 from .permissions import current_turn_controller
+from .rules.object_continuation import CAST_COST_PROVENANCE_FIELD
 
 
 def certify_bounce_recast(host, seat, outcome, mode) -> bool:
@@ -39,6 +40,7 @@ def certify_bounce_recast(host, seat, outcome, mode) -> bool:
                 or any(
                     key != "last_permanent_activation" or value != [card.logical_object_id, state.turn_sequence]
                     for key, value in card.annotations.items()
+                    if key != CAST_COST_PROVENANCE_FIELD
                 )
                 or card.permanent_composition is not None
                 or card.shared_type_doors is not None or card.temporary_keywords or card.marked_damage or card.counters

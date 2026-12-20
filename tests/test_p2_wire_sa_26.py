@@ -139,9 +139,10 @@ def _registry_with_fragment_caps() -> CapabilityRegistry:
 
 def _registry_without_cap(missing_cap: str) -> CapabilityRegistry:
     raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    caps = [entry for entry in raw["capabilities"] if entry["id"] != missing_cap]
+    caps = list(raw["capabilities"])
+    existing_ids = {entry["id"] for entry in caps}
     for card_name, cap_id, deps in _WIRED_CAP_SPECS:
-        if cap_id == missing_cap:
+        if cap_id == missing_cap or cap_id in existing_ids:
             continue
         caps.append(
             {
@@ -182,7 +183,15 @@ def _registry_without_cap(missing_cap: str) -> CapabilityRegistry:
                 "implementation_mutation_rationale": "Verified by fail-closed tests without capability.",
             }
         )
-    raw["capabilities"] = caps
+    removed = {missing_cap}
+    changed = True
+    while changed:
+        changed = False
+        for entry in caps:
+            if entry["id"] not in removed and removed.intersection(entry.get("dependencies", ())):
+                removed.add(entry["id"])
+                changed = True
+    raw["capabilities"] = [entry for entry in caps if entry["id"] not in removed]
     registry = CapabilityRegistry(raw, _owns_document=True)
     registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
     return registry
