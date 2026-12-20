@@ -425,16 +425,17 @@ class TestP2SB327(unittest.TestCase):
         )
         state.events.append(
             Event(
-                sequence=1,
+                event_id=1,
+                revision=1,
                 turn_sequence=3,
+                active_player="p1",
                 phase="main1",
                 step="main1",
                 actor="p2",
                 code="creature.died",
                 summary="Grizzly Bears died",
                 details={"type_line": "Creature — Bear", "oracle_id": GRIZZLY_OID},
-                visibility="public",
-                visible_to=[],
+                visibility=[],
             )
         )
         sink = _FakeSink(state, self.db)
