@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 from typing import Any
 
-from quorune.model import CardInstance, Event, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem, TurnHistory
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.p2_b5_34_choices import (
@@ -57,15 +57,31 @@ class _FakeSink:
         players = {seat: PlayerState(seat=seat, name=seat, in_game=True) for seat in seats}
         for p in players.values():
             p.life = 40
+            p.zones = {
+                "library": [],
+                "hand": [],
+                "battlefield": [],
+                "graveyard": [],
+                "exile": [],
+                "command": [],
+            }
         self.state = GameState(
+            game_id="test-p2-sb-214",
+            config=GameConfig(seed=1),
             players=players,
             cards={},
+            deck_names={seat: f"{seat}-deck" for seat in seats},
+            commander_oracle_ids={seat: [] for seat in seats},
             turn_order=list(seats),
             active_player=seats[0],
             current_turn=None,
             last_normal_turn_player=None,
+            turn_sequence=1,
+            stack=[],
+            events=[],
+            annotations=[],
+            turn_history=TurnHistory(schema_version=1),
         )
-        self.state.turn_sequence = 1
         self.actor = seats[0]
         self.card_db = None
 
