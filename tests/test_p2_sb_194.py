@@ -132,7 +132,7 @@ def _add_card(
         zone=zone,
         tapped=tapped,
         marked_damage=0,
-        annotations=[],
+        annotations={},
     )
     state.cards[object_id] = card
     state.players[card.controller if zone == "battlefield" else owner].zones[zone].append(object_id)
