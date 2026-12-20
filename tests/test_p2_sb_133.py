@@ -121,6 +121,8 @@ def _spawn_creature(
     *,
     object_id: str,
     name: str,
+    oracle_id: str,
+    type_line: str = "Creature — Bear",
     power: int = 2,
     toughness: int = 2,
     is_token: bool = False,
@@ -128,14 +130,14 @@ def _spawn_creature(
     card = CardInstance(
         object_id=object_id,
         ref=f"ref-{object_id}",
-        oracle_id=f"oid-{object_id}",
+        oracle_id=oracle_id,
         printed_name=name,
         owner=owner,
         controller=owner,
         zone="battlefield",
         is_token=is_token,
         annotations={
-            "type_line": "Creature — Bear",
+            "type_line": type_line,
             "power": str(power),
             "toughness": str(toughness),
             "is_token": is_token,
@@ -206,9 +208,36 @@ class TestP2Sb133WireAndRegistration(unittest.TestCase):
 class TestDanseMacabreP2Sb133(unittest.TestCase):
     def test_apnap_choice_skips_token_only_player_and_band_1_14_p2_sb_133(self) -> None:
         _db, engine = _make_engine(seed=13310)
-        p1_bear = _spawn_creature(engine, "P1", object_id="dm1-p1", name="Tough Bear", power=2, toughness=4)
-        _p2_tok = _spawn_creature(engine, "P2", object_id="dm1-p2-tok", name="Bear Token", power=2, toughness=2, is_token=True)
-        p3_bear = _spawn_creature(engine, "P3", object_id="dm1-p3", name="Enemy Bear", power=3, toughness=3)
+        p1_bear = _spawn_creature(
+            engine,
+            "P1",
+            object_id="dm1-p1",
+            name="Giant Spider",
+            oracle_id="e740ce2f-2134-473c-afa1-1b6d2d1e38ef",
+            type_line="Creature — Spider",
+            power=2,
+            toughness=4,
+        )
+        _p2_tok = _spawn_creature(
+            engine,
+            "P2",
+            object_id="dm1-p2-tok",
+            name="Grizzly Bears",
+            oracle_id="14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+            power=2,
+            toughness=2,
+            is_token=True,
+        )
+        p3_bear = _spawn_creature(
+            engine,
+            "P3",
+            object_id="dm1-p3",
+            name="Hill Giant",
+            oracle_id="342199e0-15b6-4824-83da-25caef2592b3",
+            type_line="Creature — Giant",
+            power=3,
+            toughness=3,
+        )
 
         self.assertEqual(legal_nontoken_creatures(engine, "P1"), (p1_bear.ref,))
         self.assertEqual(legal_nontoken_creatures(engine, "P2"), ())
@@ -285,8 +314,25 @@ class TestDanseMacabreP2Sb133(unittest.TestCase):
 
     def test_band_15_plus_returns_up_to_two_p2_sb_133(self) -> None:
         _db, engine = _make_engine(seed=13311)
-        p1_bear = _spawn_creature(engine, "P1", object_id="dm2-p1", name="Big Bear", power=5, toughness=5)
-        p2_bear = _spawn_creature(engine, "P2", object_id="dm2-p2", name="Other Bear", power=2, toughness=2)
+        p1_bear = _spawn_creature(
+            engine,
+            "P1",
+            object_id="dm2-p1",
+            name="Mahamoti Djinn",
+            oracle_id="c39ea5f9-6ec0-4697-897b-779e326754a7",
+            type_line="Creature — Djinn",
+            power=5,
+            toughness=6,
+        )
+        p2_bear = _spawn_creature(
+            engine,
+            "P2",
+            object_id="dm2-p2",
+            name="Grizzly Bears",
+            oracle_id="14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+            power=2,
+            toughness=2,
+        )
 
         choice_reg = default_semantic_choice_registry()
         handler = choice_reg.handler_for_operation(DANSE_MACABRE_OP)
@@ -294,7 +340,7 @@ class TestDanseMacabreP2Sb133(unittest.TestCase):
             controller="P1",
             ref="stk-dm-2",
             label=DANSE_MACABRE_NAME,
-            d20_override=10,  # 10 + 5 = 15 -> 15+ band (up to 2)
+            d20_override=9,  # 9 + 6 = 15 -> 15+ band (up to 2)
         )
         bound = bind_p2_b4_13_effect(
             engine,
@@ -306,7 +352,7 @@ class TestDanseMacabreP2Sb133(unittest.TestCase):
             source_ref=bound["_source_ref"],
             stack_ref=bound["_stack_ref"],
             chosen_sacs=(("P1", p1_bear.ref), ("P2", p2_bear.ref)),
-            d20_roll_override=10,
+            d20_roll_override=9,
         )
         execute_p2_b4_13_intent(engine, sac_intent)
         receipt = danse_macabre_receipt_for_stack(engine.state, "stk-dm-2")
