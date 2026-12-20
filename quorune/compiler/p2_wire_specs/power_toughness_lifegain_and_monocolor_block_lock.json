@@ -1,0 +1,91 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "power-toughness-lifegain-predators-rapport",
+      "card_name": "Predator's Rapport",
+      "face_name": "Predator's Rapport",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Choose target creature you control. You gain life equal to that creature's power plus its toughness."
+          },
+          "node_index": 0,
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "predators-rapport-gain-life-power-plus-toughness-v1",
+          "effects": [
+            {
+              "op": "predators_rapport_gain_life_power_plus_toughness",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "target-creature-you-control",
+            "life-gain",
+            "power-plus-toughness",
+            "cr-107-1b-negative-life-gain",
+            "cr-115-1a",
+            "cr-119-3-gain-life",
+            "cr-119-4b",
+            "cr-608-2b-illegal-targets",
+            "cr-608-2h-resolution-values"
+          ],
+          "capability_deps": [
+            "spell.gain_life.target_creature_power_plus_toughness"
+          ],
+          "lowerable": true,
+          "reason": "Wired via PredatorsRapportChoiceHandler: chooses target creature you control, re-checks legality on resolution (fizzles if illegal), evaluates power and toughness at resolution including counters and Layer 7c modifiers, and gains max(0, power + toughness) life."
+        }
+      ]
+    },
+    {
+      "handler_id": "monocolor-block-lock-awe-for-the-guilds",
+      "card_name": "Awe for the Guilds",
+      "face_name": "Awe for the Guilds",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Monocolored creatures can't block this turn."
+          },
+          "node_index": 0,
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "awe-for-the-guilds-monocolored-cant-block-this-turn-v1",
+          "effects": [
+            {
+              "op": "awe_for_the_guilds_monocolored_cant_block_this_turn",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "cant-block",
+            "monocolored",
+            "rule-changing-effect",
+            "cr-105-2a-monocolored",
+            "cr-105-2b-multicolored",
+            "cr-105-2c-colorless",
+            "cr-509-1b-blocking-restrictions",
+            "cr-611-2a",
+            "cr-611-2c"
+          ],
+          "capability_deps": [
+            "spell.cant_block.monocolored_creatures_this_turn"
+          ],
+          "lowerable": true,
+          "reason": "Wired via AweForTheGuildsChoiceHandler: records a turn-scoped blocking restriction evaluated dynamically when blockers are declared so newly entered monocolored creatures cannot block, while colorless creatures and creatures that are or become multicolored can block."
+        }
+      ]
+    }
+  ]
+}
