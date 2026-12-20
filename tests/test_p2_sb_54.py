@@ -37,7 +37,7 @@ from quorune.engine import CommanderEngine
 from quorune.model import CardInstance, GameConfig, IdentitySnapshot, StackItem, TurnHistoryEvent
 from quorune.oracle_ir import compile_oracle_card
 from quorune.permissions import CapabilityManager
-from quorune.projection import StateProjector
+from quorune.projection import ProjectionCursor, StateProjector
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import (
     CapabilityRegistry,
@@ -476,9 +476,10 @@ class TestP2Sb54(unittest.TestCase):
         self.assertEqual(len(engine.state.players["A"].zones["hand"]), hand_before + 1)
 
         # Verify opponent projection hides seat A's hand refs and exposes only hand_n.
-        proj_b = StateProjector().project(engine.state, "B")
-        opp_a = proj_b["players"]["A"]
+        pkt_b = StateProjector(engine.card_db, engine.state).packet("pilot:B", ProjectionCursor())
+        opp_a = pkt_b["state"]["players"]["A"]
         self.assertNotIn("zones", opp_a)
+        self.assertNotIn("hand", opp_a)
         self.assertIn("hand_n", opp_a)
         self.assertNotIn(basic.ref, json.dumps(opp_a))
 
