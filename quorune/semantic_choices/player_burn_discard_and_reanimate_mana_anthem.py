@@ -237,7 +237,7 @@ class BlightningChoiceHandler:
                 zones=("hand",),
                 minimum=required,
                 maximum=required,
-                visibility="private",
+                visibility="actor_private",
                 owner_relation="self",
             ),
             public_context=FrozenMap(

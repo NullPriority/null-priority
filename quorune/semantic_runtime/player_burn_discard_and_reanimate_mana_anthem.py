@@ -315,6 +315,12 @@ def _ensure_state_stats_list(state: Any, key: str) -> list[dict[str, Any]]:
             stats[key] = bucket
         return bucket
     annotations = getattr(state, "annotations", None)
+    if annotations is None and hasattr(state, "annotations"):
+        annotations = {}
+        state.annotations = annotations
+    elif isinstance(annotations, Mapping) and not isinstance(annotations, dict) and hasattr(state, "annotations"):
+        annotations = dict(annotations)
+        state.annotations = annotations
     if isinstance(annotations, dict):
         bucket = annotations.get(key)
         if not isinstance(bucket, list):
@@ -795,7 +801,10 @@ def _execute_torrent_of_souls(
             reanimate_card.zone = "battlefield"
             reanimate_card.controller = intent.controller
             reanimate_card.tapped = False
-            reanimate_card.summoning_sick = True
+            if hasattr(reanimate_card, "summoning_sick"):
+                reanimate_card.summoning_sick = True
+            if hasattr(reanimate_card, "entered_battlefield_turn_sequence"):
+                reanimate_card.entered_battlefield_turn_sequence = turn_seq
             returned_ref = _card_ref(reanimate_card)
 
         # Sentence 2: snapshot creatures target_player controls right now (CR 611.2c).
