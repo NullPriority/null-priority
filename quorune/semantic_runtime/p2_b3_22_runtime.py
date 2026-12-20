@@ -874,7 +874,7 @@ def execute_rashmi_and_ragavan_free_cast_intent(
         reason=intent.reason,
         grant=TemporaryCastPermissionGrant(
             intent.actor,
-            ImpulseAccessDuration.UNTIL_USED,
+            ImpulseAccessDuration.END_OF_TURN,
             None,
             True,
             intent.stack_ref,
