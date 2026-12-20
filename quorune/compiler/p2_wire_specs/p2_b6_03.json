@@ -1,0 +1,85 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b6-03-fire-prophecy",
+      "card_name": "Fire Prophecy",
+      "face_name": "Fire Prophecy",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Fire Prophecy deals 3 damage to target creature. You may put a card from your hand on the bottom of your library. If you do, draw a card."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b6-03-fire-prophecy-v1",
+          "effects": [
+            {
+              "op": "p2_b6_03_fire_prophecy",
+              "p2_b6_03_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-03",
+            "cr-118-12",
+            "cr-120-3",
+            "cr-121-1",
+            "cr-400-7",
+            "cr-608-2b"
+          ],
+          "capability_deps": [
+            "spell.fire_prophecy.damage_creature_optional_bottom_draw"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via FireProphecyChoiceHandler, FireProphecyRummageChoiceHandler, FireProphecyDamageIntent, and FireProphecyRummageIntent: deals 3 damage to target creature, then optionally puts a card from controller's hand on the bottom of their library and if they do, draws a card."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b6-03-necrotic-wound",
+      "card_name": "Necrotic Wound",
+      "face_name": "Necrotic Wound",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Undergrowth \u2014 Target creature gets -X/-X until end of turn, where X is the number of creature cards in your graveyard. If that creature would die this turn, exile it instead."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b6-03-necrotic-wound-v1",
+          "effects": [
+            {
+              "op": "p2_b6_03_necrotic_wound",
+              "p2_b6_03_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-03",
+            "cr-400-7",
+            "cr-608-2b",
+            "cr-608-2h",
+            "cr-613-4c",
+            "cr-614-1a"
+          ],
+          "capability_deps": [
+            "spell.necrotic_wound.undergrowth_minus_x_exile_on_death"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via NecroticWoundChoiceHandler and NecroticWoundIntent: target creature gets -X/-X until end of turn where X is the number of creature cards in your graveyard, and registers an end-of-turn replacement rider that exiles that creature instead if it would die this turn."
+        }
+      ]
+    }
+  ]
+}
