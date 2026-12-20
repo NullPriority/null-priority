@@ -64,6 +64,7 @@ from quorune.semantic_runtime.p2_b3_13_runtime import (
 )
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
+from quorune.trigger_processing import begin_pending_trigger_batch
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -201,14 +202,18 @@ def _answer_scry(session: CommanderSession, seat: str, top_refs: list[str], bott
     payload = dec.payload_by_actor[seat]
     actions = payload.get("legal_actions", [])
     action_id = actions[0].get("action_id") or actions[0].get("id")
-    session.act(
+    res = session.act(
         f"pilot:{seat}",
         {
             "action_id": action_id,
-            "top": list(top_refs),
-            "bottom": list(bottom_refs),
+            "cards": {
+                "top": list(top_refs),
+                "bottom": list(bottom_refs),
+            },
         },
     )
+    if not res.ok:
+        raise AssertionError(f"Scry rejected for {seat}: {res.summary}")
 
 
 def _answer_reveal(session: CommanderSession, seat: str, reveal: bool) -> None:
@@ -217,13 +222,15 @@ def _answer_reveal(session: CommanderSession, seat: str, reveal: bool) -> None:
     payload = dec.payload_by_actor[seat]
     actions = payload.get("legal_actions", [])
     action_id = actions[0].get("action_id") or actions[0].get("id")
-    session.act(
+    res = session.act(
         f"pilot:{seat}",
         {
             "action_id": action_id,
             "reveal": bool(reveal),
         },
     )
+    if not res.ok:
+        raise AssertionError(f"Reveal rejected for {seat}: {res.summary}")
 
 
 def _resolve_stack_with_choices(
@@ -235,35 +242,30 @@ def _resolve_stack_with_choices(
 ) -> list[str]:
     """Drive the top stack item to resolution, returning seen semantic choice ops."""
     seen_ops: list[str] = []
+    if engine.state.stack:
+        engine._prepare_stack_resolution()
     for _ in range(20):
-        if not engine.state.stack and engine.state.pending_decision is None:
-            break
         dec = session.state.pending_decision
         if dec is not None and dec.kind == "semantic_choice":
-            principals = session.pending_principals()
-            assert principals
-            principal = principals[0]
-            seat = principal.split(":", 1)[1] if ":" in principal else principal
-            payload = dec.payload_by_actor[seat]
-            op = payload.get("operation") or payload.get("choice_schema", {}).get("operation") or ""
+            actor = next(iter(dec.payload_by_actor))
+            payload = dec.payload_by_actor[actor]
+            actions = payload.get("legal_actions", [])
+            schema = actions[0].get("choice_schema", {}) if actions else {}
+            op = payload.get("operation") or ("scry" if schema.get("field") == "cards" else "")
             seen_ops.append(op)
             if op == "scry":
-                legal_refs = list(payload.get("choice_schema", {}).get("legal_refs", []))
+                legal_refs = list(schema.get("legal_refs", []))
                 if scry_handler is not None:
                     top_refs, bottom_refs = scry_handler(legal_refs)
                 else:
                     top_refs, bottom_refs = legal_refs, []
-                _answer_scry(session, seat, top_refs, bottom_refs)
+                _answer_scry(session, actor, top_refs, bottom_refs)
                 continue
             if op == ELVEN_FARSIGHT_REVEAL_OP:
-                _answer_reveal(session, seat, bool(reveal_choice))
+                _answer_reveal(session, actor, bool(reveal_choice))
                 continue
             raise AssertionError(f"Unexpected semantic choice op: {op!r} payload={payload!r}")
-        if engine.state.stack:
-            engine.resolve_top()
-            if engine.state.pending_decision is None:
-                continue
-        else:
+        if dec is None or dec.kind == "priority":
             break
     return seen_ops
 
@@ -507,7 +509,7 @@ class TestErestorLiveE2E(unittest.TestCase):
         self.assertTrue(engine.state.pending_trigger_batches)
 
         # Place trigger onto stack and resolve.
-        engine.place_pending_triggers()
+        begin_pending_trigger_batch(engine)
         self.assertEqual(len(engine.state.stack), 1)
 
         scry_seen_len: list[int] = []
@@ -536,7 +538,7 @@ class TestErestorLiveE2E(unittest.TestCase):
         ballots = {"A": "peace", "B": "peace", "C": "peace", "D": "peace"}
         items = detect_erestor_voting_finished_triggers(engine, ballots)
         self.assertEqual(len(items), 1)
-        engine.place_pending_triggers()
+        begin_pending_trigger_batch(engine)
 
         seen_ops = _resolve_stack_with_choices(engine, session)
         self.assertEqual(seen_ops, [])  # X == 0 -> no scry prompt
@@ -565,7 +567,7 @@ class TestErestorLiveE2E(unittest.TestCase):
             detect_erestor_voting_finished_triggers(
                 engine, {"A": "yes", "B": "yes", "C": "no", "D": "no"}
             )
-            engine.place_pending_triggers()
+            begin_pending_trigger_batch(engine)
             _resolve_stack_with_choices(engine, session)
             hashes.append(authoritative_state_hash(engine.state))
         self.assertEqual(hashes[0], hashes[1])
