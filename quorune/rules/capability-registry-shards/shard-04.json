@@ -6,6 +6,151 @@
           "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
         ],
         "inputs": [
+          "Compiled card program node gated by trigger.etb.reveal_top_five_land_to_bf_rest_graveyard and its trusted dependencies."
+        ],
+        "outputs": [
+          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_40_all_cards_exact_with_caps, test_p2_wire_sa_40_fail_closed_without_caps_or_none, test_p2_wire_sa_40_preserves_exact_nodes, test_p2_wire_sa_40_ruling_burning_curiosity_and_cavalier."
+        ],
+        "summary": "Hub-verified P2 wiring capability trigger.etb.reveal_top_five_land_to_bf_rest_graveyard (P2_wire_sa_40_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+      },
+      "blockers": [],
+      "dependencies": [
+        "trigger.event.normalized_zone_change",
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "All dependencies (trigger.event.normalized_zone_change, trigger.placement.apnap) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_40_capabilities.json.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.etb.reveal_top_five_land_to_bf_rest_graveyard",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_40.compile_cavalier_of_thorns_faces",
+        "quorune.rules.p2_sa_40.resolve_cavalier_etb_trigger"
+      ],
+      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_40_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_p2_wire_sa_40_ruling_burning_curiosity_and_cavalier"
+      ],
+      "multiplayer_tests": [
+        "test_p2_wire_sa_40_ruling_burning_curiosity_and_cavalier"
+      ],
+      "negative_tests": [
+        "test_p2_wire_sa_40_fail_closed_without_caps_or_none"
+      ],
+      "official_rules": [
+        "401.1",
+        "401.3",
+        "404.1",
+        "603.2",
+        "603.6a",
+        "608.2c"
+      ],
+      "positive_tests": [
+        "test_p2_wire_sa_40_all_cards_exact_with_caps",
+        "test_p2_wire_sa_40_preserves_exact_nodes",
+        "test_p2_wire_sa_40_ruling_burning_curiosity_and_cavalier"
+      ],
+      "privacy_tests": [
+        "test_p2_wire_sa_40_fail_closed_without_caps_or_none"
+      ],
+      "replay_tests": [
+        "test_p2_wire_sa_40_all_cards_exact_with_caps",
+        "test_p2_wire_sa_40_preserves_exact_nodes",
+        "test_p2_wire_sa_40_ruling_burning_curiosity_and_cavalier"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+        ],
+        "inputs": [
+          "Compiled card program node gated by trigger.etb.royal_guard_legendary_indestructible_while_controlled and its trusted dependencies."
+        ],
+        "outputs": [
+          "Exact trusted compilation and runtime execution verified by test_p2_wire_b45_all_cards_exact_with_caps, test_p2_wire_b45_preserves_already_exact_nodes, test_p2_wire_b45_fail_closed_without_caps_or_none, test_p2_wire_b45_ruling_thancred_and_warring_triad_and_duplication."
+        ],
+        "summary": "Hub-verified P2 wiring capability trigger.etb.royal_guard_legendary_indestructible_while_controlled (P2_wire_b45_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+      },
+      "blockers": [],
+      "dependencies": [
+        "permanent.indestructible.ordinary",
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "All dependencies (permanent.indestructible.ordinary, trigger.event.normalized_public_action, trigger.placement.apnap) are trusted and Hub-verified fail-closed gates passed in P2_wire_b45_capabilities.json.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.etb.royal_guard_legendary_indestructible_while_controlled",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_b45.compile_thancred_waters_faces",
+        "quorune.rules.p2_b45.resolve_royal_guard_trigger",
+        "quorune.rules.p2_b45.has_royal_guard_indestructible"
+      ],
+      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_b45_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_p2_wire_b45_ruling_thancred_and_warring_triad_and_duplication"
+      ],
+      "multiplayer_tests": [
+        "test_p2_wire_b45_ruling_thancred_and_warring_triad_and_duplication"
+      ],
+      "negative_tests": [
+        "test_p2_wire_b45_fail_closed_without_caps_or_none"
+      ],
+      "official_rules": [
+        "603.2",
+        "611.2b",
+        "702.12"
+      ],
+      "positive_tests": [
+        "test_p2_wire_b45_all_cards_exact_with_caps",
+        "test_p2_wire_b45_preserves_already_exact_nodes",
+        "test_p2_wire_b45_ruling_thancred_and_warring_triad_and_duplication"
+      ],
+      "privacy_tests": [
+        "test_p2_wire_b45_fail_closed_without_caps_or_none"
+      ],
+      "replay_tests": [
+        "test_p2_wire_b45_all_cards_exact_with_caps",
+        "test_p2_wire_b45_preserves_already_exact_nodes",
+        "test_p2_wire_b45_ruling_thancred_and_warring_triad_and_duplication"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+        ],
+        "inputs": [
           "Compiled card program node gated by trigger.etb.sacrifice_base_pt_lte_one_create_eldrazi_angel_tokens and its trusted dependencies."
         ],
         "outputs": [

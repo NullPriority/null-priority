@@ -219,7 +219,7 @@ def _add_card(state: _StubState, card: _StubCard) -> None:
 
 
 class DragonRevealCounterAndScornTests(unittest.TestCase):
-    def test_wire_spec_and_choice_registry(self) -> None:
+    def test_dragon_reveal_counter_wire_spec_and_choice_registry(self) -> None:
         handlers = load_p2_wire_spec_handlers()
         matched_faces = {face for handler in handlers for face in handler.face_names}
         self.assertIn("Scaleguard Sentinels", matched_faces)

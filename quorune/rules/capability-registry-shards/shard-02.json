@@ -6,317 +6,6 @@
           "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
         ],
         "inputs": [
-          "Compiled card program node gated by p2.equip_token.astrologians_planisphere and its trusted dependencies."
-        ],
-        "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_equip_token_handlers_discovered_for_all_six_cards, test_p2_wire_equip_token_all_six_compile_exact_and_emit_valid_programs, test_p2_wire_equip_token_all_six_fail_closed_without_cap_or_registry, test_p2_wire_equip_token_planisphere_rulings."
-        ],
-        "summary": "Hub-verified P2 wiring capability p2.equip_token.astrologians_planisphere (P2_wire_equip_token_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
-      },
-      "blockers": [],
-      "dependencies": [
-        "attachment.action.fixed_source",
-        "attachment.equip.fixed_mana",
-        "token.creation.fixed_definition",
-        "trigger.keyword.job_select"
-      ],
-      "dependency_fail_closed_rationale": "All dependencies (attachment.action.fixed_source, attachment.equip.fixed_mana, token.creation.fixed_definition, trigger.keyword.job_select) are trusted and Hub-verified fail-closed gates passed in P2_wire_equip_token_capabilities.json.",
-      "dependency_fail_closed_status": "passed",
-      "id": "p2.equip_token.astrologians_planisphere",
-      "implementation_components": [
-        "quorune.compiler.p2_wire_equip_token._compile_planisphere_faces",
-        "quorune.rules.p2_equip_token.evaluate_planisphere_static",
-        "quorune.rules.p2_equip_token.evaluate_planisphere_trigger"
-      ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_equip_token_all_six_fail_closed_without_cap_or_registry) verify missing registry or capability gates reject cleanly.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_p2_wire_equip_token_planisphere_rulings"
-      ],
-      "multiplayer_tests": [
-        "test_p2_wire_equip_token_planisphere_rulings"
-      ],
-      "negative_tests": [
-        "test_p2_wire_equip_token_all_six_fail_closed_without_cap_or_registry"
-      ],
-      "official_rules": [
-        "121.1",
-        "122.1a",
-        "205.3m",
-        "207.2d",
-        "301.5",
-        "603.2",
-        "702.6a",
-        "702.182a"
-      ],
-      "positive_tests": [
-        "test_p2_wire_equip_token_handlers_discovered_for_all_six_cards",
-        "test_p2_wire_equip_token_all_six_compile_exact_and_emit_valid_programs",
-        "test_p2_wire_equip_token_planisphere_rulings"
-      ],
-      "privacy_tests": [
-        "test_p2_wire_equip_token_all_six_fail_closed_without_cap_or_registry"
-      ],
-      "replay_tests": [
-        "test_p2_wire_equip_token_handlers_discovered_for_all_six_cards",
-        "test_p2_wire_equip_token_all_six_compile_exact_and_emit_valid_programs",
-        "test_p2_wire_equip_token_planisphere_rulings"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
-        ],
-        "inputs": [
-          "Compiled card program node gated by p2.equip_token.blue_mages_cane and its trusted dependencies."
-        ],
-        "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_equip_token_handlers_discovered_for_all_six_cards, test_p2_wire_equip_token_all_six_compile_exact_and_emit_valid_programs, test_p2_wire_equip_token_all_six_fail_closed_without_cap_or_registry, test_p2_wire_equip_token_blue_mages_cane_rulings."
-        ],
-        "summary": "Hub-verified P2 wiring capability p2.equip_token.blue_mages_cane (P2_wire_equip_token_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
-      },
-      "blockers": [],
-      "dependencies": [
-        "attachment.action.fixed_source",
-        "attachment.equip.fixed_mana",
-        "token.creation.fixed_definition",
-        "trigger.keyword.job_select"
-      ],
-      "dependency_fail_closed_rationale": "All dependencies (attachment.action.fixed_source, attachment.equip.fixed_mana, token.creation.fixed_definition, trigger.keyword.job_select) are trusted and Hub-verified fail-closed gates passed in P2_wire_equip_token_capabilities.json.",
-      "dependency_fail_closed_status": "passed",
-      "id": "p2.equip_token.blue_mages_cane",
-      "implementation_components": [
-        "quorune.compiler.p2_wire_equip_token._compile_blue_mages_cane_faces",
-        "quorune.rules.p2_equip_token.evaluate_blue_mages_cane_static",
-        "quorune.rules.p2_equip_token.evaluate_blue_mages_cane_attack"
-      ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_equip_token_all_six_fail_closed_without_cap_or_registry) verify missing registry or capability gates reject cleanly.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_p2_wire_equip_token_blue_mages_cane_rulings"
-      ],
-      "multiplayer_tests": [
-        "test_p2_wire_equip_token_blue_mages_cane_rulings"
-      ],
-      "negative_tests": [
-        "test_p2_wire_equip_token_all_six_fail_closed_without_cap_or_registry"
-      ],
-      "official_rules": [
-        "118.9",
-        "205.3m",
-        "207.2d",
-        "301.5",
-        "603.2",
-        "702.6a",
-        "702.182a",
-        "707.10"
-      ],
-      "positive_tests": [
-        "test_p2_wire_equip_token_handlers_discovered_for_all_six_cards",
-        "test_p2_wire_equip_token_all_six_compile_exact_and_emit_valid_programs",
-        "test_p2_wire_equip_token_blue_mages_cane_rulings"
-      ],
-      "privacy_tests": [
-        "test_p2_wire_equip_token_all_six_fail_closed_without_cap_or_registry"
-      ],
-      "replay_tests": [
-        "test_p2_wire_equip_token_handlers_discovered_for_all_six_cards",
-        "test_p2_wire_equip_token_all_six_compile_exact_and_emit_valid_programs",
-        "test_p2_wire_equip_token_blue_mages_cane_rulings"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
-        ],
-        "inputs": [
-          "Compiled card program node gated by p2.equip_token.conformer_shuriken and its trusted dependencies."
-        ],
-        "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_equip_token_handlers_discovered_for_all_six_cards, test_p2_wire_equip_token_all_six_compile_exact_and_emit_valid_programs, test_p2_wire_equip_token_all_six_fail_closed_without_cap_or_registry, test_p2_wire_equip_token_conformer_shuriken_behavior."
-        ],
-        "summary": "Hub-verified P2 wiring capability p2.equip_token.conformer_shuriken (P2_wire_equip_token_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
-      },
-      "blockers": [],
-      "dependencies": [
-        "attachment.action.fixed_source",
-        "attachment.equip.fixed_mana"
-      ],
-      "dependency_fail_closed_rationale": "All dependencies (attachment.action.fixed_source, attachment.equip.fixed_mana) are trusted and Hub-verified fail-closed gates passed in P2_wire_equip_token_capabilities.json.",
-      "dependency_fail_closed_status": "passed",
-      "id": "p2.equip_token.conformer_shuriken",
-      "implementation_components": [
-        "quorune.compiler.p2_wire_equip_token._compile_conformer_shuriken_faces",
-        "quorune.rules.p2_equip_token.evaluate_conformer_shuriken_attack"
-      ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_equip_token_all_six_fail_closed_without_cap_or_registry) verify missing registry or capability gates reject cleanly.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_p2_wire_equip_token_handlers_discovered_for_all_six_cards",
-        "test_p2_wire_equip_token_all_six_compile_exact_and_emit_valid_programs",
-        "test_p2_wire_equip_token_conformer_shuriken_behavior"
-      ],
-      "multiplayer_tests": [
-        "test_p2_wire_equip_token_handlers_discovered_for_all_six_cards",
-        "test_p2_wire_equip_token_all_six_compile_exact_and_emit_valid_programs",
-        "test_p2_wire_equip_token_conformer_shuriken_behavior"
-      ],
-      "negative_tests": [
-        "test_p2_wire_equip_token_all_six_fail_closed_without_cap_or_registry"
-      ],
-      "official_rules": [
-        "122.1a",
-        "301.5",
-        "508.1",
-        "603.1",
-        "701.21a",
-        "702.6a"
-      ],
-      "positive_tests": [
-        "test_p2_wire_equip_token_handlers_discovered_for_all_six_cards",
-        "test_p2_wire_equip_token_all_six_compile_exact_and_emit_valid_programs",
-        "test_p2_wire_equip_token_conformer_shuriken_behavior"
-      ],
-      "privacy_tests": [
-        "test_p2_wire_equip_token_all_six_fail_closed_without_cap_or_registry"
-      ],
-      "replay_tests": [
-        "test_p2_wire_equip_token_handlers_discovered_for_all_six_cards",
-        "test_p2_wire_equip_token_all_six_compile_exact_and_emit_valid_programs",
-        "test_p2_wire_equip_token_conformer_shuriken_behavior"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
-        ],
-        "inputs": [
-          "Compiled card program node gated by p2.equip_token.dancers_chakrams and its trusted dependencies."
-        ],
-        "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_equip_token_handlers_discovered_for_all_six_cards, test_p2_wire_equip_token_all_six_compile_exact_and_emit_valid_programs, test_p2_wire_equip_token_all_six_fail_closed_without_cap_or_registry, test_p2_wire_equip_token_dancers_chakrams_rulings."
-        ],
-        "summary": "Hub-verified P2 wiring capability p2.equip_token.dancers_chakrams (P2_wire_equip_token_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
-      },
-      "blockers": [],
-      "dependencies": [
-        "attachment.action.fixed_source",
-        "attachment.equip.fixed_mana",
-        "token.creation.fixed_definition",
-        "trigger.keyword.job_select"
-      ],
-      "dependency_fail_closed_rationale": "All dependencies (attachment.action.fixed_source, attachment.equip.fixed_mana, token.creation.fixed_definition, trigger.keyword.job_select) are trusted and Hub-verified fail-closed gates passed in P2_wire_equip_token_capabilities.json.",
-      "dependency_fail_closed_status": "passed",
-      "id": "p2.equip_token.dancers_chakrams",
-      "implementation_components": [
-        "quorune.compiler.p2_wire_equip_token._compile_dancers_chakrams_faces",
-        "quorune.rules.p2_equip_token.evaluate_dancers_chakrams_static"
-      ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_equip_token_all_six_fail_closed_without_cap_or_registry) verify missing registry or capability gates reject cleanly.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_p2_wire_equip_token_dancers_chakrams_rulings"
-      ],
-      "multiplayer_tests": [
-        "test_p2_wire_equip_token_dancers_chakrams_rulings"
-      ],
-      "negative_tests": [
-        "test_p2_wire_equip_token_all_six_fail_closed_without_cap_or_registry"
-      ],
-      "official_rules": [
-        "205.3m",
-        "207.2d",
-        "301.5",
-        "613.4c",
-        "613.6",
-        "702.6a",
-        "702.15a",
-        "702.182a",
-        "903.3"
-      ],
-      "positive_tests": [
-        "test_p2_wire_equip_token_handlers_discovered_for_all_six_cards",
-        "test_p2_wire_equip_token_all_six_compile_exact_and_emit_valid_programs",
-        "test_p2_wire_equip_token_dancers_chakrams_rulings"
-      ],
-      "privacy_tests": [
-        "test_p2_wire_equip_token_all_six_fail_closed_without_cap_or_registry"
-      ],
-      "replay_tests": [
-        "test_p2_wire_equip_token_handlers_discovered_for_all_six_cards",
-        "test_p2_wire_equip_token_all_six_compile_exact_and_emit_valid_programs",
-        "test_p2_wire_equip_token_dancers_chakrams_rulings"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
-        ],
-        "inputs": [
           "Compiled card program node gated by p2.equip_token.psychic_paper and its trusted dependencies."
         ],
         "outputs": [
@@ -4419,6 +4108,79 @@
       "replay_tests": [
         "test_offered_destroy_spell_suspends_for_recipient_choice_and_replays",
         "test_lethal_state_based_destruction_choice_preserves_damage_until_selected_and_replays"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "non-Dragon reveals, losing the only Dragon before casting completes, and copies checking controlled Dragons"
+        ],
+        "inputs": [
+          "optional Dragon card reveal from hand as additional cast cost, cast-time Dragon control snapshot, and copy flag"
+        ],
+        "outputs": [
+          "single +1/+1 counter placed on entry when Dragon bonus condition is satisfied"
+        ],
+        "summary": "A creature enters with a +1/+1 counter if a Dragon card was revealed as an additional cost or (when not a copy) its controller controlled a Dragon as casting finished."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Rejects non-Dragon reveal refs, opponent hand refs, and multiple revealed cards in tests.test_dragon_reveal_counter_and_scorn.DragonRevealCounterAndScornTests.test_scaleguard_sentinels_rejects_illegal_reveal_and_multi_reveal.",
+      "dependency_fail_closed_status": "passed",
+      "id": "permanent.enters_with_counter.dragon_reveal_or_control",
+      "implementation_components": [
+        "quorune.semantic_runtime.dragon_reveal_counter_and_scorn.execute_dragon_reveal_counter_and_scorn_intent",
+        "quorune.semantic_runtime.dragon_reveal_counter_and_scorn.bind_dragon_reveal_counter_and_scorn_effect",
+        "quorune.semantic_choices.dragon_reveal_counter_and_scorn.ScaleguardSentinelsChoiceHandler",
+        "quorune.semantic_choices.dragon_reveal_counter_and_scorn.ScaleguardSentinelsRevealCostHandler"
+      ],
+      "implementation_mutation_rationale": "Change-rejection witness is tests.test_dragon_reveal_counter_and_scorn.DragonRevealCounterAndScornTests.test_scaleguard_sentinels_copy_only_gets_bonus_from_reveal.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_scaleguard_sentinels_both_reveal_and_control_adds_only_one_counter",
+        "test_scaleguard_sentinels_copy_only_gets_bonus_from_reveal",
+        "test_scaleguard_sentinels_cast_snapshot_survives_dragon_loss"
+      ],
+      "multiplayer_tests": [
+        "test_scaleguard_sentinels_multiplayer_private_reveal_isolation"
+      ],
+      "negative_tests": [
+        "test_scaleguard_sentinels_no_dragon_enters_without_counter",
+        "test_scaleguard_sentinels_rejects_illegal_reveal_and_multi_reveal"
+      ],
+      "official_rules": [
+        "118.8",
+        "122.1a",
+        "601.2b",
+        "601.2h",
+        "614.1c",
+        "701.20a",
+        "707.10"
+      ],
+      "positive_tests": [
+        "test_scaleguard_sentinels_reveal_bonus_adds_one_counter",
+        "test_scaleguard_sentinels_controlled_dragon_adds_one_counter"
+      ],
+      "privacy_tests": [
+        "test_scaleguard_sentinels_multiplayer_private_reveal_isolation"
+      ],
+      "replay_tests": [
+        "test_scaleguard_sentinels_replay_determinism_hash"
       ],
       "required_evidence": [
         "positive",
@@ -40877,6 +40639,73 @@
     {
       "applicability": {
         "exclusions": [
+          "creatures not attacking as Dragonrage resolves, non-creature attacking permanents, mana-ability shortcuts"
+        ],
+        "inputs": [
+          "controller attacking creatures snapshot on resolution, current turn sequence, phase and step"
+        ],
+        "outputs": [
+          "red mana added to controller mana pool equal to attacking creature count, firebreathing activated ability granted until end of turn to locked-in set"
+        ],
+        "summary": "Non-mana-ability instant that adds {R} for each attacking creature you control as it resolves and grants those exact creatures '{R}: This creature gets +1/+0 until end of turn.' until end of turn."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Rejects activating firebreathing without {R}, on non-granted creatures, after end of turn, or by non-controllers; produces 0 mana and 0 grants when cast before declare attackers in test_warrior_hand_discard_and_attack_firebreathing.",
+      "dependency_fail_closed_status": "passed",
+      "id": "spell.add_red_per_attacker_grant_firebreathing",
+      "implementation_components": [
+        "quorune.semantic_runtime.warrior_hand_discard_and_attack_firebreathing.execute_warrior_hand_discard_and_attack_firebreathing_intent",
+        "quorune.semantic_runtime.warrior_hand_discard_and_attack_firebreathing.bind_warrior_hand_discard_and_attack_firebreathing_effect",
+        "quorune.semantic_choices.warrior_hand_discard_and_attack_firebreathing.DragonrageChoiceHandler"
+      ],
+      "implementation_mutation_rationale": "Verified by positive, negative, ruling, multiplayer, privacy, and replay tests in tests.test_warrior_hand_discard_and_attack_firebreathing.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_locked_set_excludes_later_attackers_and_allows_firebreathing_activation"
+      ],
+      "multiplayer_tests": [
+        "test_counts_only_controllers_attacking_creatures"
+      ],
+      "negative_tests": [
+        "test_before_declare_attackers_adds_zero_and_activation_guards"
+      ],
+      "official_rules": [
+        "106.4",
+        "508.1k",
+        "514.2",
+        "605.1a",
+        "611.2c",
+        "613.1f"
+      ],
+      "positive_tests": [
+        "test_dragonrage_adds_red_and_grants_firebreathing_to_attackers"
+      ],
+      "privacy_tests": [
+        "test_dragonrage_logs_public_stack_resolution_event"
+      ],
+      "replay_tests": [
+        "test_dragonrage_deterministic_state_hash_and_eot_expiry"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
         ],
         "inputs": [
@@ -45010,6 +44839,81 @@
       "replay_tests": [
         "test_p2_wire_sa_49_all_cards_exact_with_caps",
         "test_p2_wire_sa_49_rulings_protector_and_stampede"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "non-Dragon reveals, losing the only Dragon before casting completes, and copies checking controlled Dragons"
+        ],
+        "inputs": [
+          "target spell on the stack, optional Dragon reveal or cast-time Dragon control snapshot, copy flag, and target controller mana pool payment decision"
+        ],
+        "outputs": [
+          "counters target spell unconditionally with Dragon bonus, or counters unless its controller pays {1}"
+        ],
+        "summary": "An instant counters a target spell unless its controller pays {1}, or hard-counters it if a Dragon card was revealed as an additional cost or (when not a copy) its controller controlled a Dragon as casting finished."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Rejects non-Dragon reveal refs and illegal payment decisions in tests.test_dragon_reveal_counter_and_scorn.DragonRevealCounterAndScornTests.test_silumgars_scorn_rejects_illegal_reveal_and_bad_decision.",
+      "dependency_fail_closed_status": "passed",
+      "id": "spell.counter.unless_pay_or_dragon_reveal_hard_counter",
+      "implementation_components": [
+        "quorune.semantic_runtime.dragon_reveal_counter_and_scorn.execute_dragon_reveal_counter_and_scorn_intent",
+        "quorune.semantic_runtime.dragon_reveal_counter_and_scorn.bind_dragon_reveal_counter_and_scorn_effect",
+        "quorune.semantic_choices.dragon_reveal_counter_and_scorn.SilumgarsScornChoiceHandler"
+      ],
+      "implementation_mutation_rationale": "Change-rejection witness is tests.test_dragon_reveal_counter_and_scorn.DragonRevealCounterAndScornTests.test_silumgars_scorn_copy_only_gets_hard_counter_from_reveal.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_silumgars_scorn_both_reveal_and_control_still_single_hard_counter",
+        "test_silumgars_scorn_copy_only_gets_hard_counter_from_reveal",
+        "test_silumgars_scorn_cast_snapshot_survives_dragon_loss",
+        "test_silumgars_scorn_missing_target_does_not_crash"
+      ],
+      "multiplayer_tests": [
+        "test_silumgars_scorn_multiplayer_target_spell_selection_and_tax"
+      ],
+      "negative_tests": [
+        "test_silumgars_scorn_tax_paid_prevents_counter",
+        "test_silumgars_scorn_insufficient_mana_still_counters",
+        "test_silumgars_scorn_rejects_illegal_reveal_and_bad_decision"
+      ],
+      "official_rules": [
+        "115.1a",
+        "118.8",
+        "118.12",
+        "601.2b",
+        "601.2h",
+        "701.5a",
+        "701.20a",
+        "707.10"
+      ],
+      "positive_tests": [
+        "test_silumgars_scorn_reveal_hard_counters_without_payment_prompt",
+        "test_silumgars_scorn_tax_declined_counters_spell"
+      ],
+      "privacy_tests": [
+        "test_silumgars_scorn_prompt_does_not_leak_hands"
+      ],
+      "replay_tests": [
+        "test_silumgars_scorn_replay_determinism_hash"
       ],
       "required_evidence": [
         "positive",
@@ -55987,6 +55891,73 @@
     {
       "applicability": {
         "exclusions": [
+          "does not reveal which library slot was manifested or card identities to opponents"
+        ],
+        "inputs": [
+          "top two cards of controller library"
+        ],
+        "outputs": [
+          "one card manifested face down as a 2/2 colorless creature and the other placed on top or bottom of library"
+        ],
+        "summary": "Looks privately at the top two cards of your library, manifests one face down as a 2/2 creature, and puts the other on the top or bottom of your library."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Write into Being rejects illegal card refs, invalid placement values, and duplicate manifest/other refs in tests.test_mill_regrow_pair_and_library_manifest.",
+      "dependency_fail_closed_status": "passed",
+      "id": "spell.look_top_two_manifest_one_other_top_or_bottom",
+      "implementation_components": [
+        "quorune.semantic_runtime.mill_regrow_pair_and_library_manifest.execute_write_into_being",
+        "quorune.semantic_choices.mill_regrow_pair_and_library_manifest.WriteIntoBeingChoiceHandler"
+      ],
+      "implementation_mutation_rationale": "Face-down characteristic snapshot, manifest ordering, empty/single-card library, and opponent privacy assertions are covered in tests.test_mill_regrow_pair_and_library_manifest.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_write_into_being_single_card_and_empty_library"
+      ],
+      "multiplayer_tests": [
+        "test_write_into_being_hides_card_identities_and_slot_from_opponents"
+      ],
+      "negative_tests": [
+        "test_write_into_being_rejects_illegal_ref_and_invalid_placement"
+      ],
+      "official_rules": [
+        "401.2",
+        "401.3",
+        "608.2c",
+        "701.40a",
+        "701.40b",
+        "708.2",
+        "708.2a"
+      ],
+      "positive_tests": [
+        "test_write_into_being_manifests_one_and_puts_other_top_or_bottom"
+      ],
+      "privacy_tests": [
+        "test_write_into_being_hides_card_identities_and_slot_from_opponents"
+      ],
+      "replay_tests": [
+        "test_write_into_being_compile_and_choice_registration"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
         ],
         "inputs": [
@@ -56999,6 +56970,71 @@
       "replay_tests": [
         "test_p2_wire_sa_59_all_cards_exact_with_caps",
         "test_p2_wire_sa_59_rulings_cache_grab"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "does not target either card in the graveyard and cannot return the same card twice"
+        ],
+        "inputs": [
+          "controller library top up to four cards and post-mill graveyard creature and land cards"
+        ],
+        "outputs": [
+          "mill up to four cards, then return up to one creature card and one land card from graveyard to hand"
+        ],
+        "summary": "Mills four cards, then returns a creature card and a land card from your graveyard to your hand without targeting."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Sudden Reclamation rejects illegal graveyard refs, duplicate land-creature reuse, and non-matching card types in tests.test_mill_regrow_pair_and_library_manifest.",
+      "dependency_fail_closed_status": "passed",
+      "id": "spell.mill_then_regrow_creature_and_land",
+      "implementation_components": [
+        "quorune.semantic_runtime.mill_regrow_pair_and_library_manifest.execute_sudden_reclamation_mill",
+        "quorune.semantic_runtime.mill_regrow_pair_and_library_manifest.execute_sudden_reclamation_regrow",
+        "quorune.semantic_choices.mill_regrow_pair_and_library_manifest.SuddenReclamationChoiceHandler"
+      ],
+      "implementation_mutation_rationale": "Rejecting duplicate card selection, missing creature/land fallback, and post-mill eligibility are covered in tests.test_mill_regrow_pair_and_library_manifest.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_sudden_reclamation_returns_newly_milled_cards"
+      ],
+      "multiplayer_tests": [
+        "test_sudden_reclamation_only_affects_controller_graveyard"
+      ],
+      "negative_tests": [
+        "test_sudden_reclamation_rejects_same_card_as_both_and_illegal_refs"
+      ],
+      "official_rules": [
+        "608.2c",
+        "701.17a",
+        "701.17b"
+      ],
+      "positive_tests": [
+        "test_sudden_reclamation_mills_four_and_regrows_creature_and_land",
+        "test_sudden_reclamation_handles_missing_land_or_creature_and_short_library"
+      ],
+      "privacy_tests": [
+        "test_sudden_reclamation_public_context_clean"
+      ],
+      "replay_tests": [
+        "test_sudden_reclamation_compile_and_choice_registration"
       ],
       "required_evidence": [
         "positive",
@@ -58392,6 +58428,79 @@
       ],
       "replay_tests": [
         "test_murdocks_crusade_keyword_and_validation_p2_sb_210"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "power-based fight damage",
+          "dealing one-sided damage when only one target remains legal"
+        ],
+        "inputs": [
+          "controller",
+          "source_ref",
+          "controlled_creature_ref",
+          "opponent_creature_ref"
+        ],
+        "outputs": [
+          "simultaneous mutual damage equal to each creature's effective toughness, or no damage if either target is illegal at resolution"
+        ],
+        "summary": "Choose target creature you control and target creature an opponent controls; each deals damage equal to its toughness to the other simultaneously, or neither deals or is dealt damage if either target is illegal."
+      },
+      "blockers": [],
+      "dependencies": [
+        "trigger.effect.fixed_event"
+      ],
+      "dependency_fail_closed_rationale": "GrimContestChoiceHandler rejects illegal target selections and deals no damage if either target is illegal at resolution in tests.test_end_step_bolster_and_toughness_fight.EndStepBolsterAndToughnessFightTests.test_grim_contest_either_target_illegal_deals_no_damage.",
+      "dependency_fail_closed_status": "passed",
+      "id": "spell.mutual_damage.equal_to_toughness",
+      "implementation_components": [
+        "quorune.semantic_runtime.end_step_bolster_and_toughness_fight.GrimContestToughnessFightIntent",
+        "quorune.semantic_runtime.end_step_bolster_and_toughness_fight.execute_end_step_bolster_and_toughness_fight_intent",
+        "quorune.semantic_choices.end_step_bolster_and_toughness_fight.GrimContestChoiceHandler"
+      ],
+      "implementation_mutation_rationale": "Toughness-based simultaneous damage and either-target-illegal no-damage ruling are verified in tests.test_end_step_bolster_and_toughness_fight.EndStepBolsterAndToughnessFightTests.test_grim_contest_mutual_toughness_damage_simultaneous.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_grim_contest_mutual_toughness_damage_simultaneous"
+      ],
+      "multiplayer_tests": [
+        "test_grim_contest_two_phase_selection_and_illegal_rejection"
+      ],
+      "negative_tests": [
+        "test_grim_contest_either_target_illegal_deals_no_damage",
+        "test_grim_contest_two_phase_selection_and_illegal_rejection"
+      ],
+      "official_rules": [
+        "115.1a",
+        "120.3e",
+        "608.2b",
+        "608.2c"
+      ],
+      "positive_tests": [
+        "test_grim_contest_mutual_toughness_damage_simultaneous",
+        "test_grim_contest_zero_toughness_and_counters_modifiers"
+      ],
+      "privacy_tests": [
+        "test_grim_contest_mutual_toughness_damage_simultaneous"
+      ],
+      "replay_tests": [
+        "test_grim_contest_mutual_toughness_damage_simultaneous"
       ],
       "required_evidence": [
         "positive",
@@ -60185,6 +60294,76 @@
         "test_p2_wire_sa_02_all_cards_exact_with_caps",
         "test_p2_wire_sa_02_preserves_exact_nodes_untouched",
         "test_p2_wire_sa_02_ruling_chronomantic_escape_and_troi"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Does not prevent damage dealt to the targeted creatures; only prevents damage they would deal."
+        ],
+        "inputs": [
+          "1 or 2 distinct legal creature target references on the battlefield",
+          "controller seat and spell source reference"
+        ],
+        "outputs": [
+          "turn-scoped damage-dealt prevention shield covering both combat and noncombat damage on each still-legal target creature",
+          "log event and stats record on controller player state"
+        ],
+        "summary": "Prevents all combat and noncombat damage that one or two target creatures would deal this turn."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Rejects duplicate, illegal, or out-of-range (<1 or >2) target selections in tests.test_creature_damage_parry_and_combat_manifest.SoulParryTests.",
+      "dependency_fail_closed_status": "passed",
+      "id": "spell.prevent_damage_dealt_one_or_two_target_creatures",
+      "implementation_components": [
+        "quorune.semantic_runtime.creature_damage_parry_and_combat_manifest.execute_creature_damage_parry_and_combat_manifest_intent",
+        "quorune.semantic_choices.creature_damage_parry_and_combat_manifest.SoulParryChoiceHandler",
+        "quorune.compiler.p2_wire_specs.creature_damage_parry_and_combat_manifest"
+      ],
+      "implementation_mutation_rationale": "Duplicate/illegal target rejection and combat+noncombat prevention verified in tests.test_creature_damage_parry_and_combat_manifest.SoulParryTests.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_soul_parry_partial_fizzle_still_prevents_remaining_legal_target"
+      ],
+      "multiplayer_tests": [
+        "test_soul_parry_targets_two_creatures_across_players"
+      ],
+      "negative_tests": [
+        "test_soul_parry_rejects_duplicate_and_illegal_and_excess_targets",
+        "test_soul_parry_fizzles_when_all_targets_illegal"
+      ],
+      "official_rules": [
+        "115.1a",
+        "514.2",
+        "608.2b",
+        "615.1",
+        "615.7"
+      ],
+      "positive_tests": [
+        "test_soul_parry_prevents_combat_and_noncombat_damage_one_target",
+        "test_soul_parry_targets_two_creatures_across_players"
+      ],
+      "privacy_tests": [
+        "test_soul_parry_prevents_combat_and_noncombat_damage_one_target"
+      ],
+      "replay_tests": [
+        "test_soul_parry_prevents_combat_and_noncombat_damage_one_target"
       ],
       "required_evidence": [
         "positive",
@@ -66055,6 +66234,80 @@
     {
       "applicability": {
         "exclusions": [
+          "attackers blocked by a creature that entered the battlefield blocking (not declared as a blocker) do not gain trample",
+          "indestructible blocking creatures are not destroyed though declared-blocked attackers still gain trample"
+        ],
+        "inputs": [
+          "target blocking creature on the battlefield",
+          "snapshot of attacking creatures declared as blocked by that blocker this combat"
+        ],
+        "outputs": [
+          "destroys target blocking creature unless indestructible",
+          "grants trample until end of turn to declared-blocked attackers while keeping them blocked"
+        ],
+        "summary": "Instant spell that destroys target blocking creature and grants trample until end of turn to attacking creatures that were declared as blocked by that creature this combat, keeping those attackers blocked."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Rejects non-blocking creatures and fizzles when target leaves combat or battlefield before resolution in tests.test_noncreature_tap_freeze_and_blocker_trample.",
+      "dependency_fail_closed_status": "passed",
+      "id": "spell.target_blocking_creature.destroy_grant_trample_to_blocked_attackers",
+      "implementation_components": [
+        "quorune.semantic_runtime.noncreature_tap_freeze_and_blocker_trample.execute_ride_down_destroy_blocker_grant_trample",
+        "quorune.semantic_choices.noncreature_tap_freeze_and_blocker_trample.RideDownChoiceHandler"
+      ],
+      "implementation_mutation_rationale": "Negative tests cover non-blocking targets, entered-battlefield-blocking creatures not granting trample, indestructible blockers, and cleanup removing trample.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_ride_down_entered_blocking_destroys_without_granting_trample",
+        "test_ride_down_indestructible_blocker_still_grants_trample"
+      ],
+      "multiplayer_tests": [
+        "test_ride_down_multiplayer_attackers_remain_blocked"
+      ],
+      "negative_tests": [
+        "test_ride_down_rejects_non_blocking_creature_and_fizzles_when_removed"
+      ],
+      "official_rules": [
+        "509.1a",
+        "509.1h",
+        "608.2b",
+        "608.2c",
+        "611.2a",
+        "701.7a",
+        "702.12b",
+        "702.19d"
+      ],
+      "positive_tests": [
+        "test_ride_down_destroys_blocker_grants_trample_and_keeps_blocked",
+        "test_ride_down_clear_end_of_turn_trample",
+        "test_ride_down_compile_oracle_card"
+      ],
+      "privacy_tests": [
+        "test_ride_down_choice_request_public_context"
+      ],
+      "replay_tests": [
+        "test_ride_down_deterministic_replay_and_audit_record"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "damage from colored sources, damage to non-targeted creatures, effects after end-of-turn cleanup, and snapshotting source colors at resolution"
         ],
         "inputs": [
@@ -66240,6 +66493,72 @@
       ],
       "replay_tests": [
         "test_goma_fada_vanguard_no_legal_targets_p2_sb_246"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "targeting self, discarding land cards, or applying life loss when target is illegal on resolution"
+        ],
+        "inputs": [
+          "target opponent seat, revealed hand contents, chosen nonland card ref, controller Warrior control check on resolution"
+        ],
+        "outputs": [
+          "public hand reveal, nonland card discard to owner graveyard, and conditional 2 life loss even when no card is discarded"
+        ],
+        "summary": "Target opponent reveals their hand, controller chooses a nonland card from it to discard, and if controller controls a Warrior as it resolves that opponent loses 2 life even if no card was discarded."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Rejects self-targeting, land discard choices, cards not in the target opponent's hand, and fizzles completely when target opponent is illegal on resolution in test_warrior_hand_discard_and_attack_firebreathing.",
+      "dependency_fail_closed_status": "passed",
+      "id": "spell.targeted_opponent_reveal_discard_nonland_warrior_life_loss",
+      "implementation_components": [
+        "quorune.semantic_runtime.warrior_hand_discard_and_attack_firebreathing.execute_warrior_hand_discard_and_attack_firebreathing_intent",
+        "quorune.semantic_runtime.warrior_hand_discard_and_attack_firebreathing.bind_warrior_hand_discard_and_attack_firebreathing_effect",
+        "quorune.semantic_choices.warrior_hand_discard_and_attack_firebreathing.DiplomacyOfTheWastesChoiceHandler"
+      ],
+      "implementation_mutation_rationale": "Verified by positive, negative, ruling, multiplayer, privacy, and replay tests in tests.test_warrior_hand_discard_and_attack_firebreathing.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_warrior_life_loss_with_empty_hand_and_all_lands"
+      ],
+      "multiplayer_tests": [
+        "test_multiplayer_opponent_selection_and_other_players_untouched"
+      ],
+      "negative_tests": [
+        "test_rejects_land_choice_and_self_target_and_illegal_target_fizzles"
+      ],
+      "official_rules": [
+        "115.1a",
+        "119.3",
+        "608.2b",
+        "701.8",
+        "701.16"
+      ],
+      "positive_tests": [
+        "test_reveal_discard_nonland_with_and_without_warrior"
+      ],
+      "privacy_tests": [
+        "test_hand_reveal_exposes_full_hand_in_public_context"
+      ],
+      "replay_tests": [
+        "test_diplomacy_deterministic_state_hash_and_bind"
       ],
       "required_evidence": [
         "positive",
@@ -68419,147 +68738,6 @@
       ],
       "replay_tests": [
         "test_showstopping_surprise_turns_face_up_and_deals_power_damage_to_other_creatures"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
-        ],
-        "inputs": [
-          "Compiled card program node gated by spell.turn_order_choose_creature_you_dont_control_destroy and its trusted dependencies."
-        ],
-        "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_57_all_cards_exact_with_caps, test_p2_wire_sa_57_fail_closed_without_caps_or_none, test_p2_wire_sa_57_ruling_sadistic_shell_game_turn_order."
-        ],
-        "summary": "Hub-verified P2 wiring capability spell.turn_order_choose_creature_you_dont_control_destroy (P2_wire_sa_57_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
-      },
-      "blockers": [],
-      "dependencies": [
-        "permanent.destroy.effect"
-      ],
-      "dependency_fail_closed_rationale": "All dependencies (permanent.destroy.effect) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_57_capabilities.json.",
-      "dependency_fail_closed_status": "passed",
-      "id": "spell.turn_order_choose_creature_you_dont_control_destroy",
-      "implementation_components": [
-        "quorune.compiler.p2_wire_sa_57.compile_sadistic_shell_game_faces",
-        "quorune.rules.p2_sa_57.turn_order_starting_with_next_opponent",
-        "quorune.rules.p2_sa_57.resolve_sadistic_shell_game"
-      ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_57_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_p2_wire_sa_57_ruling_sadistic_shell_game_turn_order"
-      ],
-      "multiplayer_tests": [
-        "test_p2_wire_sa_57_ruling_sadistic_shell_game_turn_order"
-      ],
-      "negative_tests": [
-        "test_p2_wire_sa_57_fail_closed_without_caps_or_none"
-      ],
-      "official_rules": [
-        "101.4",
-        "608.2c",
-        "608.2d",
-        "701.8a",
-        "701.8b"
-      ],
-      "positive_tests": [
-        "test_p2_wire_sa_57_all_cards_exact_with_caps",
-        "test_p2_wire_sa_57_ruling_sadistic_shell_game_turn_order"
-      ],
-      "privacy_tests": [
-        "test_p2_wire_sa_57_fail_closed_without_caps_or_none"
-      ],
-      "replay_tests": [
-        "test_p2_wire_sa_57_all_cards_exact_with_caps",
-        "test_p2_wire_sa_57_ruling_sadistic_shell_game_turn_order"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
-        ],
-        "inputs": [
-          "Compiled card program node gated by spell.turn_watcher.opponent_nontoken_creature_etb_token_copy and its trusted dependencies."
-        ],
-        "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_b45_all_cards_exact_with_caps, test_p2_wire_b45_fail_closed_without_caps_or_none, test_p2_wire_b45_ruling_thancred_and_warring_triad_and_duplication."
-        ],
-        "summary": "Hub-verified P2 wiring capability spell.turn_watcher.opponent_nontoken_creature_etb_token_copy (P2_wire_b45_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
-      },
-      "blockers": [],
-      "dependencies": [
-        "token.creation.fixed_copy",
-        "trigger.event.normalized_public_action",
-        "trigger.placement.apnap",
-        "zone.change.destination_replacement"
-      ],
-      "dependency_fail_closed_rationale": "All dependencies (token.creation.fixed_copy, trigger.event.normalized_public_action, trigger.placement.apnap, zone.change.destination_replacement) are trusted and Hub-verified fail-closed gates passed in P2_wire_b45_capabilities.json.",
-      "dependency_fail_closed_status": "passed",
-      "id": "spell.turn_watcher.opponent_nontoken_creature_etb_token_copy",
-      "implementation_components": [
-        "quorune.compiler.p2_wire_b45.compile_theoretical_duplication_faces",
-        "quorune.rules.p2_b45.create_theoretical_duplication_watcher",
-        "quorune.rules.p2_b45.resolve_theoretical_duplication_trigger"
-      ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_b45_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_p2_wire_b45_ruling_thancred_and_warring_triad_and_duplication"
-      ],
-      "multiplayer_tests": [
-        "test_p2_wire_b45_ruling_thancred_and_warring_triad_and_duplication"
-      ],
-      "negative_tests": [
-        "test_p2_wire_b45_fail_closed_without_caps_or_none"
-      ],
-      "official_rules": [
-        "603.7",
-        "707.2",
-        "111.1"
-      ],
-      "positive_tests": [
-        "test_p2_wire_b45_all_cards_exact_with_caps",
-        "test_p2_wire_b45_ruling_thancred_and_warring_triad_and_duplication"
-      ],
-      "privacy_tests": [
-        "test_p2_wire_b45_fail_closed_without_caps_or_none"
-      ],
-      "replay_tests": [
-        "test_p2_wire_b45_all_cards_exact_with_caps",
-        "test_p2_wire_b45_ruling_thancred_and_warring_triad_and_duplication"
       ],
       "required_evidence": [
         "positive",

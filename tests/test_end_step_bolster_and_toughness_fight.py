@@ -167,7 +167,7 @@ def _make_creature(
 
 
 class EndStepBolsterAndToughnessFightTests(unittest.TestCase):
-    def test_wire_spec_and_oracle_compilation(self) -> None:
+    def test_bolster_fight_wire_spec_and_oracle_compilation(self) -> None:
         handlers = load_p2_wire_spec_handlers()
         handler_faces = {
             name for h in handlers for name in h.face_names
@@ -230,7 +230,7 @@ class EndStepBolsterAndToughnessFightTests(unittest.TestCase):
             for rule_id in entry["official_rules"]:
                 self.assertIn(rule_id, valid_rules, f"{cap_id}: {rule_id}")
 
-    def test_choice_registry_registration(self) -> None:
+    def test_bolster_fight_choice_registry_registration(self) -> None:
         registry = SemanticChoiceRegistry(())
         register_end_step_bolster_and_toughness_fight_choices(registry)
         self.assertEqual(len(END_STEP_BOLSTER_AND_TOUGHNESS_FIGHT_CHOICE_HANDLERS), 2)

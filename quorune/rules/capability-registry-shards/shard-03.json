@@ -3,6 +3,147 @@
     {
       "applicability": {
         "exclusions": [
+          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+        ],
+        "inputs": [
+          "Compiled card program node gated by spell.turn_order_choose_creature_you_dont_control_destroy and its trusted dependencies."
+        ],
+        "outputs": [
+          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_57_all_cards_exact_with_caps, test_p2_wire_sa_57_fail_closed_without_caps_or_none, test_p2_wire_sa_57_ruling_sadistic_shell_game_turn_order."
+        ],
+        "summary": "Hub-verified P2 wiring capability spell.turn_order_choose_creature_you_dont_control_destroy (P2_wire_sa_57_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+      },
+      "blockers": [],
+      "dependencies": [
+        "permanent.destroy.effect"
+      ],
+      "dependency_fail_closed_rationale": "All dependencies (permanent.destroy.effect) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_57_capabilities.json.",
+      "dependency_fail_closed_status": "passed",
+      "id": "spell.turn_order_choose_creature_you_dont_control_destroy",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_57.compile_sadistic_shell_game_faces",
+        "quorune.rules.p2_sa_57.turn_order_starting_with_next_opponent",
+        "quorune.rules.p2_sa_57.resolve_sadistic_shell_game"
+      ],
+      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_57_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_p2_wire_sa_57_ruling_sadistic_shell_game_turn_order"
+      ],
+      "multiplayer_tests": [
+        "test_p2_wire_sa_57_ruling_sadistic_shell_game_turn_order"
+      ],
+      "negative_tests": [
+        "test_p2_wire_sa_57_fail_closed_without_caps_or_none"
+      ],
+      "official_rules": [
+        "101.4",
+        "608.2c",
+        "608.2d",
+        "701.8a",
+        "701.8b"
+      ],
+      "positive_tests": [
+        "test_p2_wire_sa_57_all_cards_exact_with_caps",
+        "test_p2_wire_sa_57_ruling_sadistic_shell_game_turn_order"
+      ],
+      "privacy_tests": [
+        "test_p2_wire_sa_57_fail_closed_without_caps_or_none"
+      ],
+      "replay_tests": [
+        "test_p2_wire_sa_57_all_cards_exact_with_caps",
+        "test_p2_wire_sa_57_ruling_sadistic_shell_game_turn_order"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+        ],
+        "inputs": [
+          "Compiled card program node gated by spell.turn_watcher.opponent_nontoken_creature_etb_token_copy and its trusted dependencies."
+        ],
+        "outputs": [
+          "Exact trusted compilation and runtime execution verified by test_p2_wire_b45_all_cards_exact_with_caps, test_p2_wire_b45_fail_closed_without_caps_or_none, test_p2_wire_b45_ruling_thancred_and_warring_triad_and_duplication."
+        ],
+        "summary": "Hub-verified P2 wiring capability spell.turn_watcher.opponent_nontoken_creature_etb_token_copy (P2_wire_b45_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+      },
+      "blockers": [],
+      "dependencies": [
+        "token.creation.fixed_copy",
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap",
+        "zone.change.destination_replacement"
+      ],
+      "dependency_fail_closed_rationale": "All dependencies (token.creation.fixed_copy, trigger.event.normalized_public_action, trigger.placement.apnap, zone.change.destination_replacement) are trusted and Hub-verified fail-closed gates passed in P2_wire_b45_capabilities.json.",
+      "dependency_fail_closed_status": "passed",
+      "id": "spell.turn_watcher.opponent_nontoken_creature_etb_token_copy",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_b45.compile_theoretical_duplication_faces",
+        "quorune.rules.p2_b45.create_theoretical_duplication_watcher",
+        "quorune.rules.p2_b45.resolve_theoretical_duplication_trigger"
+      ],
+      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_b45_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_p2_wire_b45_ruling_thancred_and_warring_triad_and_duplication"
+      ],
+      "multiplayer_tests": [
+        "test_p2_wire_b45_ruling_thancred_and_warring_triad_and_duplication"
+      ],
+      "negative_tests": [
+        "test_p2_wire_b45_fail_closed_without_caps_or_none"
+      ],
+      "official_rules": [
+        "603.7",
+        "707.2",
+        "111.1"
+      ],
+      "positive_tests": [
+        "test_p2_wire_b45_all_cards_exact_with_caps",
+        "test_p2_wire_b45_ruling_thancred_and_warring_triad_and_duplication"
+      ],
+      "privacy_tests": [
+        "test_p2_wire_b45_fail_closed_without_caps_or_none"
+      ],
+      "replay_tests": [
+        "test_p2_wire_b45_all_cards_exact_with_caps",
+        "test_p2_wire_b45_ruling_thancred_and_warring_triad_and_duplication"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Illegal targets, invalid costs, or phased-out/absent sources."
         ],
         "inputs": [
@@ -41770,6 +41911,81 @@
     {
       "applicability": {
         "exclusions": [
+          "creature spells do not trigger the ability",
+          "creatures you control are not legal targets",
+          "does not freeze if the optional {1} payment is declined on resolution"
+        ],
+        "inputs": [
+          "noncreature spell cast by controller",
+          "target creature controlled by an opponent (may already be tapped)",
+          "optional {1} generic mana payment decision made on resolution"
+        ],
+        "outputs": [
+          "taps the target creature if paid",
+          "applies an untap-freeze lock tracked by the creature object across controller changes"
+        ],
+        "summary": "Triggered ability on casting a noncreature spell allowing an optional {1} payment on resolution to tap target opponent's creature (including already-tapped creatures) and prevent it from untapping during its current controller's next untap step."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Rejects illegal targets, non-opponent creatures, and paying {1} when mana pool is insufficient in tests.test_noncreature_tap_freeze_and_blocker_trample.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.cast_noncreature.optional_pay_one_tap_freeze_opponent_creature",
+      "implementation_components": [
+        "quorune.semantic_runtime.noncreature_tap_freeze_and_blocker_trample.execute_quiet_contemplation_tap_freeze",
+        "quorune.semantic_choices.noncreature_tap_freeze_and_blocker_trample.QuietContemplationChoiceHandler"
+      ],
+      "implementation_mutation_rationale": "Negative tests cover declining payment, insufficient mana, targeting own creature, targeting illegal creature on resolution, and controller change before untap step.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_quiet_contemplation_freeze_tracks_creature_across_controller_change"
+      ],
+      "multiplayer_tests": [
+        "test_quiet_contemplation_targets_any_opponent_creature_multiplayer"
+      ],
+      "negative_tests": [
+        "test_quiet_contemplation_decline_and_insufficient_mana_fail_closed",
+        "test_quiet_contemplation_rejects_own_creature_and_fizzles_illegal_target"
+      ],
+      "official_rules": [
+        "118.12",
+        "502.3",
+        "603.2",
+        "603.5",
+        "608.2b",
+        "611.2b",
+        "701.21a"
+      ],
+      "positive_tests": [
+        "test_quiet_contemplation_pay_taps_and_freezes_opponent_creature",
+        "test_quiet_contemplation_can_target_already_tapped_creature",
+        "test_quiet_contemplation_compile_oracle_card"
+      ],
+      "privacy_tests": [
+        "test_quiet_contemplation_choice_request_public_context"
+      ],
+      "replay_tests": [
+        "test_quiet_contemplation_deterministic_mana_spend_replay"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
         ],
         "inputs": [
@@ -46739,6 +46955,79 @@
       ],
       "replay_tests": [
         "test_p1_7_fury_random_bottom_order_is_snapshot_deterministic"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Does not trigger more than once per combat damage step even when multiple creatures are blocking.",
+          "Does not trigger when no combat damage is dealt to a blocking creature."
+        ],
+        "inputs": [
+          "controller seat, source creature reference, combat damage step identifier, blocking creature references"
+        ],
+        "outputs": [
+          "top card of controller's library placed onto battlefield face down as a 2/2 colorless manifested creature",
+          "privacy-safe public log event without hidden card identity"
+        ],
+        "summary": "Once per combat damage step, when Arashin War Beast deals combat damage to one or more blocking creatures, manifests the top card of its controller's library."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Deduplicates repeated triggers within the same combat damage step and rejects leaking hidden identity in public logs in tests.test_creature_damage_parry_and_combat_manifest.ArashinWarBeastTests.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.combat_damage_blocking_creatures.manifest_top_card",
+      "implementation_components": [
+        "quorune.semantic_runtime.creature_damage_parry_and_combat_manifest.execute_creature_damage_parry_and_combat_manifest_intent",
+        "quorune.semantic_choices.creature_damage_parry_and_combat_manifest.ArashinWarBeastChoiceHandler",
+        "quorune.compiler.p2_wire_specs.creature_damage_parry_and_combat_manifest"
+      ],
+      "implementation_mutation_rationale": "Once-per-combat-damage-step deduplication, empty-library safety, and face-down privacy masking verified in tests.test_creature_damage_parry_and_combat_manifest.ArashinWarBeastTests.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_arashin_war_beast_triggers_once_for_multiple_blockers"
+      ],
+      "multiplayer_tests": [
+        "test_arashin_war_beast_privacy_hides_manifested_identity_from_opponents"
+      ],
+      "negative_tests": [
+        "test_arashin_war_beast_no_manifest_when_no_combat_damage_dealt",
+        "test_arashin_war_beast_empty_library_is_safe"
+      ],
+      "official_rules": [
+        "510.1",
+        "510.2",
+        "603.2",
+        "603.2c",
+        "701.40a",
+        "701.40b",
+        "708.2",
+        "708.2a"
+      ],
+      "positive_tests": [
+        "test_arashin_war_beast_manifests_top_card_face_down_2_2",
+        "test_arashin_war_beast_triggers_again_in_second_combat_damage_step"
+      ],
+      "privacy_tests": [
+        "test_arashin_war_beast_privacy_hides_manifested_identity_from_opponents"
+      ],
+      "replay_tests": [
+        "test_arashin_war_beast_manifests_top_card_face_down_2_2"
       ],
       "required_evidence": [
         "positive",
@@ -60581,6 +60870,81 @@
     {
       "applicability": {
         "exclusions": [
+          "targeting creatures with bolster",
+          "restricting bolster choice only to tapped creatures"
+        ],
+        "inputs": [
+          "controller",
+          "source_ref",
+          "battlefield creatures and tapped states at resolution"
+        ],
+        "outputs": [
+          "resolution-time count of tapped controlled creatures and +1/+1 counters placed on a chosen least-toughness controlled creature"
+        ],
+        "summary": "At the beginning of your end step, bolster X where X is the number of tapped creatures you control as the ability resolves, choosing any creature you control tied for least toughness without targeting."
+      },
+      "blockers": [],
+      "dependencies": [
+        "counter.placement.quantity_replacement",
+        "trigger.effect.fixed_event"
+      ],
+      "dependency_fail_closed_rationale": "DragonscaleGeneralChoiceHandler rejects illegal chosen_creature_ref selections in tests.test_end_step_bolster_and_toughness_fight.EndStepBolsterAndToughnessFightTests.test_dragonscale_tie_choice_and_illegal_rejection.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.end_step.bolster_tapped_creatures",
+      "implementation_components": [
+        "quorune.semantic_runtime.end_step_bolster_and_toughness_fight.DragonscaleGeneralEndStepBolsterIntent",
+        "quorune.semantic_runtime.end_step_bolster_and_toughness_fight.execute_end_step_bolster_and_toughness_fight_intent",
+        "quorune.semantic_choices.end_step_bolster_and_toughness_fight.DragonscaleGeneralChoiceHandler"
+      ],
+      "implementation_mutation_rationale": "Resolution-time tapped count and least-toughness selection are verified in tests.test_end_step_bolster_and_toughness_fight.EndStepBolsterAndToughnessFightTests.test_dragonscale_counts_tapped_at_resolution_and_allows_untapped_target.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_dragonscale_counts_tapped_at_resolution_and_allows_untapped_target"
+      ],
+      "multiplayer_tests": [
+        "test_dragonscale_tie_choice_and_illegal_rejection"
+      ],
+      "negative_tests": [
+        "test_dragonscale_tie_choice_and_illegal_rejection",
+        "test_dragonscale_zero_tapped_and_no_creatures"
+      ],
+      "official_rules": [
+        "122.1a",
+        "513.1",
+        "603.2",
+        "608.2c",
+        "608.2h",
+        "701.39a"
+      ],
+      "positive_tests": [
+        "test_dragonscale_counts_tapped_at_resolution_and_allows_untapped_target",
+        "test_dragonscale_single_least_auto_continues_and_ignores_hexproof"
+      ],
+      "privacy_tests": [
+        "test_dragonscale_single_least_auto_continues_and_ignores_hexproof"
+      ],
+      "replay_tests": [
+        "test_dragonscale_counts_tapped_at_resolution_and_allows_untapped_target"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Non-artifact Clue checks and duplicate sacrifices of the same object_id"
         ],
         "inputs": [
@@ -68540,151 +68904,6 @@
         "test_p2_wire_charge_storage_all_five_cards_exact",
         "test_p2_wire_charge_storage_already_exact_nodes_untouched",
         "test_p2_wire_charge_storage_elena_rulings"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
-        ],
-        "inputs": [
-          "Compiled card program node gated by trigger.etb.reveal_top_five_land_to_bf_rest_graveyard and its trusted dependencies."
-        ],
-        "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_40_all_cards_exact_with_caps, test_p2_wire_sa_40_fail_closed_without_caps_or_none, test_p2_wire_sa_40_preserves_exact_nodes, test_p2_wire_sa_40_ruling_burning_curiosity_and_cavalier."
-        ],
-        "summary": "Hub-verified P2 wiring capability trigger.etb.reveal_top_five_land_to_bf_rest_graveyard (P2_wire_sa_40_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
-      },
-      "blockers": [],
-      "dependencies": [
-        "trigger.event.normalized_zone_change",
-        "trigger.placement.apnap"
-      ],
-      "dependency_fail_closed_rationale": "All dependencies (trigger.event.normalized_zone_change, trigger.placement.apnap) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_40_capabilities.json.",
-      "dependency_fail_closed_status": "passed",
-      "id": "trigger.etb.reveal_top_five_land_to_bf_rest_graveyard",
-      "implementation_components": [
-        "quorune.compiler.p2_wire_sa_40.compile_cavalier_of_thorns_faces",
-        "quorune.rules.p2_sa_40.resolve_cavalier_etb_trigger"
-      ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_40_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_p2_wire_sa_40_ruling_burning_curiosity_and_cavalier"
-      ],
-      "multiplayer_tests": [
-        "test_p2_wire_sa_40_ruling_burning_curiosity_and_cavalier"
-      ],
-      "negative_tests": [
-        "test_p2_wire_sa_40_fail_closed_without_caps_or_none"
-      ],
-      "official_rules": [
-        "401.1",
-        "401.3",
-        "404.1",
-        "603.2",
-        "603.6a",
-        "608.2c"
-      ],
-      "positive_tests": [
-        "test_p2_wire_sa_40_all_cards_exact_with_caps",
-        "test_p2_wire_sa_40_preserves_exact_nodes",
-        "test_p2_wire_sa_40_ruling_burning_curiosity_and_cavalier"
-      ],
-      "privacy_tests": [
-        "test_p2_wire_sa_40_fail_closed_without_caps_or_none"
-      ],
-      "replay_tests": [
-        "test_p2_wire_sa_40_all_cards_exact_with_caps",
-        "test_p2_wire_sa_40_preserves_exact_nodes",
-        "test_p2_wire_sa_40_ruling_burning_curiosity_and_cavalier"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
-        ],
-        "inputs": [
-          "Compiled card program node gated by trigger.etb.royal_guard_legendary_indestructible_while_controlled and its trusted dependencies."
-        ],
-        "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_b45_all_cards_exact_with_caps, test_p2_wire_b45_preserves_already_exact_nodes, test_p2_wire_b45_fail_closed_without_caps_or_none, test_p2_wire_b45_ruling_thancred_and_warring_triad_and_duplication."
-        ],
-        "summary": "Hub-verified P2 wiring capability trigger.etb.royal_guard_legendary_indestructible_while_controlled (P2_wire_b45_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
-      },
-      "blockers": [],
-      "dependencies": [
-        "permanent.indestructible.ordinary",
-        "trigger.event.normalized_public_action",
-        "trigger.placement.apnap"
-      ],
-      "dependency_fail_closed_rationale": "All dependencies (permanent.indestructible.ordinary, trigger.event.normalized_public_action, trigger.placement.apnap) are trusted and Hub-verified fail-closed gates passed in P2_wire_b45_capabilities.json.",
-      "dependency_fail_closed_status": "passed",
-      "id": "trigger.etb.royal_guard_legendary_indestructible_while_controlled",
-      "implementation_components": [
-        "quorune.compiler.p2_wire_b45.compile_thancred_waters_faces",
-        "quorune.rules.p2_b45.resolve_royal_guard_trigger",
-        "quorune.rules.p2_b45.has_royal_guard_indestructible"
-      ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_b45_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_p2_wire_b45_ruling_thancred_and_warring_triad_and_duplication"
-      ],
-      "multiplayer_tests": [
-        "test_p2_wire_b45_ruling_thancred_and_warring_triad_and_duplication"
-      ],
-      "negative_tests": [
-        "test_p2_wire_b45_fail_closed_without_caps_or_none"
-      ],
-      "official_rules": [
-        "603.2",
-        "611.2b",
-        "702.12"
-      ],
-      "positive_tests": [
-        "test_p2_wire_b45_all_cards_exact_with_caps",
-        "test_p2_wire_b45_preserves_already_exact_nodes",
-        "test_p2_wire_b45_ruling_thancred_and_warring_triad_and_duplication"
-      ],
-      "privacy_tests": [
-        "test_p2_wire_b45_fail_closed_without_caps_or_none"
-      ],
-      "replay_tests": [
-        "test_p2_wire_b45_all_cards_exact_with_caps",
-        "test_p2_wire_b45_preserves_already_exact_nodes",
-        "test_p2_wire_b45_ruling_thancred_and_warring_triad_and_duplication"
       ],
       "required_evidence": [
         "positive",
