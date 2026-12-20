@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import copy
 from collections.abc import Mapping
+from functools import wraps
 from typing import Any, Protocol
 
 from .land_play_permissions import current_land_play_options
@@ -9,7 +10,8 @@ from ..mana_undo import priority_actions_with_mana_undo
 from ..util import unique_preserving_order
 from ..model import CardInstance, GameState
 from ..zone_object_state import face_down_exile_viewers
-from ..characteristic_read_frames import characteristic_read_method
+from ..carddb import pinned_catalog_reads
+from ..characteristic_read_frames import characteristic_read_frame
 from .action_proposals import (
     ActionOffer,
     action_offer_signature_facts,
@@ -562,7 +564,15 @@ def _pass_only_actions(host, seat, companion):
     }
 
 
-@characteristic_read_method
+def _pinned_characteristic_read_method(read):
+    @wraps(read)
+    def scoped(host, *args, **kwargs):
+        with pinned_catalog_reads(getattr(host, "card_db", None)), characteristic_read_frame(host):
+            return read(host, *args, **kwargs)
+    return scoped
+
+
+@_pinned_characteristic_read_method
 def build_priority_action_catalog(
     host: ActionCatalogHost, seat: str
 ) -> dict[str, Any]:
