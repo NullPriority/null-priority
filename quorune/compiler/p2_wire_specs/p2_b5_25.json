@@ -1,0 +1,168 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b5-25-vision-of-love",
+      "card_name": "Vision of Love",
+      "face_name": "Vision of Love",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "You may sacrifice an artifact or discard a card. If you do, draw two cards."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b5-25-vision-of-love-v1",
+          "effects": [
+            {
+              "op": "p2_b5_25_vision_of_love",
+              "p2_b5_25_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-25",
+            "cr-121-1",
+            "cr-603-5",
+            "cr-608-2",
+            "cr-701-8",
+            "cr-701-17"
+          ],
+          "capability_deps": [
+            "spell.vision_of_love.optional_sac_artifact_or_discard_draw_two"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via VisionOfLoveChoiceHandler, VisionOfLoveSacrificeArtifactChoiceHandler, and VisionOfLoveDiscardCardChoiceHandler: controller may sacrifice an artifact they control or discard a card from hand; if they do, they draw two cards."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b5-25-widows-bite",
+      "card_name": "Widow's Bite",
+      "face_name": "Widow's Bite",
+      "expected_node_count": 4,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Teamwork 3"
+          },
+          "node_index": 0,
+          "kind": "keyword_ability",
+          "active_zone": "stack",
+          "event": "cast",
+          "template_id": "p2-b5-25-widows-bite-keyword-v1",
+          "effects": [
+            {
+              "op": "p2_b5_25_widows_bite_keyword",
+              "p2_b5_25_version": 1,
+              "player": "$controller",
+              "threshold": 3
+            }
+          ],
+          "mechanics": [
+            "p2-b5-25",
+            "cr-702-194"
+          ],
+          "capability_deps": [
+            "keyword.teamwork.additional_tap_cost"
+          ],
+          "lowerable": true,
+          "reason": "Stage B teamwork keyword wired via TeamworkDeclaration (threshold 3) and WidowsBiteKeywordChoiceHandler: as an additional cost to cast Widow's Bite, the controller may tap any number of untapped creatures they control with total power 3 or more."
+        },
+        {
+          "match": {
+            "exact_material": "Choose one. If this spell was cast using teamwork, choose both instead."
+          },
+          "node_index": 1,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b5-25-widows-bite-v1",
+          "effects": [
+            {
+              "op": "p2_b5_25_widows_bite",
+              "p2_b5_25_version": 1,
+              "player": "$controller",
+              "threshold": 3
+            }
+          ],
+          "mechanics": [
+            "p2-b5-25",
+            "cr-608-2",
+            "cr-700-2",
+            "cr-702-194"
+          ],
+          "capability_deps": [
+            "spell.widows_bite.modal_teamwork_choose_both"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via WidowsBiteChoiceHandler: choose one mode (deathtouch or -2/-2 until end of turn), or if cast using teamwork (threshold 3) automatically choose both modes."
+        },
+        {
+          "match": {
+            "exact_material": "• Target creature gains deathtouch until end of turn."
+          },
+          "node_index": 2,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b5-25-widows-bite-deathtouch-v1",
+          "effects": [
+            {
+              "op": "p2_b5_25_widows_bite_deathtouch",
+              "p2_b5_25_version": 1,
+              "player": "$controller",
+              "threshold": 3
+            }
+          ],
+          "mechanics": [
+            "p2-b5-25",
+            "cr-608-2b",
+            "cr-613-1f",
+            "cr-702-2"
+          ],
+          "capability_deps": [
+            "spell.widows_bite.modal_teamwork_choose_both"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via WidowsBiteDeathtouchChoiceHandler and WidowsBiteDeathtouchIntent: target creature gains deathtouch until end of turn."
+        },
+        {
+          "match": {
+            "exact_material": "• Target creature gets -2/-2 until end of turn."
+          },
+          "node_index": 3,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b5-25-widows-bite-minus-two-v1",
+          "effects": [
+            {
+              "op": "p2_b5_25_widows_bite_minus_two",
+              "p2_b5_25_version": 1,
+              "player": "$controller",
+              "threshold": 3
+            }
+          ],
+          "mechanics": [
+            "p2-b5-25",
+            "cr-608-2b",
+            "cr-613-4c"
+          ],
+          "capability_deps": [
+            "spell.widows_bite.modal_teamwork_choose_both"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via WidowsBiteMinusTwoChoiceHandler and WidowsBiteMinusTwoIntent: target creature gets -2/-2 until end of turn."
+        }
+      ]
+    }
+  ]
+}
