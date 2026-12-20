@@ -14,7 +14,7 @@ from types import SimpleNamespace
 from typing import Any
 
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.model import CardInstance, Event, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.p2_b5_40_choices import (
@@ -118,7 +118,12 @@ def _make_card(
 def _make_state(seats: tuple[str, ...] = ("p1", "p2")) -> GameState:
     players = {seat: PlayerState(seat=seat, name=seat, in_game=True) for seat in seats}
     state = GameState(
+        game_id="test_p2_sb_220",
+        config=GameConfig(seed=220),
         players=players,
+        cards={},
+        deck_names={seat: f"deck_{seat}" for seat in seats},
+        commander_oracle_ids={seat: [] for seat in seats},
         turn_order=list(seats),
         active_player=seats[0],
         current_turn=None,
