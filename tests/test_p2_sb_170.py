@@ -265,7 +265,7 @@ class TestP2SB170(unittest.TestCase):
         self.assertEqual(jace.counters["loyalty"], 2)
         self.assertEqual(len(engine.state.players["p1"].stats[FIERY_JUSTICE_STATS_KEY]), 1)
         self.assertTrue(
-            any(ev.get("type") == FIERY_JUSTICE_EVENT for ev in engine.state.events)
+            any(getattr(ev, "code", None) == FIERY_JUSTICE_EVENT for ev in engine.state.events)
         )
 
     def test_fiery_justice_validation_and_partial_fizzle_p2_sb_170(self) -> None:
@@ -356,7 +356,7 @@ class TestP2SB170(unittest.TestCase):
         self.assertTrue(fizzle_details["fizzled"])
         self.assertEqual(fizzle_details["life_gained"], 0)
         self.assertTrue(
-            any(ev.get("type") == FIERY_JUSTICE_FIZZLE_EVENT for ev in engine.state.events)
+            any(getattr(ev, "code", None) == FIERY_JUSTICE_FIZZLE_EVENT for ev in engine.state.events)
         )
 
     def test_fireball_cost_and_even_rounded_down_damage_p2_sb_170(self) -> None:
@@ -400,7 +400,7 @@ class TestP2SB170(unittest.TestCase):
         self.assertEqual(cost_details["total_generic_cost"], 7)
         self.assertEqual(len(engine.state.players["p1"].stats[FIREBALL_COST_STATS_KEY]), 1)
         self.assertTrue(
-            any(ev.get("type") == FIREBALL_COST_EVENT for ev in engine.state.events)
+            any(getattr(ev, "code", None) == FIREBALL_COST_EVENT for ev in engine.state.events)
         )
 
         # Damage handler: X=5 among 2 targets -> 2 damage each (1 rounded away).
@@ -431,7 +431,7 @@ class TestP2SB170(unittest.TestCase):
         self.assertEqual(bear.marked_damage, 2)
         self.assertEqual(len(engine.state.players["p1"].stats[FIREBALL_STATS_KEY]), 1)
         self.assertTrue(
-            any(ev.get("type") == FIREBALL_DAMAGE_EVENT for ev in engine.state.events)
+            any(getattr(ev, "code", None) == FIREBALL_DAMAGE_EVENT for ev in engine.state.events)
         )
 
         # Partial illegality: X=6 across 2 targets -> 3 each even if giant leaves before resolution.
@@ -474,7 +474,7 @@ class TestP2SB170(unittest.TestCase):
         _, fizzle_details = execute_p2_b4_50_intent(engine, fizzle_intent)
         self.assertTrue(fizzle_details["fizzled"])
         self.assertTrue(
-            any(ev.get("type") == FIREBALL_FIZZLE_EVENT for ev in engine.state.events)
+            any(getattr(ev, "code", None) == FIREBALL_FIZZLE_EVENT for ev in engine.state.events)
         )
 
 

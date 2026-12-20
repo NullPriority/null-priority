@@ -179,7 +179,7 @@ class FieryJusticeChoiceHandler:
         choice = ObjectChoice(
             field_name="life_gain_opponent",
             legal_refs=legal_opps,
-            zones=(),
+            zones=("players",),
             minimum=1 if legal_opps else 0,
             maximum=1,
             distinct=True,
@@ -447,7 +447,7 @@ class FireballDamageChoiceHandler:
         choice = ObjectChoice(
             field_name="target_keys",
             legal_refs=legal_dmg,
-            zones=(),
+            zones=("battlefield", "players"),
             minimum=0,
             maximum=len(legal_dmg),
             distinct=True,

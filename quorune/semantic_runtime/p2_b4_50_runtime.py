@@ -195,8 +195,8 @@ def _is_damageable_permanent(host_or_query: Any, card: Any) -> bool:
     if getattr(card, "zone", None) != "battlefield":
         return False
     tl = _card_type_line(host_or_query, card)
-    parts = type_parts(tl)
-    return any(t in parts for t in ("creature", "planeswalker", "battle"))
+    card_types, _subtypes, _supertypes = type_parts(tl)
+    return any(t in card_types for t in ("creature", "planeswalker", "battle"))
 
 
 def _player_is_in_game(state: Any, seat: str) -> bool:
@@ -261,27 +261,27 @@ def _log_event(
     message: str,
     details: dict[str, Any],
 ) -> None:
-    record_fn = getattr(sink, "record_event", None)
-    if callable(record_fn):
-        try:
-            record_fn(event_type, actor=actor, message=message, details=details)
-            return
-        except TypeError:
-            try:
-                record_fn(actor, event_type, message, details)
-                return
-            except Exception:
-                pass
+    if hasattr(sink, "_log"):
+        sink._log(actor, event_type, message, dict(details))
+        return
     state = _resolve_state(sink)
     events = getattr(state, "events", None)
     if isinstance(events, list):
+        from ..model import Event
+
         events.append(
-            {
-                "type": event_type,
-                "actor": actor,
-                "message": message,
-                "details": dict(details),
-            }
+            Event(
+                event_id=len(events) + 1,
+                revision=int(getattr(state, "revision", 0) or 0),
+                turn_sequence=_current_turn_sequence(state),
+                active_player=getattr(state, "active_player", None),
+                phase=str(getattr(state, "phase", "") or ""),
+                step=str(getattr(state, "step", "") or ""),
+                actor=actor,
+                code=event_type,
+                summary=message,
+                details=dict(details),
+            )
         )
 
 
@@ -316,19 +316,19 @@ def _apply_damage_to_target(
     card = _card_by_object_id_or_ref(host_or_query, target_key)
     if card is None or not _is_damageable_permanent(host_or_query, card):
         return None
-    parts = type_parts(_card_type_line(host_or_query, card))
+    card_types, _subtypes, _supertypes = type_parts(_card_type_line(host_or_query, card))
     result: dict[str, Any] = {
         "target": str(getattr(card, "ref", "") or target_key),
         "object_id": str(getattr(card, "object_id", "") or ""),
         "damage": amount,
     }
-    if "creature" in parts:
+    if "creature" in card_types:
         current = int(getattr(card, "marked_damage", 0) or 0)
         if amount > 0:
             card.marked_damage = current + amount
         result["kind"] = "creature"
         result["marked_damage"] = int(getattr(card, "marked_damage", 0) or 0)
-    elif "planeswalker" in parts:
+    elif "planeswalker" in card_types:
         counters = getattr(card, "counters", None)
         if not isinstance(counters, dict):
             counters = {}
@@ -338,7 +338,7 @@ def _apply_damage_to_target(
             counters["loyalty"] = max(0, current - amount)
         result["kind"] = "planeswalker"
         result["loyalty"] = int(counters.get("loyalty", 0) or 0)
-    elif "battle" in parts:
+    elif "battle" in card_types:
         counters = getattr(card, "counters", None)
         if not isinstance(counters, dict):
             counters = {}
