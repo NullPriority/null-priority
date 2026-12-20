@@ -175,7 +175,7 @@ def _attach_card(
     engine._p2_sb14_seq += 1  # type: ignore[attr-defined]
     object_id = f"sb14obj{engine._p2_sb14_seq:08d}"  # type: ignore[attr-defined]
     safe_name = re.sub(r"[^a-z0-9]+", "-", record.name.lower()).strip("-")
-    card_ref = ref or f"{seat}-{safe_name}-{object_id[:10]}"
+    card_ref = ref or f"{seat}-{safe_name}-{object_id}"
     is_public = zone in {"battlefield", "graveyard", "exile", "command", "stack"}
     turn_entered = (
         entered_turn
@@ -469,7 +469,7 @@ class P2Sb14LonisEngineTests(unittest.TestCase):
             dec = session.state.pending_decision
             self.assertIsNotNone(dec)
             self.assertEqual(dec.kind, "semantic.choice")
-            legal_refs = set(dec.payload_by_actor["A"]["choice_schema"]["legal_refs"])
+            legal_refs = set(dec.payload_by_actor["A"]["legal_actions"][0]["choice_schema"]["legal_refs"])
             # Only Grizzly Bears is an eligible nonland permanent with MV <= 3.
             self.assertEqual(legal_refs, {top_bear.ref})
 
@@ -609,7 +609,7 @@ class P2Sb14SereneSleuthEngineTests(unittest.TestCase):
 
         batch = []
         engine._dispatch_semantic_event(
-            "permanent.enter.self",
+            "permanent.enter",
             {"event_id": f"etb-{sleuth.ref}", "card": sleuth.ref, "controller": "A"},
             trigger_batch=batch,
         )

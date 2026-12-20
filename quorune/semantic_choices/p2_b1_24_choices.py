@@ -139,7 +139,7 @@ class LonisRevealPutChoiceHandler:
         if not eligible_map:
             intent = LonisRevealPutIntent(
                 actor=player,
-                stack_ref=context.source.stack_ref,
+                stack_ref=context.stack_ref,
                 target_player=target_player,
                 x_value=x_value,
                 revealed_refs=tuple(revealed_refs),
