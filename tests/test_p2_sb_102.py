@@ -166,10 +166,12 @@ def _add_token_creature(
     counters: dict[str, int] | None = None,
 ) -> CardInstance:
     ctrl = controller or owner
+    base_name = "Llanowar Elves" if (power, toughness) == (1, 1) else "Grizzly Bears"
+    base_oid = engine.card_db.lookup(base_name).oracle_id
     return _add_card(
         engine,
         ref=ref,
-        oracle_id="",
+        oracle_id=base_oid,
         printed_name=name,
         owner=owner,
         controller=ctrl,

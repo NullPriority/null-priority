@@ -498,7 +498,7 @@ def _execute_change_of_plans_draw(sink: Any, intent: ChangeOfPlansDrawIntent) ->
             top_oid = lib[-1]
             move_fn = getattr(sink, "move_card", None)
             if callable(move_fn):
-                move_fn(top_oid, "hand", to_player=intent.actor, reason=intent.reason)
+                move_fn(top_oid, "hand", controller=intent.actor, reason=intent.reason)
                 drawn = [top_oid]
     details = {"target_ref": intent.target_ref, "drawn_count": len(drawn)}
     return intent.actor, details
@@ -517,7 +517,7 @@ def _execute_change_of_plans_discard(sink: Any, intent: ChangeOfPlansDiscardInte
         move_fn(
             discard_card.object_id,
             "graveyard",
-            to_player=discard_card.owner,
+            controller=discard_card.owner,
             reason=f"{intent.reason} (connive discard)",
         )
     else:
