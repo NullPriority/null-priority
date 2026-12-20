@@ -94,14 +94,18 @@ class DarkSalvationChoiceHandler:
             base = self._base_effect(effect, context)
             base["_stage"] = "choose_player"
             request = SemanticChoiceRequest(
-                request_id=f"{DARK_SALVATION_HANDLER_ID}:player:{base['_stack_ref']}",
-                actor=actor,
                 prompt=f"{DARK_SALVATION_NAME}: Choose target player to create {base['_x_value']} 2/2 black Zombie token(s).",
-                choices=(
-                    ScalarChoice(
-                        field_name="target_player",
-                        legal_values=players,
-                    ),
+                choice=ScalarChoice(
+                    field_name="target_player",
+                    legal_values=players,
+                ),
+                public_context=FrozenMap(
+                    {
+                        "card_name": DARK_SALVATION_NAME,
+                        "actor": actor,
+                        "stage": "choose_player",
+                        "x_value": base["_x_value"],
+                    }
                 ),
             )
             return SemanticChoicePreparation(
@@ -130,16 +134,23 @@ class DarkSalvationChoiceHandler:
             base["_stage"] = "choose_creature"
             legal_refs = tuple(c.ref for c in creatures)
             request = SemanticChoiceRequest(
-                request_id=f"{DARK_SALVATION_HANDLER_ID}:creature:{base['_stack_ref']}",
-                actor=actor,
                 prompt=f"{DARK_SALVATION_NAME}: Choose up to one target creature to get -1/-1 for each Zombie {target_player} controls.",
-                choices=(
-                    ObjectChoice(
-                        field_name="target_creature",
-                        legal_refs=legal_refs,
-                        minimum=0,
-                        maximum=1,
-                    ),
+                choice=ObjectChoice(
+                    field_name="target_creature",
+                    legal_refs=legal_refs,
+                    zones=("battlefield",),
+                    visibility="public",
+                    minimum=0,
+                    maximum=1,
+                ),
+                public_context=FrozenMap(
+                    {
+                        "card_name": DARK_SALVATION_NAME,
+                        "actor": actor,
+                        "stage": "choose_creature",
+                        "target_player": target_player,
+                        "x_value": base["_x_value"],
+                    }
                 ),
             )
             return SemanticChoicePreparation(
@@ -302,16 +313,22 @@ class EmptyTheLaboratoryChoiceHandler:
         base = self._base_effect(effect, context)
         legal_refs = tuple(c.ref for c in zombies)
         request = SemanticChoiceRequest(
-            request_id=f"{EMPTY_THE_LABORATORY_HANDLER_ID}:sac:{base['_stack_ref']}",
-            actor=actor,
             prompt=f"{EMPTY_THE_LABORATORY_NAME}: Choose {required} Zombie(s) to sacrifice.",
-            choices=(
-                ObjectChoice(
-                    field_name="sacrifice_zombies",
-                    legal_refs=legal_refs,
-                    minimum=required,
-                    maximum=required,
-                ),
+            choice=ObjectChoice(
+                field_name="sacrifice_zombies",
+                legal_refs=legal_refs,
+                zones=("battlefield",),
+                visibility="public",
+                minimum=required,
+                maximum=required,
+            ),
+            public_context=FrozenMap(
+                {
+                    "card_name": EMPTY_THE_LABORATORY_NAME,
+                    "actor": actor,
+                    "required": required,
+                    "x_value": x_value,
+                }
             ),
         )
         return SemanticChoicePreparation(

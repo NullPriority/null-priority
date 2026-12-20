@@ -106,6 +106,7 @@ class _FakeState:
     annotations: list[dict[str, Any]] = field(default_factory=list)
     events: list[_FakeEvent] = field(default_factory=list)
     next_timestamp: int = 1
+    timestamp_sequence: int = 0
     next_object_seq: int = 100
 
 
@@ -114,6 +115,14 @@ class _FakeSink:
         self.state = state
         self.logs: list[_FakeEvent] = state.events
         self._ce_seq = 0
+
+    def _next_ref(self, prefix: str) -> str:
+        self._ce_seq += 1
+        return f"{prefix}:{self._ce_seq}"
+
+    def _next_zone_timestamp(self) -> int:
+        self.state.timestamp_sequence += 1
+        return self.state.timestamp_sequence
 
     def display_name(self, object_id: str) -> str:
         c = self.state.cards.get(object_id)
@@ -281,9 +290,10 @@ class TestP2Sb128(unittest.TestCase):
 
         loaded = load_p2_wire_spec_handlers()
         by_name = {
-            next(iter(h.face_names)): h
+            name: h
             for h in loaded
-            if h.handler_id.startswith("p2-b4-08-")
+            for name in h.face_names
+            if name in {DARK_SALVATION_NAME, EMPTY_THE_LABORATORY_NAME}
         }
         self.assertIn(DARK_SALVATION_NAME, by_name)
         self.assertIn(EMPTY_THE_LABORATORY_NAME, by_name)
@@ -320,7 +330,7 @@ class TestP2Sb128(unittest.TestCase):
 
         prep1 = handler.prepare(ctx, bound, state)
         self.assertIsNotNone(prep1.request)
-        self.assertEqual(prep1.request.choices[0].field_name, "target_player")
+        self.assertEqual(prep1.request.choice.field_name, "target_player")
 
         with self.assertRaises(SemanticChoiceError):
             handler.complete(ctx, prep1.continuation_effect, {"target_player": "p9"}, state)
@@ -329,9 +339,9 @@ class TestP2Sb128(unittest.TestCase):
         next_eff = dict(comp1.prepend_effects[0])
         prep2 = handler.prepare(ctx, next_eff, state)
         self.assertIsNotNone(prep2.request)
-        self.assertEqual(prep2.request.choices[0].field_name, "target_creature")
-        self.assertEqual(prep2.request.choices[0].minimum, 0)
-        self.assertEqual(prep2.request.choices[0].maximum, 1)
+        self.assertEqual(prep2.request.choice.field_name, "target_creature")
+        self.assertEqual(prep2.request.choice.minimum, 0)
+        self.assertEqual(prep2.request.choice.maximum, 1)
 
         comp2 = handler.complete(ctx, prep2.continuation_effect, {"target_creature": ("ref:c1",)}, state)
         final_eff = dict(comp2.prepend_effects[0])
@@ -430,7 +440,7 @@ class TestP2Sb128(unittest.TestCase):
         eff2 = dict(eff0, _x_value=2, _stack_ref="stack:el2")
         prep2 = handler.prepare(ctx, eff2, state)
         self.assertIsNotNone(prep2.request)
-        choice = prep2.request.choices[0]
+        choice = prep2.request.choice
         self.assertEqual(choice.minimum, 2)
         self.assertEqual(choice.maximum, 2)
 
