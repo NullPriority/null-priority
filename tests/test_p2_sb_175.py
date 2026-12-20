@@ -10,7 +10,8 @@ from pathlib import Path
 from types import SimpleNamespace
 import unittest
 
-from quorune.carddb import CardDatabase, resolve_pinned_card_db
+from quorune.carddb import CardDatabase
+from tests.common import resolve_pinned_card_db
 from quorune.model import CardInstance, PlayerState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
