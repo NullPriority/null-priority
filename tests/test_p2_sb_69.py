@@ -420,15 +420,12 @@ class P2Sb69GuffRewritesHistoryE2ETests(unittest.TestCase):
             payload = dec.payload_by_actor[actor]
             actions = payload.get("legal_actions", [])
             choice_schema = actions[0].get("choice_schema", {}) if actions else {}
-            if "cards" in str(choice_schema) or payload.get("choice_kind") == "object" or "battlefield" in str(payload):
-                legal_refs = list(
-                    choice_schema.get("legal_values")
-                    or choice_schema.get("objects")
-                    or choice_schema.get("legal_cards")
-                    or []
-                )
-                target_prompts.append((actor, legal_refs))
-                pick = sol_a.ref if sol_a.ref in legal_refs else signet_b.ref
+            pub_ctx = payload.get("public_context") or {}
+            phase = pub_ctx.get("phase") or payload.get("phase")
+            if phase == "choose_targets" or "target_player" in pub_ctx or "target_player" in payload:
+                target_player = pub_ctx.get("target_player") or payload.get("target_player")
+                target_prompts.append((actor, [target_player]))
+                pick = sol_a.ref if target_player == "A" else signet_b.ref
                 res = session.act(f"pilot:{actor}", {"action_id": "choose", "cards": [pick]})
                 self.assertTrue(res.ok, res.summary)
             else:

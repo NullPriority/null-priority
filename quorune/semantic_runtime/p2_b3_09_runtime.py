@@ -228,6 +228,7 @@ def execute_guff_rewrites_history_shuffle_exile_intent(
         if seat in affected_owners:
             sink.shuffle_library_intent(
                 ShuffleLibraryIntent(
+                    actor=intent.actor,
                     player=seat,
                     reason=f"{intent.reason}:shuffle",
                 )
