@@ -64,26 +64,28 @@ def _db_path() -> str:
 
 
 def _make_engine(db: CardDatabase, seed: int = 99) -> CommanderEngine:
-    decks = [
-        DeckDefinition(
+    decks = {
+        "P1": DeckDefinition(
             name="P1",
-            commanders=(),
             entries=(
+                DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
                 DeckEntry(MANA_CANNONS_NAME, 1, "main"),
                 DeckEntry(ARCHPRIEST_NAME, 1, "main"),
                 DeckEntry("Mountain", 20, "main"),
                 DeckEntry("Plains", 20, "main"),
             ),
+            commanders=("Isamaru, Hound of Konda",),
         ),
-        DeckDefinition(
+        "P2": DeckDefinition(
             name="P2",
-            commanders=(),
             entries=(
+                DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
                 DeckEntry("Mountain", 20, "main"),
                 DeckEntry("Plains", 20, "main"),
             ),
+            commanders=("Isamaru, Hound of Konda",),
         ),
-    ]
+    }
     return CommanderEngine.create(db, decks, first_player="P1", config=GameConfig(seed=seed))
 
 
@@ -183,11 +185,11 @@ class TestP2Sb99WireSpecAndRegistry(unittest.TestCase):
     def test_choice_handlers_registered_in_defaults(self):
         registry = default_semantic_choice_registry()
         self.assertIsInstance(
-            registry.handler_for(MANA_CANNONS_TRIGGER_OP),
+            registry.handler_for_operation(MANA_CANNONS_TRIGGER_OP),
             ManaCannonsTargetChoiceHandler,
         )
         self.assertIsInstance(
-            registry.handler_for(ARCHPRIEST_COMBAT_OP),
+            registry.handler_for_operation(ARCHPRIEST_COMBAT_OP),
             ArchpriestOfIonaCombatChoiceHandler,
         )
 
