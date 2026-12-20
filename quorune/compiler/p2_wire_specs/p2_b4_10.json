@@ -1,0 +1,115 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b4-10-sigardian-zealot",
+      "card_name": "Sigardian Zealot",
+      "face_name": "Sigardian Zealot",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "At the beginning of combat on your turn, choose any number of creatures with different powers. Each of them gets +X/+X and gains vigilance until end of turn, where X is this creature's power."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "step.beginning_of_combat",
+          "template_id": "p2-b4-10-sigardian-zealot-combat-v1",
+          "effects": [
+            {
+              "op": "p2_b4_10_sigardian_zealot_combat",
+              "p2_b4_10_version": 1,
+              "controller": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-10",
+            "cr-507-1",
+            "cr-603-2",
+            "cr-613-1f",
+            "cr-613-4c",
+            "cr-702-20"
+          ],
+          "capability_deps": [
+            "trigger.beginning_of_combat.sigardian_zealot_distinct_power_buff",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via SigardianZealotCombatChoiceHandler and SigardianZealotCombatIntent: at the beginning of combat on controller's turn, choose any number of creatures with pairwise distinct powers; each gets +X/+X and vigilance until end of turn where X is Sigardian Zealot's power."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b4-10-undead-alchemist",
+      "card_name": "Undead Alchemist",
+      "face_name": "Undead Alchemist",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "If a Zombie you control would deal combat damage to a player, instead that player mills that many cards."
+          },
+          "node_index": 0,
+          "kind": "replacement_ability",
+          "active_zone": "battlefield",
+          "event": "damage",
+          "template_id": "p2-b4-10-undead-alchemist-combat-mill-v1",
+          "effects": [
+            {
+              "op": "p2_b4_10_undead_alchemist_combat_mill",
+              "p2_b4_10_version": 1,
+              "controller": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-10",
+            "cr-120-1",
+            "cr-614-1a",
+            "cr-701-13"
+          ],
+          "capability_deps": [
+            "damage.replacement.undead_alchemist_zombie_combat_mill",
+            "damage.replacement.order"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via UndeadAlchemistCombatMillChoiceHandler and replace_zombie_combat_damage_with_mill: replaces combat damage dealt by a Zombie the controller controls to a player with that player milling that many cards."
+        },
+        {
+          "match": {
+            "exact_material": "Whenever a creature card is put into an opponent's graveyard from their library, exile that card and create a 2/2 black Zombie creature token."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "zone_change.library_to_graveyard",
+          "template_id": "p2-b4-10-undead-alchemist-exile-zombie-v1",
+          "effects": [
+            {
+              "op": "p2_b4_10_undead_alchemist_exile_zombie",
+              "p2_b4_10_version": 1,
+              "controller": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-10",
+            "cr-111-1",
+            "cr-400-7",
+            "cr-603-2",
+            "cr-701-10"
+          ],
+          "capability_deps": [
+            "trigger.library_to_graveyard.undead_alchemist_exile_and_zombie",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via UndeadAlchemistExileZombieChoiceHandler and UndeadAlchemistExileZombieIntent: when a creature card is put into an opponent's graveyard from their library, exiles that card (if still in the graveyard) and creates a 2/2 black Zombie creature token."
+        }
+      ]
+    }
+  ]
+}
