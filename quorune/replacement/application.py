@@ -872,11 +872,27 @@ def _validate_set_field(event, payload, operation, effect_id):
             validate_replacement_token_application(event, payload, operation.value, effect_id)
         except (KeyError, TypeError, ValueError) as exc:
             raise ReplacementEffectError(str(exc)) from exc
-    if operation.field == "direction" and (
-        operation.value != _LIFE_LOSS_DIRECTION or payload.get("direction") != "gain"
-        or type(payload.get("amount")) is not int or payload["amount"] <= 0
-    ):
-        raise ReplacementEffectError("Life direction replacement can convert only positive gain to equal loss")
+    if operation.field == "direction":
+        from ..rad_counter_model import RADIATION_CAUSE
+
+        gain_to_loss = (
+            operation.value == _LIFE_LOSS_DIRECTION
+            and payload.get("direction") == "gain"
+        )
+        radiation_loss_to_gain = (
+            operation.value == "gain"
+            and payload.get("direction") == "loss"
+            and payload.get("cause") == RADIATION_CAUSE
+        )
+        if (
+            (not gain_to_loss and not radiation_loss_to_gain)
+            or type(payload.get("amount")) is not int
+            or payload["amount"] <= 0
+        ):
+            raise ReplacementEffectError(
+                "Life direction replacement can convert only positive gain to equal loss"
+                " or positive radiation loss to equal gain"
+            )
     if event.kind == TURN_BOUNDARY_SKIP_EVENT and operation.value is not True:
         raise ReplacementEffectError("A skipped boundary cannot be restored by a skip replacement")
     if operation.field == DAY_ENTRY_FIELD and (

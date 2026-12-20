@@ -53,8 +53,13 @@ _WIRED_SPECS: tuple[tuple[str, str, int, str], ...] = (
     ("Overseer of Vault 76", CAP_OVERSEER_VAULT_76, 1, "p2-b1-w03-overseer-of-vault-76-combat-v1"),
     ("Strong, the Brutish Thespian", CAP_STRONG_RADIATION, 2, "p2-b1-w03-strong-radiation-life-gain-v1"),
     ("The Master, Transcendent", CAP_THE_MASTER, 1, "p2-b1-w03-the-master-transcendent-reanimate-v1"),
-    ("Vault 101: Birthday Party", CAP_VAULT_101, 1, "p2-b1-w03-vault-101-birthday-party-chapters-2-3-v1"),
+    ("Vault 101: Birthday Party", CAP_VAULT_101, 1, "p2-b1-w03-vault-101-birthday-party-ch2-v1"),
 )
+_STAGE_B_CARDS: frozenset[str] = frozenset({
+    "Overseer of Vault 76",
+    "Strong, the Brutish Thespian",
+    "Vault 101: Birthday Party",
+})
 
 
 def _load_fragment_capabilities() -> list[dict]:
@@ -154,7 +159,10 @@ class P2B1W03CompilerAndRulesTests(unittest.TestCase):
                 node = ir.faces[0].nodes[node_idx]
                 self.assertEqual(node.template_id, expected_tpl)
                 self.assertTrue(node.exact)
-                self.assertFalse(node.lowerable)
+                if card_name in _STAGE_B_CARDS:
+                    self.assertTrue(node.lowerable)
+                else:
+                    self.assertFalse(node.lowerable)
                 self.assertIn(cap_id, node.capability_closure)
                 programs = generated_programs(
                     self.db,
