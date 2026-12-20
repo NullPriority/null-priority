@@ -1,0 +1,82 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b7-22-wildwood-tracker",
+      "card_name": "Wildwood Tracker",
+      "face_name": "Wildwood Tracker",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever this creature attacks or blocks, if you control another non-Human creature, this creature gets +1/+1 until end of turn."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "attacks_or_blocks",
+          "template_id": "p2-b7-22-wildwood-tracker-v1",
+          "effects": [
+            {
+              "op": "p2_b7_22_wildwood_tracker",
+              "p2_b7_22_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-22",
+            "cr-508-1",
+            "cr-509-1",
+            "cr-603-2",
+            "cr-603-4",
+            "cr-613-4c"
+          ],
+          "capability_deps": [
+            "trigger.wildwood_tracker.attacks_or_blocks_non_human_pump"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via WildwoodTrackerChoiceHandler: whenever this creature attacks or blocks, if you control another non-Human creature, this creature gets +1/+1 until end of turn (CR 603.4 intervening-if)."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b7-22-exhume",
+      "card_name": "Exhume",
+      "face_name": "Exhume",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Each player puts a creature card from their graveyard onto the battlefield."
+          },
+          "node_index": 0,
+          "kind": "spell_effect",
+          "template_id": "p2-b7-22-exhume-v1",
+          "effects": [
+            {
+              "op": "p2_b7_22_exhume",
+              "p2_b7_22_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-22",
+            "cr-101-4",
+            "cr-404-1",
+            "cr-608-2",
+            "cr-701-14"
+          ],
+          "capability_deps": [
+            "spell.exhume.each_player_reanimate_creature"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ExhumeChoiceHandler: each active player in APNAP order chooses a creature card from their graveyard (if any), and all chosen creature cards are put onto the battlefield simultaneously under their owners' control."
+        }
+      ]
+    }
+  ]
+}
