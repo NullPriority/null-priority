@@ -82,11 +82,12 @@ from quorune.semantic_runtime.p2_b4_29_runtime import (
 )
 
 
-def _make_deck(name: str, commander: str, fillers: list[tuple[str, int]]) -> DeckDefinition:
-    entries = [DeckEntry(name=commander, quantity=1, board="commander")]
+def _make_deck(name: str, commanders: str | tuple[str, ...], fillers: list[tuple[str, int]]) -> DeckDefinition:
+    cmd_tuple = (commanders,) if isinstance(commanders, str) else tuple(commanders)
+    entries = [DeckEntry(name=c, quantity=1, board="commander") for c in cmd_tuple]
     for card_name, qty in fillers:
         entries.append(DeckEntry(name=card_name, quantity=qty, board="mainboard"))
-    return DeckDefinition(name=name, entries=tuple(entries), commanders=(commander,))
+    return DeckDefinition(name=name, entries=tuple(entries), commanders=cmd_tuple)
 
 
 class TestP2Sb149(unittest.TestCase):
@@ -94,18 +95,31 @@ class TestP2Sb149(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.db = CardDatabase(resolve_pinned_card_db())
 
-    def _create_engine(self) -> CommanderEngine:
-        d1 = _make_deck(
-            "P1",
-            "Tymna the Weaver",
-            [
-                ("Swamp", 49),
-                ("Forest", 49),
-                (NETHERBORN_ALTAR_NAME, 1),
-                (SELECTIVE_ADAPTATION_NAME, 1),
-            ],
-        )
-        d2 = _make_deck("P2", "Thrasios, Triton Hero", [("Island", 99)])
+    def _create_engine(self, *, partner_p1: bool = False) -> CommanderEngine:
+        if partner_p1:
+            d1 = _make_deck(
+                "P1",
+                ("Tymna the Weaver", "Thrasios, Triton Hero"),
+                [
+                    ("Swamp", 48),
+                    ("Forest", 48),
+                    (NETHERBORN_ALTAR_NAME, 1),
+                    (SELECTIVE_ADAPTATION_NAME, 1),
+                ],
+            )
+            d2 = _make_deck("P2", "Questing Beast", [("Forest", 99)])
+        else:
+            d1 = _make_deck(
+                "P1",
+                "Tymna the Weaver",
+                [
+                    ("Swamp", 49),
+                    ("Forest", 49),
+                    (NETHERBORN_ALTAR_NAME, 1),
+                    (SELECTIVE_ADAPTATION_NAME, 1),
+                ],
+            )
+            d2 = _make_deck("P2", "Thrasios, Triton Hero", [("Island", 99)])
         return CommanderEngine.create(
             self.db,
             {"P1": d1, "P2": d2},
@@ -171,8 +185,8 @@ class TestP2Sb149(unittest.TestCase):
         self.assertIn(SELECTIVE_ADAPTATION_NAME.lower(), all_faces)
 
         reg = default_semantic_choice_registry()
-        self.assertIsNotNone(reg.get(NETHERBORN_ALTAR_OP))
-        self.assertIsNotNone(reg.get(SELECTIVE_ADAPTATION_OP))
+        self.assertIsNotNone(reg.handler_for_operation(NETHERBORN_ALTAR_OP))
+        self.assertIsNotNone(reg.handler_for_operation(SELECTIVE_ADAPTATION_OP))
         for intent_cls in P2_B4_29_INTENT_TYPES:
             self.assertIn(intent_cls, CREATION_INTENT_TYPES)
 
@@ -252,7 +266,7 @@ class TestP2Sb149(unittest.TestCase):
         self.assertTrue(any(e.code == NETHERBORN_ALTAR_EVENT for e in engine.state.events))
 
     def test_netherborn_altar_two_commanders_choice_and_lki_p2_sb_149(self) -> None:
-        engine = self._create_engine()
+        engine = self._create_engine(partner_p1=True)
         p1 = engine.state.players["P1"]
         start_life = int(p1.life)
         altar = self._place_card(
@@ -264,19 +278,9 @@ class TestP2Sb149(unittest.TestCase):
             zone="battlefield",
             owner="P1",
         )
-        # Add a second commander to P1's command zone (partner scenario)
-        partner = self._place_card(
-            engine,
-            object_id="9003",
-            ref="partner_cmd_ref",
-            card_name="Thrasios, Triton Hero",
-            oracle_id="3d867016-2601-4a37-a73d-308898d3bd37",
-            zone="command",
-            owner="P1",
-            is_commander=True,
-        )
         legal = commanders_in_command_zone(engine, "P1")
         self.assertEqual(len(legal), 2)
+        partner = next(c for c in legal if c.printed_name == "Thrasios, Triton Hero")
 
         # Pay cost (1 soul counter) and record LKI, then remove Altar before resolution
         activate_netherborn_altar(engine, "P1", altar.ref)

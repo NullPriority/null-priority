@@ -216,6 +216,36 @@ def _move_card_to_zone(
             return move_fn(object_id, destination, controller=target_controller)
         except TypeError:
             return move_fn(object_id, destination)
+        except Exception as exc:
+            # Handle optional CR 903.9b commander hand/library redirect when explicitly
+            # putting a commander into hand (e.g., Netherborn Altar).
+            if destination == "hand" and type(exc).__name__ == "ReplacementChoiceRequired":
+                pending = getattr(exc, "pending", None)
+                members = getattr(pending, "members", ()) or ()
+                selections: list[str] = []
+                for member in members:
+                    legal = getattr(member, "legal_selections", ()) or ()
+                    decline = next(
+                        (s for s in legal if isinstance(s, str) and s.startswith("decline:")),
+                        None,
+                    )
+                    if decline is not None:
+                        selections.append(decline)
+                if not selections:
+                    effects = getattr(exc, "effects", ()) or ()
+                    for eff in effects:
+                        eid = str(getattr(eff, "effect_id", "") or "")
+                        src = str(getattr(eff, "source_id", "") or "")
+                        if src.startswith("rule:903.9b:") and eid:
+                            selections.append(f"decline:{eid}")
+                if selections:
+                    return move_fn(
+                        object_id,
+                        destination,
+                        controller=target_controller,
+                        replacement_selections=tuple(selections),
+                    )
+            raise
 
     state = _resolve_state(sink)
     old_zone = str(getattr(card, "zone", "") or "")
@@ -417,7 +447,7 @@ def activate_netherborn_altar(
 # ---------------------------------------------------------------------------
 
 def _card_record_for(host: Any, card: Any) -> Any | None:
-    db = getattr(host, "db", None)
+    db = getattr(host, "card_db", None) or getattr(host, "db", None)
     if db is None:
         return None
     name = getattr(card, "printed_name", None) or getattr(card, "name", None)
