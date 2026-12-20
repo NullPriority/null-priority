@@ -13,7 +13,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from quorune.model import CardInstance, PlayerState, StackItem
-from quorune.semantic_choices.defaults import build_default_semantic_choice_registry
+from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
 from quorune.semantic_runtime.p2_b5_06_runtime import (
@@ -104,7 +104,7 @@ class TestP2SB186(unittest.TestCase):
             self.assertNotIn("oracle_id", handler)
             self.assertNotIn("oracle_text_hash", handler)
 
-        registry = build_default_semantic_choice_registry()
+        registry = default_semantic_choice_registry()
         for op in (
             COMMON_GOAL_OP,
             COMMON_GOAL_TARGET_OP,
@@ -168,7 +168,7 @@ class TestP2SB186(unittest.TestCase):
             controller="p1",
         )
 
-        registry = build_default_semantic_choice_registry()
+        registry = default_semantic_choice_registry()
         h1 = registry.handler_for_operation(COMMON_GOAL_OP)
         h2 = registry.handler_for_operation(COMMON_GOAL_TARGET_OP)
         ctx = SimpleNamespace(state=state, actor="p1")
@@ -276,7 +276,7 @@ class TestP2SB186(unittest.TestCase):
             owner="p1",
             controller="p1",
         )
-        registry = build_default_semantic_choice_registry()
+        registry = default_semantic_choice_registry()
         hm = registry.handler_for_operation(DATHON_OP)
         ht = registry.handler_for_operation(DATHON_TEMBA_OP)
         ctx = SimpleNamespace(state=state, actor="p1")
@@ -343,7 +343,7 @@ class TestP2SB186(unittest.TestCase):
             owner="p3",
             controller="p3",
         )
-        registry = build_default_semantic_choice_registry()
+        registry = default_semantic_choice_registry()
         hm = registry.handler_for_operation(DATHON_OP)
         hs = registry.handler_for_operation(DATHON_SHAKA_OP)
         ctx = SimpleNamespace(state=state, actor="p1")
