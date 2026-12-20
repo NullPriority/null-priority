@@ -147,8 +147,6 @@ class NodeWireSpec:
             raise TypeError(f"lowerable must be a bool, got {type(self.lowerable).__name__}")
 
         norm_effects = _normalize_mapping_tuple(self.effects, field_name="effects")
-        if not norm_effects:
-            raise ValueError("NodeWireSpec.effects must be non-empty")
         object.__setattr__(self, "effects", norm_effects)
 
         object.__setattr__(

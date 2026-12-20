@@ -223,7 +223,7 @@ def _parse_node_spec(raw: Any, *, context: str) -> NodeWireSpec:
         event=_require_optional_str(obj.get("event"), context=f"{context}.event"),
         template_id=_require_str(obj["template_id"], context=f"{context}.template_id"),
         effects=_require_obj_list(
-            obj["effects"], context=f"{context}.effects", require_non_empty=True
+            obj["effects"], context=f"{context}.effects", require_non_empty=False
         ),
         capability_deps=capability_deps,
         reason=_require_str(obj["reason"], context=f"{context}.reason"),

@@ -1,0 +1,659 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "kw-mentor-training-aegis-of-the-legion",
+      "card_name": "Aegis of the Legion",
+      "face_name": "Aegis of the Legion",
+      "source": "p2_wire_kw_mentor_training",
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "contains": "whenever equipped creature mentors a creature"
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.mentors",
+          "lowerable": true,
+          "template_id": "aegis-mentor-shield-counter-v1",
+          "effects": [],
+          "mechanics": [
+            "cr-603-handling-triggered-abilities",
+            "cr-702.134c"
+          ],
+          "handlers": [
+            {
+              "handler_id": "aegis-mentor-shield-counter-v1",
+              "schema_version": 1,
+              "event": "creature.mentors",
+              "attachment_checked_at_resolution": true,
+              "counter": "shield",
+              "amount": 1
+            }
+          ],
+          "runtime_coverage": [
+            "aegis_mentor_shield_listener"
+          ],
+          "capability_deps": [
+            "trigger.event.creature.mentors",
+            "trigger.mentor.aegis_shield_counter"
+          ],
+          "reason": "Aegis of the Legion Mentor shield listener requires trusted 'trigger.event.creature.mentors' and 'trigger.mentor.aegis_shield_counter'."
+        }
+      ]
+    },
+    {
+      "handler_id": "kw-mentor-training-savior-of-ollenbock",
+      "card_name": "Savior of Ollenbock",
+      "face_name": "Savior of Ollenbock",
+      "source": "p2_wire_kw_mentor_training",
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "contains": "whenever this creature trains, exile up to one other target creature"
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.trains",
+          "lowerable": true,
+          "template_id": "savior-training-linked-exile-v1",
+          "effects": [],
+          "mechanics": [
+            "cr-603-handling-triggered-abilities",
+            "cr-607.2a",
+            "cr-702.149c"
+          ],
+          "handlers": [
+            {
+              "handler_id": "savior-training-linked-exile-v1",
+              "schema_version": 1,
+              "event": "creature.trains",
+              "linked_pair": "savior_exile_return",
+              "max_targets": 1,
+              "exclude_self": true,
+              "target_zones": [
+                "battlefield",
+                "graveyard"
+              ],
+              "link_requires_same_live_incarnation": true
+            }
+          ],
+          "runtime_coverage": [
+            "savior_training_linked_exile"
+          ],
+          "capability_deps": [
+            "trigger.event.creature.trains",
+            "trigger.training.savior_linked_exile"
+          ],
+          "reason": "Savior of Ollenbock linked exile/return requires trusted 'trigger.event.creature.trains' and 'trigger.training.savior_linked_exile'."
+        },
+        {
+          "match": {
+            "contains": "leaves the battlefield, put the exiled cards onto the battlefield"
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "permanent.leaves_battlefield.self",
+          "lowerable": true,
+          "template_id": "savior-ltb-linked-return-v1",
+          "effects": [],
+          "mechanics": [
+            "cr-603-handling-triggered-abilities",
+            "cr-607.2a",
+            "cr-702.149c"
+          ],
+          "handlers": [
+            {
+              "handler_id": "savior-ltb-linked-return-v1",
+              "schema_version": 1,
+              "event": "permanent.leaves_battlefield.self",
+              "linked_pair": "savior_exile_return",
+              "controller": "owner"
+            }
+          ],
+          "runtime_coverage": [
+            "savior_ltb_linked_return"
+          ],
+          "capability_deps": [
+            "trigger.event.creature.trains",
+            "trigger.training.savior_linked_exile"
+          ],
+          "reason": "Savior of Ollenbock linked exile/return requires trusted 'trigger.event.creature.trains' and 'trigger.training.savior_linked_exile'."
+        }
+      ]
+    },
+    {
+      "handler_id": "kw-ward-gargantuan-slabhorn",
+      "card_name": "Gargantuan Slabhorn",
+      "face_name": "Gargantuan Slabhorn",
+      "source": "p2_wire_kw_ward",
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Other transformed permanents you control have trample and ward {2}."
+          },
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": null,
+          "lowerable": true,
+          "template_id": "kw2-transformed-permanents-ward-grant-v1",
+          "effects": [],
+          "handlers": [
+            {
+              "handler_id": "continuous.ability.transformed-permanents-ward-grant.v1",
+              "schema_version": 1,
+              "event": "characteristics.evaluate",
+              "condition": {
+                "target_controller": "source_controller",
+                "transformed": true,
+                "exclude_source": true
+              },
+              "modifier": {
+                "add_abilities": [
+                  "Trample",
+                  "Ward {2}"
+                ],
+                "add_ability_fragments": [
+                  {
+                    "kind": "ward",
+                    "value": {
+                      "schema_version": 1,
+                      "generic_cost": 2
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "capability_deps": [
+            "continuous.ability.fixed_query_keyword_grant",
+            "continuous.ability.transformed_permanents_ward_grant",
+            "trigger.keyword.ward.fixed_generic"
+          ],
+          "preserve_fields": [
+            "active_zone",
+            "cost",
+            "event",
+            "event_condition",
+            "kind",
+            "mechanics",
+            "target_schema"
+          ],
+          "reason": "capability pending registration for kw2-transformed-permanents-ward-grant-v1"
+        }
+      ]
+    },
+    {
+      "handler_id": "kw-ward-cultist-of-the-absolute",
+      "card_name": "Cultist of the Absolute",
+      "face_name": "Cultist of the Absolute",
+      "source": "p2_wire_kw_ward",
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Commander creatures you own get +3/+3 and have flying, deathtouch,"
+          },
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": null,
+          "lowerable": true,
+          "template_id": "kw2-cultist-compound-ward-grant-v1",
+          "effects": [],
+          "handlers": [
+            {
+              "handler_id": "continuous.ability.commander-compound-ward-grant.v1",
+              "schema_version": 1,
+              "event": "characteristics.evaluate",
+              "condition": {
+                "target_controller": "source_owner",
+                "predicate": {
+                  "zones": [
+                    "battlefield"
+                  ],
+                  "types_all": [
+                    "creature"
+                  ],
+                  "commander": true
+                },
+                "exclude_source": false
+              },
+              "modifier": {
+                "power": 3,
+                "toughness": 3,
+                "add_abilities": [
+                  "Flying",
+                  "Deathtouch",
+                  "Ward\u2014Pay 3 life"
+                ],
+                "add_ability_fragments": [
+                  {
+                    "kind": "ward",
+                    "value": {
+                      "schema_version": 2,
+                      "generic_cost": null,
+                      "life_payment": 3,
+                      "discard_cards": 0
+                    }
+                  }
+                ],
+                "granted_upkeep_trigger": "At the beginning of your upkeep, sacrifice a creature."
+              }
+            }
+          ],
+          "capability_deps": [
+            "continuous.ability.commander_compound_ward_grant",
+            "state_query.commander.designation",
+            "trigger.keyword.ward.fixed_nonmana"
+          ],
+          "preserve_fields": [
+            "active_zone",
+            "cost",
+            "event",
+            "event_condition",
+            "kind",
+            "mechanics",
+            "target_schema"
+          ],
+          "reason": "capability pending registration for kw2-cultist-compound-ward-grant-v1"
+        }
+      ]
+    },
+    {
+      "handler_id": "kw-ward-dancing-sword",
+      "card_name": "Dancing Sword",
+      "face_name": "Dancing Sword",
+      "source": "p2_wire_kw_ward",
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "When equipped creature dies, you may have this Equipment become a 2/1"
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": null,
+          "lowerable": true,
+          "template_id": "kw2-dancing-sword-animation-ward-v1",
+          "effects": [],
+          "handlers": [
+            {
+              "handler_id": "trigger.animation.equipment-become-creature-ward.v1",
+              "schema_version": 1,
+              "event": "zone.change",
+              "optional": true,
+              "power": 2,
+              "toughness": 1,
+              "card_types": [
+                "artifact",
+                "creature"
+              ],
+              "subtypes": [
+                "construct"
+              ],
+              "remove_subtypes": [
+                "equipment"
+              ],
+              "add_abilities": [
+                "Flying",
+                "Ward {1}"
+              ],
+              "add_ability_fragments": [
+                {
+                  "kind": "ward",
+                  "value": {
+                    "schema_version": 1,
+                    "generic_cost": 1
+                  }
+                }
+              ]
+            }
+          ],
+          "capability_deps": [
+            "trigger.animation.equipment_become_creature_with_ward",
+            "trigger.event.normalized_zone_change",
+            "trigger.keyword.ward.fixed_generic"
+          ],
+          "preserve_fields": [
+            "active_zone",
+            "cost",
+            "event",
+            "event_condition",
+            "kind",
+            "mechanics",
+            "target_schema"
+          ],
+          "reason": "capability pending registration for kw2-dancing-sword-animation-ward-v1"
+        }
+      ]
+    },
+    {
+      "handler_id": "kw-ward-fugitive-of-the-judoon",
+      "card_name": "Fugitive of the Judoon",
+      "face_name": "Fugitive of the Judoon",
+      "source": "p2_wire_kw_ward",
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "I \u2014 Create a 1/1 white Human creature token with ward {2}"
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": null,
+          "lowerable": true,
+          "template_id": "kw2-judoon-chapter-one-ward-token-v1",
+          "effects": [],
+          "handlers": [
+            {
+              "handler_id": "token.creation.saga-chapter-ward.v1",
+              "schema_version": 1,
+              "event": "saga.chapter",
+              "chapter": 1,
+              "tokens": [
+                {
+                  "count": 1,
+                  "power": 1,
+                  "toughness": 1,
+                  "colors": [
+                    "W"
+                  ],
+                  "card_types": [
+                    "creature"
+                  ],
+                  "subtypes": [
+                    "human"
+                  ],
+                  "abilities": [
+                    "Ward {2}"
+                  ],
+                  "ability_fragments": [
+                    {
+                      "kind": "ward",
+                      "value": {
+                        "schema_version": 1,
+                        "generic_cost": 2
+                      }
+                    }
+                  ]
+                },
+                {
+                  "count": 1,
+                  "power": 4,
+                  "toughness": 4,
+                  "colors": [
+                    "W"
+                  ],
+                  "card_types": [
+                    "creature"
+                  ],
+                  "subtypes": [
+                    "alien",
+                    "rhino"
+                  ],
+                  "abilities": [],
+                  "ability_fragments": []
+                }
+              ]
+            }
+          ],
+          "capability_deps": [
+            "token.creation.saga_human_with_ward",
+            "trigger.keyword.ward.fixed_generic"
+          ],
+          "preserve_fields": [
+            "active_zone",
+            "cost",
+            "event",
+            "event_condition",
+            "kind",
+            "mechanics",
+            "target_schema"
+          ],
+          "reason": "capability pending registration for kw2-judoon-chapter-one-ward-token-v1"
+        }
+      ]
+    },
+    {
+      "handler_id": "kw-ward-hall-of-storm-giants",
+      "card_name": "Hall of Storm Giants",
+      "face_name": "Hall of Storm Giants",
+      "source": "p2_wire_kw_ward",
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "{5}{U}: Until end of turn, this land becomes a 7/7 blue Giant creature"
+          },
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": null,
+          "lowerable": true,
+          "template_id": "kw2-hall-of-storm-giants-ward-animation-v1",
+          "effects": [],
+          "handlers": [
+            {
+              "handler_id": "activation.animation.land-become-creature-ward.v1",
+              "schema_version": 1,
+              "event": "activated.ability",
+              "mana_cost": {
+                "GENERIC": 5,
+                "U": 1
+              },
+              "duration": "until_end_of_turn",
+              "power": 7,
+              "toughness": 7,
+              "colors": [
+                "U"
+              ],
+              "add_card_types": [
+                "creature"
+              ],
+              "keep_card_types": [
+                "land"
+              ],
+              "add_subtypes": [
+                "giant"
+              ],
+              "add_abilities": [
+                "Ward {3}"
+              ],
+              "add_ability_fragments": [
+                {
+                  "kind": "ward",
+                  "value": {
+                    "schema_version": 1,
+                    "generic_cost": 3
+                  }
+                }
+              ]
+            }
+          ],
+          "capability_deps": [
+            "activation.animation.land_become_creature_with_ward",
+            "trigger.keyword.ward.fixed_generic"
+          ],
+          "preserve_fields": [
+            "active_zone",
+            "cost",
+            "event",
+            "event_condition",
+            "kind",
+            "mechanics",
+            "target_schema"
+          ],
+          "reason": "capability pending registration for kw2-hall-of-storm-giants-ward-animation-v1"
+        }
+      ]
+    },
+    {
+      "handler_id": "kw-ward-leyline-immersion",
+      "card_name": "Leyline Immersion",
+      "face_name": "Leyline Immersion",
+      "source": "p2_wire_kw_ward",
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Enchanted creature has ward {2} and"
+          },
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": null,
+          "lowerable": true,
+          "template_id": "kw2-leyline-immersion-ward-mana-grant-v1",
+          "effects": [],
+          "handlers": [
+            {
+              "handler_id": "continuous.attached.ward-and-restricted-five-mana.v1",
+              "schema_version": 1,
+              "event": "characteristics.evaluate",
+              "add_abilities": [
+                "Ward {2}"
+              ],
+              "add_ability_fragments": [
+                {
+                  "kind": "ward",
+                  "value": {
+                    "schema_version": 1,
+                    "generic_cost": 2
+                  }
+                }
+              ],
+              "granted_mana_ability": {
+                "cost": {
+                  "tap": true
+                },
+                "amount": 5,
+                "any_combination_of_colors": true,
+                "spend_restriction": "cast_spells_only"
+              }
+            }
+          ],
+          "capability_deps": [
+            "continuous.attached.ward_and_restricted_five_mana",
+            "trigger.keyword.ward.fixed_generic"
+          ],
+          "preserve_fields": [
+            "active_zone",
+            "cost",
+            "event",
+            "event_condition",
+            "kind",
+            "mechanics",
+            "target_schema"
+          ],
+          "reason": "capability pending registration for kw2-leyline-immersion-ward-mana-grant-v1"
+        }
+      ]
+    },
+    {
+      "handler_id": "kw-ward-nowhere-to-run",
+      "card_name": "Nowhere to Run",
+      "face_name": "Nowhere to Run",
+      "source": "p2_wire_kw_ward",
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Creatures your opponents control can be the targets of spells and abilities"
+          },
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": null,
+          "lowerable": true,
+          "template_id": "kw2-nowhere-to-run-ward-suppression-v1",
+          "effects": [],
+          "handlers": [
+            {
+              "handler_id": "continuous.suppression.opponent-creatures-hexproof-and-ward.v1",
+              "schema_version": 1,
+              "event": "targeting.and.ward",
+              "annotation": "ward_suppression",
+              "suppression": {
+                "scope": "opponent_creatures",
+                "ignores_hexproof": true
+              }
+            }
+          ],
+          "capability_deps": [
+            "trigger.keyword.ward.fixed_generic",
+            "trigger.keyword.ward.suppression_opponent_creatures"
+          ],
+          "preserve_fields": [
+            "active_zone",
+            "cost",
+            "event",
+            "event_condition",
+            "kind",
+            "mechanics",
+            "target_schema"
+          ],
+          "reason": "capability pending registration for kw2-nowhere-to-run-ward-suppression-v1"
+        }
+      ]
+    },
+    {
+      "handler_id": "kw-ward-the-tarrasque",
+      "card_name": "The Tarrasque",
+      "face_name": "The Tarrasque",
+      "source": "p2_wire_kw_ward",
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "The Tarrasque has haste and ward {10} as long as it was cast."
+          },
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": null,
+          "lowerable": true,
+          "template_id": "kw2-tarrasque-cast-haste-ward-v1",
+          "effects": [],
+          "handlers": [
+            {
+              "handler_id": "continuous.ability.self-cast-haste-and-ward.v1",
+              "schema_version": 1,
+              "event": "characteristics.evaluate",
+              "condition": {
+                "self_was_cast": true
+              },
+              "modifier": {
+                "add_abilities": [
+                  "Haste",
+                  "Ward {10}"
+                ],
+                "add_ability_fragments": [
+                  {
+                    "kind": "ward",
+                    "value": {
+                      "schema_version": 1,
+                      "generic_cost": 10
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "capability_deps": [
+            "continuous.ability.self_cast_haste_and_ward",
+            "trigger.keyword.ward.fixed_generic"
+          ],
+          "preserve_fields": [
+            "active_zone",
+            "cost",
+            "event",
+            "event_condition",
+            "kind",
+            "mechanics",
+            "target_schema"
+          ],
+          "reason": "capability pending registration for kw2-tarrasque-cast-haste-ward-v1"
+        }
+      ]
+    }
+  ]
+}
