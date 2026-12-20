@@ -21,7 +21,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
-from ..beam_me_up import (
+from ..rules.casting.beam_me_up import (
     BEAM_ME_UP_CAPABILITY_ID,
     BEAM_ME_UP_TEMPLATE_ID,
     CANT_BE_BEAMED_UP_TEMPLATE_ID,

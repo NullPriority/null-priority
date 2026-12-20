@@ -721,7 +721,7 @@ def counter_stack_item(
     if item.kind in {"spell", "spell_copy"} and item.card_object_id:
         card = host.state.cards[item.card_object_id]
         if card.zone == "stack":
-            from .beam_me_up import beam_me_up_leave_stack_destination
+            from .rules.casting.beam_me_up import beam_me_up_leave_stack_destination
 
             redirected = beam_me_up_leave_stack_destination(item, destination)
             effective_options = {} if redirected == "exile" and destination != "exile" else move_options

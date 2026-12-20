@@ -44,10 +44,17 @@ class ResolvedToughnessAssignmentRule:
 
 def active_resolved_toughness_rule(state,card):
     if card.zone!='battlefield' or card.phased_out:return False
-    from .maximum_hand_size import collect_game_rule_effects
+    from .all_player_turn_rule_model import collect_registered_game_rule_effects
 
     identity=ContinuousObjectIdentity(card.object_id,card.logical_object_id)
+    effects=state.continuous_effects or ()
+    entries=collect_registered_game_rule_effects(effects)
+    if entries is not None:
+        return any(
+            entry.kind=='toughness_assignment_rule' and identity in entry.spec.locked_objects
+            for entry in entries
+        )
     return any(
-        entry.kind=='toughness_assignment_rule' and identity in entry.spec.locked_objects
-        for entry in collect_game_rule_effects(state.continuous_effects or ())
+        isinstance(effect,ResolvedToughnessAssignmentRule) and identity in effect.locked_objects
+        for effect in effects
     )

@@ -72,18 +72,42 @@ class ResolvedAllPlayerTurnRule:
         return immutable_fingerprint(self.to_dict())
 
 
+_game_rule_effect_collector = None
+
+
+def register_game_rule_effect_collector(collector) -> None:
+    """Register the rules-layer CR 613.11 queue collector without inverting dependencies."""
+    global _game_rule_effect_collector
+    _game_rule_effect_collector = collector
+
+
+def collect_registered_game_rule_effects(journal):
+    """Return CR 613.11 entries via the registered rules-layer collector, or None if unregistered."""
+    collector = _game_rule_effect_collector
+    if collector is None:
+        return None
+    return collector(journal)
+
+
 def has_all_player_turn_rule(journal, kind: AllPlayerTurnRule) -> bool:
     return has_player_turn_rule(journal, kind, None)
 
 
 def has_player_turn_rule(journal, kind: AllPlayerTurnRule, player: str | None) -> bool:
-    from .maximum_hand_size import collect_game_rule_effects
-
+    effects = journal or ()
+    entries = collect_registered_game_rule_effects(effects)
+    if entries is not None:
+        return any(
+            entry.kind == "player_turn_rule"
+            and entry.spec.rule is kind
+            and (entry.spec.player is None or entry.spec.player == player)
+            for entry in entries
+        )
     return any(
-        entry.kind == "player_turn_rule"
-        and entry.spec.rule is kind
-        and (entry.spec.player is None or entry.spec.player == player)
-        for entry in collect_game_rule_effects(journal or ())
+        isinstance(effect, ResolvedAllPlayerTurnRule)
+        and effect.rule is kind
+        and (effect.player is None or effect.player == player)
+        for effect in effects
     )
 
 

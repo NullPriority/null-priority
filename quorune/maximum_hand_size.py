@@ -6,7 +6,10 @@ from dataclasses import dataclass
 from typing import Any, Mapping, Protocol
 
 from .ability_fragments import StaticComponentSpec
-from .all_player_turn_rule_model import ResolvedAllPlayerTurnRule
+from .all_player_turn_rule_model import (
+    ResolvedAllPlayerTurnRule,
+    register_game_rule_effect_collector,
+)
 from .as_unblocked_rule import AsUnblockedAssignmentRule
 from .block_capacity_rule_model import ResolvedBlockCapacityRule
 from .characteristic_read_frames import characteristic_read_method
@@ -458,6 +461,13 @@ def linked_maximum_runtime_dependencies(program) -> tuple[str, ...]:
             or program.target_schema is not None or program.cost_schema is not None or program.effects):
         raise MaximumHandSizeError("A chosen-player maximum requires its exact linked static program")
     return (ENTRY_DESIGNATION_CAPABILITY, HAND_SIZE_ADJUSTMENT_CAPABILITY_ID)
+
+
+def _collect_game_rule_effects_dispatch(effects):
+    return collect_game_rule_effects(effects)
+
+
+register_game_rule_effect_collector(_collect_game_rule_effects_dispatch)
 
 
 __all__ = [
