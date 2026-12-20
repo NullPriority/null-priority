@@ -377,11 +377,13 @@ class P2Sb43TheBeastEngineTests(unittest.TestCase):
         self.assertEqual(len(engine.state.players["A"].zones["hand"]), before_hand + 1)
         self.assertIn(top_id, engine.state.players["A"].zones["hand"])
 
-        # Privacy: B cannot see A's drawn card identity.
+        # Privacy: B cannot see A's drawn card identity (opponents expose only hand_n).
         pkt_b = StateProjector(engine.card_db, engine.state).packet("pilot:B", ProjectionCursor())
-        hand_b_view = pkt_b["state"]["players"]["A"]["hand"]
+        a_pkt_b = pkt_b["state"]["players"]["A"]
+        self.assertNotIn("hand", a_pkt_b)
+        self.assertEqual(a_pkt_b["hand_n"], before_hand + 1)
         serialized_b = json.dumps(pkt_b)
-        self.assertNotIn(top_card.ref, json.dumps(hand_b_view))
+        self.assertNotIn(top_card.ref, serialized_b)
         self.assertNotIn(top_card.object_id, serialized_b)
 
         # Replay snapshot round-trip hash check.
@@ -499,10 +501,10 @@ class P2Sb43TheDalekEmperorEngineTests(unittest.TestCase):
         session, _ = _build_session_p2_sb_43(self.db, seed=4311)
         engine = session.engine
         _add_card_p2_sb_43(engine, DALEK_ORACLE_ID, owner="A", zone="battlefield", by_oid=True)
-        # B controls 2 creatures; C controls 0 creatures; D controls 0 creatures.
+        # B controls 2 distinct non-legendary creatures; C controls 0 creatures; D controls 0 creatures.
         b_creatures = [
-            _add_card_p2_sb_43(engine, "Isamaru, Hound of Konda", owner="B", zone="battlefield"),
-            _add_card_p2_sb_43(engine, "Isamaru, Hound of Konda", owner="B", zone="battlefield"),
+            _add_card_p2_sb_43(engine, "Grizzly Bears", owner="B", zone="battlefield"),
+            _add_card_p2_sb_43(engine, "Runeclaw Bear", owner="B", zone="battlefield"),
         ]
 
         engine.state.phase = "combat"
