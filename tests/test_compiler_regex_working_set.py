@@ -302,3 +302,47 @@ class CompilerRegexWorkingSetTests(unittest.TestCase):
                 )
                 ir = compile_oracle_card(record)
                 self.assertEqual(name, ir.card_name)
+
+    def test_case_b_safe_char_classes_reuse_and_fallback_exactly(self):
+        from quorune.rules.source_references import SourceReferenceSpec
+
+        cached.purge()
+        with cached.source_reference_cache_scope():
+            pat_hum = SourceReferenceSpec("Humbling Elder").regex_pattern
+            pat_nissa = SourceReferenceSpec("Nissa, Worldsoul Speaker").regex_pattern
+            pat_urza = SourceReferenceSpec("Urza's Saga").regex_pattern
+            pat_dot = SourceReferenceSpec("Dr. Who").regex_pattern
+
+            # Positive punctuation class ['’] is safe when absent from card names -> single norm compile
+            e1 = rf"Whenever {pat_hum}['’]s power changes, draw (?P<n>[^.]+)\."
+            e2 = rf"Whenever {pat_nissa}['’]s power changes, draw (?P<n>[^.]+)\."
+            before = cached._compiled.cache_info().misses
+            m1 = cached.fullmatch(e1, "Whenever Humbling Elder's power changes, draw a card.", re.I)
+            m2 = cached.fullmatch(e2, "Whenever Nissa's power changes, draw two cards.", re.I)
+            self.assertIsNotNone(m1)
+            self.assertIsNotNone(m2)
+            self.assertEqual("a card", m1.group("n"))
+            self.assertEqual("two cards", m2.group("n"))
+            # Shared pruned + norm template (2) + 2 small raw_pat alternations (2); never the full card-specific patterns.
+            self.assertEqual(4, cached._compiled.cache_info().misses - before)
+            self.assertNotIn(e1, cached._FAST_FM_I)
+            self.assertNotIn(e2, cached._FAST_FM_I)
+            self.assertTrue(cached._char_classes_safe_for_case_b(e1, ("humbling elder", "humbling")))
+
+            # Unsafe: apostrophe inside card name with ['’], dot inside card name with [^.].
+            self.assertFalse(cached._char_classes_safe_for_case_b(
+                rf"{pat_urza}['’]s power", ("urza's saga", "urza's")))
+            self.assertFalse(cached._char_classes_safe_for_case_b(
+                rf"{pat_dot} draws ([^.]+)\.", ("dr. who",)))
+            # Unsafe: ranges / escapes conservatively bypass Case B.
+            self.assertFalse(cached._char_classes_safe_for_case_b(r"[a-z]+", ("alpha",)))
+            self.assertFalse(cached._char_classes_safe_for_case_b(r"[\w]+", ("alpha",)))
+            # Exact stdlib parity even on unsafe fallback cards.
+            for pat, text in (
+                (rf"{pat_urza}['’]s power is (?P<n>[0-9]+)", "Urza's Saga's power is 3"),
+                (rf"{pat_dot} deals (?P<n>[^.]+)\.", "Dr. Who deals 2."),
+            ):
+                self.assertEqual(
+                    self.result(re.fullmatch(pat, text, re.I)),
+                    self.result(cached.fullmatch(pat, text, re.I)),
+                )

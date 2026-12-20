@@ -941,6 +941,14 @@ def _supported_activation_constraints(ability: Any) -> bool:
 
 
 def _luck_counter_color_output(ability, effect: str, source_name: str) -> bool:
+    if (not ability.tap_source or any(ability.mana.values())
+            or any((ability.sacrifice_source, ability.life_payment, ability.choices,
+                    ability.activation_limit, ability.activation_conditions, ability.mana_cost_options,
+                    ability.source_counter_removal_cost, ability.mana_spend_restriction))):
+        return False
+    head = effect[:12]
+    if head.isascii() and head.lower() != "add {c}. if ":
+        return False
     from .rules.source_references import SourceReferenceSpec
 
     named = "|" + SourceReferenceSpec(source_name).regex_pattern if source_name else ""
@@ -948,13 +956,7 @@ def _luck_counter_color_output(ability, effect: str, source_name: str) -> bool:
         rf"Add \{{C\}}\. If (?:this (?:land|permanent){named}) has a luck counter on it, "
         r"instead add one mana of any color\."
     )
-    return bool(
-        re.fullmatch(pattern, effect, re.I)
-        and ability.tap_source and not any(ability.mana.values())
-        and not any((ability.sacrifice_source, ability.life_payment, ability.choices,
-                     ability.activation_limit, ability.activation_conditions, ability.mana_cost_options,
-                     ability.source_counter_removal_cost, ability.mana_spend_restriction))
-    )
+    return bool(re.fullmatch(pattern, effect, re.I))
 
 
 def is_hand_exile_mana_text(cost_text: str, effect_text: str) -> bool:

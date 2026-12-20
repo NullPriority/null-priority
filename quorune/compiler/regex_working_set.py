@@ -445,6 +445,48 @@ def _normalize_placeholder_string(
     return "".join(parts), pos_map, replacements, sentinels
 
 
+def _char_classes_safe_for_case_b(pattern: str, lowered: tuple[str, ...]) -> bool:
+    """Return True iff every [...] class in pattern behaves identically on sentinels and ordered names.
+
+    Conservative rules (falls back to exact stdlib on any complex syntax):
+    - Reject escapes (\\), unclosed classes, or character ranges (-) inside classes.
+    - For a positive class [chars]: no char in chars (lowercased) may appear in any lowered name
+      (and no sentinel may appear in chars). Then the class matches neither name chars nor sentinels.
+    - For a negated class [^chars]: no char in chars (lowercased) may appear in any lowered name
+      (and no sentinel may appear in chars). Then the class matches every name char and both sentinels.
+    """
+    n = len(pattern)
+    i = 0
+    while i < n:
+        ch = pattern[i]
+        if ch == "\\":
+            i += 2
+            continue
+        if ch != "[":
+            i += 1
+            continue
+        j = i + 1
+        if j < n and pattern[j] == "^":
+            j += 1
+        if j >= n:
+            return False
+        close = pattern.find("]", j + 1 if pattern[j] == "]" else j)
+        if close < 0:
+            return False
+        body = pattern[j:close]
+        if "\\" in body or "-" in body or "[" in body:
+            return False
+        if _SENTINEL_FULL in body or _SENTINEL_SHORT in body:
+            return False
+        body_low = body.lower()
+        for name_low in lowered:
+            for c in body_low:
+                if c in name_low:
+                    return False
+        i = close + 1
+    return True
+
+
 def _build_case_b_info(pruned: str, needle: str, ordered: tuple[str, ...], lowered: tuple[str, ...]):
     """Precompute static Case B eligibility and normalization metadata for IGNORECASE fullmatch."""
     n_ord = len(ordered)
@@ -453,8 +495,9 @@ def _build_case_b_info(pruned: str, needle: str, ordered: tuple[str, ...], lower
             or "(?i" in pruned or "(?a" in pruned or "(?u" in pruned
             or "(?L" in pruned or "(?s" in pruned or "(?m" in pruned
             or r"\b" in pruned or r"\B" in pruned or r"\w" in pruned
-            or r"\W" in pruned or r"\d" in pruned or r"\D" in pruned
-            or "[" in pruned):
+            or r"\W" in pruned or r"\d" in pruned or r"\D" in pruned):
+        return None
+    if "[" in pruned and not _char_classes_safe_for_case_b(pruned, lowered):
         return None
     remainder_low = pruned.replace(needle, "").lower()
     if lowered[0] in remainder_low or (n_ord == 2 and lowered[1] in remainder_low):
@@ -620,7 +663,6 @@ def _match_with_source_refs(pattern: str, string: str, flags: int, method: str =
             and "(?L" not in pruned and "(?s" not in pruned and "(?m" not in pruned
             and r"\b" not in pruned and r"\B" not in pruned and r"\w" not in pruned
             and r"\W" not in pruned and r"\d" not in pruned and r"\D" not in pruned
-            and "[" not in pruned
             and _stdlib_re.compile is _FACTORY
             and _stdlib_re._compile is _ENTRYPOINT
             and _HAS_PLAIN_CODES
@@ -630,6 +672,7 @@ def _match_with_source_refs(pattern: str, string: str, flags: int, method: str =
         remainder_low = pruned.replace(needle, "").lower()
         if (len(ordered) <= 2
                 and not any(name_low in remainder_low for name_low in lowered)
+                and ("[" not in pruned or _char_classes_safe_for_case_b(pruned, lowered))
                 and type(flag_val) is int and not (flag_val & _UNCACHED_FLAGS)):
             norm = _normalize_placeholder_string(string, ordered, flag_val, lowered)
             if norm is not None:
