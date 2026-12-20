@@ -513,6 +513,7 @@ def _selection_and_replacement_handlers():
         HuntedByTheFamilyChoiceHandler,
     )
     from .p2_b2_25_choices import P2_B2_25_CHOICE_HANDLERS
+    from .p2_b2_43_choices import P2_B2_43_CHOICE_HANDLERS
     return (
         Vault112Chapter3ChoiceHandler(),
         Vault11SecretVoteChoiceHandler(),
@@ -615,4 +616,5 @@ def _selection_and_replacement_handlers():
         GreatIntelligenceHandCastChoiceHandler(),
         HuntedByTheFamilyChoiceHandler(),
         *P2_B2_25_CHOICE_HANDLERS,
+        *P2_B2_43_CHOICE_HANDLERS,
     )
