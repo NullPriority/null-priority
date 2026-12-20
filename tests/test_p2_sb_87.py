@@ -107,13 +107,13 @@ def _build_engine(
         capability_registry=trusted_reg,
         capability_profile="commander_review",
     )
-    engine = CommanderEngine.create(
+    return CommanderEngine.create(
         db,
         decks,
-        GameConfig(seed=seed, seats=seats, starting_life=40),
-        semantic_registry=sem,
+        first_player=seats[0],
+        config=GameConfig(seed=seed),
+        semantics=sem,
     )
-    return engine
 
 
 def _add_card(
