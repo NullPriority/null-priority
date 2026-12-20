@@ -1,0 +1,110 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b4-50-fiery-justice",
+      "card_name": "Fiery Justice",
+      "face_name": "Fiery Justice",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Fiery Justice deals 5 damage divided as you choose among any number of targets. Target opponent gains 5 life."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b4-50-fiery-justice-v1",
+          "effects": [
+            {
+              "op": "p2_b4_50_fiery_justice_resolve",
+              "p2_b4_50_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-50",
+            "cr-115-4",
+            "cr-119-3",
+            "cr-120-3",
+            "cr-601-2d",
+            "cr-608-2b"
+          ],
+          "capability_deps": [
+            "spell.fiery_justice.divided_damage_and_opponent_life_gain"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via FieryJusticeChoiceHandler and FieryJusticeResolveIntent: deals 5 damage divided as chosen on cast (each chosen target gets at least 1 damage, CR 601.2d) among any number of legal player/creature/planeswalker/battle targets without re-dividing if some become illegal on resolution (CR 608.2b), and target opponent gains 5 life (fizzles only if all targets become illegal)."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b4-50-fireball",
+      "card_name": "Fireball",
+      "face_name": "Fireball",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "This spell costs {1} more to cast for each target beyond the first."
+          },
+          "node_index": 0,
+          "kind": "static_ability",
+          "active_zone": "stack",
+          "event": "cast.cost",
+          "template_id": "p2-b4-50-fireball-cost-v1",
+          "effects": [
+            {
+              "op": "p2_b4_50_fireball_target_cost",
+              "p2_b4_50_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-50",
+            "cr-601-2f"
+          ],
+          "capability_deps": [
+            "static.cost.fireball_additional_per_extra_target"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via FireballAdditionalCostChoiceHandler and FireballAdditionalCostIntent: computes mandatory additional generic cost max(0, target_count - 1) for casting Fireball (CR 601.2f)."
+        },
+        {
+          "match": {
+            "exact_material": "Fireball deals X damage divided evenly, rounded down, among any number of targets."
+          },
+          "node_index": 1,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b4-50-fireball-damage-v1",
+          "effects": [
+            {
+              "op": "p2_b4_50_fireball_resolve",
+              "p2_b4_50_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-50",
+            "cr-107-3a",
+            "cr-120-3",
+            "cr-601-2d",
+            "cr-608-2b"
+          ],
+          "capability_deps": [
+            "spell.fireball.x_damage_divided_evenly_rounded_down"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via FireballDamageChoiceHandler and FireballResolveIntent: deals floor(X / original_target_count) damage to each still-legal target among the targets chosen on cast without re-dividing for illegal targets (CR 608.2b), fizzling if all chosen targets become illegal."
+        }
+      ]
+    }
+  ]
+}
