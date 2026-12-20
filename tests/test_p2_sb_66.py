@@ -134,6 +134,8 @@ def _place_on_battlefield(
     rec = engine.card_db.by_oracle_id(oracle_id)
     card = CardInstance(
         object_id=object_id,
+        ref=object_id,
+        oracle_id=rec.oracle_id,
         printed_name=rec.name,
         owner=seat,
         controller=seat,
@@ -152,6 +154,8 @@ def _place_in_library_top(engine, seat: str, card_name: str, object_id: str) -> 
     rec = engine.card_db.lookup(card_name)
     card = CardInstance(
         object_id=object_id,
+        ref=object_id,
+        oracle_id=rec.oracle_id,
         printed_name=rec.name,
         owner=seat,
         controller=seat,
@@ -177,6 +181,7 @@ def _push_resolving_item(
         ctx.update(extra_context)
     item = StackItem(
         stack_id=stack_id,
+        ref=stack_id,
         kind=kind,
         controller=controller,
         label=label,
