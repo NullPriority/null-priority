@@ -1,0 +1,131 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "nonhuman-protection-spare-from-evil",
+      "card_name": "Spare from Evil",
+      "face_name": "Spare from Evil",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Creatures you control gain protection from non-Human creatures until end of turn."
+          },
+          "node_index": 0,
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "spare-from-evil-nonhuman-protection-eot-v1",
+          "effects": [
+            {
+              "op": "spare_from_evil_team_protection_eot",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "protection-from-nonhuman-creatures",
+            "team-grant-eot",
+            "resolution-snapshot",
+            "cr-514-2-cleanup-eot",
+            "cr-608-2h",
+            "cr-702-16"
+          ],
+          "capability_deps": [
+            "spell.team_gain_protection_from_nonhuman_creatures_eot"
+          ],
+          "lowerable": true,
+          "reason": "Wired via SpareFromEvilChoiceHandler: snapshots creatures you control on resolution and grants them protection from non-Human creatures until end of turn; creatures that enter or change control later are unaffected, and Human creatures with additional subtypes are not non-Human."
+        }
+      ]
+    },
+    {
+      "handler_id": "split-bounce-regrow-rise",
+      "card_name": "Rise // Fall",
+      "face_name": "Rise",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Return target creature card from a graveyard and target creature on the battlefield to their owners' hands."
+          },
+          "node_index": 0,
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "rise-bounce-regrow-owners-hands-v1",
+          "effects": [
+            {
+              "op": "rise_bounce_regrow_to_owners_hands",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "split-card",
+            "target-graveyard-creature-card",
+            "target-battlefield-creature",
+            "return-to-owners-hand",
+            "cr-115-1a",
+            "cr-400-3",
+            "cr-608-2b-illegal-targets",
+            "cr-609-3",
+            "cr-709"
+          ],
+          "capability_deps": [
+            "spell.split_return_graveyard_creature_and_battlefield_creature_to_owners_hands"
+          ],
+          "lowerable": true,
+          "reason": "Wired via RiseBounceRegrowChoiceHandler: targets a creature card in any graveyard and a creature on the battlefield; on resolution fizzles only if both targets are illegal, otherwise returns each still-legal target to its owner's hand."
+        }
+      ]
+    },
+    {
+      "handler_id": "split-random-discard-fall",
+      "card_name": "Rise // Fall",
+      "face_name": "Fall",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Target player reveals two cards at random from their hand, then discards each nonland card revealed this way."
+          },
+          "node_index": 0,
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "fall-reveal-two-random-discard-nonland-v1",
+          "effects": [
+            {
+              "op": "fall_reveal_two_random_discard_nonland",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "split-card",
+            "target-player",
+            "reveal-at-random",
+            "discard-nonland",
+            "cr-115-1a",
+            "cr-608-2b-illegal-targets",
+            "cr-701-12",
+            "cr-701-9",
+            "cr-709"
+          ],
+          "capability_deps": [
+            "spell.split_target_player_reveal_two_random_discard_nonland"
+          ],
+          "lowerable": true,
+          "reason": "Wired via FallRandomDiscardChoiceHandler: target player reveals up to two cards at random from their hand using a deterministic replay-safe seed and discards each nonland card revealed this way while keeping revealed land cards."
+        }
+      ]
+    }
+  ]
+}
