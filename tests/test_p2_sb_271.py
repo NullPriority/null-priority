@@ -45,7 +45,7 @@ from quorune.semantic_runtime.stack_effect_binding import (
 )
 from tests.common import resolve_pinned_card_db
 
-ENTS_FURY_OID = "6bc3c7fd-e371-467f-973c-c9f0d1ba0bc"
+ENTS_FURY_OID = "6bc3c7fd-e371-467f-973c-4c9f0d1ba0bc"
 GOLLUM_OID = "3fb5c9a6-3fab-4109-875b-83c92518c5eb"
 
 
