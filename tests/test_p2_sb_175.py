@@ -76,7 +76,7 @@ def _make_card(
 def _make_state_and_sink(cards: list[CardInstance], turn_order: tuple[str, ...] = ("p1", "p2", "p3")):
     players: dict[str, PlayerState] = {}
     for seat in turn_order:
-        p = PlayerState(seat=seat, in_game=True)
+        p = PlayerState(seat=seat, name=seat, in_game=True)
         players[seat] = p
     cards_map: dict[str, CardInstance] = {}
     for card in cards:
