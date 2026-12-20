@@ -5,13 +5,18 @@ from __future__ import annotations
 from collections.abc import Mapping
 import re
 
-from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..errors import GameRuleError
 from ..public_quantity_reductions import public_mana_value
-from ..replacement.immutable import FrozenMap, thaw_value
 from ..sacrifice_prohibition_model import sacrifice_is_prohibited
 from ..zone_trigger_events import ZoneTransitionKind
 from .effect_shape_walkers import nested_effects
+from .rdup_2_common import (
+    clean_effect,
+    move_rest_to_library_bottom,
+    normalize_clause,
+    validate_resolving_trigger,
+    validate_trigger_program,
+)
 
 
 OPERATION = "choose_creature_sacrifice_look_top_x"
@@ -42,7 +47,7 @@ def instruction(player: str = "$controller") -> dict:
 
 
 def matches_clause(text: str) -> bool:
-    normalized = " ".join(text.replace("’", "'").split())
+    normalized = normalize_clause(text)
     return re.fullmatch(
         r"at the beginning of your end step, you may sacrifice a creature\. if you do, "
         r"look at the top x cards of your library, where x is that creature's mana value\. "
@@ -61,50 +66,35 @@ def program_dependencies(program) -> tuple[str, ...]:
         for effect in nested_effects((program.effects, program.handlers))
     ):
         return ()
-    if (
-        (program.event, program.active_zone) != (EVENT, "battlefield")
-        or FrozenMap(program.event_condition or {}) != FrozenMap(EVENT_CONDITION)
-        or program.target_schema is not None
-        or program.cost_schema is not None
-        or program.handlers
-        or program.trigger_limit is not None
-        or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
-        or len(program.effects) != 1
-        or type(program.effects[0].get("schema_version")) is not int
-        or thaw_value(FrozenMap(program.effects[0])) != instruction()
-    ):
-        raise ValueError("Industrial Advancement requires its exact own end-step trigger")
-    return DEPENDENCIES
+    return validate_trigger_program(
+        program,
+        event=EVENT,
+        event_condition=EVENT_CONDITION,
+        expected_effects=(instruction(),),
+        dependencies=DEPENDENCIES,
+        error="Industrial Advancement requires its exact own end-step trigger",
+        check_schema_version_index=0,
+    )
 
 
 def _validate_resolving_trigger(host, effect: Mapping, *, actor: str):
-    from ..continuous_effect_state import ResolutionEffectSource
-
-    source_meta = ResolutionEffectSource.from_effect(effect)
-    item = next((entry for entry in host.state.stack if entry.ref == source_meta.stack_ref), None)
-    program = host.semantics.get(item.semantic_key) if item is not None else None
-    if (
-        item is None
-        or item.kind not in {"triggered_ability", "triggered_ability_copy"}
-        or item.controller != actor
-        or actor not in host.active_seats
-        or item.context.get("currently_resolving") is not True
-        or item.context.get("event") != EVENT
-        or item.context.get("step") != "end_step"
-        or program is None
-        or not host.semantic_program_is_current_trusted(program)
-        or not program_dependencies(program)
-        or not set(DEPENDENCIES).issubset(program.capability_dependencies)
-    ):
-        raise ValueError("Industrial Advancement lost its trusted resolving end-step trigger")
-    return item
+    return validate_resolving_trigger(
+        host,
+        effect,
+        actor=actor,
+        event=EVENT,
+        step="end_step",
+        program_dependencies=program_dependencies,
+        dependencies=DEPENDENCIES,
+        error="Industrial Advancement lost its trusted resolving end-step trigger",
+    )
 
 
 def apply_sacrifice(host, effect: Mapping, *, actor: str, operation: str, reason: str):
     from ..zone_transitions import ZoneTransitionOwner
 
     del operation
-    clean = {k: v for k, v in effect.items() if k not in ("_runtime_source", "reason", "_replacement_selections")}
+    clean = clean_effect(effect)
     if (
         set(clean) != {"op", "card", SACRIFICE_FIELD}
         or clean.get("op") != "sacrifice"
@@ -149,7 +139,7 @@ def apply_select(host, effect: Mapping, *, actor: str, operation: str, reason: s
     from ..zone_transitions import ZoneTransitionOwner
 
     del operation
-    clean = {k: v for k, v in effect.items() if k not in ("_runtime_source", "reason", "_replacement_selections")}
+    clean = clean_effect(effect)
     if (
         set(clean) != {"op", APPLY_FIELD, "player", "card", "looked"}
         or clean.get("op") != "move"
@@ -208,14 +198,11 @@ def apply_select(host, effect: Mapping, *, actor: str, operation: str, reason: s
         and host.state.cards[oid].logical_object_id == lid
     ]
     if rest:
-        owner_transitions._shuffle_private_pile(
-            rest, f"{item.ref}|industrial-advancement-bottom|{host.state.event_sequence}",
+        move_rest_to_library_bottom(
+            owner_transitions,
+            host.state.cards,
+            library,
+            rest,
+            f"{item.ref}|industrial-advancement-bottom|{host.state.event_sequence}",
         )
-        for oid in rest:
-            card = host.state.cards[oid]
-            card.known_to = []
-            card.revealed_to = []
-        rest_set = set(rest)
-        remaining = [oid for oid in library if oid not in rest_set]
-        library[:] = [*rest, *remaining]
     return entered_ref

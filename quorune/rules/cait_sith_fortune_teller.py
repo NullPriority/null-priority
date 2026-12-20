@@ -10,10 +10,14 @@ from __future__ import annotations
 from collections.abc import Mapping
 import re
 
-from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..errors import GameRuleError
-from ..replacement.immutable import FrozenMap, thaw_value
 from .effect_shape_walkers import nested_effects
+from .rdup_2_common import (
+    clean_effect,
+    normalize_clause,
+    validate_resolving_trigger,
+    validate_trigger_program,
+)
 
 
 OPERATION = "exile"
@@ -53,8 +57,7 @@ def effects() -> tuple[dict, dict]:
 
 
 def matches_clause(text: str) -> bool:
-    normalized = " ".join(text.replace("’", "'").split())
-    normalized = re.sub(r"^[A-Z][A-Za-z' ]{0,40} [—-] ", "", normalized)
+    normalized = normalize_clause(text, strip_prefix=True)
     return re.fullmatch(
         r"at the beginning of combat on your turn, scry 1, then exile the top card of your library\. "
         r"you may play that card this turn\. when you exile a card this way, target creature you control "
@@ -71,57 +74,34 @@ def program_dependencies(program) -> tuple[str, ...]:
     ):
         return ()
     if (
-        (program.event, program.active_zone) != (EVENT, "battlefield")
-        or FrozenMap(program.event_condition or {}) != FrozenMap(EVENT_CONDITION)
-        or program.target_schema is not None
-        or program.cost_schema is not None
-        or program.handlers
-        or program.trigger_limit is not None
-        or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
-        or len(program.effects) != 2
-        or thaw_value(FrozenMap(program.effects[0])) != scry_effect()
-        or thaw_value(FrozenMap(program.effects[1])) != exile_effect()
-        or type(program.effects[1].get("schema_version")) is not int
-        or type(program.effects[1].get(FIELD)) is not int
+        len(program.effects) == 2
+        and type(program.effects[1].get(FIELD)) is not int
     ):
         raise ValueError("Cait Sith, Fortune Teller requires its exact beginning-of-combat Lucky Slots trigger")
-    return DEPENDENCIES
+    return validate_trigger_program(
+        program,
+        event=EVENT,
+        event_condition=EVENT_CONDITION,
+        expected_effects=effects(),
+        dependencies=DEPENDENCIES,
+        error="Cait Sith, Fortune Teller requires its exact beginning-of-combat Lucky Slots trigger",
+        check_schema_version_index=1,
+    )
 
 
 def _validate_resolving_trigger(host, effect: Mapping, *, actor: str):
-    from ..continuous_effect_state import ResolutionEffectSource
-
-    source_meta = ResolutionEffectSource.from_effect(effect)
-    item = next((entry for entry in host.state.stack if entry.ref == source_meta.stack_ref), None)
-    if item is None:
-        raise ValueError("Cait Sith, Fortune Teller lost its resolving stack item")
-    # The reflexive trigger placed when a card is exiled has event == 'trigger.reflexive'
-    # and inherits its trusted parent via reflexive_parent.
-    if item.context.get("event") == "trigger.reflexive":
-        if (
-            item.kind not in {"triggered_ability", "triggered_ability_copy"}
-            or item.controller != actor
-            or actor not in host.active_seats
-            or item.context.get("currently_resolving") is not True
-            or not item.context.get("reflexive_parent")
-        ):
-            raise ValueError("Cait Sith, Fortune Teller reflexive trigger lost its resolving context")
-        return item
-    program = host.semantics.get(item.semantic_key)
-    if (
-        item.kind not in {"triggered_ability", "triggered_ability_copy"}
-        or item.controller != actor
-        or actor not in host.active_seats
-        or item.context.get("currently_resolving") is not True
-        or item.context.get("event") != EVENT
-        or item.context.get("step") != "beginning_combat"
-        or program is None
-        or not host.semantic_program_is_current_trusted(program)
-        or not program_dependencies(program)
-        or not set(DEPENDENCIES).issubset(program.capability_dependencies)
-    ):
-        raise ValueError("Cait Sith, Fortune Teller lost its trusted resolving beginning-of-combat trigger")
-    return item
+    return validate_resolving_trigger(
+        host,
+        effect,
+        actor=actor,
+        event=EVENT,
+        step="beginning_combat",
+        program_dependencies=program_dependencies,
+        dependencies=DEPENDENCIES,
+        missing_item_error="Cait Sith, Fortune Teller lost its resolving stack item",
+        reflexive_error="Cait Sith, Fortune Teller reflexive trigger lost its resolving context",
+        error="Cait Sith, Fortune Teller lost its trusted resolving beginning-of-combat trigger",
+    )
 
 
 def _card_mana_value(host, card) -> int:
@@ -143,7 +123,7 @@ def apply_lucky_slots(host, effect: Mapping, *, actor: str, operation: str, reas
     from ..trigger_processing import enqueue_trigger_batch
 
     del operation
-    clean = {k: v for k, v in effect.items() if k not in ("_runtime_source", "reason", "_replacement_selections")}
+    clean = clean_effect(effect)
     if (
         set(clean) != {"op", "schema_version", FIELD, "player"}
         or clean.get("op") != OPERATION
@@ -216,7 +196,7 @@ def apply_pump(host, effect: Mapping, *, actor: str, operation: str, reason: str
     )
 
     del operation, reason
-    clean = {k: v for k, v in effect.items() if k not in ("_runtime_source", "reason", "_replacement_selections")}
+    clean = clean_effect(effect)
     if (
         set(clean) != {"op", APPLY_FIELD, "target", "power"}
         or clean.get("op") != "move"

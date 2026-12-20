@@ -5,10 +5,15 @@ from __future__ import annotations
 from collections.abc import Mapping
 import re
 
-from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..errors import GameRuleError
-from ..replacement.immutable import FrozenMap, thaw_value
 from .effect_shape_walkers import nested_effects
+from .rdup_2_common import (
+    clean_effect,
+    normalize_clause,
+    shuffle_and_clear_knowledge,
+    validate_resolving_trigger,
+    validate_trigger_program,
+)
 
 
 OPERATION = "boonweaver_search_aura_attach"
@@ -34,7 +39,7 @@ def instruction(player: str = "$controller") -> dict:
 
 
 def matches_clause(text: str) -> bool:
-    normalized = " ".join(text.replace("’", "'").split())
+    normalized = normalize_clause(text)
     return re.fullmatch(
         r"when this creature enters, you may search your graveyard, hand, and/or library "
         r"for an aura card and put it onto the battlefield attached to this creature\. "
@@ -50,49 +55,22 @@ def program_dependencies(program) -> tuple[str, ...]:
         for effect in nested_effects((program.effects, program.handlers))
     ):
         return ()
-    if (
-        (program.event, program.active_zone) != (EVENT, "battlefield")
-        or FrozenMap(program.event_condition or {}) != FrozenMap(EVENT_CONDITION)
-        or program.target_schema is not None
-        or program.cost_schema is not None
-        or program.handlers
-        or program.trigger_limit is not None
-        or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
-        or len(program.effects) != 1
-        or type(program.effects[0].get("schema_version")) is not int
-        or thaw_value(FrozenMap(program.effects[0])) != instruction()
-    ):
-        raise ValueError("Boonweaver Giant requires its exact ETB Aura search trigger")
-    return DEPENDENCIES
-
-
-def _validate_resolving_trigger(host, effect: Mapping, *, actor: str):
-    from ..continuous_effect_state import ResolutionEffectSource
-
-    source_meta = ResolutionEffectSource.from_effect(effect)
-    item = next((entry for entry in host.state.stack if entry.ref == source_meta.stack_ref), None)
-    program = host.semantics.get(item.semantic_key) if item is not None else None
-    if (
-        item is None
-        or item.kind not in {"triggered_ability", "triggered_ability_copy"}
-        or item.controller != actor
-        or actor not in host.active_seats
-        or item.context.get("currently_resolving") is not True
-        or item.context.get("event") != EVENT
-        or program is None
-        or not host.semantic_program_is_current_trusted(program)
-        or not program_dependencies(program)
-        or not set(DEPENDENCIES).issubset(program.capability_dependencies)
-    ):
-        raise ValueError("Boonweaver Giant lost its trusted resolving ETB trigger")
-    return item
+    return validate_trigger_program(
+        program,
+        event=EVENT,
+        event_condition=EVENT_CONDITION,
+        expected_effects=(instruction(),),
+        dependencies=DEPENDENCIES,
+        error="Boonweaver Giant requires its exact ETB Aura search trigger",
+        check_schema_version_index=0,
+    )
 
 
 def apply_aura_attach(host, effect: Mapping, *, actor: str, operation: str, reason: str):
     from ..zone_transitions import ZoneTransitionOwner
 
     del operation
-    clean = {k: v for k, v in effect.items() if k not in ("_runtime_source", "reason", "_replacement_selections")}
+    clean = clean_effect(effect)
     if (
         set(clean) != {"op", APPLY_FIELD, "player", "card", "origin", "logical_object_id", "shuffle_library"}
         or clean.get("op") != "move"
@@ -105,7 +83,15 @@ def apply_aura_attach(host, effect: Mapping, *, actor: str, operation: str, reas
     ):
         raise GameRuleError("Boonweaver Giant Aura move instruction is malformed")
     try:
-        item = _validate_resolving_trigger(host, effect, actor=actor)
+        item = validate_resolving_trigger(
+            host,
+            effect,
+            actor=actor,
+            event=EVENT,
+            program_dependencies=program_dependencies,
+            dependencies=DEPENDENCIES,
+            error="Boonweaver Giant lost its trusted resolving ETB trigger",
+        )
     except (TypeError, ValueError, KeyError) as exc:
         raise GameRuleError(str(exc)) from exc
 
@@ -156,12 +142,10 @@ def apply_aura_attach(host, effect: Mapping, *, actor: str, operation: str, reas
     if clean["shuffle_library"]:
         library = host.state.players[actor].zones["library"]
         if library:
-            owner_transitions._shuffle_private_pile(
-                library, f"{item.ref}|boonweaver-shuffle|{host.state.event_sequence}",
+            shuffle_and_clear_knowledge(
+                owner_transitions,
+                host.state.cards,
+                library,
+                f"{item.ref}|boonweaver-shuffle|{host.state.event_sequence}",
             )
-            for oid in library:
-                card = host.state.cards.get(oid)
-                if card is not None:
-                    card.known_to = []
-                    card.revealed_to = []
     return attached_ref

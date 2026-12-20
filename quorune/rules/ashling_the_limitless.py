@@ -12,6 +12,14 @@ from ..evoke import (
     evoke_payment_marker,
     validate_evoke_payment_marker,
 )
+from .p2_common import PERMANENT_TYPES
+from .rdup_2_common import (
+    active_named_battlefield_sources,
+    effective_card_name,
+    effective_type_line,
+    split_host_type_parts,
+    validate_effect_operation_and_actor,
+)
 
 ASHLING_NAME = "Ashling, the Limitless"
 ASHLING_GRANT_LINE = (
@@ -40,8 +48,6 @@ END_STEP_PAYMENT_OPERATION = "ashling_end_step_sacrifice_or_pay"
 END_STEP_PAYMENT_HANDLER_ID = "semantic_choice.ashling_end_step_sacrifice_or_pay"
 TOKEN_COPY_OPERATION = "create_token_copy_with_haste_and_delayed_sac_unless_pay"
 COPY_TRIGGER_MARKER_FIELD = "ashling_the_limitless_copy_version"
-
-PERMANENT_TYPES = frozenset({"artifact", "battle", "creature", "enchantment", "land", "planeswalker"})
 
 DEPENDENCIES = (
     CAPABILITY_GRANT,
@@ -109,53 +115,14 @@ def trigger_effect_spec() -> dict[str, Any]:
     }
 
 
-def _effective_type_line(host: Any, card: Any) -> str:
-    if hasattr(host, "_effective_card_data"):
-        data = host._effective_card_data(card)
-        if isinstance(data, Mapping):
-            return str(data.get("type_line") or "")
-    return str(getattr(card, "type_line", "") or "")
-
-
-def _split_types(host: Any, type_line: str) -> tuple[set[str], set[str], set[str]]:
-    if hasattr(host, "_type_parts"):
-        types, subtypes, supertypes = host._type_parts(type_line)
-        return (
-            {str(t).casefold() for t in types},
-            {str(s).casefold() for s in subtypes},
-            {str(u).casefold() for u in supertypes},
-        )
-    parts = type_line.replace("\u2014", "—").split("—", 1)
-    left = {tok.casefold() for tok in parts[0].split()}
-    right = {tok.casefold() for tok in parts[1].split()} if len(parts) > 1 else set()
-    return (left, right, set())
-
-
 def is_elemental_permanent_type(host: Any, type_line: str) -> bool:
-    types, subtypes, _ = _split_types(host, type_line)
+    types, subtypes, _ = split_host_type_parts(host, type_line)
     return "elemental" in subtypes and bool(types & PERMANENT_TYPES)
 
 
 def active_ashling_sources(host: Any, seat: str) -> list[Any]:
     """Return active Ashling, the Limitless permanents controlled by `seat`."""
-    sources: list[Any] = []
-    cards = getattr(getattr(host, "state", None), "cards", {})
-    for card in cards.values():
-        if getattr(card, "zone", None) != "battlefield":
-            continue
-        if getattr(card, "phased_out", False):
-            continue
-        if getattr(card, "controller", None) != seat:
-            continue
-        name = ""
-        if hasattr(host, "_effective_card_data"):
-            data = host._effective_card_data(card)
-            name = str(data.get("name") or "") if isinstance(data, Mapping) else ""
-        if not name:
-            name = str(getattr(card, "name", "") or "")
-        if name == ASHLING_NAME:
-            sources.append(card)
-    return sources
+    return active_named_battlefield_sources(host, seat, ASHLING_NAME)
 
 
 def eligible_for_ashling_evoke(
@@ -259,7 +226,7 @@ def should_trigger_ashling_sacrifice(
         return False
     if sacrificed_controller != getattr(source_card, "controller", None):
         return False
-    _, subtypes, _ = _split_types(host, _effective_type_line(host, sacrificed_card))
+    _, subtypes, _ = split_host_type_parts(host, effective_type_line(host, sacrificed_card))
     return "elemental" in subtypes
 
 
@@ -270,12 +237,7 @@ def build_ashling_token_copy_plan(
     sacrificed_card: Any,
 ) -> AshlingTokenCopyPlan:
     controller = str(getattr(source_card, "controller", ""))
-    copied_name = ""
-    if hasattr(host, "_effective_card_data"):
-        data = host._effective_card_data(sacrificed_card)
-        copied_name = str(data.get("name") or "") if isinstance(data, Mapping) else ""
-    if not copied_name:
-        copied_name = str(getattr(sacrificed_card, "name", "") or "")
+    copied_name = effective_card_name(host, sacrificed_card)
     return AshlingTokenCopyPlan(
         controller=controller,
         source_ref=str(getattr(source_card, "ref", "")),
@@ -327,11 +289,14 @@ def apply_ashling_token_copy_effect(
     from ..token_creation import create_tokens
     from ..token_creation_identity import token_copy_snapshot
 
-    if operation != TOKEN_COPY_OPERATION:
-        raise GameRuleError(f"Unsupported Ashling operation {operation!r}")
-    declared_controller = effect.get("controller")
-    if declared_controller is not None and declared_controller != actor:
-        raise GameRuleError("Ashling token copy controller does not match actor")
+    validate_effect_operation_and_actor(
+        effect,
+        actor=actor,
+        operation=operation,
+        expected_operation=TOKEN_COPY_OPERATION,
+        operation_error=f"Unsupported Ashling operation {operation!r}",
+        controller_error="Ashling token copy controller does not match actor",
+    )
 
     copied_object_id = effect.get("copied_object_id")
     copied_ref = effect.get("copied_ref")
