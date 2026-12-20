@@ -197,17 +197,19 @@ class GigantoplasmCloneChoiceHandler:
         choice = ObjectChoice(
             field_name="chosen_ref",
             legal_refs=legal,
-            min_count=0,
-            max_count=1,
-            prompt=f"Choose a creature for {GIGANTOPLASM_NAME} to enter as a copy of (or decline).",
+            zones=("battlefield",),
+            minimum=0,
+            maximum=1,
+            distinct=True,
         )
         request = SemanticChoiceRequest(
-            request_id=f"{GIGANTOPLASM_CLONE_HANDLER_ID}:{source_oid or source_ref}:{turn_seq}",
-            actor=actor,
-            handler_id=self.handler_id,
-            operation=self.operation,
-            choices=(choice,),
-            metadata=FrozenMap(
+            prompt=(
+                f"You may have {GIGANTOPLASM_NAME} enter as a copy of a "
+                "creature on the battlefield (with '{X}: This creature has "
+                "base power and toughness X/X.')."
+            ),
+            choice=choice,
+            public_context=FrozenMap(
                 {
                     "card_name": GIGANTOPLASM_NAME,
                     "source_ref": source_ref,
