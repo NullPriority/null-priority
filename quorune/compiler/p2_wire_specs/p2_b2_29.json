@@ -1,0 +1,147 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b2-29-tezzeret-betrayer-of-flesh",
+      "card_name": "Tezzeret, Betrayer of Flesh",
+      "face_name": "Tezzeret, Betrayer of Flesh",
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "equals": "The first activated ability of an artifact you activate each turn costs {2} less to activate."
+          },
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "activation.mana_cost.modify",
+          "template_id": "p2-b2-29-tezzeret-artifact-activation-discount-v1",
+          "effects": [
+            {
+              "op": "p2_b2_29_tezzeret_artifact_discount",
+              "p2_b2_29_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b2-29",
+            "cr-601-2f",
+            "cr-602-2b",
+            "cr-604-1"
+          ],
+          "capability_deps": [
+            "planeswalker.tezzeret_betrayer_of_flesh.artifact_activation_discount",
+            "activation.mana_cost.static_generic",
+            "activation.loyalty.committed_usage"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via TezzeretArtifactDiscountHandler and tezzeret_artifact_activation_generic_discount; awaiting trust promotion of planeswalker.tezzeret_betrayer_of_flesh.artifact_activation_discount."
+        },
+        {
+          "match": {
+            "equals": "\u22122: Target artifact becomes an artifact creature. If it isn't a Vehicle, it has base power and toughness 4/4."
+          },
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": "activate",
+          "preserve_fields": [
+            "cost"
+          ],
+          "target_schema": {
+            "zones": [
+              "battlefield"
+            ],
+            "categories": [
+              "permanent"
+            ],
+            "types_all": [
+              "artifact"
+            ],
+            "count": 1
+          },
+          "template_id": "p2-b2-29-tezzeret-animate-artifact-v1",
+          "effects": [
+            {
+              "op": "p2_b2_29_tezzeret_animate_artifact",
+              "p2_b2_29_version": 1,
+              "target": "$target"
+            }
+          ],
+          "mechanics": [
+            "p2-b2-29",
+            "cr-606-loyalty",
+            "cr-611-2a",
+            "cr-613-1d",
+            "cr-613-4b"
+          ],
+          "capability_deps": [
+            "planeswalker.tezzeret_betrayer_of_flesh.animate_artifact",
+            "activation.loyalty.committed_usage",
+            "continuous.characteristics.fixed_public_state",
+            "target.revalidate_resolution",
+            "target.permanent.characteristic_predicate"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via TezzeretAnimateArtifactHandler and execute_tezzeret_animate_artifact_intent; awaiting trust promotion of planeswalker.tezzeret_betrayer_of_flesh.animate_artifact."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b2-29-sorin-lord-of-innistrad",
+      "card_name": "Sorin, Lord of Innistrad",
+      "face_name": "Sorin, Lord of Innistrad",
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "equals": "\u22126: Destroy up to three target creatures and/or other planeswalkers. Return each card put into a graveyard this way to the battlefield under your control."
+          },
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": "activate",
+          "preserve_fields": [
+            "cost"
+          ],
+          "target_schema": {
+            "zones": [
+              "battlefield"
+            ],
+            "categories": [
+              "permanent"
+            ],
+            "types_any": [
+              "creature",
+              "planeswalker"
+            ],
+            "source_exclusion": true,
+            "up_to": 3
+          },
+          "template_id": "p2-b2-29-sorin-destroy-return-v1",
+          "effects": [
+            {
+              "op": "p2_b2_29_sorin_destroy_return",
+              "p2_b2_29_version": 1,
+              "targets": "$targets"
+            }
+          ],
+          "mechanics": [
+            "p2-b2-29",
+            "cr-606-loyalty",
+            "cr-701-7",
+            "cr-608-2c",
+            "cr-614-1a"
+          ],
+          "capability_deps": [
+            "planeswalker.sorin_lord_of_innistrad.destroy_and_return",
+            "activation.loyalty.committed_usage",
+            "target.revalidate_resolution",
+            "target.permanent.characteristic_predicate",
+            "zone.change.destination_replacement"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via SorinDestroyReturnHandler and execute_sorin_destroy_return_intent; awaiting trust promotion of planeswalker.sorin_lord_of_innistrad.destroy_and_return."
+        }
+      ]
+    }
+  ]
+}
