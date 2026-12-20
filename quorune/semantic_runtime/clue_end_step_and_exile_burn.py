@@ -141,7 +141,7 @@ def _card_types_and_subtypes(
     subtypes: set[str] = set()
     for face_line in (tl or "").split("//"):
         left, _, right = face_line.partition("\u2014")
-        t_parts, _ = type_parts(left)
+        t_parts, _, _ = type_parts(left)
         types.update(str(t).strip().lower() for t in t_parts if t)
         if right:
             for tok in right.replace("-", " ").split():
