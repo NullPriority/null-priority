@@ -661,7 +661,10 @@ def _commit_ordinary_draw(
         hold_drawn_card_for_active_process,
     )
 
-    object_id = player.zones[_LIBRARY_ZONE][-1]
+    from ..semantic_runtime.p2_b2_16_runtime import river_song_draw_index
+
+    draw_index = river_song_draw_index(host, resolution.player, reason=resolution.reason)
+    object_id = player.zones[_LIBRARY_ZONE][draw_index]
     card = host.state.cards[object_id]
     type_line = (
         _drawn_card_type_line(host, card)

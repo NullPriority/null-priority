@@ -1614,6 +1614,10 @@ def _dispatch_cast_events(
     trigger_batch.extend(
         kellan_nonhand_cast_trigger_items(host, cast_event, spell_item=item)
     )
+    from ...semantic_runtime.p2_b2_16_runtime import river_songs_diary_imprint_trigger_items
+    trigger_batch.extend(
+        river_songs_diary_imprint_trigger_items(host, cast_event, spell_item=item)
+    )
     enqueue_trigger_batch(host, trigger_batch)
 
 

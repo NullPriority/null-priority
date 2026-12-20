@@ -1,0 +1,298 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b2-16-reverse-the-polarity",
+      "card_name": "Reverse the Polarity",
+      "face_name": "Reverse the Polarity",
+      "expected_node_count": 4,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Choose one —"
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b2-16-reverse-the-polarity-choose-one-v1",
+          "effects": [
+            {
+              "op": "p2_b2_16_reverse_the_polarity_choose_one",
+              "p2_b2_16_version": 1,
+              "modes": [
+                "counter_all_other_spells",
+                "switch_power_toughness",
+                "creatures_cant_be_blocked"
+              ]
+            }
+          ],
+          "mechanics": [
+            "p2-b2-16",
+            "cr-700-2-modal-spells",
+            "cr-701-5-counter",
+            "cr-613-4d-power-toughness-switch",
+            "cr-509-1b-block-restrictions",
+            "cr-611-2c-resolution-continuous-effects"
+          ],
+          "capability_deps": [
+            "spell.modal.reverse_the_polarity",
+            "continuous.resolution.fixed_power_toughness_switch",
+            "continuous.resolution.declaration_rules_until_end_of_turn"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ReverseThePolarityModeChoiceHandler and execute_reverse_the_polarity_intent."
+        },
+        {
+          "match": {
+            "exact_material": "• Counter all other spells."
+          },
+          "node_index": 1,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b2-16-reverse-the-polarity-mode-counter-v1",
+          "effects": [
+            {
+              "op": "p2_b2_16_reverse_the_polarity_mode_counter",
+              "p2_b2_16_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b2-16",
+            "cr-700-2-modal-spells",
+            "cr-701-5-counter"
+          ],
+          "capability_deps": [
+            "spell.modal.reverse_the_polarity"
+          ],
+          "lowerable": true,
+          "reason": "Stage B modal branch 1 of Reverse the Polarity executed by ReverseThePolarityIntent."
+        },
+        {
+          "match": {
+            "exact_material": "• Switch each creature's power and toughness until end of turn."
+          },
+          "node_index": 2,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b2-16-reverse-the-polarity-mode-switch-pt-v1",
+          "effects": [
+            {
+              "op": "p2_b2_16_reverse_the_polarity_mode_switch_pt",
+              "p2_b2_16_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b2-16",
+            "cr-700-2-modal-spells",
+            "cr-613-4d-power-toughness-switch",
+            "cr-611-2c-resolution-continuous-effects"
+          ],
+          "capability_deps": [
+            "spell.modal.reverse_the_polarity",
+            "continuous.resolution.fixed_power_toughness_switch"
+          ],
+          "lowerable": true,
+          "reason": "Stage B modal branch 2 of Reverse the Polarity executed via apply_power_toughness_switch (Layer 7d)."
+        },
+        {
+          "match": {
+            "exact_material": "• Creatures can't be blocked this turn."
+          },
+          "node_index": 3,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b2-16-reverse-the-polarity-mode-unblockable-v1",
+          "effects": [
+            {
+              "op": "p2_b2_16_reverse_the_polarity_mode_unblockable",
+              "p2_b2_16_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b2-16",
+            "cr-700-2-modal-spells",
+            "cr-509-1b-block-restrictions",
+            "cr-611-2c-resolution-continuous-effects"
+          ],
+          "capability_deps": [
+            "spell.modal.reverse_the_polarity",
+            "continuous.resolution.declaration_rules_until_end_of_turn"
+          ],
+          "lowerable": true,
+          "reason": "Stage B modal branch 3 of Reverse the Polarity executed via create_resolution_declaration_rule_effect (live_query)."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b2-16-river-song",
+      "card_name": "River Song",
+      "face_name": "River Song",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Meet in Reverse — You draw cards from the bottom of your library rather than the top."
+          },
+          "node_index": 0,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "continuous",
+          "template_id": "p2-b2-16-river-song-meet-in-reverse-v1",
+          "effects": [
+            {
+              "op": "p2_b2_16_river_song_bottom_draw",
+              "p2_b2_16_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b2-16",
+            "cr-121-1-drawing-a-card"
+          ],
+          "capability_deps": [
+            "static.draw.from_bottom_of_library",
+            "zone.draw.library_to_hand"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via river_song_draws_from_bottom hook in quorune.drawing.transaction."
+        },
+        {
+          "match": {
+            "exact_material": "Spoilers — Whenever an opponent scries, surveils, or searches their library, put a +1/+1 counter on River Song. Then River Song deals damage to that player equal to its power."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "player.scried",
+          "event_condition": {
+            "field": "player",
+            "op": "ne",
+            "value": "$source.controller"
+          },
+          "template_id": "p2-b2-16-river-song-spoilers-v1",
+          "effects": [
+            {
+              "op": "p2_b2_16_river_song_spoilers",
+              "p2_b2_16_version": 1,
+              "counter": "+1/+1",
+              "events": [
+                "player.scried",
+                "player.surveilled",
+                "library.searched"
+              ]
+            }
+          ],
+          "mechanics": [
+            "p2-b2-16",
+            "cr-603-handling-triggered-abilities",
+            "cr-608-2h-last-known-information",
+            "cr-120-damage",
+            "cr-122-counters"
+          ],
+          "capability_deps": [
+            "trigger.opponent_library_manipulation.counter_and_damage",
+            "trigger.event.opponent_own_library_search",
+            "counter.producer.fixed_effect",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via RiverSongSpoilersHandler and collect_river_song_spoilers_triggers for scry, surveil, and own-library search."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b2-16-river-songs-diary",
+      "card_name": "River Song's Diary",
+      "face_name": "River Song's Diary",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Imprint — Whenever a player casts an instant or sorcery spell from their hand, exile it instead of putting it into a graveyard as it resolves."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "spell.cast",
+          "event_condition": {
+            "field": "origin",
+            "op": "eq",
+            "value": "hand"
+          },
+          "template_id": "p2-b2-16-river-songs-diary-imprint-v1",
+          "effects": [
+            {
+              "op": "p2_b2_16_river_songs_diary_imprint",
+              "p2_b2_16_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b2-16",
+            "cr-603-handling-triggered-abilities",
+            "cr-607-2a-linked-abilities",
+            "cr-614-replacement-effects"
+          ],
+          "capability_deps": [
+            "trigger.spell_cast_from_hand.imprint_exile_on_resolve",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via river_songs_diary_imprint_trigger_items, RiverSongsDiaryImprintHandler, and try_exile_spell_for_river_songs_diary."
+        },
+        {
+          "match": {
+            "exact_material": "At the beginning of your upkeep, if there are four or more cards exiled with this artifact, choose one of them at random. You may cast it without paying its mana cost."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "step.begin",
+          "event_condition": {
+            "all": [
+              {
+                "field": "player",
+                "op": "eq",
+                "value": "$source.controller"
+              },
+              {
+                "field": "step",
+                "op": "eq",
+                "value": "upkeep"
+              }
+            ]
+          },
+          "template_id": "p2-b2-16-river-songs-diary-upkeep-cast-v1",
+          "effects": [
+            {
+              "op": "p2_b2_16_river_songs_diary_upkeep_cast",
+              "p2_b2_16_version": 1,
+              "minimum_exiled": 4,
+              "optional": true
+            }
+          ],
+          "mechanics": [
+            "p2-b2-16",
+            "cr-603-4-intervening-if",
+            "cr-607-2a-linked-abilities",
+            "cr-118-9-without-paying-mana-cost"
+          ],
+          "capability_deps": [
+            "trigger.upkeep.linked_exile_random_free_cast",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via collect_river_songs_diary_upkeep_triggers, RiverSongsDiaryUpkeepCastChoiceHandler, and execute_river_songs_diary_cast_intent."
+        }
+      ]
+    }
+  ]
+}

@@ -476,12 +476,14 @@ def _selection_and_replacement_handlers():
     from .p2_b1_16_choices import P2_B1_16_CHOICE_HANDLERS
     from .p2_b1_17_choices import T45UpkeepPayAndCounterChoiceHandler
     from .p2_b2_02_choices import P2_B2_02_CHOICE_HANDLERS
+    from .p2_b2_16_choices import P2_B2_16_CHOICE_HANDLERS
     return (
         Vault112Chapter3ChoiceHandler(),
         Vault11SecretVoteChoiceHandler(),
         CounterpointChoiceHandler(),
         LonisRevealPutChoiceHandler(),
         *P2_B1_16_CHOICE_HANDLERS,
+        *P2_B2_16_CHOICE_HANDLERS,
         SynthAttackExileChoiceHandler(),
         PerceptionBobbleheadChoiceHandler(),
         DayOfTheMoonChoiceHandler(),
