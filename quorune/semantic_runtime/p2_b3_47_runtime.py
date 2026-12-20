@@ -19,10 +19,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import (
-    effective_power,
-    type_parts,
-)
+from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import mana_value_from_cost
 from .context import SemanticNodeError
 
@@ -248,18 +245,17 @@ def _card_power(host_or_sink: Any, card: Any) -> int:
     if card is None:
         return 0
     state = getattr(host_or_sink, "state", host_or_sink)
-    try:
-        val = effective_power(host_or_sink, card, _maximum_layer=None)
-        if isinstance(val, (int, float)) and not isinstance(val, bool):
-            return int(val)
-    except Exception:
-        pass
-    try:
-        val = effective_power(state, card, _maximum_layer=None)
-        if isinstance(val, (int, float)) and not isinstance(val, bool):
-            return int(val)
-    except Exception:
-        pass
+    eff_fn = getattr(host_or_sink, "effective_power", None)
+    if callable(eff_fn):
+        try:
+            val = eff_fn(card, _maximum_layer=None)
+            if isinstance(val, (int, float)) and not isinstance(val, bool):
+                return int(val)
+        except Exception:
+            pass
+    eff_attr = getattr(card, "effective_power", None)
+    if isinstance(eff_attr, (int, float)) and not isinstance(eff_attr, bool):
+        return int(eff_attr)
     base = getattr(card, "power", None)
     if base is None:
         ann = getattr(card, "annotations", None)
