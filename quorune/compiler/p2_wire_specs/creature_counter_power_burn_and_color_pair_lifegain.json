@@ -1,0 +1,114 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "creature-counter-power-burn-essence-backlash",
+      "card_name": "Essence Backlash",
+      "face_name": "Essence Backlash",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Counter target creature spell. Essence Backlash deals damage equal to that spell's power to its controller."
+          },
+          "node_index": 0,
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "essence-backlash-counter-power-burn-v1",
+          "effects": [
+            {
+              "op": "essence_backlash_counter_power_burn",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "counter-creature-spell",
+            "spell-power-damage",
+            "cr-115-1a",
+            "cr-120-3a",
+            "cr-208-2a",
+            "cr-608-2b",
+            "cr-701-6a"
+          ],
+          "capability_deps": [
+            "spell.counter_creature_deal_power_damage_to_controller"
+          ],
+          "lowerable": true,
+          "reason": "Wired via EssenceBacklashChoiceHandler: counters target creature spell if able (uncounterable spells remain legal targets and still take damage) and deals damage equal to the spell's stack power (ignoring battlefield-only modifiers, honoring * characteristic-defining abilities) to its controller (Rulings 2012-10-01)."
+        }
+      ]
+    },
+    {
+      "handler_id": "color-pair-lifegain-tablet-of-the-guilds",
+      "card_name": "Tablet of the Guilds",
+      "face_name": "Tablet of the Guilds",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "As this artifact enters, choose two colors."
+          },
+          "node_index": 0,
+          "kind": "replacement_effect",
+          "active_zone": "battlefield",
+          "event": "permanent.enter.self",
+          "template_id": "tablet-of-the-guilds-choose-two-colors-v1",
+          "effects": [
+            {
+              "op": "tablet_of_the_guilds_choose_colors",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "as-enters-choose-two-colors",
+            "cr-105-1",
+            "cr-105-2",
+            "cr-105-4",
+            "cr-614-12"
+          ],
+          "capability_deps": [
+            "artifact.etb_choose_two_colors_cast_spell_gain_life"
+          ],
+          "lowerable": true,
+          "reason": "Wired via TabletOfTheGuildsChooseColorsHandler: as Tablet of the Guilds enters, controller must choose two different colors; colorless is not a color (Ruling 2012-10-01)."
+        },
+        {
+          "match": {
+            "startswith": "Whenever you cast a spell, if it's at least one of the chosen colors, you gain 1 life for each of the chosen colors it is."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "spell.cast.controller",
+          "template_id": "tablet-of-the-guilds-cast-spell-lifegain-v1",
+          "effects": [
+            {
+              "op": "tablet_of_the_guilds_cast_lifegain",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "cast-trigger-chosen-colors-lifegain",
+            "cr-105-2",
+            "cr-119-3",
+            "cr-601-2",
+            "cr-603-2"
+          ],
+          "capability_deps": [
+            "artifact.etb_choose_two_colors_cast_spell_gain_life"
+          ],
+          "lowerable": true,
+          "reason": "Wired via TabletOfTheGuildsCastLifegainHandler: whenever controller casts a spell, gains 1 life for each of the two chosen colors that spell is (0 if colorless or neither color, 1 if one chosen color, 2 if both chosen colors)."
+        }
+      ]
+    }
+  ]
+}
