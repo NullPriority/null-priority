@@ -20,6 +20,14 @@ import re
 from typing import Any
 
 from .p2_common import primary_types as _primary_types_lower
+from .p2_sa_col_1_common import (
+    ASSIMILATE_BASE_ARTIFACT_SUBTYPES as _BASE_ARTIFACT_SUBTYPES,
+    ASSIMILATE_BASE_CARD_TYPES as _BASE_CARD_TYPES,
+    ASSIMILATE_BASE_LAND_SUBTYPES as _BASE_LAND_SUBTYPES,
+    ASSIMILATE_ENCHANTMENT_SUBTYPES as _ENCHANTMENT_SUBTYPES,
+    ASSIMILATE_SUPERTYPES as _SUPERTYPES,
+    mana_value_from_cost as _mana_value_with_x_zero,
+)
 
 ALREADY_EXACT_CARDS: tuple[str, ...] = ("Geordi La Forge, Innovator",)
 
@@ -54,91 +62,21 @@ GUINAN_CAPABILITY = "activation.counters.entered_this_turn_threshold_draw"
 GUINAN_ACTIVATION_COST: tuple[str, ...] = ("{1}", "{T}")
 
 # Known Magic supertypes (CR 205.4a) and card types (CR 205.2a) for type-line manipulation.
-_SUPERTYPES: frozenset[str] = frozenset(
-    {"basic", "legendary", "ongoing", "snow", "world"}
-)
-_CARD_TYPES: frozenset[str] = frozenset(
-    {
-        "artifact",
-        "battle",
-        "conspiracy",
-        "creature",
-        "dungeon",
-        "enchantment",
-        "instant",
-        "kindred",
-        "land",
-        "phenomenon",
-        "plane",
-        "planeswalker",
-        "scheme",
-        "sorcery",
-        "tribal",
-        "vanguard",
-    }
-)
+_CARD_TYPES: frozenset[str] = _BASE_CARD_TYPES | {
+    "conspiracy",
+    "dungeon",
+    "phenomenon",
+    "plane",
+    "scheme",
+    "tribal",
+    "vanguard",
+}
 # Non-creature subtypes preserved when assimilating (CR 205.3; e.g. Dryad Arbor keeps Forest).
-_LAND_SUBTYPES: frozenset[str] = frozenset(
-    {
-        "cave",
-        "desert",
-        "forest",
-        "gate",
-        "island",
-        "lair",
-        "locus",
-        "mine",
-        "mountain",
-        "plains",
-        "planet",
-        "power-plant",
-        "sphere",
-        "swamp",
-        "tower",
-        "urza's",
-    }
-)
-_ARTIFACT_SUBTYPES: frozenset[str] = frozenset(
-    {
-        "attraction",
-        "blood",
-        "bobblehead",
-        "clue",
-        "contraption",
-        "equipment",
-        "food",
-        "fortification",
-        "gold",
-        "incubator",
-        "junk",
-        "lander",
-        "map",
-        "powerstone",
-        "spacecraft",
-        "treasure",
-        "vehicle",
-    }
-)
-_ENCHANTMENT_SUBTYPES: frozenset[str] = frozenset(
-    {
-        "aura",
-        "background",
-        "case",
-        "class",
-        "curse",
-        "role",
-        "room",
-        "rune",
-        "saga",
-        "shard",
-        "shrine",
-    }
-)
+_LAND_SUBTYPES: frozenset[str] = _BASE_LAND_SUBTYPES | {"planet"}
+_ARTIFACT_SUBTYPES: frozenset[str] = _BASE_ARTIFACT_SUBTYPES | {"lander", "spacecraft"}
 _NON_CREATURE_SUBTYPES: frozenset[str] = (
     _LAND_SUBTYPES | _ARTIFACT_SUBTYPES | _ENCHANTMENT_SUBTYPES
 )
-
-_MANA_SYMBOL_RE = re.compile(r"\{([^}]+)\}")
 
 
 def _split_type_line(type_line: str) -> tuple[list[str], list[str]]:
@@ -155,26 +93,6 @@ def _is_creature_type_line(type_line: str) -> bool:
 def _is_artifact_creature_type_line(type_line: str) -> bool:
     types = _primary_types_lower(type_line)
     return "artifact" in types and "creature" in types
-
-
-def _mana_value_with_x_zero(mana_cost: str) -> int:
-    """Compute mana value treating {X} (and {Y}/{Z}) as 0 (CR 107.3f / Ezri Dax ruling)."""
-    total = 0
-    for sym in _MANA_SYMBOL_RE.findall(mana_cost or ""):
-        token = sym.strip().upper()
-        if token in {"X", "Y", "Z"}:
-            continue
-        if token.isdigit():
-            total += int(token)
-        elif "/" in token:
-            halves = token.split("/")
-            if halves[0].isdigit():
-                total += int(halves[0])
-            else:
-                total += 1
-        else:
-            total += 1
-    return total
 
 
 # ---------------------------------------------------------------------------

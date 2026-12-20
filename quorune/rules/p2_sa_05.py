@@ -16,6 +16,7 @@ from dataclasses import dataclass
 import random
 from typing import Any
 from .p2_common import split_type_line as _split_type_line
+from .p2_sa_col_1_common import mana_value_from_cost
 
 # Canonical card names
 HUGH_NAME = "Hugh, First of Many"
@@ -156,30 +157,7 @@ def is_historic_object(type_line: str) -> bool:
 
 def mana_value_x_is_zero(mana_cost: str | None) -> int:
     """Compute mana value from a mana cost string with {X} treated as 0 (CR 202.3e)."""
-    if not mana_cost:
-        return 0
-    total = 0
-    idx = 0
-    while idx < len(mana_cost):
-        if mana_cost[idx] != "{":
-            idx += 1
-            continue
-        end = mana_cost.find("}", idx + 1)
-        if end == -1:
-            break
-        symbol = mana_cost[idx + 1 : end].strip().upper()
-        idx = end + 1
-        if not symbol or symbol in {"X", "Y", "Z"}:
-            continue
-        if symbol.isdigit():
-            total += int(symbol)
-        elif "/" in symbol:
-            parts = symbol.split("/")
-            numeric = [int(p) for p in parts if p.isdigit()]
-            total += max(numeric) if numeric else 1
-        else:
-            total += 1
-    return total
+    return mana_value_from_cost(mana_cost)
 
 
 @dataclass(frozen=True, slots=True)
