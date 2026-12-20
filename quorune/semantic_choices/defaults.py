@@ -839,6 +839,12 @@ def _selection_and_replacement_handlers():
     from .spell_regrow_exile_and_enchantment_burn import SPELL_REGROW_EXILE_AND_ENCHANTMENT_BURN_CHOICE_HANDLERS
     from .empty_hand_draw_replace_and_delayed_reanimate import BloodScrivenerChoiceHandler, RescueFromTheUnderworldChoiceHandler
     from .attack_bounce_cost_and_heroic_land_animation import ATTACK_BOUNCE_COST_AND_HEROIC_LAND_ANIMATION_CHOICE_HANDLERS
+    from .combat_damage_draw_and_upkeep_top_land import COMBAT_DAMAGE_DRAW_AND_UPKEEP_TOP_LAND_CHOICE_HANDLERS
+    from .power_toughness_lifegain_and_monocolor_block_lock import POWER_TOUGHNESS_LIFEGAIN_AND_MONOCOLOR_BLOCK_LOCK_CHOICE_HANDLERS
+    from .graveyard_regrow_power_burn_and_combat_mass_bounce import GRAVEYARD_REGROW_POWER_BURN_AND_COMBAT_MASS_BOUNCE_CHOICE_HANDLERS
+    from .player_burn_discard_and_reanimate_mana_anthem import PLAYER_BURN_DISCARD_AND_REANIMATE_MANA_ANTHEM_CHOICE_HANDLERS
+    from .upkeep_life_threshold_loss_and_etb_creature_fight import UPKEEP_LIFE_THRESHOLD_LOSS_AND_ETB_CREATURE_FIGHT_CHOICE_HANDLERS
+    from .plus_counter_transfer_and_mill_creature_draw import PLUS_COUNTER_TRANSFER_AND_MILL_CREATURE_DRAW_CHOICE_HANDLERS
     return (
         Vault112Chapter3ChoiceHandler(),
         Vault11SecretVoteChoiceHandler(),
@@ -1268,4 +1274,10 @@ def _selection_and_replacement_handlers():
         BloodScrivenerChoiceHandler(),
         RescueFromTheUnderworldChoiceHandler(),
         *ATTACK_BOUNCE_COST_AND_HEROIC_LAND_ANIMATION_CHOICE_HANDLERS,
+        *COMBAT_DAMAGE_DRAW_AND_UPKEEP_TOP_LAND_CHOICE_HANDLERS,
+        *POWER_TOUGHNESS_LIFEGAIN_AND_MONOCOLOR_BLOCK_LOCK_CHOICE_HANDLERS,
+        *GRAVEYARD_REGROW_POWER_BURN_AND_COMBAT_MASS_BOUNCE_CHOICE_HANDLERS,
+        *PLAYER_BURN_DISCARD_AND_REANIMATE_MANA_ANTHEM_CHOICE_HANDLERS,
+        *UPKEEP_LIFE_THRESHOLD_LOSS_AND_ETB_CREATURE_FIGHT_CHOICE_HANDLERS,
+        *PLUS_COUNTER_TRANSFER_AND_MILL_CREATURE_DRAW_CHOICE_HANDLERS,
     )

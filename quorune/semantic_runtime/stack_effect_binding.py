@@ -1837,6 +1837,36 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_eh_dr = bind_empty_hand_draw_replace_and_delayed_reanimate_effect(host, item, raw_effect)
             if bound_eh_dr is not None:
                 return item, bound_eh_dr
+        from .combat_damage_draw_and_upkeep_top_land import COMBAT_DAMAGE_DRAW_AND_UPKEEP_TOP_LAND_OPS, bind_combat_damage_draw_and_upkeep_top_land_effect
+        if raw_effect.get("op") in COMBAT_DAMAGE_DRAW_AND_UPKEEP_TOP_LAND_OPS:
+            bound_cd_utl = bind_combat_damage_draw_and_upkeep_top_land_effect(host, item, raw_effect)
+            if bound_cd_utl is not None:
+                return item, bound_cd_utl
+        from .power_toughness_lifegain_and_monocolor_block_lock import POWER_TOUGHNESS_LIFEGAIN_AND_MONOCOLOR_BLOCK_LOCK_OPS, bind_power_toughness_lifegain_and_monocolor_block_lock_effect
+        if raw_effect.get("op") in POWER_TOUGHNESS_LIFEGAIN_AND_MONOCOLOR_BLOCK_LOCK_OPS:
+            bound_pt_mbl = bind_power_toughness_lifegain_and_monocolor_block_lock_effect(host, item, raw_effect)
+            if bound_pt_mbl is not None:
+                return item, bound_pt_mbl
+        from .graveyard_regrow_power_burn_and_combat_mass_bounce import GRAVEYARD_REGROW_POWER_BURN_AND_COMBAT_MASS_BOUNCE_OPS, bind_graveyard_regrow_power_burn_and_combat_mass_bounce_effect
+        if raw_effect.get("op") in GRAVEYARD_REGROW_POWER_BURN_AND_COMBAT_MASS_BOUNCE_OPS:
+            bound_gr_cmb = bind_graveyard_regrow_power_burn_and_combat_mass_bounce_effect(host, item, raw_effect)
+            if bound_gr_cmb is not None:
+                return item, bound_gr_cmb
+        from .player_burn_discard_and_reanimate_mana_anthem import PLAYER_BURN_DISCARD_AND_REANIMATE_MANA_ANTHEM_OPS, bind_player_burn_discard_and_reanimate_mana_anthem_effect
+        if raw_effect.get("op") in PLAYER_BURN_DISCARD_AND_REANIMATE_MANA_ANTHEM_OPS:
+            bound_pb_rma = bind_player_burn_discard_and_reanimate_mana_anthem_effect(host, item, raw_effect)
+            if bound_pb_rma is not None:
+                return item, bound_pb_rma
+        from .upkeep_life_threshold_loss_and_etb_creature_fight import UPKEEP_LIFE_THRESHOLD_LOSS_AND_ETB_CREATURE_FIGHT_OPS, bind_upkeep_life_threshold_loss_and_etb_creature_fight_effect
+        if raw_effect.get("op") in UPKEEP_LIFE_THRESHOLD_LOSS_AND_ETB_CREATURE_FIGHT_OPS:
+            bound_ul_ecf = bind_upkeep_life_threshold_loss_and_etb_creature_fight_effect(host, item, raw_effect)
+            if bound_ul_ecf is not None:
+                return item, bound_ul_ecf
+        from .plus_counter_transfer_and_mill_creature_draw import PLUS_COUNTER_TRANSFER_AND_MILL_CREATURE_DRAW_OPS, bind_plus_counter_transfer_and_mill_creature_draw_effect
+        if raw_effect.get("op") in PLUS_COUNTER_TRANSFER_AND_MILL_CREATURE_DRAW_OPS:
+            bound_pc_mcd = bind_plus_counter_transfer_and_mill_creature_draw_effect(host, item, raw_effect)
+            if bound_pc_mcd is not None:
+                return item, bound_pc_mcd
         from .static_control_judgment_sahagin_runtime import P2_B5_58_OPS, bind_p2_b5_58_effect
         if raw_effect.get("op") in P2_B5_58_OPS:
             bound_b5_58 = bind_p2_b5_58_effect(host, item, raw_effect)
