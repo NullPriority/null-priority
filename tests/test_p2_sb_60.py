@@ -169,7 +169,7 @@ def _build_session(
         return orig_trusted(program)
 
     engine.semantic_program_is_current_trusted = _is_trusted
-    session = CommanderSession(engine)
+    session = CommanderSession._from_opening(db, decks, engine)
     return session, trusted_reg
 
 
