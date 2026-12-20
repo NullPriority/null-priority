@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from . import attacker_declared_defender_token as _addt
-from .p2_common import apnap_order, state_replay_hash
+from .p2_common import apnap_order, normalize_tokens, state_replay_hash
 
 FAMILY_ID = "p2-flyers-a"
 
@@ -220,8 +220,7 @@ def combat_calligrapher_can_attack(
     defending_planeswalker_controller: str | None = None,
 ) -> bool:
     """Enforce ``Inklings can't attack you or planeswalkers you control.``"""
-    normalized = {s.strip().casefold() for s in attacker_subtypes if isinstance(s, str)}
-    if "inkling" not in normalized:
+    if "inkling" not in normalize_tokens(attacker_subtypes):
         return True
     if defender_seat == calligrapher_controller:
         return False

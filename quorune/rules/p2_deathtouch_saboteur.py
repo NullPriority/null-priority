@@ -54,6 +54,7 @@ from ..casualty_model import FixedCasualtySpec
 from ..combat import DEATHTOUCH, normalized_keywords
 from ..errors import GameRuleError
 from .controller_step_hand_refill import UPKEEP_HAND_REFILL
+from .p2_common import card_types as _card_types, normalize_tokens
 
 # ---------------------------------------------------------------------------
 # Family / Card Metadata Constants
@@ -119,13 +120,6 @@ def apnap_order(
         idx = seats.index(active_player)
         return tuple(seats[idx:] + seats[:idx])
     return tuple(seats)
-
-
-def _normalized_types(card: Mapping[str, Any]) -> frozenset[str]:
-    raw_types = card.get("card_types", card.get("types", ()))
-    if isinstance(raw_types, str):
-        return frozenset(part.strip().lower() for part in raw_types.split() if part.strip())
-    return frozenset(str(part).strip().lower() for part in raw_types if str(part).strip())
 
 
 def has_deathtouch(permanent: Mapping[str, Any]) -> bool:
@@ -327,7 +321,7 @@ def shadow_sacrifice_candidates(
             continue
         if perm.get("zone", "battlefield") != "battlefield":
             continue
-        if "land" in _normalized_types(perm):
+        if "land" in _card_types(perm):
             continue
         eligible.append(str(object_id))
     return tuple(eligible)
@@ -370,7 +364,7 @@ def resolve_shadow_throw_trigger(
         raise GameRuleError("Shadow Throw can only sacrifice a permanent you control")
     if sacrificed_permanent.get("zone", "battlefield") != "battlefield":
         raise GameRuleError("Shadow Throw must sacrifice a permanent on the battlefield")
-    if "land" in _normalized_types(sacrificed_permanent):
+    if "land" in _card_types(sacrificed_permanent):
         raise GameRuleError("Shadow Throw cannot sacrifice a land permanent")
 
     mana_value = _last_known_mana_value(sacrificed_permanent)
@@ -433,7 +427,7 @@ def silas_target_candidates(
             continue
         if card.get("zone", "graveyard") != "graveyard":
             continue
-        if "artifact" not in _normalized_types(card):
+        if "artifact" not in _card_types(card):
             continue
         eligible.append(str(object_id))
     return tuple(eligible)
@@ -454,7 +448,7 @@ def grant_silas_artifact_cast_permission(
         raise GameRuleError("Silas Renn must target an artifact card in your graveyard")
     if target_card.get("zone", "graveyard") != "graveyard":
         raise GameRuleError("Silas Renn target artifact must be in the graveyard")
-    if "artifact" not in _normalized_types(target_card):
+    if "artifact" not in _card_types(target_card):
         raise GameRuleError("Silas Renn target must be an artifact card")
 
     incarnation_id = str(target_card.get("incarnation_id", f"{object_id}:gy:{turn_number}"))
@@ -481,7 +475,7 @@ def consume_silas_cast_permission(
     has_flash: bool = False,
 ) -> SilasCastPermission:
     """Validate and consume a Silas Renn cast permission (ruling 2020-11-10)."""
-    types = frozenset(str(t).strip().lower() for t in card_types if str(t).strip())
+    types = normalize_tokens(card_types)
     if permission.consumed:
         raise GameRuleError("Silas Renn cast permission has already been used")
     if current_turn != permission.expires_turn:
@@ -546,7 +540,7 @@ def anhelo_spell_qualifies_for_casualty(
         return False
     if prior_instant_or_sorcery_casts_this_turn != 0:
         return False
-    types = frozenset(str(t).strip().lower() for t in spell_types if str(t).strip())
+    types = normalize_tokens(spell_types)
     return bool(types & {"instant", "sorcery"})
 
 
@@ -594,7 +588,7 @@ def evaluate_anhelo_casualty_payment(
 
     if sacrificed_creature.get("controller") != anhelo_controller:
         raise GameRuleError("Casualty 2 sacrifice must be a creature you control")
-    if "creature" not in _normalized_types(sacrificed_creature):
+    if "creature" not in _card_types(sacrificed_creature):
         raise GameRuleError("Casualty 2 sacrifice must be a creature")
     power = int(sacrificed_creature.get("power", 0))
     if power < ANHELO_CASUALTY_SPEC.minimum_power:
@@ -660,9 +654,7 @@ def ashnod_trigger_qualifies(
         return False
     if bool(activation_event.get("is_mana_ability", False)):
         return False
-    source_types = _normalized_types(
-        {"card_types": activation_event.get("source_types", ())}
-    )
+    source_types = normalize_tokens(activation_event.get("source_types", ()))
     if not (source_types & {"artifact", "creature"}):
         return False
     direct_sacrifices = tuple(activation_event.get("direct_permanent_sacrifices", ()))

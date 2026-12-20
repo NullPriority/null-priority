@@ -100,10 +100,6 @@ TREASURE_TOKEN_SPEC: dict[str, Any] = {
 }
 
 
-def _require_nonempty_str(value: object, label: str) -> str:
-    return non_empty_str(value, label, strip=False)
-
-
 def _require_bool(value: object, label: str) -> bool:
     if type(value) is not bool:
         raise ValueError(f"{label} must be a bool")
@@ -158,13 +154,13 @@ def choose_territorial_hellkite_opponent(
         opponent may be chosen.
       - If no eligible opponent exists, tap this creature instead.
     """
-    _require_nonempty_str(controller, "controller")
-    _require_nonempty_str(instruction_key, "instruction_key")
+    non_empty_str(controller, "controller", strip=False)
+    non_empty_str(instruction_key, "instruction_key", strip=False)
     last_attacked = frozenset(attacked_last_combat)
     seen: set[str] = set()
     eligible_list: list[str] = []
     for opp in active_opponents:
-        _require_nonempty_str(opp, "opponent")
+        non_empty_str(opp, "opponent", strip=False)
         if opp == controller or opp in seen:
             continue
         seen.add(opp)
@@ -208,7 +204,7 @@ def hellkite_attack_requirement(
     Per 2017-08-25 ruling: Territorial Hellkite must attack the chosen player,
     not a planeswalker that player controls.
     """
-    _require_nonempty_str(attacker_id, "attacker_id")
+    non_empty_str(attacker_id, "attacker_id", strip=False)
     if choice.chosen_opponent is None or choice.tap_self:
         return None
     return DeclarationRequirement(
@@ -340,13 +336,13 @@ def resolve_chaos_dragon_d20_roll(
       - If one or more opponents tie for (or solely hold) the highest result, Chaos Dragon
         can't attack those opponents or planeswalkers they control this combat.
     """
-    _require_nonempty_str(controller, "controller")
-    _require_nonempty_str(instruction_key, "instruction_key")
+    non_empty_str(controller, "controller", strip=False)
+    non_empty_str(instruction_key, "instruction_key", strip=False)
     unique_players = tuple(sorted(set(active_players)))
     if not unique_players or controller not in unique_players:
         raise ValueError("active_players must include controller")
     for seat in unique_players:
-        _require_nonempty_str(seat, "player")
+        non_empty_str(seat, "player", strip=False)
 
     rolls_list: list[tuple[str, int]] = []
     for seat in unique_players:
@@ -382,7 +378,7 @@ def chaos_dragon_can_attack_recipient(
     is_planeswalker: bool = False,
 ) -> bool:
     """Whether Chaos Dragon may legally attack `defending_player` or a planeswalker they control."""
-    _require_nonempty_str(defending_player, "defending_player")
+    non_empty_str(defending_player, "defending_player", strip=False)
     _require_bool(is_planeswalker, "is_planeswalker")
     if defending_player == result.controller:
         return False
@@ -398,7 +394,7 @@ def chaos_dragon_attack_constraints(
 
     `candidate_recipients` is a sequence of `(option_id, defending_player)` tuples.
     """
-    _require_nonempty_str(attacker_id, "attacker_id")
+    non_empty_str(attacker_id, "attacker_id", strip=False)
     legal_options = tuple(
         opt_id
         for opt_id, defender in candidate_recipients
@@ -454,10 +450,10 @@ def validate_equipment_attach_to_creature(
     Ruling (2025-06-06): You can't choose an Equipment that can't legally be attached to Cloud.
     Returning False indicates an illegal target; `equipment_id=None` is legal ('up to one').
     """
-    _require_nonempty_str(controller, "controller")
+    non_empty_str(controller, "controller", strip=False)
     if equipment_id is None:
         return True
-    _require_nonempty_str(equipment_id, "equipment_id")
+    non_empty_str(equipment_id, "equipment_id", strip=False)
     if not is_equipment:
         return False
     if equipment_controller != controller:
@@ -471,7 +467,7 @@ def count_equipped_attacking_creatures(
     controller: str,
 ) -> int:
     """Count attacking creatures controlled by `controller` that are currently equipped."""
-    _require_nonempty_str(controller, "controller")
+    non_empty_str(controller, "controller", strip=False)
     count = 0
     for creature in creatures:
         if (
@@ -496,7 +492,7 @@ def resolve_cloud_attack_trigger(
     Draws one card per equipped attacking creature controlled by `controller`.
     Then if Cloud's power is 7 or greater, creates two Treasure tokens.
     """
-    _require_nonempty_str(controller, "controller")
+    non_empty_str(controller, "controller", strip=False)
     if type(cloud_power) is not int:
         raise ValueError("cloud_power must be an integer")
     equipped_attackers = count_equipped_attacking_creatures(creatures, controller=controller)
@@ -537,10 +533,10 @@ def garna_grants_haste(
     candidate_on_battlefield: bool = True,
 ) -> bool:
     """Static ability: 'Other creatures you control have haste.'"""
-    _require_nonempty_str(source_object_id, "source_object_id")
-    _require_nonempty_str(source_controller, "source_controller")
-    _require_nonempty_str(candidate_object_id, "candidate_object_id")
-    _require_nonempty_str(candidate_controller, "candidate_controller")
+    non_empty_str(source_object_id, "source_object_id", strip=False)
+    non_empty_str(source_controller, "source_controller", strip=False)
+    non_empty_str(candidate_object_id, "candidate_object_id", strip=False)
+    non_empty_str(candidate_controller, "candidate_controller", strip=False)
     return (
         candidate_on_battlefield
         and candidate_is_creature
@@ -560,7 +556,7 @@ def select_garna_return_cards(
     Ruling (2018-12-07): Evaluated as Garna's triggered ability resolves. If Garna
     itself is in the graveyard from this turn (e.g. legend rule), it is returned too.
     """
-    _require_nonempty_str(owner, "owner")
+    non_empty_str(owner, "owner", strip=False)
     _require_nonneg_int(current_turn, "current_turn")
     matched = [
         c.card_id
@@ -618,8 +614,8 @@ def evaluate_hostility_damage_prevention(
       - damage_amount > 0, and
       - damage is preventable (CR 615.12).
     """
-    _require_nonempty_str(hostility_controller, "hostility_controller")
-    _require_nonempty_str(source_controller, "source_controller")
+    non_empty_str(hostility_controller, "hostility_controller", strip=False)
+    non_empty_str(source_controller, "source_controller", strip=False)
     _require_nonneg_int(damage_amount, "damage_amount")
     _require_bool(is_spell, "is_spell")
     _require_bool(damage_preventable, "damage_preventable")
@@ -741,7 +737,7 @@ def resolve_lightning_runner_attack_trigger(
       - Can't pay 8 {E} multiple times per trigger resolution.
       - Untaps ALL creatures you control, including non-attacking ones.
     """
-    _require_nonempty_str(controller, "controller")
+    non_empty_str(controller, "controller", strip=False)
     _require_nonneg_int(current_energy, "current_energy")
     _require_bool(pay_energy, "pay_energy")
 
@@ -836,8 +832,8 @@ def resolve_skullbriar_zone_change_counters(
       - A copy retains counters on the move leaving the battlefield, then stops being
         a copy so `retains_on_future_moves=False`.
     """
-    _require_nonempty_str(origin_zone, "origin_zone")
-    _require_nonempty_str(destination_zone, "destination_zone")
+    non_empty_str(origin_zone, "origin_zone", strip=False)
+    non_empty_str(destination_zone, "destination_zone", strip=False)
     _require_bool(has_ability_in_origin_zone, "has_ability_in_origin_zone")
     _require_bool(is_copy, "is_copy")
 

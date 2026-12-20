@@ -58,6 +58,7 @@ from ..stack_target_change_model import (
     matches_single_announced_stack_target,
 )
 from .counter_spelljack import counter_spelljack_target_schema
+from .p2_common import primary_types
 from .target_announcements import dispatch_target_announcements
 
 
@@ -224,8 +225,7 @@ def _extract_primary_types(host: Any, card: Any) -> frozenset[str]:
     type_parts = getattr(host, "_type_parts", None)
     if callable(type_parts):
         return frozenset(str(part).casefold() for part in type_parts(type_line)[0])
-    left = type_line.split("\u2014", 1)[0].split("-", 1)[0]
-    return frozenset(tok.strip().casefold() for tok in left.split() if tok.strip())
+    return primary_types(type_line)
 
 
 def _is_nonnegative_int(value: Any) -> bool:

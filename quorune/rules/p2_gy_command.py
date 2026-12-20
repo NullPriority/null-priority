@@ -42,6 +42,7 @@ from ..util import unique_preserving_order
 from .attachment_actions import artifact_attachment_is_legal
 from .copied_flip_faces import current_flipped_status
 from .library_scry import ScryArrangement, ScryError, commit_scry_arrangement
+from .p2_common import require_nonneg_int
 
 
 # ---------------------------------------------------------------------------
@@ -407,8 +408,7 @@ class SharedXModalChoice:
     def __post_init__(self) -> None:
         if type(self.actor) is not str or not self.actor:
             raise ValueError("actor must be a non-empty seat")
-        if type(self.declared_x) is not int or self.declared_x < 0:
-            raise ValueError("declared_x must be a non-negative integer")
+        require_nonneg_int(self.declared_x, "declared_x")
         if len(set(self.chosen_modes)) != len(self.chosen_modes):
             raise ValueError("chosen_modes must be distinct (CR 700.2)")
         target_keys = tuple(mode_id for mode_id, _ in self.mode_targets)
@@ -1282,8 +1282,7 @@ class AttachedGraveyardReanimateRequest:
             raise ValueError("actor must be a non-empty seat")
         if type(self.creature_ref) is not str or not self.creature_ref:
             raise ValueError("creature_ref must be a non-empty card ref")
-        if type(self.max_attachments) is not int or self.max_attachments < 0:
-            raise ValueError("max_attachments must be a non-negative integer")
+        require_nonneg_int(self.max_attachments, "max_attachments")
 
 
 @dataclass(frozen=True, slots=True)
