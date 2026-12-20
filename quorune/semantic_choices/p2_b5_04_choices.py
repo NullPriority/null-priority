@@ -798,7 +798,6 @@ class LightYearsSearchChoiceHandler:
                     "controller": actor,
                 }
             ),
-            visibility="actor_private",
         )
         return SemanticChoicePreparation(
             request=request,

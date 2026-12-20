@@ -423,7 +423,7 @@ class TestP2SB184(unittest.TestCase):
         self.assertNotIn("ref_p2_dual", legal_basics)
         s_prep = search_handler.prepare(search_eff, _HostView(engine, "p2"))
         self.assertIsNotNone(s_prep.request)
-        self.assertEqual(s_prep.request.visibility, "actor_private")
+        self.assertNotIn("legal_refs", s_prep.request.public_context)
         self.assertIn("legal_refs", search_handler.private_data)
 
         with self.assertRaises(SemanticChoiceError):
