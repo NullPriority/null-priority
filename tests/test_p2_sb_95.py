@@ -70,7 +70,11 @@ def _make_deck(commander: str, fillers: list[tuple[str, int]]) -> DeckDefinition
     entries = [DeckEntry(commander, 1, "commander")]
     for name, qty in fillers:
         entries.append(DeckEntry(name, qty, "main"))
-    return DeckDefinition(commanders=(commander,), entries=tuple(entries))
+    return DeckDefinition(
+        name=f"deck-{commander.lower().replace(' ', '-')}",
+        commanders=(commander,),
+        entries=tuple(entries),
+    )
 
 
 def _make_engine(db: CardDatabase, seed: int = 95) -> CommanderEngine:
@@ -78,19 +82,14 @@ def _make_engine(db: CardDatabase, seed: int = 95) -> CommanderEngine:
         "Neyam Shai Murad",
         [
             ("Out of the Tombs", 1),
-            ("Grizzly Bears", 4),
-            ("Lightning Bolt", 2),
-            ("Plains", 45),
-            ("Swamp", 47),
+            ("Plains", 49),
+            ("Swamp", 49),
         ],
     )
     p2_deck = _make_deck(
-        "Grizzly Bears",
+        "Isamaru, Hound of Konda",
         [
-            ("Sol Ring", 2),
-            ("Lightning Bolt", 2),
-            ("Plains", 47),
-            ("Swamp", 48),
+            ("Plains", 99),
         ],
     )
     return CommanderEngine.create(
@@ -182,7 +181,7 @@ class P2Sb95WireSpecTests(unittest.TestCase):
         self.assertEqual(tombs.oracle_id, OUT_OF_THE_TOMBS_ORACLE_ID)
 
         # Global face registry discovers both handlers cleanly without collisions.
-        discovered = {h.face_name for h in discover_p2_face_handlers()}
+        discovered = {name for h in discover_p2_face_handlers() for name in h.face_names}
         self.assertIn(NEYAM_SHAI_MURAD_NAME, discovered)
         self.assertIn(OUT_OF_THE_TOMBS_NAME, discovered)
 
