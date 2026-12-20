@@ -669,6 +669,69 @@
     {
       "applicability": {
         "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
+          "Stage B verified inputs for activated.bison_whistle.look_top_bison_bf_creature_hand_else_gy"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for activated.bison_whistle.look_top_bison_bf_creature_hand_else_gy"
+        ],
+        "summary": "Stage B verified capability activated.bison_whistle.look_top_bison_bf_creature_hand_else_gy (p2_sb_233)."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_233.TestP2Sb233.test_bison_whistle_empty_library_p2_sb_233.",
+      "dependency_fail_closed_status": "passed",
+      "id": "activated.bison_whistle.look_top_bison_bf_creature_hand_else_gy",
+      "implementation_components": [
+        "quorune.semantic_runtime.p2_b5_53_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_233.TestP2Sb233.test_bison_whistle_bison_creature_hidden_info_and_destinations_p2_sb_233.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_bison_whistle_bison_creature_hidden_info_and_destinations_p2_sb_233",
+        "test_bison_whistle_empty_library_p2_sb_233",
+        "test_bison_whistle_non_bison_creature_hand_and_reject_bf_p2_sb_233"
+      ],
+      "multiplayer_tests": [
+        "test_bison_whistle_bison_creature_hidden_info_and_destinations_p2_sb_233"
+      ],
+      "negative_tests": [
+        "test_bison_whistle_empty_library_p2_sb_233"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_bison_whistle_bison_creature_hidden_info_and_destinations_p2_sb_233"
+      ],
+      "privacy_tests": [
+        "test_bison_whistle_bison_creature_hidden_info_and_destinations_p2_sb_233"
+      ],
+      "replay_tests": [
+        "test_bison_whistle_bison_creature_hidden_info_and_destinations_p2_sb_233"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "rolls from prior resolutions or other effects",
           "rolling 8 or more 6s does not win",
           "cannot win if a static match outcome restriction prohibits winning"
@@ -1920,6 +1983,67 @@
     {
       "applicability": {
         "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
+          "Stage B verified inputs for activated.joo_dee_one_of_many.surveil_copy_sacrifice"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for activated.joo_dee_one_of_many.surveil_copy_sacrifice"
+        ],
+        "summary": "Stage B verified capability activated.joo_dee_one_of_many.surveil_copy_sacrifice (p2_sb_225)."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_225.TestP2SB225.test_joo_dee_surveil_graveyard_copy_and_sacrifice_token_p2_sb_225.",
+      "dependency_fail_closed_status": "passed",
+      "id": "activated.joo_dee_one_of_many.surveil_copy_sacrifice",
+      "implementation_components": [
+        "quorune.semantic_runtime.p2_b5_45_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_225.TestP2SB225.test_joo_dee_surveil_graveyard_copy_and_sacrifice_token_p2_sb_225.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_joo_dee_surveil_graveyard_copy_and_sacrifice_token_p2_sb_225"
+      ],
+      "multiplayer_tests": [
+        "test_joo_dee_surveil_graveyard_copy_and_sacrifice_token_p2_sb_225"
+      ],
+      "negative_tests": [
+        "test_joo_dee_surveil_graveyard_copy_and_sacrifice_token_p2_sb_225"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_joo_dee_surveil_graveyard_copy_and_sacrifice_token_p2_sb_225"
+      ],
+      "privacy_tests": [
+        "test_joo_dee_surveil_graveyard_copy_and_sacrifice_token_p2_sb_225"
+      ],
+      "replay_tests": [
+        "test_joo_dee_surveil_graveyard_copy_and_sacrifice_token_p2_sb_225"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
         ],
         "inputs": [
@@ -2415,6 +2539,67 @@
           "Illegal targets, invalid costs, or phased-out/absent sources."
         ],
         "inputs": [
+          "Stage B verified inputs for activated.mana.any_color_non_human_creature_plus_one_counter"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for activated.mana.any_color_non_human_creature_plus_one_counter"
+        ],
+        "summary": "Stage B verified capability activated.mana.any_color_non_human_creature_plus_one_counter (p2_sb_232)."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_232.TestP2SB232.test_animal_attendant_mana_and_non_human_counter_p2_sb_232.",
+      "dependency_fail_closed_status": "passed",
+      "id": "activated.mana.any_color_non_human_creature_plus_one_counter",
+      "implementation_components": [
+        "quorune.semantic_runtime.p2_b5_52_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_232.TestP2SB232.test_animal_attendant_mana_and_non_human_counter_p2_sb_232.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_animal_attendant_mana_and_non_human_counter_p2_sb_232"
+      ],
+      "multiplayer_tests": [
+        "test_animal_attendant_mana_and_non_human_counter_p2_sb_232"
+      ],
+      "negative_tests": [
+        "test_animal_attendant_mana_and_non_human_counter_p2_sb_232"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_animal_attendant_mana_and_non_human_counter_p2_sb_232"
+      ],
+      "privacy_tests": [
+        "test_animal_attendant_mana_and_non_human_counter_p2_sb_232"
+      ],
+      "replay_tests": [
+        "test_animal_attendant_mana_and_non_human_counter_p2_sb_232"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
           "Stage B verified inputs for activated.marath_remove_x_counters_modal"
         ],
         "outputs": [
@@ -2798,6 +2983,69 @@
       ],
       "replay_tests": [
         "test_necron_overlord_activate_and_resolve_x_2_p2_sb_94"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
+          "Stage B verified inputs for activated.powerful_broker.double_counter_kinds_on_target"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for activated.powerful_broker.double_counter_kinds_on_target"
+        ],
+        "summary": "Stage B verified capability activated.powerful_broker.double_counter_kinds_on_target (p2_sb_211)."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_211.TestP2Sb211.test_powerful_broker_player_counters_p2_sb_211.",
+      "dependency_fail_closed_status": "passed",
+      "id": "activated.powerful_broker.double_counter_kinds_on_target",
+      "implementation_components": [
+        "quorune.semantic_runtime.p2_b5_31_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_211.TestP2Sb211.test_powerful_broker_permanent_counters_p2_sb_211.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_powerful_broker_permanent_counters_p2_sb_211",
+        "test_powerful_broker_player_counters_p2_sb_211",
+        "test_powerful_broker_sorcery_and_fizzle_p2_sb_211"
+      ],
+      "multiplayer_tests": [
+        "test_powerful_broker_permanent_counters_p2_sb_211"
+      ],
+      "negative_tests": [
+        "test_powerful_broker_player_counters_p2_sb_211"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_powerful_broker_permanent_counters_p2_sb_211"
+      ],
+      "privacy_tests": [
+        "test_powerful_broker_permanent_counters_p2_sb_211"
+      ],
+      "replay_tests": [
+        "test_powerful_broker_permanent_counters_p2_sb_211"
       ],
       "required_evidence": [
         "positive",
@@ -3643,6 +3891,68 @@
       ],
       "replay_tests": [
         "test_tap_ability_turns_face_down_attacking_creature_face_up"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
+          "Stage B verified inputs for activated.turtle_duck.set_base_power_4_gain_trample_eot"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for activated.turtle_duck.set_base_power_4_gain_trample_eot"
+        ],
+        "summary": "Stage B verified capability activated.turtle_duck.set_base_power_4_gain_trample_eot (p2_sb_227)."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_227.TestP2Sb227.test_turtle_duck_source_left_battlefield_p2_sb_227.",
+      "dependency_fail_closed_status": "passed",
+      "id": "activated.turtle_duck.set_base_power_4_gain_trample_eot",
+      "implementation_components": [
+        "quorune.semantic_runtime.p2_b5_47_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_227.TestP2Sb227.test_turtle_duck_sets_base_power_4_and_trample_eot_p2_sb_227.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_turtle_duck_sets_base_power_4_and_trample_eot_p2_sb_227",
+        "test_turtle_duck_source_left_battlefield_p2_sb_227"
+      ],
+      "multiplayer_tests": [
+        "test_turtle_duck_sets_base_power_4_and_trample_eot_p2_sb_227"
+      ],
+      "negative_tests": [
+        "test_turtle_duck_source_left_battlefield_p2_sb_227"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_turtle_duck_sets_base_power_4_and_trample_eot_p2_sb_227"
+      ],
+      "privacy_tests": [
+        "test_turtle_duck_sets_base_power_4_and_trample_eot_p2_sb_227"
+      ],
+      "replay_tests": [
+        "test_turtle_duck_sets_base_power_4_and_trample_eot_p2_sb_227"
       ],
       "required_evidence": [
         "positive",
@@ -29664,6 +29974,69 @@
     {
       "applicability": {
         "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
+          "Stage B verified inputs for casting.additional_cost.optional_blight"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for casting.additional_cost.optional_blight"
+        ],
+        "summary": "Stage B verified capability casting.additional_cost.optional_blight (p2_sb_216)."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_216.TestP2Sb216.test_binder_propagates_context_p2_sb_216.",
+      "dependency_fail_closed_status": "passed",
+      "id": "casting.additional_cost.optional_blight",
+      "implementation_components": [
+        "quorune.semantic_runtime.p2_b5_36_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_216.TestP2Sb216.test_apply_basic_land_type_text_change_p2_sb_216.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_apply_basic_land_type_text_change_p2_sb_216",
+        "test_binder_propagates_context_p2_sb_216",
+        "test_magical_hack_three_step_flow_permanent_and_spell_p2_sb_216"
+      ],
+      "multiplayer_tests": [
+        "test_apply_basic_land_type_text_change_p2_sb_216"
+      ],
+      "negative_tests": [
+        "test_binder_propagates_context_p2_sb_216"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_apply_basic_land_type_text_change_p2_sb_216"
+      ],
+      "privacy_tests": [
+        "test_apply_basic_land_type_text_change_p2_sb_216"
+      ],
+      "replay_tests": [
+        "test_apply_basic_land_type_text_change_p2_sb_216"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Unrepresented cost composition",
           "Other source zones",
           "Open color choices",
@@ -29865,6 +30238,69 @@
       ],
       "replay_tests": [
         "test_rottenmouth_sacrifice_discount_and_etb_all_three_branches_replay"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
+          "Stage B verified inputs for casting.additional_cost.optional_waterbend_4"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for casting.additional_cost.optional_waterbend_4"
+        ],
+        "summary": "Stage B verified capability casting.additional_cost.optional_waterbend_4 (p2_sb_236)."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_236.TestP2Sb236.test_ruinous_waterbending_declined_p2_sb_236.",
+      "dependency_fail_closed_status": "passed",
+      "id": "casting.additional_cost.optional_waterbend_4",
+      "implementation_components": [
+        "quorune.semantic_runtime.p2_b5_56_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_236.TestP2Sb236.test_registry_and_binder_p2_sb_236.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_registry_and_binder_p2_sb_236",
+        "test_ruinous_waterbending_declined_p2_sb_236",
+        "test_ruinous_waterbending_invalid_waterbend_p2_sb_236"
+      ],
+      "multiplayer_tests": [
+        "test_registry_and_binder_p2_sb_236"
+      ],
+      "negative_tests": [
+        "test_ruinous_waterbending_declined_p2_sb_236"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_registry_and_binder_p2_sb_236"
+      ],
+      "privacy_tests": [
+        "test_registry_and_binder_p2_sb_236"
+      ],
+      "replay_tests": [
+        "test_registry_and_binder_p2_sb_236"
       ],
       "required_evidence": [
         "positive",
@@ -30548,6 +30984,67 @@
     {
       "applicability": {
         "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
+          "Stage B verified inputs for casting.additional_cost.sacrifice_creature"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for casting.additional_cost.sacrifice_creature"
+        ],
+        "summary": "Stage B verified capability casting.additional_cost.sacrifice_creature (p2_sb_227)."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_227.TestP2Sb227.test_desperate_plea_additional_cost_and_reanimate_by_power_p2_sb_227.",
+      "dependency_fail_closed_status": "passed",
+      "id": "casting.additional_cost.sacrifice_creature",
+      "implementation_components": [
+        "quorune.semantic_runtime.p2_b5_47_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_227.TestP2Sb227.test_desperate_plea_additional_cost_and_reanimate_by_power_p2_sb_227.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_desperate_plea_additional_cost_and_reanimate_by_power_p2_sb_227"
+      ],
+      "multiplayer_tests": [
+        "test_desperate_plea_additional_cost_and_reanimate_by_power_p2_sb_227"
+      ],
+      "negative_tests": [
+        "test_desperate_plea_additional_cost_and_reanimate_by_power_p2_sb_227"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_desperate_plea_additional_cost_and_reanimate_by_power_p2_sb_227"
+      ],
+      "privacy_tests": [
+        "test_desperate_plea_additional_cost_and_reanimate_by_power_p2_sb_227"
+      ],
+      "replay_tests": [
+        "test_desperate_plea_additional_cost_and_reanimate_by_power_p2_sb_227"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "unrepresented variable prices and price predicates",
           "additional zone prices sharing one unsupported selection field",
           "separate cast-during-resolution Splice choice windows",
@@ -30872,6 +31369,69 @@
       ],
       "replay_tests": [
         "test_pending_mana_replacement_preserves_waterbend_reservation_and_replays"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
+          "Stage B verified inputs for casting.additional_cost.waterbend_x"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for casting.additional_cost.waterbend_x"
+        ],
+        "summary": "Stage B verified capability casting.additional_cost.waterbend_x (p2_sb_234)."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_234.TestP2Sb234.test_crashing_wave_stack_binding_p2_sb_234.",
+      "dependency_fail_closed_status": "passed",
+      "id": "casting.additional_cost.waterbend_x",
+      "implementation_components": [
+        "quorune.semantic_runtime.p2_b5_54_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_234.TestP2Sb234.test_crashing_wave_no_tapped_opponent_creatures_p2_sb_234.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_crashing_wave_no_tapped_opponent_creatures_p2_sb_234",
+        "test_crashing_wave_stack_binding_p2_sb_234",
+        "test_crashing_wave_waterbend_and_tap_and_stun_p2_sb_234"
+      ],
+      "multiplayer_tests": [
+        "test_crashing_wave_no_tapped_opponent_creatures_p2_sb_234"
+      ],
+      "negative_tests": [
+        "test_crashing_wave_stack_binding_p2_sb_234"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_crashing_wave_no_tapped_opponent_creatures_p2_sb_234"
+      ],
+      "privacy_tests": [
+        "test_crashing_wave_no_tapped_opponent_creatures_p2_sb_234"
+      ],
+      "replay_tests": [
+        "test_crashing_wave_no_tapped_opponent_creatures_p2_sb_234"
       ],
       "required_evidence": [
         "positive",
@@ -36646,6 +37206,67 @@
         "test_actual_curtains_call_advertises_and_accepts_reduced_cost_with_two_targets",
         "test_actual_elimination_updates_next_cast_price_and_never_reprices_paid_stack_spell",
         "test_native_generic_floor_repeated_instances_and_kicker_total_preserve_private_draws"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
+          "Stage B verified inputs for casting.cost_reduction.tale_of_momo_creature_left_battlefield"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for casting.cost_reduction.tale_of_momo_creature_left_battlefield"
+        ],
+        "summary": "Stage B verified capability casting.cost_reduction.tale_of_momo_creature_left_battlefield (p2_sb_231)."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_231.TestP2Sb231.test_tale_of_momo_cost_reduction_p2_sb_231.",
+      "dependency_fail_closed_status": "passed",
+      "id": "casting.cost_reduction.tale_of_momo_creature_left_battlefield",
+      "implementation_components": [
+        "quorune.semantic_runtime.p2_b5_51_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_231.TestP2Sb231.test_tale_of_momo_cost_reduction_p2_sb_231.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_tale_of_momo_cost_reduction_p2_sb_231"
+      ],
+      "multiplayer_tests": [
+        "test_tale_of_momo_cost_reduction_p2_sb_231"
+      ],
+      "negative_tests": [
+        "test_tale_of_momo_cost_reduction_p2_sb_231"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_tale_of_momo_cost_reduction_p2_sb_231"
+      ],
+      "privacy_tests": [
+        "test_tale_of_momo_cost_reduction_p2_sb_231"
+      ],
+      "replay_tests": [
+        "test_tale_of_momo_cost_reduction_p2_sb_231"
       ],
       "required_evidence": [
         "positive",
@@ -72782,6 +73403,655 @@
       "replay_tests": [
         "test_actual_both_block_directions_use_current_counterpart_subtype",
         "test_returned_qualifying_counterpart_no_longer_confers_first_strike"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "conditional quantities or characteristic effects",
+          "target-relative attachment, life, mana, color, or counter counts",
+          "name or rules-text changes",
+          "rules-text grants without separately trusted semantic behavior",
+          "multiple quoted abilities and independently inexact declaration text",
+          "granted source discard or exile, energy, loyalty, variable, dynamic, unsupported restricted-mana, alternative, nonbattlefield-zone, or usage-limited activation costs",
+          "multiple-block capacity, defender suppression, combat-damage assignment, participation, or attachment-legality restrictions",
+          "chosen values and arbitrary characteristic or ability dependency cycles",
+          "unimplemented granted keyword rules"
+        ],
+        "inputs": [
+          "active attached source object",
+          "reciprocal physical attachment relation",
+          "target logical object identity",
+          "current effective ordinary permanent subject type or unqualified permanent",
+          "source timestamp",
+          "fixed typed characteristic operations",
+          "cycle-safe typed public quantity through layer 5",
+          "shared layer-6 static-component presence",
+          "typed fixed Protection or fixed-generic Ward fragment",
+          "one typed declaration requirement or restriction, granted activated, fixed-output mana, or triggered ability fragment",
+          "fixed mana, tap, untap, source-sacrifice, life-payment, selected-object, and represented restricted-mana activation costs",
+          "signed current Equipment-controller life value for the closed base-pair descriptor"
+        ],
+        "outputs": [
+          "subject-qualified live source-bound layer 4, 5, 6, 7b, and 7c effects",
+          "fixed separately trusted granted rules text or declaration fragment",
+          "recipient-bound typed declaration legality, activation, or trigger discovery without runtime prose parsing",
+          "typed static-component addition or removal applicability",
+          "reattachment timestamp ordering",
+          "immediate detach, source-departure, phasing, and granting-ability-removal expiration",
+          "noncreature subtype quantity nouns correlate with the existing pinned card-type/subtype vocabulary, preserving zone, controller and printed token restrictions",
+          "a live life-total base stat pair before independent counters and modifiers"
+        ],
+        "summary": "Apply closed type, subtype, color, supported ability (including five fixed basic landwalk variants and Horsemanship), fixed or typed public-query power/toughness, base power/toughness, one separately exact typed quoted ability, or one exact declaration requirement or restriction to the logical object currently attached to a phased-in battlefield source. Grant already-represented fixed combat or spell-cast keyword trigger fragments with exact label, instance and consumer dependencies. Versioned recipient-relative attachment quantities count current reciprocal Aura/Equipment membership at the shared layer-5 query boundary, independent of controller and with union members counted once. Complete attached fixed additive otherwise clauses compose an unconditional otherwise modifier with a current recipient-condition correction in layer 7c; the components share source and attachment lifetime. A quoted terminal list comma is assigned to the independently validated outer conjunction while inner punctuation, source spans and complete child behavior remain intact. Closed ability-plus-additive-type compositions do not require a P/T term. Standalone enchanted-object keyword grants also cover ordinary noncreature permanent types or an unqualified permanent, without changing the older creature, Equipment or Fortification modifier productions. Runtime binding independently derives represented keyword and typed-fragment owner minima from the validated descriptor. Closed public characteristic quantities compose the existing flat earlier-layer type/subtype union and count each current object once under the quantity source relation; unresolved branch-local references remain unsupported. Fixed ability lists may combine ordinary keywords and independently typed Protection fragments with the same current attached modifier. A closed equipped-creature base setting reads its Equipment controller's current signed life in layer 7b through the reciprocal attachment and its timestamp."
+      },
+      "blockers": [],
+      "dependencies": [
+        "continuous.characteristics.query_count_modifier"
+      ],
+      "dependency_fail_closed_rationale": "Dynamic counts use the shared cycle-safe layer-5 quantity boundary, and missing, removed, or untrusted outer or inner semantic component identities fail closed before an attached source contributes effects or executable ability fragments.",
+      "dependency_fail_closed_status": "passed",
+      "id": "continuous.attached.fixed_characteristics",
+      "implementation_components": [
+        "quorune.ability_fragments.GrantedActivatedAbilitySpec",
+        "quorune.ability_fragments.GrantedTriggeredAbilitySpec",
+        "quorune.ability_fragments.StaticComponentSpec",
+        "quorune.attachments.attach_objects",
+        "quorune.attachments.attached_object_identity",
+        "quorune.card_programs.runtime.collect_card_program_continuous_effects",
+        "quorune.characteristic_evaluation_host.CharacteristicEvaluationHostMixin",
+        "quorune.compiler.attached_ability_templates._attached_granted_abilities",
+        "quorune.compiler.attached_granted_ability_nodes._ordinary_granted_inner",
+        "quorune.compiler.attached_granted_ability_nodes.attached_granted_ability_plan",
+        "quorune.compiler.collection_quantity_templates.recipient_attachment_quantity",
+        "quorune.compiler.continuous_templates._attached_quoted_ability_shell",
+        "quorune.compiler.continuous_templates.attached_fixed_characteristics_handler",
+        "quorune.compiler.continuous_templates.attached_quoted_ability_handler",
+        "quorune.compiler.declaration_nodes.fixed_static_declaration_grant_handler",
+        "quorune.compiler.noncreature_quantity_subtypes._plural",
+        "quorune.compiler.noncreature_quantity_subtypes.noncreature_quantity_subtype_fields",
+        "quorune.compiler.otherwise_characteristic_templates.attached_otherwise_stat_handler",
+        "quorune.compiler.query_characteristic_templates.query_characteristic_quantity",
+        "quorune.compiler.receiver_union_queries.characteristic_quantity_union",
+        "quorune.compiler.receiver_union_queries.relative_characteristic_quantity_query",
+        "quorune.continuous_effects.evaluate_continuous_effects",
+        "quorune.declaration_fragments.DeclarationRequirementTemplate",
+        "quorune.declaration_fragments.DeclarationRestrictionTemplate",
+        "quorune.declaration_requirement_runtime.typed_attacker_block_requirements",
+        "quorune.declaration_requirement_runtime.typed_blocker_requirements",
+        "quorune.dynamic_characteristics.query_characteristic_count",
+        "quorune.keyword_abilities.triggered_keyword_grant",
+        "quorune.rules.activation.query.activated_abilities",
+        "quorune.rules.attached_keyword_requirements.attached_keyword_runtime_dependencies",
+        "quorune.semantic_runtime.attached_continuous.AttachedFixedCharacteristicsHandler",
+        "quorune.trigger_discovery._event_programs_for_source",
+        "quorune.compiler.declaration_nodes._attached_stat_activation_prohibition"
+      ],
+      "implementation_mutation_rationale": "test_attached_characteristic_relation_mutant_is_killed removes the typed lowering and the exact relation-bound characteristic assertions reject the survivor; focused quoted-grant tests reject lost fragment identity, recipient binding, multiplicity, lifetime, offer/commit parity, or replay. Omitting either the otherwise base or the conditional correction preserves complete admission but changes the actual Aura stat consequence and is killed by its native witness. The canonical grant-plan omission is killed by actual combat with distinct Equipment and recipient controllers, including source removal before the private draw resolves. New full-original noncreature keyword production, current lowering and independent owner-requirement omissions are killed by fresh gameplay/minimum witnesses.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_actual_clawing_torment_grants_upkeep_loss_to_noncreature_controller",
+        "test_actual_combat_draw_belongs_to_recipient_and_survives_equipment_removal",
+        "test_actual_death_damage_uses_departing_controller_and_preserves_attached_attack_rule",
+        "test_actual_granted_skulk_blocks_use_holder_current_power_not_grant_controller",
+        "test_actual_hardlight_keeps_entry_exile_and_ward_on_its_noncreature_artifact",
+        "test_actual_indestructibility_keeps_destroyed_artifact_and_exile_remains_legal",
+        "test_actual_islandwalk_aura_cast_tracks_recipient_and_ends_on_source_departure",
+        "test_actual_otherwise_auras_cover_typed_branches_and_counter_composition",
+        "test_actual_relic_bane_grants_upkeep_loss_to_artifact_controller_after_aura_departure",
+        "test_actual_relic_ward_protects_noncreature_artifact_but_keeps_mana_ability",
+        "test_actual_sea_legs_tracks_type_change_and_source_removal",
+        "test_actual_serra_boon_uses_foreign_recipient_color_and_frog_causes_stabilization",
+        "test_actual_sinstriker_grant_uses_recipient_controller_power_and_attacking_target",
+        "test_actual_tahngarth_rage_updates_at_attack_and_keeps_damage_and_replay_exact",
+        "test_attached_characteristics_and_requirement_end_with_attachment",
+        "test_attached_fixed_ward_uses_current_fragment",
+        "test_attached_granted_source_sacrifice_uses_recipient_and_lki_program",
+        "test_attached_subject_type_is_rechecked_before_modifier_layers",
+        "test_attack_grants_gain_life_and_offer_only_attacking_untap_targets",
+        "test_aura_equipment_anthem_temporary_effect_and_draw_compose",
+        "test_dynamic_quantities_use_source_controller_and_attached_exclusion",
+        "test_exact_continuous_effects_compose_while_replacements_stay_residual",
+        "test_granted_activation_shares_offer_commit_lifetime_and_rollback",
+        "test_granted_mana_ability_is_recipient_bound_and_ends_on_departure",
+        "test_indestructibility_accepts_land_and_creature_but_zero_toughness_still_dies",
+        "test_live_generic_equipment_effect_moves_detaches_and_tracks_control",
+        "test_original_archangels_grant_independent_exalted_instances_and_replay",
+        "test_original_bria_granted_prowess_locks_recipient_after_source_bounce_and_replays",
+        "test_original_coils_applies_negative_stats_and_removal_but_later_jump_restores_flying",
+        "test_original_hammer_cast_equip_reattach_and_departure_keep_both_layers",
+        "test_original_infernal_scarring_granted_death_draw_uses_recipient_controller_and_replays",
+        "test_original_key_cast_equip_control_change_and_departure_preserve_holder_semantics",
+        "test_original_magebane_retains_noncombat_prevention_and_complete_modifier",
+        "test_original_recipient_count_equipment_cast_equip_reattach_and_bounce_replays",
+        "test_overlapping_public_objects_are_counted_once_under_the_shared_controller",
+        "test_real_disturb_aura_keeps_union_keywords_protection_and_exile_after_departure",
+        "test_real_paid_axe_equip_uses_equipment_controller_after_recipient_control_changes",
+        "test_recipient_quantity_counts_reciprocal_union_once_and_follows_control_phasing_reattachment",
+        "test_relic_intrinsic_cleanup_sacrifices_aura_and_ends_artifact_shroud",
+        "test_shared_static_component_query_owns_removal_and_typed_grant",
+        "test_spell_cast_grants_use_recipient_controller_and_own_source",
+        "test_target_departure_and_source_departure_end_effect_without_stale_identity",
+        "test_type_and_ability_removal_use_their_canonical_layers",
+        "test_actual_aura_lowers_stats_and_hides_mana_action_until_source_departure",
+        "test_actual_flash_attachment_keeps_a_paid_activation_and_permits_the_attack",
+        "tests.test_ordinary_saddle.SaddleNativeTests.test_swift_reconfiguration_changes_types_and_its_granted_crew_can_pay"
+      ],
+      "multiplayer_tests": [
+        "test_actual_clawing_torment_grants_upkeep_loss_to_noncreature_controller",
+        "test_actual_combat_draw_belongs_to_recipient_and_survives_equipment_removal",
+        "test_actual_death_damage_uses_departing_controller_and_preserves_attached_attack_rule",
+        "test_actual_granted_skulk_blocks_use_holder_current_power_not_grant_controller",
+        "test_actual_hardlight_keeps_entry_exile_and_ward_on_its_noncreature_artifact",
+        "test_actual_indestructibility_keeps_destroyed_artifact_and_exile_remains_legal",
+        "test_actual_relic_bane_grants_upkeep_loss_to_artifact_controller_after_aura_departure",
+        "test_actual_relic_ward_protects_noncreature_artifact_but_keeps_mana_ability",
+        "test_actual_serra_boon_uses_foreign_recipient_color_and_frog_causes_stabilization",
+        "test_actual_sinstriker_grant_uses_recipient_controller_power_and_attacking_target",
+        "test_attack_grants_gain_life_and_offer_only_attacking_untap_targets",
+        "test_indestructibility_accepts_land_and_creature_but_zero_toughness_still_dies",
+        "test_multiple_sources_apply_independently_in_four_player_game",
+        "test_original_bria_granted_prowess_locks_recipient_after_source_bounce_and_replays",
+        "test_original_coils_applies_negative_stats_and_removal_but_later_jump_restores_flying",
+        "test_original_hammer_cast_equip_reattach_and_departure_keep_both_layers",
+        "test_original_infernal_scarring_granted_death_draw_uses_recipient_controller_and_replays",
+        "test_original_key_cast_equip_control_change_and_departure_preserve_holder_semantics",
+        "test_original_magebane_retains_noncombat_prevention_and_complete_modifier",
+        "test_original_recipient_count_equipment_cast_equip_reattach_and_bounce_replays",
+        "test_real_paid_katilda_counts_enchantment_spirit_once_and_current_controller",
+        "test_real_paid_maraxus_counts_dual_types_once_and_rechecks_tap_and_ability_loss",
+        "test_relic_intrinsic_cleanup_sacrifices_aura_and_ends_artifact_shroud",
+        "test_spell_cast_grants_use_recipient_controller_and_own_source",
+        "test_actual_aura_lowers_stats_and_hides_mana_action_until_source_departure",
+        "tests.test_ordinary_saddle.SaddleNativeTests.test_swift_reconfiguration_changes_types_and_its_granted_crew_can_pay"
+      ],
+      "negative_tests": [
+        "test_ability_and_type_without_stats_keeps_the_independent_exact_child",
+        "test_actual_clawing_torment_grants_upkeep_loss_to_noncreature_controller",
+        "test_actual_death_damage_uses_departing_controller_and_preserves_attached_attack_rule",
+        "test_actual_relic_bane_grants_upkeep_loss_to_artifact_controller_after_aura_departure",
+        "test_actual_sinstriker_grant_uses_recipient_controller_power_and_attacking_target",
+        "test_canonically_verified_grant_and_keyword_withdrawals_keep_originals_residual",
+        "test_compiler_keeps_unsupported_attached_grants_residual",
+        "test_compiler_rejects_conditional_and_unrepresented_text",
+        "test_cost_choice_preflight_reuses_the_closed_model_and_rejects_wider_counts",
+        "test_delimiter_keeps_inner_commas_complete_outer_shell_and_original_span",
+        "test_equip_preflight_requires_exact_trusted_keyword_line_cost_and_target_contract",
+        "test_general_attached_objects_keep_exact_predicates_and_unknown_children_residual",
+        "test_grant_boundaries_and_missing_evasion_consumer_fail_closed",
+        "test_granted_keyword_owners_are_independent_runtime_requirements",
+        "test_malformed_relation_fails_before_mutation",
+        "test_missing_granted_landwalk_consumer_mapping_mutant_is_killed",
+        "test_missing_outer_or_independent_child_authority_remains_residual",
+        "test_ordinary_source_quote_rejects_missing_dependency_partial_child_and_omission",
+        "test_original_recipient_count_equipment_cast_equip_reattach_and_bounce_replays",
+        "test_otherwise_composition_keeps_recipient_scope_and_rejects_unknown_branches",
+        "test_recipient_attachment_quantity_rejects_legacy_scope_and_open_queries",
+        "test_recipient_quantity_counts_reciprocal_union_once_and_follows_control_phasing_reattachment",
+        "test_relation_model_and_descriptor_fail_closed",
+        "test_semantic_markers_and_unrepresented_labeled_body_stay_residual",
+        "test_static_declaration_grant_dependencies_fail_closed",
+        "test_static_label_dispatch_omission_mutant_is_killed",
+        "test_static_query_and_attachment_declaration_grants_compile_closed",
+        "test_subject_descriptors_are_closed_and_legacy_creature_shape_is_retained",
+        "test_three_originals_have_complete_preflight_and_bound_attached_authority",
+        "test_triggered_keyword_grant_labels_and_fragments_are_exact_and_fail_closed",
+        "test_union_quantities_reject_hidden_nested_unresolved_and_ambiguous_queries",
+        "test_unknown_siblings_and_withdrawn_skulk_authority_remain_residual",
+        "test_verified_each_owner_withdrawal_blocks_only_dependent_compositions",
+        "test_verified_owner_withdrawals_preserve_unrelated_draw",
+        "test_withdrawn_attached_owner_keeps_combined_original_source_residual",
+        "test_complete_original_admits_enchant_and_both_independent_static_owners",
+        "test_raw_compound_requires_each_runtime_owner",
+        "test_actual_flash_attachment_keeps_a_paid_activation_and_permits_the_attack"
+      ],
+      "official_rules": [
+        "301.5",
+        "303.4",
+        "604.1",
+        "611.3a",
+        "611.3b",
+        "613.1d",
+        "613.1f",
+        "613.1g",
+        "613.6",
+        "701.3c",
+        "613.4c",
+        "109.5",
+        "113.7a",
+        "113.8",
+        "301.5d",
+        "603.3a",
+        "205.3a",
+        "205.3b",
+        "205.3c",
+        "608.2h"
+      ],
+      "positive_tests": [
+        "test_ability_and_type_without_stats_keeps_the_independent_exact_child",
+        "test_actual_clawing_torment_grants_upkeep_loss_to_noncreature_controller",
+        "test_actual_combat_draw_belongs_to_recipient_and_survives_equipment_removal",
+        "test_actual_death_damage_uses_departing_controller_and_preserves_attached_attack_rule",
+        "test_actual_granted_skulk_blocks_use_holder_current_power_not_grant_controller",
+        "test_actual_hardlight_keeps_entry_exile_and_ward_on_its_noncreature_artifact",
+        "test_actual_indestructibility_keeps_destroyed_artifact_and_exile_remains_legal",
+        "test_actual_otherwise_auras_cover_typed_branches_and_counter_composition",
+        "test_actual_relic_bane_grants_upkeep_loss_to_artifact_controller_after_aura_departure",
+        "test_actual_relic_ward_protects_noncreature_artifact_but_keeps_mana_ability",
+        "test_actual_sea_legs_tracks_type_change_and_source_removal",
+        "test_actual_serra_boon_uses_foreign_recipient_color_and_frog_causes_stabilization",
+        "test_actual_sinstriker_grant_uses_recipient_controller_power_and_attacking_target",
+        "test_actual_tahngarth_rage_updates_at_attack_and_keeps_damage_and_replay_exact",
+        "test_all_existing_grant_scopes_declare_the_live_skulk_owner",
+        "test_animate_dead_and_bestow_modifiers_use_generic_attached_handler",
+        "test_attack_grants_gain_life_and_offer_only_attacking_untap_targets",
+        "test_closed_quantity_grammar_preserves_union_domains_and_old_descriptors",
+        "test_compiler_lowers_attached_quoted_abilities_to_typed_programs",
+        "test_compiler_lowers_closed_dynamic_compound_and_transform_forms",
+        "test_compiler_lowers_coupled_protection_and_fixed_ward_grants",
+        "test_cost_choice_preflight_reuses_the_closed_model_and_rejects_wider_counts",
+        "test_decorative_static_labels_preserve_descriptor_and_original_source_span",
+        "test_dynamic_transform_and_remove_then_grant_use_canonical_layers",
+        "test_fixed_basic_landwalk_and_horsemanship_grants_declare_exact_consumers",
+        "test_fixed_modifier_and_keyword_apply_only_to_exact_logical_object",
+        "test_general_attached_objects_keep_exact_predicates_and_unknown_children_residual",
+        "test_indestructibility_accepts_land_and_creature_but_zero_toughness_still_dies",
+        "test_live_keyword_trigger_grants_carry_exact_fragment_and_consumer_dependencies",
+        "test_one_attached_descriptor_retains_both_stat_changes_and_exact_removals",
+        "test_ordinary_source_enter_and_death_quotes_compile_the_same_inner_binding",
+        "test_original_candidates_have_complete_normal_binding",
+        "test_original_coils_applies_negative_stats_and_removal_but_later_jump_restores_flying",
+        "test_original_hammer_cast_equip_reattach_and_departure_keep_both_layers",
+        "test_original_infernal_scarring_granted_death_draw_uses_recipient_controller_and_replays",
+        "test_original_key_cast_equip_control_change_and_departure_preserve_holder_semantics",
+        "test_original_magebane_retains_noncombat_prevention_and_complete_modifier",
+        "test_original_recipient_count_equipment_cast_equip_reattach_and_bounce_replays",
+        "test_originals_have_complete_normal_binding_and_exact_capability_minima",
+        "test_recipient_attachment_quantity_keeps_relative_object_and_live_query",
+        "test_relic_intrinsic_cleanup_sacrifices_aura_and_ends_artifact_shroud",
+        "test_seven_original_otherwise_stat_auras_bind_as_complete_programs",
+        "test_spell_cast_grants_use_recipient_controller_and_own_source",
+        "test_static_query_and_attachment_declaration_grants_compile_closed",
+        "test_subject_descriptors_are_closed_and_legacy_creature_shape_is_retained",
+        "test_thornbite_staff_grants_damage_death_untap_and_shaman_attach",
+        "test_werewolf_plural_union_is_typed_and_deduplicates_recipient_query",
+        "test_complete_original_admits_enchant_and_both_independent_static_owners",
+        "test_actual_aura_lowers_stats_and_hides_mana_action_until_source_departure",
+        "tests.test_ordinary_saddle.SaddleNativeTests.test_swift_reconfiguration_changes_types_and_its_granted_crew_can_pay"
+      ],
+      "privacy_tests": [
+        "test_actual_clawing_torment_grants_upkeep_loss_to_noncreature_controller",
+        "test_actual_combat_draw_belongs_to_recipient_and_survives_equipment_removal",
+        "test_actual_death_damage_uses_departing_controller_and_preserves_attached_attack_rule",
+        "test_actual_granted_skulk_blocks_use_holder_current_power_not_grant_controller",
+        "test_actual_hardlight_keeps_entry_exile_and_ward_on_its_noncreature_artifact",
+        "test_actual_indestructibility_keeps_destroyed_artifact_and_exile_remains_legal",
+        "test_actual_relic_bane_grants_upkeep_loss_to_artifact_controller_after_aura_departure",
+        "test_actual_relic_ward_protects_noncreature_artifact_but_keeps_mana_ability",
+        "test_actual_serra_boon_uses_foreign_recipient_color_and_frog_causes_stabilization",
+        "test_indestructibility_accepts_land_and_creature_but_zero_toughness_still_dies",
+        "test_original_bria_granted_prowess_locks_recipient_after_source_bounce_and_replays",
+        "test_original_coils_applies_negative_stats_and_removal_but_later_jump_restores_flying",
+        "test_original_hammer_cast_equip_reattach_and_departure_keep_both_layers",
+        "test_original_infernal_scarring_granted_death_draw_uses_recipient_controller_and_replays",
+        "test_original_key_cast_equip_control_change_and_departure_preserve_holder_semantics",
+        "test_original_magebane_retains_noncombat_prevention_and_complete_modifier",
+        "test_original_recipient_count_equipment_cast_equip_reattach_and_bounce_replays",
+        "test_projection_hides_relation_identity_and_replay_is_exact",
+        "test_real_disturb_aura_keeps_union_keywords_protection_and_exile_after_departure",
+        "test_real_paid_axe_equip_uses_equipment_controller_after_recipient_control_changes",
+        "test_relic_intrinsic_cleanup_sacrifices_aura_and_ends_artifact_shroud",
+        "test_actual_aura_lowers_stats_and_hides_mana_action_until_source_departure"
+      ],
+      "replay_tests": [
+        "test_actual_clawing_torment_grants_upkeep_loss_to_noncreature_controller",
+        "test_actual_combat_draw_belongs_to_recipient_and_survives_equipment_removal",
+        "test_actual_death_damage_uses_departing_controller_and_preserves_attached_attack_rule",
+        "test_actual_granted_skulk_blocks_use_holder_current_power_not_grant_controller",
+        "test_actual_hardlight_keeps_entry_exile_and_ward_on_its_noncreature_artifact",
+        "test_actual_indestructibility_keeps_destroyed_artifact_and_exile_remains_legal",
+        "test_actual_islandwalk_aura_cast_tracks_recipient_and_ends_on_source_departure",
+        "test_actual_otherwise_auras_cover_typed_branches_and_counter_composition",
+        "test_actual_relic_bane_grants_upkeep_loss_to_artifact_controller_after_aura_departure",
+        "test_actual_relic_ward_protects_noncreature_artifact_but_keeps_mana_ability",
+        "test_actual_sea_legs_tracks_type_change_and_source_removal",
+        "test_actual_serra_boon_uses_foreign_recipient_color_and_frog_causes_stabilization",
+        "test_actual_sinstriker_grant_uses_recipient_controller_power_and_attacking_target",
+        "test_actual_tahngarth_rage_updates_at_attack_and_keeps_damage_and_replay_exact",
+        "test_attack_grants_gain_life_and_offer_only_attacking_untap_targets",
+        "test_granted_prowess_response_bounce_invalidates_old_recipient_and_replays",
+        "test_granted_triggers_preserve_multiplicity_and_replay",
+        "test_indestructibility_accepts_land_and_creature_but_zero_toughness_still_dies",
+        "test_original_archangels_grant_independent_exalted_instances_and_replay",
+        "test_original_coils_applies_negative_stats_and_removal_but_later_jump_restores_flying",
+        "test_original_hammer_cast_equip_reattach_and_departure_keep_both_layers",
+        "test_original_infernal_scarring_granted_death_draw_uses_recipient_controller_and_replays",
+        "test_original_key_cast_equip_control_change_and_departure_preserve_holder_semantics",
+        "test_original_magebane_retains_noncombat_prevention_and_complete_modifier",
+        "test_original_recipient_count_equipment_cast_equip_reattach_and_bounce_replays",
+        "test_projection_hides_relation_identity_and_replay_is_exact",
+        "test_real_disturb_aura_keeps_union_keywords_protection_and_exile_after_departure",
+        "test_real_paid_axe_equip_uses_equipment_controller_after_recipient_control_changes",
+        "test_real_paid_katilda_counts_enchantment_spirit_once_and_current_controller",
+        "test_real_paid_maraxus_counts_dual_types_once_and_rechecks_tap_and_ability_loss",
+        "test_relation_round_trip_is_canonical_and_legacy_shape_stays_stable",
+        "test_relic_intrinsic_cleanup_sacrifices_aura_and_ends_artifact_shroud",
+        "test_spell_cast_grants_use_recipient_controller_and_own_source",
+        "test_actual_aura_lowers_stats_and_hides_mana_action_until_source_departure",
+        "test_actual_flash_attachment_keeps_a_paid_activation_and_permits_the_attack",
+        "tests.test_ordinary_saddle.SaddleNativeTests.test_swift_reconfiguration_changes_types_and_its_granted_crew_can_pay"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 20
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Other source restrictions, chosen or dynamic names, changes to the Oracle card-name reference",
+          "Other attachments or card incarnations"
+        ],
+        "inputs": [
+          "Exact printed literal name and normal Enchant creature restriction",
+          "Current reciprocal attachment, incarnation, and attachment timestamp"
+        ],
+        "outputs": [
+          "One effective battlefield name and the fixed creature transformation in their canonical layers"
+        ],
+        "summary": "A closed creature Aura transformation sets one printed literal name in layer 3 and changes type, color, ability and base stats over its live attachment."
+      },
+      "blockers": [],
+      "dependencies": [
+        "continuous.attached.fixed_characteristics",
+        "attachment.aura.simple_object"
+      ],
+      "dependency_fail_closed_rationale": "Literal name, complete source and own layer authority independently remain required.",
+      "dependency_fail_closed_status": "passed",
+      "id": "continuous.attached.fixed_name_setting",
+      "implementation_components": [
+        "quorune.compiler.attached_transformation_templates.require_named_creature_aura_source",
+        "quorune.compiler.attached_transformation_templates.attached_transformation_modifier",
+        "quorune.compiler.continuous_templates.attached_fixed_characteristics_handler",
+        "quorune.semantic_runtime.attached_continuous.AttachedFixedCharacteristicsHandler",
+        "quorune.rules.keyword_runtime_requirements.registered_component_capabilities",
+        "quorune.continuous_effects._apply_operation"
+      ],
+      "implementation_mutation_rationale": "Removing the named transformation compiler path leaves its original static ability unresolved.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_actual_witness_type_color_loss_stats_timestamps_and_removal",
+        "test_actual_witness_keeps_animated_attachment_and_moves_to_new_creature",
+        "test_actual_witness_rejects_hexproof_and_announced_target_incarnation_loss"
+      ],
+      "multiplayer_tests": [
+        "test_actual_witness_type_color_loss_stats_timestamps_and_removal",
+        "test_actual_witness_keeps_animated_attachment_and_moves_to_new_creature",
+        "test_actual_witness_rejects_hexproof_and_announced_target_incarnation_loss"
+      ],
+      "negative_tests": [
+        "test_actual_witness_keeps_animated_attachment_and_moves_to_new_creature",
+        "test_actual_witness_rejects_hexproof_and_announced_target_incarnation_loss",
+        "test_named_aura_requires_closed_literal_scope_and_explicit_layer_authority"
+      ],
+      "official_rules": [
+        "123.6c",
+        "201.4",
+        "205.1a",
+        "205.4b",
+        "303.4",
+        "400.7",
+        "608.2b",
+        "611.3",
+        "612.8",
+        "613.1c",
+        "613.1d",
+        "613.1e",
+        "613.1f",
+        "613.1g",
+        "613.4b",
+        "613.4c",
+        "613.4d",
+        "613.6",
+        "613.7e"
+      ],
+      "positive_tests": [
+        "test_actual_witness_type_color_loss_stats_timestamps_and_removal",
+        "test_actual_witness_keeps_animated_attachment_and_moves_to_new_creature"
+      ],
+      "privacy_tests": [
+        "test_actual_witness_type_color_loss_stats_timestamps_and_removal",
+        "test_actual_witness_keeps_animated_attachment_and_moves_to_new_creature",
+        "test_actual_witness_rejects_hexproof_and_announced_target_incarnation_loss"
+      ],
+      "replay_tests": [
+        "test_actual_witness_type_color_loss_stats_timestamps_and_removal",
+        "test_actual_witness_keeps_animated_attachment_and_moves_to_new_creature",
+        "test_actual_witness_rejects_hexproof_and_announced_target_incarnation_loss"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "existing attackers",
+          "spell and ability targeting",
+          "noncombat damage and other turns"
+        ],
+        "inputs": [
+          "landed battlefield attachment and current creature type",
+          "the equipped creature's actual combat damage on the source controller's turn"
+        ],
+        "outputs": [
+          "legal declaration destinations",
+          "an independently registered source-loyalty trigger"
+        ],
+        "summary": "Protect the attached planeswalker from new combat declarations and grant its exact combat damage loyalty trigger while attached to a creature."
+      },
+      "blockers": [],
+      "dependencies": [
+        "combat.declaration.typed_components",
+        "counter.producer.fixed_effect",
+        "trigger.event.normalized_damage"
+      ],
+      "dependency_fail_closed_rationale": "The full printed and runtime shape requires each independent declared authority.",
+      "dependency_fail_closed_status": "passed",
+      "id": "continuous.attached.planeswalker_combat_loyalty",
+      "implementation_components": [
+        "quorune.compiler.equipped_planeswalker_nodes.equipped_planeswalker_nodes",
+        "quorune.semantic_runtime.equipped_planeswalker.EquippedPlaneswalkerHandler",
+        "quorune.rules.equipped_planeswalker.equipped_planeswalker_cannot_be_attacked",
+        "quorune.rules.equipped_planeswalker.validate_equipped_planeswalker_child"
+      ],
+      "implementation_mutation_rationale": "The focused strict and native cases reject missing closure or changed legal behavior.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_actual_combat_adds_loyalty_and_excludes_new_attacks",
+        "test_attachment_during_combat_preserves_the_declaration"
+      ],
+      "multiplayer_tests": [
+        "test_actual_combat_adds_loyalty_and_excludes_new_attacks",
+        "test_attachment_during_combat_preserves_the_declaration"
+      ],
+      "negative_tests": [
+        "test_strict_and_fail_closed_shapes",
+        "test_actual_combat_adds_loyalty_and_excludes_new_attacks",
+        "test_attachment_during_combat_preserves_the_declaration"
+      ],
+      "official_rules": [
+        "301.5",
+        "508.1b",
+        "510.2",
+        "603.2",
+        "603.3",
+        "611.3b",
+        "613.1f"
+      ],
+      "positive_tests": [
+        "test_strict_and_fail_closed_shapes",
+        "test_actual_combat_adds_loyalty_and_excludes_new_attacks",
+        "test_attachment_during_combat_preserves_the_declaration"
+      ],
+      "privacy_tests": [
+        "test_actual_combat_adds_loyalty_and_excludes_new_attacks",
+        "test_attachment_during_combat_preserves_the_declaration"
+      ],
+      "replay_tests": [
+        "test_actual_combat_adds_loyalty_and_excludes_new_attacks",
+        "test_attachment_during_combat_preserves_the_declaration"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "open/self-invalidating receiver predicates",
+          "hidden or opponent quantities",
+          "quoted abilities",
+          "unrepresented original siblings"
+        ],
+        "inputs": [
+          "complete printed conditional Aura modifier",
+          "closed current Creature/Vehicle receiver query",
+          "canonical reciprocal attachment incarnation",
+          "represented immutable layer operations and public quantities"
+        ],
+        "outputs": [
+          "live layer4 animation or layer6/7 receiver-qualified characteristics",
+          "current controller quantity and exact attachment lifetime"
+        ],
+        "summary": "A versioned typed continuous component emits the existing attached-object layers with a closed current Creature or Vehicle receiver predicate. Vehicle qualification adds Creature while preserving other types; creature qualification permits represented fixed stats/keywords and current controlled battlefield counts. Predicates stay on the emitted canonical relation, rather than a captured boolean. Legacy descriptors retain their exact shape and rejection boundaries."
+      },
+      "blockers": [],
+      "dependencies": [
+        "continuous.attached.fixed_characteristics",
+        "continuous.characteristics.fixed_public_setting"
+      ],
+      "dependency_fail_closed_rationale": "Registered typed component requires its capability without coverage, and exact receiver/version/modifier validation rejects unrepresented shapes.",
+      "dependency_fail_closed_status": "passed",
+      "id": "continuous.attached.qualified_characteristics",
+      "implementation_components": [
+        "quorune.compiler.qualified_attached_settings.qualified_attached_characteristics_handler",
+        "quorune.semantic_runtime.qualified_attached_settings.QualifiedAttachedCharacteristicsHandler",
+        "quorune.semantic_runtime.qualified_attached_settings._validate_qualified_modifier",
+        "quorune.card_programs.runtime._descriptor_characteristic_quantity"
+      ],
+      "implementation_mutation_rationale": "Actual original Short Circuit on an uncrewed Vehicle catches omitted receiver predicate before crew.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_actual_modifications_animate_without_crew_and_disappear_with_the_aura",
+        "test_actual_short_circuit_flash_and_live_crew_then_cleanup_qualification",
+        "test_actual_awareness_pays_x_and_orders_base_stats_before_entry_trigger_counters",
+        "test_actual_born_counts_creature_vehicle_union_once_and_current_aura_controller",
+        "test_actual_channel_discards_and_creates_both_pilots_with_their_crew_bonus"
+      ],
+      "multiplayer_tests": [
+        "test_actual_modifications_animate_without_crew_and_disappear_with_the_aura",
+        "test_actual_short_circuit_flash_and_live_crew_then_cleanup_qualification",
+        "test_actual_awareness_pays_x_and_orders_base_stats_before_entry_trigger_counters",
+        "test_actual_born_counts_creature_vehicle_union_once_and_current_aura_controller",
+        "test_actual_channel_discards_and_creates_both_pilots_with_their_crew_bonus"
+      ],
+      "negative_tests": [
+        "test_closed_identity_query_version_and_modifier_boundaries_reject",
+        "test_unrepresented_conditions_quoted_riders_and_self_changing_qualification_reject",
+        "test_hidden_or_opponent_quantity_cannot_expand_the_receiver_family",
+        "test_payload_minimum_requires_qualified_component_without_coverage"
+      ],
+      "official_rules": [
+        "205.1a",
+        "208.3",
+        "303.4",
+        "611.3a",
+        "611.3b",
+        "611.3c",
+        "613.1d",
+        "613.1f",
+        "613.4b",
+        "613.4c",
+        "613.6",
+        "613.7",
+        "613.8",
+        "702.122a",
+        "704.5m"
+      ],
+      "positive_tests": [
+        "test_four_closed_bodies_keep_their_current_receiver_and_existing_modifier",
+        "test_lowering_keeps_logical_attachment_and_predicate_on_each_emitted_layer",
+        "test_legacy_unqualified_descriptors_are_identical_and_leaf_rejections_preserved",
+        "test_all_five_originals_have_complete_normal_source_and_ability_admission",
+        "test_actual_modifications_animate_without_crew_and_disappear_with_the_aura",
+        "test_actual_short_circuit_flash_and_live_crew_then_cleanup_qualification",
+        "test_actual_awareness_pays_x_and_orders_base_stats_before_entry_trigger_counters",
+        "test_actual_born_counts_creature_vehicle_union_once_and_current_aura_controller",
+        "test_actual_channel_discards_and_creates_both_pilots_with_their_crew_bonus"
+      ],
+      "privacy_tests": [
+        "test_actual_modifications_animate_without_crew_and_disappear_with_the_aura",
+        "test_actual_short_circuit_flash_and_live_crew_then_cleanup_qualification",
+        "test_actual_awareness_pays_x_and_orders_base_stats_before_entry_trigger_counters",
+        "test_actual_born_counts_creature_vehicle_union_once_and_current_aura_controller",
+        "test_actual_channel_discards_and_creates_both_pilots_with_their_crew_bonus"
+      ],
+      "replay_tests": [
+        "test_actual_modifications_animate_without_crew_and_disappear_with_the_aura",
+        "test_actual_short_circuit_flash_and_live_crew_then_cleanup_qualification",
+        "test_actual_awareness_pays_x_and_orders_base_stats_before_entry_trigger_counters",
+        "test_actual_born_counts_creature_vehicle_union_once_and_current_aura_controller",
+        "test_actual_channel_discards_and_creates_both_pilots_with_their_crew_bonus"
       ],
       "required_evidence": [
         "positive",

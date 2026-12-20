@@ -294,7 +294,7 @@
       "mechanic_id": "vanishing"
     }
   ],
-  "capability_count": 3970,
+  "capability_count": 4040,
   "effective_date": "2026-11-06",
   "format": "sharded-v1",
   "profiles": [
@@ -302,44 +302,44 @@
     "commander_duel",
     "commander_review"
   ],
-  "registry_version": 1465,
+  "registry_version": 1466,
   "schema_version": 1,
   "shard_count": 5,
   "shards": [
     {
-      "count": 794,
+      "count": 808,
       "first_id": "ability.grant.attack_double_source_counter_power_draw",
-      "last_id": "continuous.attached.combat_counterpart_first_strike",
+      "last_id": "continuous.attached.qualified_characteristics",
       "path": "capability-registry-shards/shard-00.json",
-      "sha256": "e1a586bbdf67a2d3a30f402518878a7e3c44b7399e32713ab11ad67e86b9ae68"
+      "sha256": "39034a3b13ca992f99cf87dc3c493408bf0cae4219909cdef569bdeb77eb43f6"
     },
     {
-      "count": 794,
-      "first_id": "continuous.attached.fixed_characteristics",
-      "last_id": "mana.activated.fixed_output",
+      "count": 808,
+      "first_id": "continuous.attached.ward_and_restricted_five_mana",
+      "last_id": "mana.activated.whole_hand_sacrifice",
       "path": "capability-registry-shards/shard-01.json",
-      "sha256": "ee50340c51045c75944309937431b239cb2a8dbeb00654f8d3a4c96c98c95315"
+      "sha256": "f2a6721dc822bb2d98a7b3eb8a2bdf5d70735e68faf8cc97e1008109c513542d"
     },
     {
-      "count": 794,
-      "first_id": "mana.activated.fixed_point_counter",
-      "last_id": "spell.viviens_stampede.grant_keywords_and_melee_eot",
+      "count": 808,
+      "first_id": "mana.activated.wubrg_no_generic_spend",
+      "last_id": "spell.villainous_choice.hunted_by_the_family",
       "path": "capability-registry-shards/shard-02.json",
-      "sha256": "543845cfecee77b27fa7916d64105b0b75b65abd9c432effa86a67d226844ea4"
+      "sha256": "c405817f9b110b893cb3f3e76b8f89fc5d0ce6957537a34541c42204c58d101f"
     },
     {
-      "count": 794,
-      "first_id": "spell.vote.will_of_the_council_exile_most_votes",
-      "last_id": "trigger.etb_nontoken_copy_two_and_dies_counters_named",
+      "count": 808,
+      "first_id": "spell.vision_of_love.optional_sac_artifact_or_discard_draw_two",
+      "last_id": "trigger.etb.steal_untap_trample_haste_treasure_saboteur",
       "path": "capability-registry-shards/shard-03.json",
-      "sha256": "e336a24fab36e0243369e2eeff5b30f9abc0c1312ca7e7ad4963f429ae6a3eac"
+      "sha256": "6eef706bf8c9a2de97ad7ff3bbab0d40b6e0d78defbd8ae61542dd10be15053d"
     },
     {
-      "count": 794,
-      "first_id": "trigger.etb_or_attack.everything_counter_land_and_creature",
+      "count": 808,
+      "first_id": "trigger.etb.support_mission_quest_counter_and_plus_counters",
       "last_id": "zone.turn_history.permanent_death",
       "path": "capability-registry-shards/shard-04.json",
-      "sha256": "70c845471790b7294f82d04a0fc8e53d1de3aa706c900c8f4a329d6dd4054345"
+      "sha256": "6b9cd610c3246ffe30e953d58f89085c536a9e332c6b811cf518f267e3052316"
     }
   ],
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829"
