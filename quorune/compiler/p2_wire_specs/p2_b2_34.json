@@ -1,0 +1,120 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b2-34-ramirez-depietro-pillager",
+      "card_name": "Ramirez DePietro, Pillager",
+      "face_name": "Ramirez DePietro, Pillager",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever one or more Pirates you control deal combat damage to a player, exile the top card of that player's library. You may cast that card for as long as it remains exiled."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "damage.dealt",
+          "event_condition": {
+            "all": [
+              {
+                "field": "source_controller",
+                "op": "eq",
+                "value": "$source.controller"
+              },
+              {
+                "field": "source_zone",
+                "op": "eq",
+                "value": "battlefield"
+              },
+              {
+                "field": "target_kind",
+                "op": "eq",
+                "value": "player"
+              },
+              {
+                "field": "combat",
+                "op": "truthy",
+                "value": true
+              },
+              {
+                "field": "source_subtypes",
+                "op": "contains_any",
+                "value": [
+                  "pirate"
+                ]
+              }
+            ]
+          },
+          "template_id": "p2-b2-34-ramirez-pirate-combat-damage-exile-cast-v1",
+          "effects": [
+            {
+              "op": "p2_b2_34_ramirez_pirate_exile_cast",
+              "p2_b2_34_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b2-34",
+            "cr-406-3-exile",
+            "cr-510-2-combat-damage",
+            "cr-603-2c-one-or-more",
+            "cr-608-2c-resolution"
+          ],
+          "capability_deps": [
+            "trigger.combat_damage.ramirez_pirates_exile_cast_while_exiled",
+            "trigger.event.normalized_damage",
+            "trigger.placement.apnap",
+            "zone.impulse_access.combat_damage_recipient_cast"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via collect_ramirez_combat_damage_triggers and RamirezPirateExileCastHandler; awaiting trust promotion of trigger.combat_damage.ramirez_pirates_exile_cast_while_exiled."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b2-34-exterminate",
+      "card_name": "Exterminate!",
+      "face_name": "Exterminate!",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Replicate—Tap an untapped Dalek you control."
+          },
+          "node_index": 0,
+          "kind": "keyword_ability",
+          "active_zone": "all",
+          "event": "cast.cost",
+          "template_id": "p2-b2-34-exterminate-replicate-tap-dalek-v1",
+          "effects": [
+            {
+              "op": "p2_b2_34_exterminate_replicate_trigger",
+              "p2_b2_34_version": 1,
+              "subtype": "dalek"
+            }
+          ],
+          "mechanics": [
+            "p2-b2-34",
+            "cr-702-56-replicate",
+            "cr-707-10-copying-spells",
+            "cr-115-7d-choosing-new-targets"
+          ],
+          "capability_deps": [
+            "casting.additional_cost.replicate_tap_untapped_dalek",
+            "trigger.event.normalized_spell_cast",
+            "trigger.placement.apnap",
+            "target.revalidate_resolution",
+            "permanent.destroy.effect",
+            "life.change.effect"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via eligible_exterminate_daleks, pay_exterminate_replicate_cost, exterminate_replicate_trigger_items, ExterminateReplicateRetargetChoiceHandler, and ExterminateReplicateTriggerHandler; awaiting trust promotion of casting.additional_cost.replicate_tap_untapped_dalek."
+        }
+      ]
+    }
+  ]
+}
