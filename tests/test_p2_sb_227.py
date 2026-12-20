@@ -12,7 +12,7 @@ import pathlib
 import unittest
 from typing import Any
 
-from quorune.db import CardDatabase, resolve_pinned_card_db
+from quorune.carddb import CardDatabase
 from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
@@ -37,6 +37,7 @@ from quorune.semantic_runtime.p2_b5_47_runtime import (
     desperate_plea_sacrifice_record,
     turtle_duck_active_effect,
 )
+from tests.common import resolve_pinned_card_db
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
 SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b5_47.json"
