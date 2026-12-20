@@ -1,0 +1,149 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b2-33-idris-soul-of-the-tardis",
+      "card_name": "Idris, Soul of the TARDIS",
+      "face_name": "Idris, Soul of the TARDIS",
+      "expected_node_count": 5,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Imprint — When Idris enters, exile another artifact you control until Idris leaves the battlefield."
+          },
+          "node_index": 3,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "permanent.enter.self",
+          "template_id": "p2-b2-33-idris-imprint-etb-v1",
+          "effects": [
+            {
+              "op": "p2_b2_33_idris_imprint_etb",
+              "p2_b2_33_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b2-33",
+            "cr-406-exile",
+            "cr-603-handling-triggered-abilities",
+            "cr-607-linked-abilities",
+            "cr-610-3-until-leaves",
+            "cr-702-63-vanishing"
+          ],
+          "capability_deps": [
+            "trigger.etb.idris_imprint_artifact_until_leaves",
+            "zone.exile_until_source_departure.fixed",
+            "zone.change.destination_replacement",
+            "trigger.event.normalized_zone_change",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via IdrisImprintChoiceHandler, ConditionalExileBinding until source leaves (CR 610.3), and Layer 6/7c UNTIL_SOURCE_LEAVES continuous effects."
+        },
+        {
+          "match": {
+            "exact_material": "Idris has all activated and triggered abilities of the exiled card and gets +X/+X, where X is the exiled card's mana value."
+          },
+          "node_index": 4,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "continuous",
+          "template_id": "p2-b2-33-idris-imprint-static-v1",
+          "effects": [],
+          "mechanics": [
+            "p2-b2-33",
+            "cr-202-3-mana-value",
+            "cr-607-linked-abilities",
+            "cr-613-1f-ability-grant",
+            "cr-613-4c-pt-modify"
+          ],
+          "capability_deps": [
+            "continuous.idris_imprint_abilities_and_pump",
+            "continuous.ability.linked_exile_activations",
+            "zone.exile_until_source_departure.fixed"
+          ],
+          "lowerable": true,
+          "reason": "Stage B static linked ability realized by Layer 6 GrantedActivatedAbilitySpec/GrantedTriggeredAbilitySpec and Layer 7c +X/+X UNTIL_SOURCE_LEAVES continuous effects committed on Idris Imprint exile."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b2-33-regenerations-restored",
+      "card_name": "Regenerations Restored",
+      "face_name": "Regenerations Restored",
+      "expected_node_count": 4,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever one or more time counters are removed from this enchantment, scry 1 and you gain 1 life. Then if this enchantment has no time counters on it, exile it. When you do, take an extra turn after this one."
+          },
+          "node_index": 3,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "counter.removed",
+          "event_condition": {
+            "all": [
+              {
+                "field": "card",
+                "op": "eq",
+                "value": "$source.ref"
+              },
+              {
+                "field": "counter",
+                "op": "eq",
+                "value": "time"
+              },
+              {
+                "field": "amount",
+                "op": "gt",
+                "value": 0
+              }
+            ]
+          },
+          "template_id": "p2-b2-33-regenerations-restored-time-removed-v1",
+          "effects": [
+            {
+              "op": "scry",
+              "player": "$controller",
+              "count": 1
+            },
+            {
+              "op": "life",
+              "player": "$controller",
+              "delta": 1
+            },
+            {
+              "op": "p2_b2_33_regenerations_check_exile",
+              "p2_b2_33_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b2-33",
+            "cr-122-counters",
+            "cr-500-8-extra-turn",
+            "cr-603-12-reflexive-trigger",
+            "cr-701-18-scry",
+            "cr-702-63-vanishing"
+          ],
+          "capability_deps": [
+            "trigger.counter_removed.regenerations_restored_scry_life_exile_extra_turn",
+            "library.scry.fixed_controller",
+            "life.gain.fixed_public_scope",
+            "turn.extra.fixed_after_current",
+            "counter.lifecycle.vanishing",
+            "trigger.event.normalized_counter_removal",
+            "zone.change.destination_replacement",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime composes native scry 1 and life +1 ops with RegenerationsCheckExileHandler (exiles self if still on battlefield with 0 time counters) and CR 603.12 reflexive extra-turn trigger."
+        }
+      ]
+    }
+  ]
+}
