@@ -337,7 +337,7 @@ def _log_event(
         log_fn(actor, code, summary, dict(details))
         return
     state = _resolve_state(sink)
-    from ..models import Event
+    from ..model import Event
 
     state.events.append(
         Event(

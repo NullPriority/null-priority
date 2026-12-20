@@ -12,9 +12,9 @@ import unittest
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine, GameConfig
-from quorune.models import CardInstance, StackItem
-from quorune.paths import resolve_pinned_card_db
-from quorune.semantic_choices.defaults import default_semantic_choice_handlers
+from quorune.model import CardInstance, StackItem
+from tests.common import resolve_pinned_card_db
+from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.p2_b4_22_choices import (
     RevivalExperimentChoiceHandler,
@@ -129,9 +129,9 @@ class TestP2Sb142(unittest.TestCase):
         self.assertEqual(len(handlers["p2-b4-22-revival-experiment"]["nodes"]), 1)
         self.assertEqual(len(handlers["p2-b4-22-ruxa-patient-professor"]["nodes"]), 3)
 
-        registered_ops = {h.operation for h in default_semantic_choice_handlers()}
-        self.assertIn(REVIVAL_EXPERIMENT_OP, registered_ops)
-        self.assertIn(RUXA_RETURN_OP, registered_ops)
+        reg = default_semantic_choice_registry()
+        self.assertIsNotNone(reg.handler_for_operation(REVIVAL_EXPERIMENT_OP))
+        self.assertIsNotNone(reg.handler_for_operation(RUXA_RETURN_OP))
         for cls in P2_B4_22_INTENT_TYPES:
             self.assertIn(cls, CREATION_INTENT_TYPES)
         self.assertEqual(P2_B4_22_OPS, {REVIVAL_EXPERIMENT_OP, RUXA_RETURN_OP})
