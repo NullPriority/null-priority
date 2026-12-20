@@ -1,0 +1,83 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b7-41-brightflame",
+      "card_name": "Brightflame",
+      "face_name": "Brightflame",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Radiance — Brightflame deals X damage to target creature and each other creature that shares a color with it. You gain life equal to the damage dealt this way."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b7-41-brightflame-v1",
+          "effects": [
+            {
+              "op": "p2_b7_41_brightflame",
+              "p2_b7_41_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-41",
+            "cr-105-1",
+            "cr-107-3a",
+            "cr-119-3",
+            "cr-120-1",
+            "cr-608-2"
+          ],
+          "capability_deps": [
+            "spell.brightflame.radiance_damage_x_shared_color_gain_life"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via BrightflameChoiceHandler: deals X damage to target creature and each other creature on the battlefield that shares a color with it, then its controller gains life equal to the damage dealt this way."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b7-41-cerebral-vortex",
+      "card_name": "Cerebral Vortex",
+      "face_name": "Cerebral Vortex",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Target player draws two cards, then Cerebral Vortex deals damage to that player equal to the number of cards they've drawn this turn."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b7-41-cerebral-vortex-v1",
+          "effects": [
+            {
+              "op": "p2_b7_41_cerebral_vortex",
+              "p2_b7_41_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-41",
+            "cr-120-1",
+            "cr-121-1",
+            "cr-608-2"
+          ],
+          "capability_deps": [
+            "spell.cerebral_vortex.target_player_draws_two_then_damage_drawn_this_turn"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via CerebralVortexChoiceHandler: target player draws two cards, then Cerebral Vortex deals damage to that player equal to the number of cards they've drawn this turn."
+        }
+      ]
+    }
+  ]
+}
