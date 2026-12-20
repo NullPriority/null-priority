@@ -56,11 +56,14 @@ from quorune.semantic_runtime.p2_b3_37_runtime import (
 )
 
 
-def _make_deck(name: str, commander: str = "Sol Ring") -> DeckDefinition:
+def _make_deck(name: str, commander: str = "Isamaru, Hound of Konda") -> DeckDefinition:
     return DeckDefinition(
         name=name,
         commanders=(commander,),
-        entries=(DeckEntry(name=commander, quantity=1, board="command"),),
+        entries=(
+            DeckEntry(name=commander, quantity=1, board="commander"),
+            DeckEntry(name="Plains", quantity=40),
+        ),
     )
 
 
