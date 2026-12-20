@@ -1399,6 +1399,211 @@
     {
       "applicability": {
         "exclusions": [
+          "cannot target Gilraen itself",
+          "cannot target creatures controlled by opponents"
+        ],
+        "inputs": [
+          "another target creature controlled by activator"
+        ],
+        "outputs": [
+          "exiled card returned now without counters or at beginning of next end step with vigilance and lifelink counters (tokens cease to exist)"
+        ],
+        "summary": "Activated ability on Gilraen, Dúnedain Protector ({2}, {T}): exile another target creature you control, optionally return it immediately under its owner's control, or schedule a once-only next-end-step delayed trigger returning it under its owner's control with a vigilance counter and a lifelink counter."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_75.P2Sb75GilraenTests.test_gilraen_exiling_token_ceases_to_exist_no_return_p2_sb_75.",
+      "dependency_fail_closed_status": "passed",
+      "id": "activated.gilraen.exile_choose_now_or_end_step_counters",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.p2_b3_15",
+        "quorune.semantic_runtime.p2_b3_15_runtime.GilraenBlinkIntent",
+        "quorune.semantic_runtime.p2_b3_15_runtime.GilraenDelayedReturnIntent",
+        "quorune.semantic_runtime.p2_b3_15_runtime.execute_p2_b3_15_intent",
+        "quorune.semantic_runtime.p2_b3_15_runtime.bind_p2_b3_15_effect",
+        "quorune.semantic_choices.p2_b3_15_choices.GilraenBlinkChoiceHandler",
+        "quorune.semantic_choices.p2_b3_15_choices.GilraenDelayedReturnChoiceHandler"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_75.P2Sb75GilraenTests.test_gilraen_return_now_clears_counters_and_returns_under_owner_p2_sb_75.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_gilraen_returns_borrowed_creature_under_owners_control_p2_sb_75"
+      ],
+      "multiplayer_tests": [
+        "test_gilraen_returns_borrowed_creature_under_owners_control_p2_sb_75"
+      ],
+      "negative_tests": [
+        "test_gilraen_exiling_token_ceases_to_exist_no_return_p2_sb_75"
+      ],
+      "official_rules": [
+        "122.1b",
+        "400.7",
+        "602.2",
+        "603.7",
+        "608.2c",
+        "701.10"
+      ],
+      "positive_tests": [
+        "test_gilraen_return_now_clears_counters_and_returns_under_owner_p2_sb_75",
+        "test_gilraen_delayed_return_adds_vigilance_and_lifelink_counters_p2_sb_75"
+      ],
+      "privacy_tests": [
+        "test_wire_spec_and_registry_registration_p2_sb_75"
+      ],
+      "replay_tests": [
+        "test_gilraen_delayed_return_adds_vigilance_and_lifelink_counters_p2_sb_75"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [],
+        "inputs": [
+          "controller library top card"
+        ],
+        "outputs": [
+          "controller draws a card and Hithlain Rope control transfers to player to actor's right"
+        ],
+        "summary": "Activated ability on Hithlain Rope ({2}, {T}): draw a card, then the player to your right gains control of Hithlain Rope."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_75.P2Sb75HithlainRopeTests.test_hithlain_rope_cannot_be_sacrificed_p2_sb_75.",
+      "dependency_fail_closed_status": "passed",
+      "id": "activated.hithlain_rope.draw_pass_right",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.p2_b3_15",
+        "quorune.semantic_runtime.p2_b3_15_runtime.HithlainRopeDrawIntent",
+        "quorune.semantic_runtime.p2_b3_15_runtime.execute_p2_b3_15_intent",
+        "quorune.semantic_runtime.p2_b3_15_runtime.bind_p2_b3_15_effect",
+        "quorune.semantic_choices.p2_b3_15_choices.HithlainRopeDrawChoiceHandler"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_75.P2Sb75HithlainRopeTests.test_hithlain_rope_draw_and_passes_right_2p_and_4p_p2_sb_75.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_hithlain_rope_draw_and_passes_right_2p_and_4p_p2_sb_75"
+      ],
+      "multiplayer_tests": [
+        "test_hithlain_rope_draw_and_passes_right_2p_and_4p_p2_sb_75"
+      ],
+      "negative_tests": [
+        "test_hithlain_rope_cannot_be_sacrificed_p2_sb_75"
+      ],
+      "official_rules": [
+        "121.1",
+        "602.2",
+        "800.4a"
+      ],
+      "positive_tests": [
+        "test_hithlain_rope_draw_and_passes_right_2p_and_4p_p2_sb_75"
+      ],
+      "privacy_tests": [
+        "test_hithlain_rope_draw_and_passes_right_2p_and_4p_p2_sb_75"
+      ],
+      "replay_tests": [
+        "test_hithlain_rope_draw_and_passes_right_2p_and_4p_p2_sb_75"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "non-basic lands cannot be chosen"
+        ],
+        "inputs": [
+          "controller library cards"
+        ],
+        "outputs": [
+          "optional basic land enters battlefield tapped, library shuffled, Hithlain Rope control transferred to player to actor's right"
+        ],
+        "summary": "Activated ability on Hithlain Rope ({1}, {T}): search your library for up to one basic land card, put it onto the battlefield tapped, shuffle, then the player to your right gains control of Hithlain Rope."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_75.P2Sb75HithlainRopeTests.test_hithlain_rope_search_decline_still_shuffles_and_passes_right_p2_sb_75.",
+      "dependency_fail_closed_status": "passed",
+      "id": "activated.hithlain_rope.search_basic_land_pass_right",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.p2_b3_15",
+        "quorune.semantic_runtime.p2_b3_15_runtime.HithlainRopeSearchLandIntent",
+        "quorune.semantic_runtime.p2_b3_15_runtime.execute_p2_b3_15_intent",
+        "quorune.semantic_runtime.p2_b3_15_runtime.bind_p2_b3_15_effect",
+        "quorune.semantic_choices.p2_b3_15_choices.HithlainRopeSearchLandChoiceHandler"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_75.P2Sb75HithlainRopeTests.test_hithlain_rope_search_basic_land_tapped_and_passes_right_p2_sb_75.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_hithlain_rope_search_basic_land_tapped_and_passes_right_p2_sb_75"
+      ],
+      "multiplayer_tests": [
+        "test_hithlain_rope_search_basic_land_tapped_and_passes_right_p2_sb_75"
+      ],
+      "negative_tests": [
+        "test_hithlain_rope_search_decline_still_shuffles_and_passes_right_p2_sb_75"
+      ],
+      "official_rules": [
+        "205.4c",
+        "602.2",
+        "701.19",
+        "701.20",
+        "800.4a"
+      ],
+      "positive_tests": [
+        "test_hithlain_rope_search_basic_land_tapped_and_passes_right_p2_sb_75"
+      ],
+      "privacy_tests": [
+        "test_hithlain_rope_draw_and_passes_right_2p_and_4p_p2_sb_75"
+      ],
+      "replay_tests": [
+        "test_hithlain_rope_search_basic_land_tapped_and_passes_right_p2_sb_75"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
         ],
         "inputs": [
@@ -17778,6 +17983,75 @@
       "replay_tests": [
         "test_p2_wire_sa_51_all_cards_exact_with_caps",
         "test_p2_wire_sa_51_ruling_aetherflux_conduit"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
+          "Stage B verified inputs for activation.tap_stun_copy.zygon_infiltrator"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for activation.tap_stun_copy.zygon_infiltrator"
+        ],
+        "summary": "Stage B verified capability activation.tap_stun_copy.zygon_infiltrator (p2_sb_66)."
+      },
+      "blockers": [],
+      "dependencies": [
+        "counter.producer.fixed_effect",
+        "target.revalidate_resolution"
+      ],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_66.TestP2Sb66WilfredAndZygon.test_wilfred_mott_lki_when_source_leaves_before_resolution.",
+      "dependency_fail_closed_status": "passed",
+      "id": "activation.tap_stun_copy.zygon_infiltrator",
+      "implementation_components": [
+        "quorune.semantic_runtime.p2_b3_06_runtime.bind_p2_b3_06_effect",
+        "quorune.semantic_runtime.p2_b3_06_runtime.execute_p2_b3_06_intent",
+        "quorune.semantic_runtime.p2_b3_06_runtime.sync_zygon_copy_links",
+        "quorune.semantic_choices.p2_b3_06_choices.ZygonBodyPrintChoiceHandler"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_66.TestP2Sb66WilfredAndZygon.test_wilfred_eligibility_filter.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_wilfred_eligibility_filter",
+        "test_wilfred_mott_lki_when_source_leaves_before_resolution",
+        "test_wilfred_mott_upkeep_puts_counter_looks_and_puts_eligible_card"
+      ],
+      "multiplayer_tests": [
+        "test_wilfred_eligibility_filter"
+      ],
+      "negative_tests": [
+        "test_wilfred_mott_lki_when_source_leaves_before_resolution"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_wilfred_eligibility_filter"
+      ],
+      "privacy_tests": [
+        "test_wilfred_eligibility_filter"
+      ],
+      "replay_tests": [
+        "test_wilfred_eligibility_filter"
       ],
       "required_evidence": [
         "positive",
@@ -69174,6 +69448,296 @@
         "interaction",
         "multiplayer",
         "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+        ],
+        "inputs": [
+          "Compiled card program node gated by continuous.ability.other_colorless_creatures_bloodthirst_two and its trusted dependencies."
+        ],
+        "outputs": [
+          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_69_twins_exact_and_fail_closed, test_p2_wire_sa_69_twins_rulings."
+        ],
+        "summary": "Hub-verified P2 wiring capability continuous.ability.other_colorless_creatures_bloodthirst_two (P2_wire_sa_69_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+      },
+      "blockers": [],
+      "dependencies": [
+        "continuous.ability.fixed_query_keyword_grant",
+        "counter.producer.fixed_permanent_set_effect"
+      ],
+      "dependency_fail_closed_rationale": "All dependencies (continuous.ability.fixed_query_keyword_grant, counter.producer.fixed_permanent_set_effect) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_69_capabilities.json.",
+      "dependency_fail_closed_status": "passed",
+      "id": "continuous.ability.other_colorless_creatures_bloodthirst_two",
+      "implementation_components": [
+        "quorune.rules.p2_sa_69.apply_twins_of_discord_bloodthirst_layer",
+        "quorune.compiler.p2_wire_sa_69.compile_twins_of_discord_faces"
+      ],
+      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_69_twins_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_p2_wire_sa_69_twins_rulings"
+      ],
+      "multiplayer_tests": [
+        "test_p2_wire_sa_69_twins_rulings"
+      ],
+      "negative_tests": [
+        "test_p2_wire_sa_69_twins_exact_and_fail_closed"
+      ],
+      "official_rules": [
+        "122.1a",
+        "604.2",
+        "613.1f",
+        "614.1a",
+        "702.54a",
+        "702.54b"
+      ],
+      "positive_tests": [
+        "test_p2_wire_sa_69_twins_rulings"
+      ],
+      "privacy_tests": [
+        "test_p2_wire_sa_69_twins_exact_and_fail_closed"
+      ],
+      "replay_tests": [
+        "test_p2_wire_sa_69_twins_rulings"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+        ],
+        "inputs": [
+          "Compiled card program node gated by continuous.ability.other_creatures_attack_may_fight_source and its trusted dependencies."
+        ],
+        "outputs": [
+          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_60_grothama_exact_and_fail_closed, test_p2_wire_sa_60_grothama_rulings."
+        ],
+        "summary": "Hub-verified P2 wiring capability continuous.ability.other_creatures_attack_may_fight_source (P2_wire_sa_60_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+      },
+      "blockers": [],
+      "dependencies": [
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "All dependencies (trigger.event.normalized_public_action, trigger.placement.apnap) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_60_capabilities.json.",
+      "dependency_fail_closed_status": "passed",
+      "id": "continuous.ability.other_creatures_attack_may_fight_source",
+      "implementation_components": [
+        "quorune.rules.p2_sa_60.resolve_grothama_attack_fight",
+        "quorune.compiler.p2_wire_sa_60.compile_grothama_all_devouring_faces"
+      ],
+      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_60_grothama_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_p2_wire_sa_60_grothama_rulings"
+      ],
+      "multiplayer_tests": [
+        "test_p2_wire_sa_60_grothama_rulings"
+      ],
+      "negative_tests": [
+        "test_p2_wire_sa_60_grothama_exact_and_fail_closed"
+      ],
+      "official_rules": [
+        "603.2",
+        "604.2",
+        "613.1f",
+        "701.12a",
+        "701.12b"
+      ],
+      "positive_tests": [
+        "test_p2_wire_sa_60_grothama_rulings"
+      ],
+      "privacy_tests": [
+        "test_p2_wire_sa_60_grothama_exact_and_fail_closed"
+      ],
+      "replay_tests": [
+        "test_p2_wire_sa_60_grothama_rulings"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "the source creature",
+          "spells and off-battlefield cards",
+          "noncreature permanents",
+          "other subtypes, activation costs or effects"
+        ],
+        "inputs": [
+          "a trusted static battlefield source",
+          "other creatures under any controller",
+          "one fixed mana, tap and self-sacrifice life-gain ability"
+        ],
+        "outputs": [
+          "added Artifact and Food in layer 4",
+          "the source-scoped activation grant in layer 6",
+          "entry replacements and departure consumers read effective Food artifact identity"
+        ],
+        "summary": "Add Artifact and the Food artifact subtype to other creatures, grant the fixed Food activation to those same objects, and expose the type addition to battlefield entry replacements."
+      },
+      "blockers": [],
+      "dependencies": [
+        "continuous.ability.fixed_subtype_composite_grant",
+        "continuous.ability.fixed_composite_grant",
+        "continuous.ability.fixed_query_grant"
+      ],
+      "dependency_fail_closed_rationale": "The same exact subtype composition and quoted-child owners bind before the Food type shape can become trusted.",
+      "dependency_fail_closed_status": "passed",
+      "id": "continuous.ability.other_creatures_food_grant",
+      "implementation_components": [
+        "quorune.compiler.subtype_composite_grants.subtype_composite_shell",
+        "quorune.semantic_runtime.subtype_composite_grants.FixedSubtypeCompositeGrantHandler",
+        "quorune.rules.cross_zone_characteristics.battlefield_entry_type_addition_effects"
+      ],
+      "implementation_mutation_rationale": "Wrong controller scope, subtype, child payment or removal of typed runtime authority blocks the original.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_ygra_other_creature_food_drives_entry_and_granted_payment",
+        "test_ygra_food_ward_and_current_last_known_food_track_both_artifact_kinds",
+        "test_ygra_food_type_is_present_after_an_entry_copy_replacement"
+      ],
+      "multiplayer_tests": [
+        "test_ygra_other_creature_food_drives_entry_and_granted_payment",
+        "test_ygra_food_ward_and_current_last_known_food_track_both_artifact_kinds"
+      ],
+      "negative_tests": [
+        "test_ygra_requires_the_type_entry_scope_and_the_exact_granted_cost"
+      ],
+      "official_rules": [
+        "205.1b",
+        "205.3d",
+        "301.1",
+        "602.2b",
+        "611.3",
+        "613.1d",
+        "613.1f",
+        "613.6",
+        "614.12"
+      ],
+      "positive_tests": [
+        "test_ygra_other_creature_food_drives_entry_and_granted_payment"
+      ],
+      "privacy_tests": [
+        "test_ygra_other_creature_food_drives_entry_and_granted_payment"
+      ],
+      "replay_tests": [
+        "test_ygra_other_creature_food_drives_entry_and_granted_payment",
+        "test_ygra_food_ward_and_current_last_known_food_track_both_artifact_kinds",
+        "test_ygra_food_type_is_present_after_an_entry_copy_replacement"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "The granting object itself, opponents’ Spiders, and non-Spiders"
+        ],
+        "inputs": [
+          "Current layer-six granting incarnation, controller and effective Spider subtype"
+        ],
+        "outputs": [
+          "A distinct choice between a +1/+1 counter and haste on each qualifying entry"
+        ],
+        "summary": "Other Spiders the provider currently controls gain a separately applied Riot through the existing entry replacement, including Spider tokens."
+      },
+      "blockers": [],
+      "dependencies": [
+        "counter.placement.prohibition.static",
+        "counter.producer.riot"
+      ],
+      "dependency_fail_closed_rationale": "Only the new descriptor contributes its exact subtype and excluding-provider query. Token eligibility is explicit in the prospective grant wire.",
+      "dependency_fail_closed_status": "passed",
+      "id": "continuous.ability.other_spider_riot_grant",
+      "implementation_components": [
+        "quorune.compiler.runtime_templates._keyword_grant_runtime_template",
+        "quorune.semantic_runtime.riot_grants.OtherSpiderRiotGrantHandler",
+        "quorune.semantic_runtime.riot_grants.granted_riot_entry_effects"
+      ],
+      "implementation_mutation_rationale": "Changing provider exclusion, control, subtype or typed wire case fails the exact graph or mutation witness.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_spider_punk_separates_own_source_opponents_nonspiders_and_rioting_token_copies"
+      ],
+      "multiplayer_tests": [
+        "test_spider_punk_separates_own_source_opponents_nonspiders_and_rioting_token_copies"
+      ],
+      "negative_tests": [
+        "test_spider_punk_kills_recipient_mutations_and_preserves_legacy_marker_wire"
+      ],
+      "official_rules": [
+        "611.3a",
+        "611.3b",
+        "613.1f",
+        "614.12",
+        "702.136a",
+        "702.136b"
+      ],
+      "positive_tests": [
+        "test_spider_punk_separates_own_source_opponents_nonspiders_and_rioting_token_copies"
+      ],
+      "privacy_tests": [],
+      "replay_tests": [
+        "test_spider_punk_separates_own_source_opponents_nonspiders_and_rioting_token_copies"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "multiplayer",
+        "interaction",
         "replay"
       ],
       "status": "trusted",

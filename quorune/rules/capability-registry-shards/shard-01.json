@@ -3,296 +3,6 @@
     {
       "applicability": {
         "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
-        ],
-        "inputs": [
-          "Compiled card program node gated by continuous.ability.other_colorless_creatures_bloodthirst_two and its trusted dependencies."
-        ],
-        "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_69_twins_exact_and_fail_closed, test_p2_wire_sa_69_twins_rulings."
-        ],
-        "summary": "Hub-verified P2 wiring capability continuous.ability.other_colorless_creatures_bloodthirst_two (P2_wire_sa_69_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
-      },
-      "blockers": [],
-      "dependencies": [
-        "continuous.ability.fixed_query_keyword_grant",
-        "counter.producer.fixed_permanent_set_effect"
-      ],
-      "dependency_fail_closed_rationale": "All dependencies (continuous.ability.fixed_query_keyword_grant, counter.producer.fixed_permanent_set_effect) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_69_capabilities.json.",
-      "dependency_fail_closed_status": "passed",
-      "id": "continuous.ability.other_colorless_creatures_bloodthirst_two",
-      "implementation_components": [
-        "quorune.rules.p2_sa_69.apply_twins_of_discord_bloodthirst_layer",
-        "quorune.compiler.p2_wire_sa_69.compile_twins_of_discord_faces"
-      ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_69_twins_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_p2_wire_sa_69_twins_rulings"
-      ],
-      "multiplayer_tests": [
-        "test_p2_wire_sa_69_twins_rulings"
-      ],
-      "negative_tests": [
-        "test_p2_wire_sa_69_twins_exact_and_fail_closed"
-      ],
-      "official_rules": [
-        "122.1a",
-        "604.2",
-        "613.1f",
-        "614.1a",
-        "702.54a",
-        "702.54b"
-      ],
-      "positive_tests": [
-        "test_p2_wire_sa_69_twins_rulings"
-      ],
-      "privacy_tests": [
-        "test_p2_wire_sa_69_twins_exact_and_fail_closed"
-      ],
-      "replay_tests": [
-        "test_p2_wire_sa_69_twins_rulings"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
-        ],
-        "inputs": [
-          "Compiled card program node gated by continuous.ability.other_creatures_attack_may_fight_source and its trusted dependencies."
-        ],
-        "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_60_grothama_exact_and_fail_closed, test_p2_wire_sa_60_grothama_rulings."
-        ],
-        "summary": "Hub-verified P2 wiring capability continuous.ability.other_creatures_attack_may_fight_source (P2_wire_sa_60_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
-      },
-      "blockers": [],
-      "dependencies": [
-        "trigger.event.normalized_public_action",
-        "trigger.placement.apnap"
-      ],
-      "dependency_fail_closed_rationale": "All dependencies (trigger.event.normalized_public_action, trigger.placement.apnap) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_60_capabilities.json.",
-      "dependency_fail_closed_status": "passed",
-      "id": "continuous.ability.other_creatures_attack_may_fight_source",
-      "implementation_components": [
-        "quorune.rules.p2_sa_60.resolve_grothama_attack_fight",
-        "quorune.compiler.p2_wire_sa_60.compile_grothama_all_devouring_faces"
-      ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_60_grothama_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_p2_wire_sa_60_grothama_rulings"
-      ],
-      "multiplayer_tests": [
-        "test_p2_wire_sa_60_grothama_rulings"
-      ],
-      "negative_tests": [
-        "test_p2_wire_sa_60_grothama_exact_and_fail_closed"
-      ],
-      "official_rules": [
-        "603.2",
-        "604.2",
-        "613.1f",
-        "701.12a",
-        "701.12b"
-      ],
-      "positive_tests": [
-        "test_p2_wire_sa_60_grothama_rulings"
-      ],
-      "privacy_tests": [
-        "test_p2_wire_sa_60_grothama_exact_and_fail_closed"
-      ],
-      "replay_tests": [
-        "test_p2_wire_sa_60_grothama_rulings"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "the source creature",
-          "spells and off-battlefield cards",
-          "noncreature permanents",
-          "other subtypes, activation costs or effects"
-        ],
-        "inputs": [
-          "a trusted static battlefield source",
-          "other creatures under any controller",
-          "one fixed mana, tap and self-sacrifice life-gain ability"
-        ],
-        "outputs": [
-          "added Artifact and Food in layer 4",
-          "the source-scoped activation grant in layer 6",
-          "entry replacements and departure consumers read effective Food artifact identity"
-        ],
-        "summary": "Add Artifact and the Food artifact subtype to other creatures, grant the fixed Food activation to those same objects, and expose the type addition to battlefield entry replacements."
-      },
-      "blockers": [],
-      "dependencies": [
-        "continuous.ability.fixed_subtype_composite_grant",
-        "continuous.ability.fixed_composite_grant",
-        "continuous.ability.fixed_query_grant"
-      ],
-      "dependency_fail_closed_rationale": "The same exact subtype composition and quoted-child owners bind before the Food type shape can become trusted.",
-      "dependency_fail_closed_status": "passed",
-      "id": "continuous.ability.other_creatures_food_grant",
-      "implementation_components": [
-        "quorune.compiler.subtype_composite_grants.subtype_composite_shell",
-        "quorune.semantic_runtime.subtype_composite_grants.FixedSubtypeCompositeGrantHandler",
-        "quorune.rules.cross_zone_characteristics.battlefield_entry_type_addition_effects"
-      ],
-      "implementation_mutation_rationale": "Wrong controller scope, subtype, child payment or removal of typed runtime authority blocks the original.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_ygra_other_creature_food_drives_entry_and_granted_payment",
-        "test_ygra_food_ward_and_current_last_known_food_track_both_artifact_kinds",
-        "test_ygra_food_type_is_present_after_an_entry_copy_replacement"
-      ],
-      "multiplayer_tests": [
-        "test_ygra_other_creature_food_drives_entry_and_granted_payment",
-        "test_ygra_food_ward_and_current_last_known_food_track_both_artifact_kinds"
-      ],
-      "negative_tests": [
-        "test_ygra_requires_the_type_entry_scope_and_the_exact_granted_cost"
-      ],
-      "official_rules": [
-        "205.1b",
-        "205.3d",
-        "301.1",
-        "602.2b",
-        "611.3",
-        "613.1d",
-        "613.1f",
-        "613.6",
-        "614.12"
-      ],
-      "positive_tests": [
-        "test_ygra_other_creature_food_drives_entry_and_granted_payment"
-      ],
-      "privacy_tests": [
-        "test_ygra_other_creature_food_drives_entry_and_granted_payment"
-      ],
-      "replay_tests": [
-        "test_ygra_other_creature_food_drives_entry_and_granted_payment",
-        "test_ygra_food_ward_and_current_last_known_food_track_both_artifact_kinds",
-        "test_ygra_food_type_is_present_after_an_entry_copy_replacement"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "The granting object itself, opponents’ Spiders, and non-Spiders"
-        ],
-        "inputs": [
-          "Current layer-six granting incarnation, controller and effective Spider subtype"
-        ],
-        "outputs": [
-          "A distinct choice between a +1/+1 counter and haste on each qualifying entry"
-        ],
-        "summary": "Other Spiders the provider currently controls gain a separately applied Riot through the existing entry replacement, including Spider tokens."
-      },
-      "blockers": [],
-      "dependencies": [
-        "counter.placement.prohibition.static",
-        "counter.producer.riot"
-      ],
-      "dependency_fail_closed_rationale": "Only the new descriptor contributes its exact subtype and excluding-provider query. Token eligibility is explicit in the prospective grant wire.",
-      "dependency_fail_closed_status": "passed",
-      "id": "continuous.ability.other_spider_riot_grant",
-      "implementation_components": [
-        "quorune.compiler.runtime_templates._keyword_grant_runtime_template",
-        "quorune.semantic_runtime.riot_grants.OtherSpiderRiotGrantHandler",
-        "quorune.semantic_runtime.riot_grants.granted_riot_entry_effects"
-      ],
-      "implementation_mutation_rationale": "Changing provider exclusion, control, subtype or typed wire case fails the exact graph or mutation witness.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_spider_punk_separates_own_source_opponents_nonspiders_and_rioting_token_copies"
-      ],
-      "multiplayer_tests": [
-        "test_spider_punk_separates_own_source_opponents_nonspiders_and_rioting_token_copies"
-      ],
-      "negative_tests": [
-        "test_spider_punk_kills_recipient_mutations_and_preserves_legacy_marker_wire"
-      ],
-      "official_rules": [
-        "611.3a",
-        "611.3b",
-        "613.1f",
-        "614.12",
-        "702.136a",
-        "702.136b"
-      ],
-      "positive_tests": [
-        "test_spider_punk_separates_own_source_opponents_nonspiders_and_rioting_token_copies"
-      ],
-      "privacy_tests": [],
-      "replay_tests": [
-        "test_spider_punk_separates_own_source_opponents_nonspiders_and_rioting_token_copies"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "multiplayer",
-        "interaction",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
           "Other owners, battlefield creatures, noncard copies, additional zone access, and as-though timing permissions"
         ],
         "inputs": [
@@ -9124,6 +8834,71 @@
       ],
       "replay_tests": [
         "test_ian_doctors_companion_pairing_and_replay_hash"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
+          "Stage B verified inputs for continuous.grant.sliver_spells_replicate_mana_cost"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for continuous.grant.sliver_spells_replicate_mana_cost"
+        ],
+        "summary": "Stage B verified capability continuous.grant.sliver_spells_replicate_mana_cost (p2_sb_70)."
+      },
+      "blockers": [],
+      "dependencies": [
+        "casting.additional_cost.replicate_fixed_mana",
+        "trigger.event.normalized_spell_cast",
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_70.TestP2Sb70.test_p2_sb_70_hatchery_sliver_printed_and_granted_replicate_specs.",
+      "dependency_fail_closed_status": "passed",
+      "id": "continuous.grant.sliver_spells_replicate_mana_cost",
+      "implementation_components": [
+        "quorune.semantic_runtime.p2_b3_10_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_70.TestP2Sb70.test_p2_sb_70_hatchery_sliver_printed_and_granted_replicate_specs.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_p2_sb_70_hatchery_sliver_printed_and_granted_replicate_specs"
+      ],
+      "multiplayer_tests": [
+        "test_p2_sb_70_hatchery_sliver_printed_and_granted_replicate_specs"
+      ],
+      "negative_tests": [
+        "test_p2_sb_70_hatchery_sliver_printed_and_granted_replicate_specs"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_p2_sb_70_hatchery_sliver_printed_and_granted_replicate_specs"
+      ],
+      "privacy_tests": [
+        "test_p2_sb_70_hatchery_sliver_printed_and_granted_replicate_specs"
+      ],
+      "replay_tests": [
+        "test_p2_sb_70_hatchery_sliver_printed_and_granted_replicate_specs"
       ],
       "required_evidence": [
         "positive",
@@ -52679,6 +52454,71 @@
     {
       "applicability": {
         "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
+          "Stage B verified inputs for keyword.hatchery_sliver.replicate_permanent_spell"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for keyword.hatchery_sliver.replicate_permanent_spell"
+        ],
+        "summary": "Stage B verified capability keyword.hatchery_sliver.replicate_permanent_spell (p2_sb_70)."
+      },
+      "blockers": [],
+      "dependencies": [
+        "casting.additional_cost.replicate_fixed_mana",
+        "trigger.event.normalized_spell_cast",
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_70.TestP2Sb70.test_p2_sb_70_hatchery_sliver_printed_and_granted_replicate_specs.",
+      "dependency_fail_closed_status": "passed",
+      "id": "keyword.hatchery_sliver.replicate_permanent_spell",
+      "implementation_components": [
+        "quorune.semantic_runtime.p2_b3_10_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_70.TestP2Sb70.test_p2_sb_70_hatchery_sliver_printed_and_granted_replicate_specs.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_p2_sb_70_hatchery_sliver_printed_and_granted_replicate_specs"
+      ],
+      "multiplayer_tests": [
+        "test_p2_sb_70_hatchery_sliver_printed_and_granted_replicate_specs"
+      ],
+      "negative_tests": [
+        "test_p2_sb_70_hatchery_sliver_printed_and_granted_replicate_specs"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_p2_sb_70_hatchery_sliver_printed_and_granted_replicate_specs"
+      ],
+      "privacy_tests": [
+        "test_p2_sb_70_hatchery_sliver_printed_and_granted_replicate_specs"
+      ],
+      "replay_tests": [
+        "test_p2_sb_70_hatchery_sliver_printed_and_granted_replicate_specs"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "unsupportedRavenousparameters",
           "noncreatureornonXcost",
           "unsupportedprintedabilitysiblings"
@@ -70329,6 +70169,951 @@
         "commander_review"
       ],
       "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Alternate source declarations, additional cards, noncreature Kindred, other origins or destinations, ordered remainder, and unsupported siblings"
+        ],
+        "inputs": [
+          "one captured original source designation for an authentic activation",
+          "the resolving controller and private top library identities",
+          "one exact creature subtype and optional-one selection"
+        ],
+        "outputs": [
+          "the actor-only look and authorized optional selection",
+          "ordinary selected reveal and owner hand result",
+          "one deterministic random library-bottom partition",
+          "exact pending choice and replay"
+        ],
+        "summary": "The resolving controller privately looks at the top three cards, may reveal one creature card of the original source’s chosen type and puts the remainder on the bottom at random."
+      },
+      "blockers": [],
+      "dependencies": [
+        "library.select.fixed_controller",
+        "zone.entry.public_designation"
+      ],
+      "dependency_fail_closed_rationale": "The owned versioned partition requires one exact captured source creature type and the actual resolving actor. Unqualified filters and extra partitions are rejected.",
+      "dependency_fail_closed_status": "passed",
+      "id": "library.select.source_chosen_creature_type",
+      "implementation_components": [
+        "quorune.compiler.fixed_library_selection_templates.fixed_library_selection_effect_template",
+        "quorune.designation_prevention.capture_designation_information",
+        "quorune.designation_prevention.resolve_designation_predicate",
+        "quorune.rules.library_selection_capability_shapes.validate_chosen_type_library_selection",
+        "quorune.semantic_choices.fixed_library_selection.FixedLibrarySelectionChoiceHandler"
+      ],
+      "implementation_mutation_rationale": "Omitting the exact typed library result restores the source’s single material activation residual.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_paid_activation_after_real_departure_reveals_only_selected_actual_creature_and_replays",
+        "test_paid_activation_with_a_short_nonmatching_library_moves_no_cards_to_hand"
+      ],
+      "multiplayer_tests": [
+        "test_paid_activation_after_real_departure_reveals_only_selected_actual_creature_and_replays",
+        "test_paid_activation_with_a_short_nonmatching_library_moves_no_cards_to_hand"
+      ],
+      "negative_tests": [
+        "test_exact_library_wire_checks_source_type_actor_and_optional_private_partition",
+        "test_paid_activation_with_a_short_nonmatching_library_moves_no_cards_to_hand"
+      ],
+      "official_rules": [
+        "205.3e",
+        "205.3m",
+        "400.2",
+        "608.2d",
+        "608.2h",
+        "701.20a",
+        "701.24a"
+      ],
+      "positive_tests": [
+        "test_original_binds_the_entry_designation_static_bonus_and_exact_library_activation",
+        "test_paid_activation_after_real_departure_reveals_only_selected_actual_creature_and_replays",
+        "test_paid_activation_with_a_short_nonmatching_library_moves_no_cards_to_hand"
+      ],
+      "privacy_tests": [
+        "test_paid_activation_after_real_departure_reveals_only_selected_actual_creature_and_replays"
+      ],
+      "replay_tests": [
+        "test_paid_activation_after_real_departure_reveals_only_selected_actual_creature_and_replays",
+        "test_paid_activation_with_a_short_nonmatching_library_moves_no_cards_to_hand"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Human or Changeling attackers triggering",
+          "Revealing looked-at cards to opponents"
+        ],
+        "inputs": [
+          "Non-Human attack trigger",
+          "Top six library cards"
+        ],
+        "outputs": [
+          "Optional Human creature entering tapped and attacking with indestructible until end of turn",
+          "Random bottom remainder",
+          "Exact replay"
+        ],
+        "summary": "Whenever a non-Human creature you control attacks, look at the top six cards of your library and optionally put a Human creature card onto the battlefield tapped and attacking with indestructible until end of turn."
+      },
+      "blockers": [],
+      "dependencies": [
+        "library.select.fixed_controller",
+        "library.select.battlefield_controller",
+        "combat.entry.selected_card_attacking"
+      ],
+      "dependency_fail_closed_rationale": "Requires library.select.fixed_controller, library.select.battlefield_controller, and combat.entry.selected_card_attacking; stripping fails closed.",
+      "dependency_fail_closed_status": "passed",
+      "id": "library.select.top_attacking_indestructible",
+      "implementation_components": [
+        "quorune.rules.winota_attack_trigger.WINOTA_CAPABILITY",
+        "quorune.rules.winota_attack_trigger.validate_winota_effect",
+        "quorune.rules.winota_attack_trigger.winota_effect"
+      ],
+      "implementation_mutation_rationale": "Effect schema mutants (look_count, min/max, tapped/attacking/indestructible flags, remainder_order) all raise ValueError.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_fam_static_p1_winota_nonhuman_attack_selects_human_attacking_indestructible_replay",
+        "test_fam_static_p1_winota_planeswalker_recipient_and_changeling_pick"
+      ],
+      "multiplayer_tests": [
+        "test_fam_static_p1_winota_nonhuman_attack_selects_human_attacking_indestructible_replay"
+      ],
+      "negative_tests": [
+        "test_fam_static_p1_winota_effect_validation_mutants",
+        "test_fam_static_p1_winota_human_and_changeling_do_not_trigger_and_decline",
+        "test_fam_static_p1_winota_no_humans_in_top6_auto_bottoms"
+      ],
+      "official_rules": [
+        "508.4",
+        "603.2",
+        "611.2a",
+        "613.1f",
+        "701.20"
+      ],
+      "positive_tests": [
+        "test_fam_static_p1_winota_default_fail_closed_and_synth_exact",
+        "test_fam_static_p1_winota_nonhuman_attack_selects_human_attacking_indestructible_replay",
+        "test_fam_static_p1_winota_planeswalker_recipient_and_changeling_pick"
+      ],
+      "privacy_tests": [
+        "test_fam_static_p1_winota_nonhuman_attack_selects_human_attacking_indestructible_replay"
+      ],
+      "replay_tests": [
+        "test_fam_static_p1_winota_nonhuman_attack_selects_human_attacking_indestructible_replay",
+        "test_fam_static_p1_winota_human_and_changeling_do_not_trigger_and_decline"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "another player library",
+          "unowned quantities",
+          "unrepresented selected destinations or linked followups"
+        ],
+        "inputs": [
+          "owned declared/cast/scalar count",
+          "complete existing selection and remainder schema",
+          "resolving controller"
+        ],
+        "outputs": [
+          "one fixed-library instruction or zero inspection",
+          "principal-correct pending selection/load/replay"
+        ],
+        "summary": "Owned variable self-library inspection count normalizes to an existing fixed partition before looking; zero performs no inspection. The exact declared current distinct-basic-land-type count also admits the private up-to-one top and random-bottom partition. The bounded up-to-two private hand subset accepts that declared count for the ordered graveyard remainder, or one retained announced X for the random-bottom remainder. One exact original spell payment may instead select exactly two available cards privately and randomize the remaining looked set on the bottom. Zero actual mana and spell copies skip inspection."
+      },
+      "blockers": [],
+      "dependencies": [
+        "library.select.fixed_controller"
+      ],
+      "dependency_fail_closed_rationale": "New and fixed-owner dependency withdrawal prevent exact compilation; schema/authority boundaries reject.",
+      "dependency_fail_closed_status": "passed",
+      "id": "library.select.variable_controller",
+      "implementation_components": [
+        "quorune.variable_library_selection_model.fixed_selection_for_resolved_count",
+        "quorune.compiler.variable_library_selection_templates.variable_library_selection_effect_template",
+        "quorune.semantic_choices.variable_library_selection.VariableLibrarySelectionHandler"
+      ],
+      "implementation_mutation_rationale": "Withdrawing the variable compiler production rejects the original complete instruction.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_original_machinate_locks_public_count_then_keeps_look_and_order_private",
+        "test_original_enshrined_memories_announced_zero_and_three_reveal_only_inspected_cards",
+        "test_original_machinate_short_library_and_stale_top_reject_before_movement"
+      ],
+      "multiplayer_tests": [
+        "test_original_machinate_locks_public_count_then_keeps_look_and_order_private",
+        "test_original_enshrined_memories_announced_zero_and_three_reveal_only_inspected_cards",
+        "test_original_machinate_short_library_and_stale_top_reject_before_movement"
+      ],
+      "negative_tests": [
+        "test_unknown_authority_shapes_and_boolean_counts_reject_even_at_zero",
+        "test_original_enshrined_memories_announced_zero_and_three_reveal_only_inspected_cards",
+        "test_original_machinate_short_library_and_stale_top_reject_before_movement"
+      ],
+      "official_rules": [
+        "107.1b",
+        "400.2",
+        "401.4",
+        "608.2c",
+        "609.3",
+        "701.20a",
+        "701.20b",
+        "701.20d",
+        "701.20e"
+      ],
+      "positive_tests": [
+        "test_original_machinate_locks_public_count_then_keeps_look_and_order_private",
+        "test_original_enshrined_memories_announced_zero_and_three_reveal_only_inspected_cards",
+        "test_original_machinate_short_library_and_stale_top_reject_before_movement"
+      ],
+      "privacy_tests": [
+        "test_original_machinate_locks_public_count_then_keeps_look_and_order_private",
+        "test_original_enshrined_memories_announced_zero_and_three_reveal_only_inspected_cards",
+        "test_original_machinate_short_library_and_stale_top_reject_before_movement"
+      ],
+      "replay_tests": [
+        "test_original_machinate_locks_public_count_then_keeps_look_and_order_private",
+        "test_original_enshrined_memories_announced_zero_and_three_reveal_only_inspected_cards",
+        "test_original_machinate_short_library_and_stale_top_reject_before_movement"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Variable count",
+          "Opponent library or actor/player substitutions",
+          "Unowned coupled results"
+        ],
+        "inputs": [
+          "Closed controller instruction",
+          "Fixed positive represented count for ordering",
+          "Exact private top set and logical identities"
+        ],
+        "outputs": [
+          "Canonical existing library owner mutation",
+          "Principal-correct pending choice and exact replay"
+        ],
+        "summary": "Explicit complete controller-library shuffle through the existing canonical shuffle intent; ordinary optional/ordered composition resumes later results once."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "The leaf validates its exact player/count/input schema directly; producer withdrawal is verified through rebuilt evidence and a separate ordinary draw control.",
+      "dependency_fail_closed_status": "not_applicable",
+      "id": "library.shuffle.fixed_controller",
+      "implementation_components": [
+        "quorune.library_order_model.validate_fixed_shuffle_effect",
+        "quorune.semantic_runtime.library_shuffle.FixedLibraryShuffleHandler",
+        "quorune.rules.library_order_shapes.library_order_payload_dependencies"
+      ],
+      "implementation_mutation_rationale": "Omitting the new producer or pinned-incarnation choice check is rejected by exact source and private-choice witnesses.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_actual_madblind_colorless_land_needs_two_red_permanents_and_each_shuffle_is_counterable",
+        "test_actual_ponder_omen_and_entry_order_then_optional_shuffle_then_one_private_draw"
+      ],
+      "multiplayer_tests": [
+        "test_actual_madblind_colorless_land_needs_two_red_permanents_and_each_shuffle_is_counterable",
+        "test_actual_ponder_omen_and_entry_order_then_optional_shuffle_then_one_private_draw"
+      ],
+      "negative_tests": [
+        "test_actual_madblind_colorless_land_needs_two_red_permanents_and_each_shuffle_is_counterable",
+        "test_actual_ponder_omen_and_entry_order_then_optional_shuffle_then_one_private_draw",
+        "test_empty_order_does_not_invent_a_choice_and_foreign_actor_rejects",
+        "test_exact_private_top_set_and_incarnation_survive_one_complete_order",
+        "test_fixed_controller_order_composes_in_spell_event_optional_and_counter_results",
+        "test_new_order_and_shuffle_schemas_reject_open_or_malformed_fields",
+        "test_runtime_ordering_owner_is_inferred_without_coverage",
+        "test_shuffle_lowering_has_one_owner_and_rejects_other_seat",
+        "test_verified_order_or_shuffle_owner_withdrawal_keeps_ordinary_draw"
+      ],
+      "official_rules": [
+        "401.2",
+        "608.2c",
+        "701.24a"
+      ],
+      "positive_tests": [
+        "test_actual_madblind_colorless_land_needs_two_red_permanents_and_each_shuffle_is_counterable",
+        "test_actual_ponder_omen_and_entry_order_then_optional_shuffle_then_one_private_draw",
+        "test_empty_order_does_not_invent_a_choice_and_foreign_actor_rejects",
+        "test_exact_private_top_set_and_incarnation_survive_one_complete_order",
+        "test_fixed_controller_order_composes_in_spell_event_optional_and_counter_results",
+        "test_new_order_and_shuffle_schemas_reject_open_or_malformed_fields",
+        "test_shuffle_lowering_has_one_owner_and_rejects_other_seat",
+        "test_standalone_spell_and_activated_order_have_complete_executable_admission"
+      ],
+      "privacy_tests": [
+        "test_actual_madblind_colorless_land_needs_two_red_permanents_and_each_shuffle_is_counterable",
+        "test_actual_ponder_omen_and_entry_order_then_optional_shuffle_then_one_private_draw"
+      ],
+      "replay_tests": [
+        "test_actual_madblind_colorless_land_needs_two_red_permanents_and_each_shuffle_is_counterable",
+        "test_actual_ponder_omen_and_entry_order_then_optional_shuffle_then_one_private_draw"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 2
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Multiple or qualified target sets",
+          "Graveyard/hand/source objects to library outside their existing typed owners",
+          "New shuffle operation or mutation owner",
+          "Unrepresented source-plus-graveyard multi-owner recycling"
+        ],
+        "inputs": [
+          "Complete Target player shuffles, or Target player shuffles their library clause",
+          "Explicit target_library_shuffle_version1, one bound public player target and existing source cost authority"
+        ],
+        "outputs": [
+          "Only the targeted library is shuffled once; zero/singleton libraries remain legal",
+          "Canonical hidden-library knowledge reset, principal privacy, paid-cost timing and exact pending replay",
+          "Historical unmarked controller-only payloads and handler identity remain unchanged"
+        ],
+        "summary": "One targeted active player shuffles their current whole library through the existing canonical shuffle intent."
+      },
+      "blockers": [],
+      "dependencies": [
+        "library.shuffle.fixed_controller",
+        "target.revalidate_resolution"
+      ],
+      "dependency_fail_closed_rationale": "The executable target marker requires both shuffle owners and ordinary target revalidation after coverage stripping. Its independent program guard requires one exact public player target schema.",
+      "dependency_fail_closed_status": "passed",
+      "id": "library.shuffle.fixed_target_player",
+      "implementation_components": [
+        "quorune.compiler.target_library_shuffle.fixed_target_library_shuffle_template",
+        "quorune.rules.target_library_shuffle.validate_target_shuffle_effect",
+        "quorune.rules.target_library_shuffle.target_shuffle_node_capabilities",
+        "quorune.rules.target_library_shuffle.target_shuffle_runtime_dependencies",
+        "quorune.semantic_runtime.library_shuffle.FixedLibraryShuffleHandler",
+        "quorune.zone_transitions.ZoneTransitionOwner.shuffle_library"
+      ],
+      "implementation_mutation_rationale": "A fresh normally registered original activation detects replacing the announced target with the source controller by independently checking each library membership and shuffle counter.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_each_original_casts_and_only_the_announced_players_library_shuffles",
+        "test_empty_and_singleton_library_are_legal_and_still_record_shuffle",
+        "test_actual_self_target_retains_same_new_scope_and_foreign_libraries",
+        "test_player_shroud_hides_unpayable_offer_and_rechecks_accepted_target",
+        "test_lantern_reveal_sibling_and_sacrificed_source_do_not_expose_shuffled_library",
+        "test_queued_target_survives_actual_source_bounce_or_control_change",
+        "test_shuffle_fault_restores_order_knowledge_and_shuffle_counter_before_retry"
+      ],
+      "multiplayer_tests": [
+        "test_each_original_casts_and_only_the_announced_players_library_shuffles",
+        "test_empty_and_singleton_library_are_legal_and_still_record_shuffle",
+        "test_actual_self_target_retains_same_new_scope_and_foreign_libraries",
+        "test_player_shroud_hides_unpayable_offer_and_rechecks_accepted_target",
+        "test_lantern_reveal_sibling_and_sacrificed_source_do_not_expose_shuffled_library",
+        "test_queued_target_survives_actual_source_bounce_or_control_change",
+        "test_shuffle_fault_restores_order_knowledge_and_shuffle_counter_before_retry"
+      ],
+      "negative_tests": [
+        "test_marker_target_schema_and_stripped_coverage_cannot_borrow_controller_scope",
+        "test_fixed_target_shuffle_requires_both_shuffle_authorities_and_target_revalidation",
+        "test_executable_target_scope_minimum_survives_stripped_coverage_and_schema_forgery",
+        "test_controller_rebinding_omission_is_killed_by_fresh_actual_originals"
+      ],
+      "official_rules": [
+        "115.1",
+        "401.2",
+        "602.2",
+        "608.2b",
+        "608.2c",
+        "701.20d",
+        "701.24a",
+        "701.24e"
+      ],
+      "positive_tests": [
+        "test_exact_target_grammar_has_independent_scope_and_legacy_bytes",
+        "test_typed_target_intent_separates_actor_and_player_without_broadening_legacy",
+        "test_full_originals_bind_and_existing_recycling_controls_are_not_new_candidates"
+      ],
+      "privacy_tests": [
+        "test_each_original_casts_and_only_the_announced_players_library_shuffles",
+        "test_empty_and_singleton_library_are_legal_and_still_record_shuffle",
+        "test_actual_self_target_retains_same_new_scope_and_foreign_libraries",
+        "test_player_shroud_hides_unpayable_offer_and_rechecks_accepted_target",
+        "test_lantern_reveal_sibling_and_sacrificed_source_do_not_expose_shuffled_library",
+        "test_queued_target_survives_actual_source_bounce_or_control_change",
+        "test_shuffle_fault_restores_order_knowledge_and_shuffle_counter_before_retry"
+      ],
+      "replay_tests": [
+        "test_each_original_casts_and_only_the_announced_players_library_shuffles",
+        "test_empty_and_singleton_library_are_legal_and_still_record_shuffle",
+        "test_actual_self_target_retains_same_new_scope_and_foreign_libraries",
+        "test_player_shroud_hides_unpayable_offer_and_rechecks_accepted_target",
+        "test_lantern_reveal_sibling_and_sacrificed_source_do_not_expose_shuffled_library",
+        "test_queued_target_survives_actual_source_bounce_or_control_change",
+        "test_shuffle_fault_restores_order_knowledge_and_shuffle_counter_before_retry"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Other players' graveyards, stale incarnations, failed target-only resolutions and a private ordering prompt"
+        ],
+        "inputs": [
+          "Exact own-graveyard target plan",
+          "Original target incarnations and their canonical revalidation"
+        ],
+        "outputs": [
+          "Simultaneous movement of legal survivors followed by one controller-library shuffle"
+        ],
+        "summary": "Move the legal survivors of an any-number owned graveyard target set, then perform exactly one ordinary shuffle, including a zero-target announcement."
+      },
+      "blockers": [],
+      "dependencies": [
+        "library.order.graveyard_targets",
+        "library.shuffle.fixed_controller",
+        "target.cardinality.any_number",
+        "target.revalidate_resolution",
+        "zone.change.destination_replacement"
+      ],
+      "dependency_fail_closed_rationale": "Withholding the exact grouped shuffle disables only the linked resolving activation.",
+      "dependency_fail_closed_status": "passed",
+      "id": "library.shuffle.own_graveyard_targets",
+      "implementation_components": [
+        "quorune.library_order_model.validate_graveyard_library_order_effect",
+        "quorune.compiler.fixed_top_order_templates._graveyard_library_order_template",
+        "quorune.rules.library_order_shapes._graveyard_library_order_capabilities",
+        "quorune.rules.library_order_shapes.own_graveyard_shuffle_runtime_dependencies",
+        "quorune.semantic_choices.fixed_top_order._targeted_graveyard_rows",
+        "quorune.semantic_choices.fixed_top_order._shuffle_graveyard_targets"
+      ],
+      "implementation_mutation_rationale": "Suppressing the zero-target shuffle changes the canonical native shuffle receipt and fails the witness.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "tests.test_own_graveyard_shuffle.OwnGraveyardShuffleTests.test_native_mill_and_mixed_stale_and_live_targets_shuffle_once",
+        "tests.test_own_graveyard_shuffle.OwnGraveyardShuffleTests.test_no_announced_targets_still_shuffles_the_library",
+        "tests.test_own_graveyard_shuffle.OwnGraveyardShuffleTests.test_all_announced_targets_illegal_stops_before_shuffle_but_cost_stays_paid"
+      ],
+      "multiplayer_tests": [
+        "tests.test_own_graveyard_shuffle.OwnGraveyardShuffleTests.test_native_mill_and_mixed_stale_and_live_targets_shuffle_once",
+        "tests.test_own_graveyard_shuffle.OwnGraveyardShuffleTests.test_all_announced_targets_illegal_stops_before_shuffle_but_cost_stays_paid"
+      ],
+      "negative_tests": [
+        "tests.test_own_graveyard_shuffle.OwnGraveyardShuffleTests.test_native_mill_and_mixed_stale_and_live_targets_shuffle_once",
+        "tests.test_own_graveyard_shuffle.OwnGraveyardShuffleTests.test_all_announced_targets_illegal_stops_before_shuffle_but_cost_stays_paid",
+        "tests.test_own_graveyard_shuffle.OwnGraveyardShuffleTests.test_withdrawing_the_exact_shuffle_result_preserves_printed_mill"
+      ],
+      "official_rules": [
+        "115.1c",
+        "115.3",
+        "400.7",
+        "602.2",
+        "608.2b",
+        "701.24"
+      ],
+      "positive_tests": [
+        "tests.test_own_graveyard_shuffle.OwnGraveyardShuffleTests.test_native_mill_and_mixed_stale_and_live_targets_shuffle_once",
+        "tests.test_own_graveyard_shuffle.OwnGraveyardShuffleTests.test_no_announced_targets_still_shuffles_the_library"
+      ],
+      "privacy_tests": [
+        "tests.test_own_graveyard_shuffle.OwnGraveyardShuffleTests.test_native_mill_and_mixed_stale_and_live_targets_shuffle_once"
+      ],
+      "replay_tests": [
+        "tests.test_own_graveyard_shuffle.OwnGraveyardShuffleTests.test_native_mill_and_mixed_stale_and_live_targets_shuffle_once",
+        "tests.test_own_graveyard_shuffle.OwnGraveyardShuffleTests.test_no_announced_targets_still_shuffles_the_library",
+        "tests.test_own_graveyard_shuffle.OwnGraveyardShuffleTests.test_all_announced_targets_illegal_stops_before_shuffle_but_cost_stays_paid"
+      ],
+      "required_evidence": [
+        "interaction",
+        "multiplayer",
+        "negative",
+        "positive",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Several or optional targets",
+          "Separate draw or extra destination",
+          "Hidden reveal",
+          "Unbound shuffle or result owner"
+        ],
+        "inputs": [
+          "One valid announced battlefield permanent",
+          "Resolving stack identity and pre-move owner",
+          "Current replacements and owner library"
+        ],
+        "outputs": [
+          "Replacement-aware move and deterministic owner shuffle",
+          "Exactly one public reveal when the library has a card",
+          "Mandatory permanent-card entry or a top identity left in place"
+        ],
+        "summary": "Shuffle one announced permanent into its owner's library and reveal the owner's exact current top. Only an eligible permanent card enters under that owner's control."
+      },
+      "blockers": [],
+      "dependencies": [
+        "library.select.battlefield_controller",
+        "library.shuffle.fixed_controller",
+        "resolution.target_owner_information",
+        "target.revalidate_resolution",
+        "zone.change.destination_replacement",
+        "zone.single_owner_move.fixed_destination"
+      ],
+      "dependency_fail_closed_rationale": "Matching indexes for mutated registries expose the blocked authority in compiler residuals. A generated-only session loses the typed Warp offer, and the built-in pack can retain its reviewed compatibility offer.",
+      "dependency_fail_closed_status": "passed",
+      "id": "library.shuffle.target_permanent_then_reveal",
+      "implementation_components": [
+        "quorune.target_permanent_shuffle_reveal_model.TargetPermanentShuffleRevealSpec",
+        "quorune.compiler.target_permanent_shuffle_reveal_templates.target_permanent_shuffle_reveal_template",
+        "quorune.rules.library_result_capability_shapes.target_permanent_shuffle_reveal_node_capabilities",
+        "quorune.semantic_choices.target_permanent_shuffle_reveal.TargetPermanentShuffleRevealHandler",
+        "quorune.card_programs.reviewed_overlay._shadowed_reviewed_target_owner_shuffle_reveal_keys",
+        "quorune.semantic_choices.intent_host.SemanticChoiceIntentHostMixin.reveal_library_cards_intent",
+        "quorune.stack_resolution.prepare_resolving_stack_effects",
+        "quorune.target_controller_information.resolve_target_owner_information",
+        "quorune.target_permanent_shuffle_reveal_model.bind_target_permanent_shuffle_reveal_owner",
+        "quorune.rules.target_recipient_results.target_recipient_result_runtime_dependencies",
+        "quorune.rules.library_result_capability_shapes.is_closed_target_permanent_shuffle_reveal_program",
+        "quorune.effect_runtime.linked_zone_movement.apply_shuffle_into_library"
+      ],
+      "implementation_mutation_rationale": "Omitting the real compiler template removes the versioned target-owner shuffle and reveal producer.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_normal_cast_reveals_owners_current_permanent_instead_of_previous_top",
+        "test_owner_commander_replacement_still_shuffles_an_empty_library",
+        "test_token_joins_shuffle_but_cannot_return_from_library",
+        "test_aura_uses_owner_attachment_choice_or_stays_if_no_recipient",
+        "test_revealed_game_trail_preserves_owners_private_entry_replacement",
+        "test_token_on_exact_top_is_never_a_permanent_card_entry",
+        "test_composed_permanent_orders_both_owner_cards_privately_before_shuffle"
+      ],
+      "multiplayer_tests": [
+        "test_normal_cast_reveals_owners_current_permanent_instead_of_previous_top",
+        "test_normal_response_removes_the_target_and_prevents_any_owner_shuffle",
+        "test_owner_departure_removes_the_only_target_before_resolution"
+      ],
+      "negative_tests": [
+        "test_normal_response_removes_the_target_and_prevents_any_owner_shuffle",
+        "test_owner_departure_removes_the_only_target_before_resolution",
+        "test_target_owner_shuffle_top_generated_authority_withdrawal_fails_closed",
+        "test_nearby_or_partially_matched_library_results_remain_outside_the_family",
+        "test_strict_shape_refuses_missing_targets_malformed_payloads_and_other_events",
+        "test_aura_uses_owner_attachment_choice_or_stays_if_no_recipient",
+        "test_token_on_exact_top_is_never_a_permanent_card_entry",
+        "test_runtime_dependencies_preserve_warp_and_existing_shuffle_draw_owners"
+      ],
+      "official_rules": [
+        "110.2a",
+        "110.4a",
+        "111.6",
+        "111.7",
+        "111.8",
+        "303.4f",
+        "400.7",
+        "608.2b",
+        "608.2c",
+        "609.3",
+        "614.12",
+        "701.20a",
+        "701.24a",
+        "701.24c",
+        "701.24e"
+      ],
+      "positive_tests": [
+        "test_normal_cast_reveals_owners_current_permanent_instead_of_previous_top",
+        "test_shuffled_nonpermanent_is_public_and_stays_current_top",
+        "test_owner_commander_replacement_still_shuffles_an_empty_library",
+        "test_token_joins_shuffle_but_cannot_return_from_library",
+        "test_complete_printed_spell_lowers_one_mandatory_permanent_target",
+        "test_aura_uses_owner_attachment_choice_or_stays_if_no_recipient",
+        "test_revealed_game_trail_preserves_owners_private_entry_replacement",
+        "test_token_on_exact_top_is_never_a_permanent_card_entry",
+        "test_composed_permanent_orders_both_owner_cards_privately_before_shuffle",
+        "test_runtime_dependencies_preserve_warp_and_existing_shuffle_draw_owners"
+      ],
+      "privacy_tests": [
+        "test_normal_cast_reveals_owners_current_permanent_instead_of_previous_top",
+        "test_shuffled_nonpermanent_is_public_and_stays_current_top",
+        "test_token_joins_shuffle_but_cannot_return_from_library",
+        "test_revealed_game_trail_preserves_owners_private_entry_replacement",
+        "test_composed_permanent_orders_both_owner_cards_privately_before_shuffle"
+      ],
+      "replay_tests": [
+        "test_normal_cast_reveals_owners_current_permanent_instead_of_previous_top",
+        "test_shuffled_nonpermanent_is_public_and_stays_current_top",
+        "test_normal_response_removes_the_target_and_prevents_any_owner_shuffle",
+        "test_owner_departure_removes_the_only_target_before_resolution",
+        "test_owner_commander_replacement_still_shuffles_an_empty_library",
+        "test_token_joins_shuffle_but_cannot_return_from_library",
+        "test_aura_uses_owner_attachment_choice_or_stays_if_no_recipient",
+        "test_revealed_game_trail_preserves_owners_private_entry_replacement",
+        "test_token_on_exact_top_is_never_a_permanent_card_entry",
+        "test_composed_permanent_orders_both_owner_cards_privately_before_shuffle"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Other owners, stale cards, illegal player and unrelated modal programs"
+        ],
+        "inputs": [
+          "Target player and zero through the printed maximum original card incarnations"
+        ],
+        "outputs": [
+          "Replacement-aware owner moves and one target-player shuffle"
+        ],
+        "summary": "The targeted player shuffles the surviving chosen cards from that player's graveyard into their library. Standalone limits are two, three or four. Modal and draw variants retain the limit of three."
+      },
+      "blockers": [],
+      "dependencies": [
+        "target.revalidate_resolution",
+        "zone.change.destination_replacement",
+        "library.shuffle.fixed_controller"
+      ],
+      "dependency_fail_closed_rationale": "Independent runtime binding rejected withdrawal of the exact declared capability from the original pinned program in both immutable catalogs.",
+      "dependency_fail_closed_status": "passed",
+      "id": "library.shuffle.target_player_selected_graveyard_cards",
+      "implementation_components": [
+        "quorune.rules.player_graveyard_selected_shuffle",
+        "quorune.semantic_choices.player_graveyard_selected_shuffle.PlayerGraveyardSelectedShuffleChoice",
+        "quorune.selection.target_validation"
+      ],
+      "implementation_mutation_rationale": "The original card tests detected removal or modification of the identified compiler or rules component.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_c266_pinned_original_and_native_shuffle_mutation",
+        "test_c266_target_player_shuffles_only_own_cards_and_counters_other_target",
+        "test_c266_zero_selected_cards_still_shuffles_the_legal_player"
+      ],
+      "multiplayer_tests": [
+        "test_c266_pinned_original_and_native_shuffle_mutation",
+        "test_c266_target_player_shuffles_only_own_cards_and_counters_other_target",
+        "test_c266_zero_selected_cards_still_shuffles_the_legal_player"
+      ],
+      "negative_tests": [
+        "test_c266_pinned_original_and_native_shuffle_mutation",
+        "test_c266_target_player_shuffles_only_own_cards_and_counters_other_target",
+        "test_c266_zero_selected_cards_still_shuffles_the_legal_player"
+      ],
+      "official_rules": [
+        "115.1",
+        "400.7",
+        "608.2b",
+        "701.24"
+      ],
+      "positive_tests": [
+        "test_c266_pinned_original_and_native_shuffle_mutation",
+        "test_c266_target_player_shuffles_only_own_cards_and_counters_other_target",
+        "test_c266_zero_selected_cards_still_shuffles_the_legal_player"
+      ],
+      "privacy_tests": [
+        "test_c266_pinned_original_and_native_shuffle_mutation",
+        "test_c266_target_player_shuffles_only_own_cards_and_counters_other_target",
+        "test_c266_zero_selected_cards_still_shuffles_the_legal_player"
+      ],
+      "replay_tests": [
+        "test_c266_pinned_original_and_native_shuffle_mutation",
+        "test_c266_target_player_shuffles_only_own_cards_and_counters_other_target",
+        "test_c266_zero_selected_cards_still_shuffles_the_legal_player"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Kept top cards",
+          "Creature or land arrivals",
+          "Cards diverted by a replacement"
+        ],
+        "inputs": [
+          "Private Surveil 1 arrangement",
+          "Original committed graveyard arrival",
+          "Current characteristics of that card"
+        ],
+        "outputs": [
+          "One exact own-graveyard return to hand for an eligible selected card"
+        ],
+        "summary": "Recover a qualifying committed Surveil 1 graveyard arrival during the same loyalty resolution."
+      },
+      "blockers": [],
+      "dependencies": [
+        "library.surveil.fixed_controller",
+        "card.return.own_graveyard_to_owner_hand",
+        "zone.change.destination_replacement"
+      ],
+      "dependency_fail_closed_rationale": "The complete loyalty cost, scoped choices and resulting instructions have independent closed authority.",
+      "dependency_fail_closed_status": "passed",
+      "id": "library.surveil.committed_noncreature_nonland_return",
+      "implementation_components": [
+        "quorune.rules.surveil_nonland_return.graveyard_recovery_effects",
+        "quorune.rules.surveil_nonland_return.recovery_surveil_runtime_dependencies",
+        "quorune.rules.library_surveillance.commit_surveil_arrangement"
+      ],
+      "implementation_mutation_rationale": "Changing the surveillance count or the ordered tap and stun instructions rejects the ability.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "tests.test_loyalty_surveil_stun.LoyaltySurveilStunTests.test_private_surveil_moves_only_its_eligible_committed_card_to_hand",
+        "tests.test_loyalty_surveil_stun.LoyaltySurveilStunTests.test_competing_surveil_redirects_wait_privately_and_do_not_return"
+      ],
+      "multiplayer_tests": [
+        "tests.test_loyalty_surveil_stun.LoyaltySurveilStunTests.test_competing_surveil_redirects_wait_privately_and_do_not_return"
+      ],
+      "negative_tests": [
+        "tests.test_loyalty_surveil_stun.LoyaltySurveilStunTests.test_land_creature_and_kept_top_do_not_return",
+        "tests.test_loyalty_surveil_stun.LoyaltySurveilStunTests.test_competing_surveil_redirects_wait_privately_and_do_not_return"
+      ],
+      "official_rules": [
+        "400.7",
+        "606.3",
+        "608.2c",
+        "608.2d",
+        "614.6",
+        "701.25a"
+      ],
+      "positive_tests": [
+        "tests.test_loyalty_surveil_stun.LoyaltySurveilStunTests.test_private_surveil_moves_only_its_eligible_committed_card_to_hand"
+      ],
+      "privacy_tests": [
+        "tests.test_loyalty_surveil_stun.LoyaltySurveilStunTests.test_private_surveil_moves_only_its_eligible_committed_card_to_hand",
+        "tests.test_loyalty_surveil_stun.LoyaltySurveilStunTests.test_competing_surveil_redirects_wait_privately_and_do_not_return"
+      ],
+      "replay_tests": [
+        "tests.test_loyalty_surveil_stun.LoyaltySurveilStunTests.test_private_surveil_moves_only_its_eligible_committed_card_to_hand",
+        "tests.test_loyalty_surveil_stun.LoyaltySurveilStunTests.test_land_creature_and_kept_top_do_not_return",
+        "tests.test_loyalty_surveil_stun.LoyaltySurveilStunTests.test_competing_surveil_redirects_wait_privately_and_do_not_return"
+      ],
+      "required_evidence": [
+        "interaction",
+        "multiplayer",
+        "negative",
+        "positive",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Surveil 0",
+          "unrepresented dynamic, variable, multiplied, or state-derived counts",
+          "target-player, each-player, repeated, copied, or granted Surveil",
+          "effects that add looked-at cards while Surveilling under CR 701.25b",
+          "linked cards-put-into-graveyard or cards-left-on-top consumers",
+          "Surveil-event consumer grammar outside normalized fixed-body observers",
+          "graveyard-order-sensitive interactions outside the represented simultaneous ordering",
+          "optional or cost Surveil"
+        ],
+        "inputs": [
+          "one capability-shaped fixed controller Surveil effect",
+          "positive fixed count",
+          "current private library top identities",
+          "complete top-to-bottom and graveyard-top-to-bottom response orderings",
+          "current destination replacements",
+          "stable semantic-choice and replacement continuations"
+        ],
+        "outputs": [
+          "one private looked-at set",
+          "one exact retained top order",
+          "one simultaneous replacement-aware selected-card zone batch",
+          "actual public destinations",
+          "one normalized Surveil event even when no cards can be looked at",
+          "privacy-safe journal and exact replay"
+        ],
+        "summary": "Resolve a controller Surveil instruction through private identity-pinned top/graveyard partition, canonical replacements and exact top ordering. Public quantities resolve before preparation; zero creates no event and positive empty-library instructions still complete."
+      },
+      "blockers": [],
+      "dependencies": [
+        "trigger.event.normalized_zone_change",
+        "trigger.placement.apnap",
+        "zone.change.destination_replacement"
+      ],
+      "dependency_fail_closed_rationale": "Blocking destination replacement, normalized zone events, or APNAP trigger placement prevents fixed Surveil nodes from receiving trusted closure.",
+      "dependency_fail_closed_status": "passed",
+      "id": "library.surveil.fixed_controller",
+      "implementation_components": [
+        "quorune.compiler.surveil_templates.fixed_surveil_effect_template",
+        "quorune.rules.surveil_capability_shapes.fixed_surveil_node_capabilities",
+        "quorune.semantic_choices.surveil.SurveilChoiceHandler",
+        "quorune.semantic_choices.model.LibraryPartitionChoice",
+        "quorune.rules.library_partition.OrderedLibraryPartition",
+        "quorune.rules.library_partition.commit_ordered_library_partition",
+        "quorune.rules.library_surveillance.SurveilArrangement",
+        "quorune.rules.library_surveillance.commit_surveil_arrangement",
+        "quorune.semantic_runtime.intents.SurveilLibraryIntent",
+        "quorune.zone_transitions.ZoneTransitionOwner.move_cards_simultaneously"
+      ],
+      "implementation_mutation_rationale": "The focused compiler mutation removes fixed Surveil lowering and returns every witness to precise material residuals; the runtime mutation bypasses identity-pinned top validation and is rejected by the unchanged-state regression.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_actual_drag_canal_checks_real_death_then_surveys_privately_before_one_usable_clue",
+        "test_surveil_destination_replacement_resumes_before_public_commit",
+        "test_surveil_short_and_empty_library_emit_exact_events",
+        "test_surveil_then_draw_sequence_resumes_in_printed_order",
+        "test_actual_redwing_attacks_surveils_for_its_controller_while_falcon_attacks_do_not"
+      ],
+      "multiplayer_tests": [
+        "test_actual_drag_canal_checks_real_death_then_surveys_privately_before_one_usable_clue",
+        "test_surveil_orders_top_and_graveyard_and_replays_exactly",
+        "test_actual_redwing_attacks_surveils_for_its_controller_while_falcon_attacks_do_not"
+      ],
+      "negative_tests": [
+        "test_actual_drag_canal_checks_real_death_then_surveys_privately_before_one_usable_clue",
+        "test_dynamic_targeted_linked_and_event_consumer_surveil_remain_residual",
+        "test_library_amount_result_capabilities_cannot_be_omitted",
+        "test_residual_surveil_pairs_remain_fail_closed_at_cardprogram_boundary",
+        "test_stale_identity_and_malformed_surveil_fail_before_mutation",
+        "test_zero_public_count_creates_no_choice_or_scry_surveil_event"
+      ],
+      "official_rules": [
+        "404.3",
+        "701.25",
+        "701.25a",
+        "701.25b",
+        "701.25c",
+        "701.25d"
+      ],
+      "positive_tests": [
+        "test_actual_drag_canal_checks_real_death_then_surveys_privately_before_one_usable_clue",
+        "test_fixed_surveil_compiles_across_spell_trigger_activation_and_sequence",
+        "test_original_cerebral_download_surveys_current_artifact_count_then_draws_and_replays",
+        "test_surveil_short_and_empty_library_emit_exact_events",
+        "test_actual_redwing_attacks_surveils_for_its_controller_while_falcon_attacks_do_not"
+      ],
+      "privacy_tests": [
+        "test_actual_drag_canal_checks_real_death_then_surveys_privately_before_one_usable_clue",
+        "test_surveil_destination_replacement_resumes_before_public_commit",
+        "test_surveil_orders_top_and_graveyard_and_replays_exactly",
+        "test_actual_redwing_attacks_surveils_for_its_controller_while_falcon_attacks_do_not"
+      ],
+      "replay_tests": [
+        "test_actual_drag_canal_checks_real_death_then_surveys_privately_before_one_usable_clue",
+        "test_original_cerebral_download_surveys_current_artifact_count_then_draws_and_replays",
+        "test_surveil_orders_top_and_graveyard_and_replays_exactly",
+        "test_actual_redwing_attacks_surveils_for_its_controller_while_falcon_attacks_do_not"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 3
     }
   ]
 }

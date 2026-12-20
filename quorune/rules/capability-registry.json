@@ -294,7 +294,7 @@
       "mechanic_id": "vanishing"
     }
   ],
-  "capability_count": 3728,
+  "capability_count": 3767,
   "effective_date": "2026-11-06",
   "format": "sharded-v1",
   "profiles": [
@@ -302,44 +302,44 @@
     "commander_duel",
     "commander_review"
   ],
-  "registry_version": 1457,
+  "registry_version": 1458,
   "schema_version": 1,
   "shard_count": 5,
   "shards": [
     {
-      "count": 746,
+      "count": 754,
       "first_id": "ability.grant.attack_double_source_counter_power_draw",
-      "last_id": "continuous.ability.opponent_keyword_prohibition",
+      "last_id": "continuous.ability.other_spider_riot_grant",
       "path": "capability-registry-shards/shard-00.json",
-      "sha256": "4f7a4268e1ba8d537cb472b34e966aaf1515c0ee9d0a5acef65cf841d385988f"
+      "sha256": "e9d383268fd277e0a9bee053fdbfea4bfd57af29102635aba581a23ac34cc9c6"
     },
     {
-      "count": 746,
-      "first_id": "continuous.ability.other_colorless_creatures_bloodthirst_two",
-      "last_id": "library.select.revealed_permanent_counter_hand",
+      "count": 754,
+      "first_id": "continuous.ability.owned_off_battlefield_flash",
+      "last_id": "library.surveil.fixed_controller",
       "path": "capability-registry-shards/shard-01.json",
-      "sha256": "0091b73b81a60d0958aa3a1160f952117be6d121c1538be0b8669c405cfe4a35"
+      "sha256": "3e3dc8810daa75db7a5cd6002bd4e8709ffe0848b2861cfd8f4a2c4ff72e287b"
     },
     {
-      "count": 746,
-      "first_id": "library.select.source_chosen_creature_type",
-      "last_id": "spell.vote.will_of_the_council_exile_most_votes",
+      "count": 753,
+      "first_id": "library.top.private_fixed_take_or_graveyard",
+      "last_id": "spell.x_damage_target_creature.excess_damage_goblin_tokens",
       "path": "capability-registry-shards/shard-02.json",
-      "sha256": "ab81bd072beb927d02f2b0f375c9657bb49612a0c46fd9f4cb619a3e0c3d4cb6"
+      "sha256": "b0a99335ec331eb5ee94f7f8ad4d9abc7322459814bfc071065aab0f74e5a7cf"
     },
     {
-      "count": 745,
-      "first_id": "spell.warp_world.shuffle_reveal_enter_layered",
-      "last_id": "trigger.etb_or_attack.search_basic_land_or_named_card_to_hand",
+      "count": 753,
+      "first_id": "stack.copy.additional_spell_copy",
+      "last_id": "trigger.etb_or_attack.target_klingon_or_warrior_gain_flying_eot",
       "path": "capability-registry-shards/shard-03.json",
-      "sha256": "f804446b40f651103cebbc4aa4e089dbcb57e4387ad25d0b24158fdeb36b12dd"
+      "sha256": "60b6133b6ab80c087adf7e25938b9fa11792daa2128685d205f90dad466d1c8c"
     },
     {
-      "count": 745,
-      "first_id": "trigger.etb_or_attack.target_klingon_or_warrior_gain_flying_eot",
+      "count": 753,
+      "first_id": "trigger.etb_or_dies.optional_discard_hand_draw_equal",
       "last_id": "zone.turn_history.permanent_death",
       "path": "capability-registry-shards/shard-04.json",
-      "sha256": "d190b98dbb78a3fee6e58b92184abc5a33df7ca4b07ddd219a1162eb5a61dd6b"
+      "sha256": "6982593fd68930b4daa6e33f8553c2aa7c09e636525cd64720ea13cd741b7ab1"
     }
   ],
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829"

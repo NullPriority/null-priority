@@ -6,86 +6,6 @@
           "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
         ],
         "inputs": [
-          "Compiled card program node gated by trigger.etb_or_attack.target_klingon_or_warrior_gain_flying_eot and its trusted dependencies."
-        ],
-        "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_05_all_cards_exact_with_caps, test_p2_wire_sa_05_fail_closed_without_caps_or_none, test_p2_wire_sa_05_ruling_ktinga_station_and_flying_targets."
-        ],
-        "summary": "Hub-verified P2 wiring capability trigger.etb_or_attack.target_klingon_or_warrior_gain_flying_eot (P2_wire_sa_05_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
-      },
-      "blockers": [],
-      "dependencies": [
-        "combat.block.flying",
-        "continuous.characteristics.station_symbols",
-        "counter.producer.station",
-        "trigger.event.normalized_public_action",
-        "trigger.placement.apnap"
-      ],
-      "dependency_fail_closed_rationale": "All dependencies (combat.block.flying, continuous.characteristics.station_symbols, counter.producer.station, trigger.event.normalized_public_action, trigger.placement.apnap) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_05_capabilities.json.",
-      "dependency_fail_closed_status": "passed",
-      "id": "trigger.etb_or_attack.target_klingon_or_warrior_gain_flying_eot",
-      "implementation_components": [
-        "quorune.compiler.p2_wire_sa_05.compile_ktinga_class_battle_cruiser_faces",
-        "quorune.rules.p2_sa_05.compute_station_charge_counters_added",
-        "quorune.rules.p2_sa_05.ktinga_is_flying_creature",
-        "quorune.rules.p2_sa_05.resolve_ktinga_flying_grant"
-      ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_05_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_p2_wire_sa_05_ruling_ktinga_station_and_flying_targets"
-      ],
-      "multiplayer_tests": [
-        "test_p2_wire_sa_05_ruling_ktinga_station_and_flying_targets"
-      ],
-      "negative_tests": [
-        "test_p2_wire_sa_05_fail_closed_without_caps_or_none"
-      ],
-      "official_rules": [
-        "115.1",
-        "508.3a",
-        "603.2",
-        "603.6a",
-        "611.2c",
-        "702.9a",
-        "702.9b",
-        "702.184a",
-        "702.184b",
-        "702.184c"
-      ],
-      "positive_tests": [
-        "test_p2_wire_sa_05_all_cards_exact_with_caps",
-        "test_p2_wire_sa_05_ruling_ktinga_station_and_flying_targets"
-      ],
-      "privacy_tests": [
-        "test_p2_wire_sa_05_fail_closed_without_caps_or_none"
-      ],
-      "replay_tests": [
-        "test_p2_wire_sa_05_all_cards_exact_with_caps",
-        "test_p2_wire_sa_05_ruling_ktinga_station_and_flying_targets"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
-        ],
-        "inputs": [
           "Compiled card program node gated by trigger.etb_or_dies.optional_discard_hand_draw_equal and its trusted dependencies."
         ],
         "outputs": [
@@ -26882,6 +26802,82 @@
     {
       "applicability": {
         "exclusions": [
+          "non-historic spells",
+          "opponents' spells",
+          "second or subsequent historic spells cast in the same turn for the same object"
+        ],
+        "inputs": [
+          "historic spell cast by The Sixth Doctor's controller"
+        ],
+        "outputs": [
+          "nonlegendary spell_copy on the stack (permanent spell copy becomes a token on resolution)"
+        ],
+        "summary": "Time Lord's Prerogative on The Sixth Doctor: whenever you cast a historic spell (artifact, legendary, or Saga), copy it except the copy isn't legendary. Triggers only once each turn per permanent object. Supports LKI snapshot copy if the original spell leaves the stack before resolution."
+      },
+      "blockers": [],
+      "dependencies": [
+        "trigger.event.normalized_spell_cast",
+        "trigger.placement.apnap",
+        "trigger.usage.once_per_turn"
+      ],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_62.P2Sb62TheSixthDoctorTests.test_historic_and_strip_legendary_helpers_p2_sb_62.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.spell_cast.the_sixth_doctor_historic_copy",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.p2_b3_02",
+        "quorune.semantic_runtime.p2_b3_02_runtime.TheSixthDoctorCopyIntent",
+        "quorune.semantic_runtime.p2_b3_02_runtime.is_historic_type_line_p2_b3_02",
+        "quorune.semantic_runtime.p2_b3_02_runtime.strip_legendary_characteristics_p2_b3_02",
+        "quorune.semantic_runtime.p2_b3_02_runtime.capture_spell_copy_snapshot_p2_b3_02",
+        "quorune.semantic_runtime.p2_b3_02_runtime.bind_p2_b3_02_effect",
+        "quorune.semantic_runtime.p2_b3_02_runtime.execute_p2_b3_02_intent"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_62.P2Sb62TheSixthDoctorTests.test_copy_live_legendary_spell_nonlegendary_p2_sb_62.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_copy_from_lki_snapshot_when_original_left_stack_p2_sb_62"
+      ],
+      "multiplayer_tests": [
+        "test_once_per_turn_tracking_and_reset_p2_sb_62"
+      ],
+      "negative_tests": [
+        "test_historic_and_strip_legendary_helpers_p2_sb_62",
+        "test_once_per_turn_tracking_and_reset_p2_sb_62"
+      ],
+      "official_rules": [
+        "603.2",
+        "700.6",
+        "707.10",
+        "707.10f"
+      ],
+      "positive_tests": [
+        "test_copy_live_legendary_spell_nonlegendary_p2_sb_62"
+      ],
+      "privacy_tests": [
+        "test_wire_spec_oracle_ids_and_registry_p2_sb_62"
+      ],
+      "replay_tests": [
+        "test_copy_from_lki_snapshot_when_original_left_stack_p2_sb_62"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "spells cast from zones other than hand (including exile via Diary)",
           "non-instant/non-sorcery spells",
           "spells countered before resolving"
@@ -26932,6 +26928,72 @@
       ],
       "replay_tests": [
         "test_imprint_exiles_hand_cast_instant_on_resolve"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
+          "Stage B verified inputs for trigger.spell_copied.twelfth_doctor_counter"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for trigger.spell_copied.twelfth_doctor_counter"
+        ],
+        "summary": "Stage B verified capability trigger.spell_copied.twelfth_doctor_counter (p2_sb_63)."
+      },
+      "blockers": [],
+      "dependencies": [
+        "stack.copy.cast_event_spell",
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_63.TestP2Sb63WireAndRegistry.test_local_cap_fragment_present.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.spell_copied.twelfth_doctor_counter",
+      "implementation_components": [
+        "quorune.semantic_runtime.p2_b3_03_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_63.TestP2Sb63WireAndRegistry.test_choice_registry_exposes_sb63_handlers.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_choice_registry_exposes_sb63_handlers",
+        "test_local_cap_fragment_present",
+        "test_wire_spec_handlers_match_real_catalog_nodes"
+      ],
+      "multiplayer_tests": [
+        "test_choice_registry_exposes_sb63_handlers"
+      ],
+      "negative_tests": [
+        "test_local_cap_fragment_present"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_choice_registry_exposes_sb63_handlers"
+      ],
+      "privacy_tests": [
+        "test_choice_registry_exposes_sb63_handlers"
+      ],
+      "replay_tests": [
+        "test_choice_registry_exposes_sb63_handlers"
       ],
       "required_evidence": [
         "positive",
@@ -28462,6 +28524,346 @@
       "replay_tests": [
         "test_p2_wire_sa_27_all_cards_exact_with_caps",
         "test_p2_wire_sa_27_ruling_shang_chi_counters"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "cannot target The Rani itself",
+          "auto-continues if no other battlefield creature exists"
+        ],
+        "inputs": [
+          "resolving The Rani ETB or attack trigger stack item"
+        ],
+        "outputs": [
+          "Mark of the Rani Aura token attached to target creature with +2/+2 and goad designation"
+        ],
+        "summary": "The Rani ETB/attack trigger: creates a red Aura enchantment token named Mark of the Rani attached to another target creature, granting +2/+2 via ContinuousEffect(Layer.POWER_TOUGHNESS, 7c, UNTIL_UNATTACHED) and goading the enchanted creature."
+      },
+      "blockers": [],
+      "dependencies": [
+        "combat.goad.attached_creature"
+      ],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_61.P2Sb61TheRaniTests.test_the_rani_mark_cannot_target_self_and_autocontinues_when_alone_p2_sb_61.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.the_rani.etb_or_attack_mark_aura_token",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.p2_b3_01",
+        "quorune.semantic_runtime.p2_b3_01_runtime.bind_p2_b3_01_effect",
+        "quorune.semantic_runtime.p2_b3_01_runtime.execute_the_rani_mark_token_intent",
+        "quorune.semantic_choices.p2_b3_01_choices.TheRaniMarkTokenChoiceHandler"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_61.P2Sb61TheRaniTests.test_the_rani_mark_token_creates_attached_aura_plus2_goad_p2_sb_61.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_the_rani_compiles_with_spec_p2_sb_61"
+      ],
+      "multiplayer_tests": [
+        "test_the_rani_mark_token_creates_attached_aura_plus2_goad_p2_sb_61"
+      ],
+      "negative_tests": [
+        "test_the_rani_mark_cannot_target_self_and_autocontinues_when_alone_p2_sb_61"
+      ],
+      "official_rules": [
+        "303.4",
+        "603.2",
+        "701.6",
+        "701.38"
+      ],
+      "positive_tests": [
+        "test_the_rani_mark_token_creates_attached_aura_plus2_goad_p2_sb_61"
+      ],
+      "privacy_tests": [
+        "test_fragment_and_registry_handlers_p2_sb_61"
+      ],
+      "replay_tests": [
+        "test_the_rani_replay_hash_deterministic_p2_sb_61"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "does not trigger on ungoaded creatures or noncombat damage"
+        ],
+        "inputs": [
+          "damage.dealt trigger context with combat=True, target_kind='player', opponent seat, and goaded damage dealer"
+        ],
+        "outputs": [
+          "Clue token created under The Rani's controller"
+        ],
+        "summary": "The Rani triggered ability: whenever a goaded creature deals combat damage to one of your opponents, investigate (create a Clue token)."
+      },
+      "blockers": [],
+      "dependencies": [
+        "keyword_action.investigate.fixed"
+      ],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_61.P2Sb61TheRaniTests.test_the_rani_ungoaded_or_noncombat_does_not_investigate_p2_sb_61.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.the_rani.goaded_combat_damage_investigate",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.p2_b3_01",
+        "quorune.semantic_runtime.p2_b3_01_runtime.bind_p2_b3_01_effect",
+        "quorune.semantic_runtime.p2_b3_01_runtime.execute_p2_b3_01_investigate_intent",
+        "quorune.semantic_choices.p2_b3_01_choices.TheRaniInvestigateChoiceHandler"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_61.P2Sb61TheRaniTests.test_the_rani_goaded_combat_damage_investigates_p2_sb_61.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_the_rani_compiles_with_spec_p2_sb_61"
+      ],
+      "multiplayer_tests": [
+        "test_the_rani_goaded_combat_damage_investigates_p2_sb_61"
+      ],
+      "negative_tests": [
+        "test_the_rani_ungoaded_or_noncombat_does_not_investigate_p2_sb_61"
+      ],
+      "official_rules": [
+        "603.2",
+        "701.35",
+        "701.38"
+      ],
+      "positive_tests": [
+        "test_the_rani_goaded_combat_damage_investigates_p2_sb_61"
+      ],
+      "privacy_tests": [
+        "test_fragment_and_registry_handlers_p2_sb_61"
+      ],
+      "replay_tests": [
+        "test_the_rani_replay_hash_deterministic_p2_sb_61"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "chosen card identity and mana value are not exposed in public_context prior to reveal",
+          "lands cannot be cast and cause investigate instead"
+        ],
+        "inputs": [
+          "resolving The Seventh Doctor attack trigger stack item"
+        ],
+        "outputs": [
+          "RecordChoiceIntent reveal + optional free cast or Clue token creation"
+        ],
+        "summary": "The Seventh Doctor attack trigger: controller secretly chooses a card in hand; defending player guesses whether its mana value is greater than the number of artifacts controller controls. On wrong guess, controller may cast it without paying its mana cost; otherwise investigates (creates a Clue token)."
+      },
+      "blockers": [],
+      "dependencies": [
+        "keyword_action.investigate.fixed"
+      ],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_61.P2Sb61TheSeventhDoctorTests.test_the_seventh_doctor_correct_guess_investigates_p2_sb_61.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.the_seventh_doctor.attack_guess_mv_free_cast_or_investigate",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.p2_b3_01",
+        "quorune.semantic_runtime.p2_b3_01_runtime.bind_p2_b3_01_effect",
+        "quorune.semantic_runtime.p2_b3_01_runtime.execute_the_seventh_doctor_cast_intent",
+        "quorune.semantic_choices.p2_b3_01_choices.TheSeventhDoctorAttackChoiceHandler"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_61.P2Sb61TheSeventhDoctorTests.test_the_seventh_doctor_wrong_guess_cast_free_p2_sb_61.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_the_seventh_doctor_compiles_with_spec_p2_sb_61"
+      ],
+      "multiplayer_tests": [
+        "test_the_seventh_doctor_wrong_guess_cast_free_p2_sb_61"
+      ],
+      "negative_tests": [
+        "test_the_seventh_doctor_correct_guess_investigates_p2_sb_61",
+        "test_the_seventh_doctor_land_wrong_guess_investigates_p2_sb_61"
+      ],
+      "official_rules": [
+        "118.9",
+        "508.1",
+        "603.2",
+        "608.2c",
+        "701.35"
+      ],
+      "positive_tests": [
+        "test_the_seventh_doctor_wrong_guess_cast_free_p2_sb_61",
+        "test_the_seventh_doctor_wrong_guess_decline_investigates_p2_sb_61"
+      ],
+      "privacy_tests": [
+        "test_the_seventh_doctor_wrong_guess_cast_free_p2_sb_61"
+      ],
+      "replay_tests": [
+        "test_the_seventh_doctor_replay_hash_deterministic_p2_sb_61"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
+          "Stage B verified inputs for trigger.the_war_doctor.attack_time_counter_damage_exile"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for trigger.the_war_doctor.attack_time_counter_damage_exile"
+        ],
+        "summary": "Stage B verified capability trigger.the_war_doctor.attack_time_counter_damage_exile (p2_sb_64)."
+      },
+      "blockers": [],
+      "dependencies": [
+        "trigger.placement.apnap",
+        "damage.followup.exile_on_death",
+        "target.revalidate_resolution"
+      ],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_64.TestP2SB64.test_p2_sb_64_war_doctor_attack_lki_after_leaving.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.the_war_doctor.attack_time_counter_damage_exile",
+      "implementation_components": [
+        "quorune.semantic_runtime.p2_b3_04_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_64.TestP2SB64.test_p2_sb_64_war_doctor_attack_deals_damage_and_exile_on_death.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_p2_sb_64_war_doctor_attack_deals_damage_and_exile_on_death",
+        "test_p2_sb_64_war_doctor_attack_lki_after_leaving",
+        "test_p2_sb_64_war_doctor_phase_out_and_exile_counters"
+      ],
+      "multiplayer_tests": [
+        "test_p2_sb_64_war_doctor_attack_deals_damage_and_exile_on_death"
+      ],
+      "negative_tests": [
+        "test_p2_sb_64_war_doctor_attack_lki_after_leaving"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_p2_sb_64_war_doctor_attack_deals_damage_and_exile_on_death"
+      ],
+      "privacy_tests": [
+        "test_p2_sb_64_war_doctor_attack_deals_damage_and_exile_on_death"
+      ],
+      "replay_tests": [
+        "test_p2_sb_64_war_doctor_attack_deals_damage_and_exile_on_death"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
+          "Stage B verified inputs for trigger.the_war_doctor.phase_out_or_exile_time_counter"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for trigger.the_war_doctor.phase_out_or_exile_time_counter"
+        ],
+        "summary": "Stage B verified capability trigger.the_war_doctor.phase_out_or_exile_time_counter (p2_sb_64)."
+      },
+      "blockers": [],
+      "dependencies": [
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_64.TestP2SB64.test_p2_sb_64_war_doctor_attack_lki_after_leaving.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.the_war_doctor.phase_out_or_exile_time_counter",
+      "implementation_components": [
+        "quorune.semantic_runtime.p2_b3_04_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_64.TestP2SB64.test_p2_sb_64_war_doctor_attack_deals_damage_and_exile_on_death.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_p2_sb_64_war_doctor_attack_deals_damage_and_exile_on_death",
+        "test_p2_sb_64_war_doctor_attack_lki_after_leaving",
+        "test_p2_sb_64_war_doctor_phase_out_and_exile_counters"
+      ],
+      "multiplayer_tests": [
+        "test_p2_sb_64_war_doctor_attack_deals_damage_and_exile_on_death"
+      ],
+      "negative_tests": [
+        "test_p2_sb_64_war_doctor_attack_lki_after_leaving"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_p2_sb_64_war_doctor_attack_deals_damage_and_exile_on_death"
+      ],
+      "privacy_tests": [
+        "test_p2_sb_64_war_doctor_attack_deals_damage_and_exile_on_death"
+      ],
+      "replay_tests": [
+        "test_p2_sb_64_war_doctor_attack_deals_damage_and_exile_on_death"
       ],
       "required_evidence": [
         "positive",
@@ -30311,6 +30713,150 @@
       "replay_tests": [
         "test_p2_wire_sa_03_all_cards_exact_with_caps",
         "test_p2_wire_sa_03_ruling_concerted_effort_and_command_chair"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "numbers already chosen by this permanent object",
+          "leaking unrevealed secret number to opponents"
+        ],
+        "inputs": [
+          "controller upkeep trigger, secret number in available 1..5, chosen opponent (multiplayer), opponent guess in 1..5"
+        ],
+        "outputs": [
+          "secret revealed and recorded; wrong guess -> opponent loses guessed life and controller draws 1; right guess -> sacrifice source"
+        ],
+        "summary": "Upkeep trigger on The Toymaker's Trap: controller secretly chooses an unchosen number from 1 to 5 (auto-continues if exhausted); an opponent guesses 1 to 5 without seeing the secret number; reveal; wrong guess loses life equal to the guessed number and controller draws 1; right guess sacrifices this enchantment."
+      },
+      "blockers": [],
+      "dependencies": [
+        "life.change.effect",
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_62.P2Sb62TheToymakersTrapTests.test_exhaustion_auto_continues_and_rejects_repeat_p2_sb_62.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.upkeep.toymakers_trap_secret_number",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.p2_b3_02",
+        "quorune.semantic_runtime.p2_b3_02_runtime.ToymakersTrapSecretChosenIntent",
+        "quorune.semantic_runtime.p2_b3_02_runtime.ToymakersTrapOpponentPickedIntent",
+        "quorune.semantic_runtime.p2_b3_02_runtime.ToymakersTrapResolveGuessIntent",
+        "quorune.semantic_runtime.p2_b3_02_runtime.bind_p2_b3_02_effect",
+        "quorune.semantic_runtime.p2_b3_02_runtime.execute_p2_b3_02_intent",
+        "quorune.semantic_choices.p2_b3_02_choices.ToymakersTrapSecretChoiceHandler",
+        "quorune.semantic_choices.p2_b3_02_choices.ToymakersTrapOpponentChoiceHandler",
+        "quorune.semantic_choices.p2_b3_02_choices.ToymakersTrapGuessChoiceHandler"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_62.P2Sb62TheToymakersTrapTests.test_duel_wrong_guess_privacy_life_loss_and_draw_p2_sb_62.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_duel_right_guess_sacrifices_enchantment_p2_sb_62"
+      ],
+      "multiplayer_tests": [
+        "test_multiplayer_opponent_selection_and_replay_determinism_p2_sb_62"
+      ],
+      "negative_tests": [
+        "test_exhaustion_auto_continues_and_rejects_repeat_p2_sb_62"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2",
+        "701.17"
+      ],
+      "positive_tests": [
+        "test_duel_wrong_guess_privacy_life_loss_and_draw_p2_sb_62",
+        "test_duel_right_guess_sacrifices_enchantment_p2_sb_62"
+      ],
+      "privacy_tests": [
+        "test_duel_wrong_guess_privacy_life_loss_and_draw_p2_sb_62",
+        "test_multiplayer_opponent_selection_and_replay_determinism_p2_sb_62"
+      ],
+      "replay_tests": [
+        "test_multiplayer_opponent_selection_and_replay_determinism_p2_sb_62"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
+          "Stage B verified inputs for trigger.upkeep.wilfred_mott_look_to_the_stars"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for trigger.upkeep.wilfred_mott_look_to_the_stars"
+        ],
+        "summary": "Stage B verified capability trigger.upkeep.wilfred_mott_look_to_the_stars (p2_sb_66)."
+      },
+      "blockers": [],
+      "dependencies": [
+        "counter.producer.fixed_effect",
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_66.TestP2Sb66WilfredAndZygon.test_wilfred_mott_lki_when_source_leaves_before_resolution.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.upkeep.wilfred_mott_look_to_the_stars",
+      "implementation_components": [
+        "quorune.semantic_runtime.p2_b3_06_runtime.bind_p2_b3_06_effect",
+        "quorune.semantic_runtime.p2_b3_06_runtime.execute_p2_b3_06_intent",
+        "quorune.semantic_choices.p2_b3_06_choices.WilfredMottUpkeepChoiceHandler"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_66.TestP2Sb66WilfredAndZygon.test_wilfred_eligibility_filter.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_wilfred_eligibility_filter",
+        "test_wilfred_mott_lki_when_source_leaves_before_resolution",
+        "test_wilfred_mott_upkeep_puts_counter_looks_and_puts_eligible_card"
+      ],
+      "multiplayer_tests": [
+        "test_wilfred_eligibility_filter"
+      ],
+      "negative_tests": [
+        "test_wilfred_mott_lki_when_source_leaves_before_resolution"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_wilfred_eligibility_filter"
+      ],
+      "privacy_tests": [
+        "test_wilfred_eligibility_filter"
+      ],
+      "replay_tests": [
+        "test_wilfred_eligibility_filter"
       ],
       "required_evidence": [
         "positive",
