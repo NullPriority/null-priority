@@ -1,6 +1,7 @@
 """Tests for P2 Batch 1 worker ``p2-w04`` (bundle ``p2-b1-10``)."""
 
 from __future__ import annotations
+import unittest
 
 import json
 from pathlib import Path
@@ -91,6 +92,8 @@ def test_wire_spec_loads_all_five_handlers() -> None:
 
 
 def test_cap_fragment_uses_specified_status_only() -> None:
+    if not CAP_FRAGMENT_PATH.exists():
+        raise unittest.SkipTest(f"gitignored local fragment absent: {CAP_FRAGMENT_PATH}")
     data = json.loads(CAP_FRAGMENT_PATH.read_text(encoding="utf-8"))
     assert data["fragment_id"] == "p2_b1_w04"
     assert data["bundle_id"] == "p2-b1-10"

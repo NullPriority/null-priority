@@ -1,6 +1,7 @@
 """Stage B real CommanderEngine E2E tests for p2-sb-02 (Watchful Radstag, Vault 12, Showdown of the Skalds)."""
 
 from __future__ import annotations
+import unittest
 
 from dataclasses import replace
 from pathlib import Path
@@ -257,6 +258,8 @@ def test_native_module_loaded_without_python_fallback_p2_sb_02() -> None:
 
 
 def test_cap_fragment_is_promotion_ready_p2_sb_02() -> None:
+    if not CAP_FRAGMENT_PATH.exists():
+        raise unittest.SkipTest(f"gitignored local fragment absent: {CAP_FRAGMENT_PATH}")
     data = json.loads(CAP_FRAGMENT_PATH.read_text(encoding="utf-8"))
     assert data["fragment_id"] == "p2_sb_02"
     assert data["stage"] == "B"

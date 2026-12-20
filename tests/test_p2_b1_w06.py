@@ -67,6 +67,8 @@ class P2B1W06CompilerTests(unittest.TestCase):
             self.assertIn(card_name, registered_names)
 
     def test_cap_fragment_declares_all_caps_as_specified(self) -> None:
+        if not _CAP_FRAGMENT_PATH.exists():
+            self.skipTest(f"gitignored local fragment absent: {_CAP_FRAGMENT_PATH}")
         doc = json.loads(_CAP_FRAGMENT_PATH.read_text(encoding="utf-8"))
         entries = {entry["id"]: entry for entry in doc["capabilities"]}
         self.assertEqual(set(entries), set(P2_B1_W06_CAPABILITIES))

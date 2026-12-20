@@ -5,6 +5,7 @@
 """
 
 from __future__ import annotations
+import unittest
 
 from dataclasses import replace
 import json
@@ -74,6 +75,8 @@ def promoted_cap_registry() -> CapabilityRegistry:
         entry["id"]: entry
         for entry in json.loads(stage_a_path.read_text(encoding="utf-8"))["capabilities"]
     }
+    if not _FRAGMENT_PATH.exists():
+        raise unittest.SkipTest(f"gitignored local fragment absent: {_FRAGMENT_PATH}")
     frag = json.loads(_FRAGMENT_PATH.read_text(encoding="utf-8"))
     for entry in frag["capabilities"]:
         cid = entry["id"]
@@ -239,6 +242,8 @@ def test_sb03_fragment_schema_and_fail_closed_default(
     card_db: CardDatabase,
     promoted_cap_registry: CapabilityRegistry,
 ) -> None:
+    if not _FRAGMENT_PATH.exists():
+        raise unittest.SkipTest(f"gitignored local fragment absent: {_FRAGMENT_PATH}")
     frag = json.loads(_FRAGMENT_PATH.read_text(encoding="utf-8"))
     assert frag["fragment_id"] == "p2_sb_03"
     assert frag["stage"] == "B"

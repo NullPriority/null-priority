@@ -46,6 +46,8 @@ PROFILE = "commander_review"
 
 def _registry_with_fragment_caps(base: CapabilityRegistry) -> CapabilityRegistry:
     raw = read_capability_registry_document(REPO_ROOT / "quorune" / "rules" / "capability-registry.json")
+    if not FRAGMENT_PATH.exists():
+        raise unittest.SkipTest(f"gitignored local fragment absent: {FRAGMENT_PATH}")
     frag = json.loads(FRAGMENT_PATH.read_text(encoding="utf-8"))
     caps = raw["capabilities"]
     template = next(

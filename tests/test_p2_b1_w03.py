@@ -63,6 +63,8 @@ _STAGE_B_CARDS: frozenset[str] = frozenset({
 
 
 def _load_fragment_capabilities() -> list[dict]:
+    if not _FRAGMENT_PATH.exists():
+        raise unittest.SkipTest(f"gitignored local fragment absent: {_FRAGMENT_PATH}")
     data = json.loads(_FRAGMENT_PATH.read_text(encoding="utf-8"))
     return list(data["capabilities"])
 

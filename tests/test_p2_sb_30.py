@@ -290,6 +290,8 @@ class _BaseSb30Test(unittest.TestCase):
         cls.db = CardDatabase(resolve_pinned_card_db())
 
     def test_fragment_manifest_is_valid_json(self) -> None:
+        if not _FRAGMENT_PATH.exists():
+            self.skipTest(f"gitignored local fragment absent: {_FRAGMENT_PATH}")
         data = json.loads(_FRAGMENT_PATH.read_text(encoding="utf-8"))
         self.assertEqual(data["bundle"], "p2-sb-30")
         cap_ids = {c["id"] for c in data["capabilities"]}

@@ -432,6 +432,8 @@ class P2Sb09CompilerBindingTests(unittest.TestCase):
             self.assertEqual(progs[0].event, "permanent.turned_face_up")
 
     def test_fragment_matches_specs(self) -> None:
+        if not _FRAGMENT_PATH.exists():
+            self.skipTest(f"gitignored local fragment absent: {_FRAGMENT_PATH}")
         doc = json.loads(_FRAGMENT_PATH.read_text(encoding="utf-8"))
         self.assertEqual(doc["bundle"], "p2-sb-09")
         ids = {c["id"] for c in doc["capabilities"]}

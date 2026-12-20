@@ -440,6 +440,8 @@ class P2Sb07CompilerBindingTests(unittest.TestCase):
         self.assertIsNotNone(hr.describe(DUSK_LEGION_SERGEANT_OP))
 
     def test_cap_fragment_schema_and_tests_present_p2_sb_07(self) -> None:
+        if not _FRAGMENT_PATH.exists():
+            self.skipTest(f"gitignored local fragment absent: {_FRAGMENT_PATH}")
         doc = json.loads(_FRAGMENT_PATH.read_text(encoding="utf-8"))
         self.assertEqual(doc["bundle"], "p2-sb-07")
         caps = {row["id"]: row for row in doc["capabilities"]}

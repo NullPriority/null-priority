@@ -262,6 +262,8 @@ class P2Sb01CompilerBindingTests(unittest.TestCase):
         self.assertIn(MIRKO_END_STEP_OP, cr.operations)
 
     def test_cap_fragment_schema_and_tests_present_p2_sb_01(self) -> None:
+        if not _FRAGMENT_PATH.exists():
+            self.skipTest(f"gitignored local fragment absent: {_FRAGMENT_PATH}")
         doc = json.loads(_FRAGMENT_PATH.read_text(encoding="utf-8"))
         self.assertEqual(doc["bundle"], "p2-sb-01")
         caps = {row["id"]: row for row in doc["capabilities"]}

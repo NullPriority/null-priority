@@ -332,6 +332,8 @@ class P2Sb19CompilationAndFragmentTests(unittest.TestCase):
                 self.assertIn(op, registered_ops)
 
     def test_fragment_schema_and_evidence_refs(self) -> None:
+        if not _FRAGMENT_PATH.exists():
+            self.skipTest(f"gitignored local fragment absent: {_FRAGMENT_PATH}")
         doc = json.loads(_FRAGMENT_PATH.read_text(encoding="utf-8"))
         self.assertEqual(doc["bundle"], "p2-sb-19")
         ids = {c["id"] for c in doc["capabilities"]}
