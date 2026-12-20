@@ -4470,6 +4470,93 @@
     {
       "applicability": {
         "exclusions": [
+          "copying spells controlled by opponents",
+          "copying permanent spells or spells with mana value greater than 2 including X",
+          "paying new alternative or additional costs for the copy"
+        ],
+        "inputs": [
+          "active phased-in battlefield source",
+          "required spell type (instant or sorcery) and maximum mana value (2)",
+          "controlled spell stack item with matching type and effective mana value",
+          "optional replacement targets matching original target count"
+        ],
+        "outputs": [
+          "spell copy pushed onto the top of the stack to resolve before the original",
+          "preserved modes, damage divisions, counter distributions, X value, and paid costs",
+          "is_copy=True and was_cast=False markings so cast triggers do not fire",
+          "clean fizzle when target leaves the stack or becomes illegal before resolution"
+        ],
+        "summary": "Copy target instant or sorcery spell you control on the stack with mana value 2 or less (counting X while on the stack), optionally choosing new targets for the copy."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Self-contained stack-copy handler using shared semantic runtime helpers without external capability dependencies.",
+      "dependency_fail_closed_status": "passed",
+      "id": "activated.stack.copy_controlled_instant_or_sorcery_mv_le_2",
+      "implementation_components": [
+        "quorune.semantic_runtime.upkeep_top_spell_cast_and_guildmage_spell_copy.IzzetGuildmageCopySpellIntent",
+        "quorune.semantic_runtime.upkeep_top_spell_cast_and_guildmage_spell_copy.execute_upkeep_top_spell_cast_and_guildmage_spell_copy_intent",
+        "quorune.semantic_runtime.upkeep_top_spell_cast_and_guildmage_spell_copy.bind_upkeep_top_spell_cast_and_guildmage_spell_copy_effect",
+        "quorune.semantic_runtime.upkeep_top_spell_cast_and_guildmage_spell_copy.spell_mana_value",
+        "quorune.semantic_choices.upkeep_top_spell_cast_and_guildmage_spell_copy.IzzetGuildmageCopySpellChoiceHandler"
+      ],
+      "implementation_mutation_rationale": "Unit tests verify X-inclusive mana value, controller/type checks, mode/division/cost preservation, was_cast=False, targetless copies, unchanged illegal targets, and fizzle handling.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_guildmage_copies_instant_and_preserves_modes_divisions_and_paid_costs",
+        "test_guildmage_respects_x_mana_value_type_and_controller_restrictions"
+      ],
+      "multiplayer_tests": [
+        "test_guildmage_respects_x_mana_value_type_and_controller_restrictions"
+      ],
+      "negative_tests": [
+        "test_guildmage_respects_x_mana_value_type_and_controller_restrictions",
+        "test_guildmage_targetless_spell_and_illegal_target_keep_and_fizzle",
+        "test_guildmage_wrong_intent_type_and_galvanoth_bad_x_execution"
+      ],
+      "official_rules": [
+        "202.3",
+        "202.3e",
+        "602.2",
+        "608.2b",
+        "608.2g",
+        "608.2h",
+        "707.10",
+        "707.10a",
+        "707.10c",
+        "707.10f"
+      ],
+      "positive_tests": [
+        "test_upkeep_top_spell_and_guildmage_registry_and_exports",
+        "test_guildmage_copies_instant_and_preserves_modes_divisions_and_paid_costs",
+        "test_guildmage_targetless_spell_and_illegal_target_keep_and_fizzle"
+      ],
+      "privacy_tests": [
+        "test_guildmage_copies_instant_and_preserves_modes_divisions_and_paid_costs"
+      ],
+      "replay_tests": [
+        "test_guildmage_copies_instant_and_preserves_modes_divisions_and_paid_costs",
+        "test_guildmage_targetless_spell_and_illegal_target_keep_and_fizzle"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Illegal targets, invalid costs, or phased-out/absent sources."
         ],
         "inputs": [
@@ -21813,6 +21900,79 @@
         "test_p2_wire_gy_command_mazemind_tome_ruling_left_battlefield",
         "test_mazemind_tome_scry_draw_and_state_trigger",
         "test_mazemind_tome_left_battlefield_no_life_gain"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "duplicate color choices, colorless choices, spells cast by opponents, and spells matching neither chosen color"
+        ],
+        "inputs": [
+          "as-it-enters choice of two distinct colors among W, U, B, R, G and the colors of spells cast by the artifact's controller"
+        ],
+        "outputs": [
+          "records the chosen color pair on the permanent and grants 1 life for each chosen color of a spell cast by its controller"
+        ],
+        "summary": "Tablet of the Guilds chooses two distinct colors as it enters and gains 1 life per matching chosen color whenever its controller casts a spell."
+      },
+      "blockers": [],
+      "dependencies": [
+        "life.gain.fixed_public_scope",
+        "trigger.effect.fixed_event"
+      ],
+      "dependency_fail_closed_rationale": "Duplicate, single, or colorless choices raise SemanticChoiceError in tests.test_creature_counter_power_burn_and_color_pair_lifegain.CreatureCounterPowerBurnAndColorPairLifegainTests.test_tablet_rejects_duplicate_and_colorless_choices.",
+      "dependency_fail_closed_status": "passed",
+      "id": "artifact.etb_choose_two_colors_cast_spell_gain_life",
+      "implementation_components": [
+        "quorune.semantic_runtime.creature_counter_power_burn_and_color_pair_lifegain.execute_creature_counter_power_burn_and_color_pair_lifegain_intent",
+        "quorune.semantic_runtime.creature_counter_power_burn_and_color_pair_lifegain.bind_creature_counter_power_burn_and_color_pair_lifegain_effect",
+        "quorune.semantic_choices.creature_counter_power_burn_and_color_pair_lifegain.TabletOfTheGuildsChooseColorsHandler",
+        "quorune.semantic_choices.creature_counter_power_burn_and_color_pair_lifegain.TabletOfTheGuildsCastLifegainHandler"
+      ],
+      "implementation_mutation_rationale": "Mutation checks on duplicate/colorless validation and 0/1/2 color matching are killed by tests.test_creature_counter_power_burn_and_color_pair_lifegain.CreatureCounterPowerBurnAndColorPairLifegainTests.test_tablet_choose_two_colors_and_cast_lifegain_zero_one_two_and_opponent.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_tablet_choose_two_colors_and_cast_lifegain_zero_one_two_and_opponent"
+      ],
+      "multiplayer_tests": [
+        "test_tablet_choose_two_colors_and_cast_lifegain_zero_one_two_and_opponent"
+      ],
+      "negative_tests": [
+        "test_tablet_rejects_duplicate_and_colorless_choices"
+      ],
+      "official_rules": [
+        "105.1",
+        "105.2",
+        "105.4",
+        "119.3",
+        "601.2",
+        "603.2",
+        "614.12"
+      ],
+      "positive_tests": [
+        "test_wire_spec_and_choice_registry_load_cleanly",
+        "test_tablet_choose_two_colors_and_cast_lifegain_zero_one_two_and_opponent"
+      ],
+      "privacy_tests": [
+        "test_tablet_choose_two_colors_and_cast_lifegain_zero_one_two_and_opponent"
+      ],
+      "replay_tests": [
+        "test_essence_backlash_and_tablet_replay_determinism"
       ],
       "required_evidence": [
         "positive",

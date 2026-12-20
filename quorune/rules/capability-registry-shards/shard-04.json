@@ -6,6 +6,79 @@
           "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
         ],
         "inputs": [
+          "Compiled card program node gated by trigger.etb.reveal_top_five_land_to_bf_rest_graveyard and its trusted dependencies."
+        ],
+        "outputs": [
+          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_40_all_cards_exact_with_caps, test_p2_wire_sa_40_fail_closed_without_caps_or_none, test_p2_wire_sa_40_preserves_exact_nodes, test_p2_wire_sa_40_ruling_burning_curiosity_and_cavalier."
+        ],
+        "summary": "Hub-verified P2 wiring capability trigger.etb.reveal_top_five_land_to_bf_rest_graveyard (P2_wire_sa_40_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+      },
+      "blockers": [],
+      "dependencies": [
+        "trigger.event.normalized_zone_change",
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "All dependencies (trigger.event.normalized_zone_change, trigger.placement.apnap) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_40_capabilities.json.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.etb.reveal_top_five_land_to_bf_rest_graveyard",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_40.compile_cavalier_of_thorns_faces",
+        "quorune.rules.p2_sa_40.resolve_cavalier_etb_trigger"
+      ],
+      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_40_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_p2_wire_sa_40_ruling_burning_curiosity_and_cavalier"
+      ],
+      "multiplayer_tests": [
+        "test_p2_wire_sa_40_ruling_burning_curiosity_and_cavalier"
+      ],
+      "negative_tests": [
+        "test_p2_wire_sa_40_fail_closed_without_caps_or_none"
+      ],
+      "official_rules": [
+        "401.1",
+        "401.3",
+        "404.1",
+        "603.2",
+        "603.6a",
+        "608.2c"
+      ],
+      "positive_tests": [
+        "test_p2_wire_sa_40_all_cards_exact_with_caps",
+        "test_p2_wire_sa_40_preserves_exact_nodes",
+        "test_p2_wire_sa_40_ruling_burning_curiosity_and_cavalier"
+      ],
+      "privacy_tests": [
+        "test_p2_wire_sa_40_fail_closed_without_caps_or_none"
+      ],
+      "replay_tests": [
+        "test_p2_wire_sa_40_all_cards_exact_with_caps",
+        "test_p2_wire_sa_40_preserves_exact_nodes",
+        "test_p2_wire_sa_40_ruling_burning_curiosity_and_cavalier"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+        ],
+        "inputs": [
           "Compiled card program node gated by trigger.etb.royal_guard_legendary_indestructible_while_controlled and its trusted dependencies."
         ],
         "outputs": [
@@ -36025,6 +36098,96 @@
       ],
       "replay_tests": [
         "test_upkeep_triggers_at_four_exiled_and_offers_random_free_cast"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "casting permanent or land cards from the top of library",
+          "choosing non-zero X values when casting without paying mana cost",
+          "revealing a card that is not cast"
+        ],
+        "inputs": [
+          "active phased-in battlefield source",
+          "controller library top card",
+          "private look choice and optional cast choice",
+          "optional targets, X value, and additional costs paid"
+        ],
+        "outputs": [
+          "private top-card inspection without leaking hidden identity",
+          "optional free cast placed on the stack with X forced to 0",
+          "mandatory additional cost enforcement and optional additional cost support",
+          "non-instant/non-sorcery card retained on top unrevealed"
+        ],
+        "summary": "At the beginning of your upkeep, you may privately look at the top card of your library and cast it without paying its mana cost if it is an instant or sorcery card."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Self-contained upkeep trigger handler using shared semantic runtime helpers without external capability dependencies.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.upkeep.look_top_library_cast_instant_or_sorcery_free",
+      "implementation_components": [
+        "quorune.semantic_runtime.upkeep_top_spell_cast_and_guildmage_spell_copy.GalvanothUpkeepTopSpellIntent",
+        "quorune.semantic_runtime.upkeep_top_spell_cast_and_guildmage_spell_copy.execute_upkeep_top_spell_cast_and_guildmage_spell_copy_intent",
+        "quorune.semantic_runtime.upkeep_top_spell_cast_and_guildmage_spell_copy.bind_upkeep_top_spell_cast_and_guildmage_spell_copy_effect",
+        "quorune.semantic_choices.upkeep_top_spell_cast_and_guildmage_spell_copy.GalvanothUpkeepTopSpellChoiceHandler"
+      ],
+      "implementation_mutation_rationale": "Unit tests enforce X=0, mandatory additional costs, optional additional costs, non-instant/non-sorcery non-reveal, empty-library auto-continue, and privacy of public_context.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_galvanoth_x_spell_must_choose_zero_and_mandatory_cost_required",
+        "test_galvanoth_optional_additional_cost_allowed_and_empty_library_autocontinues"
+      ],
+      "multiplayer_tests": [
+        "test_galvanoth_casts_top_instant_without_paying_mana_cost"
+      ],
+      "negative_tests": [
+        "test_galvanoth_non_instant_stays_on_top_unrevealed",
+        "test_galvanoth_x_spell_must_choose_zero_and_mandatory_cost_required",
+        "test_guildmage_wrong_intent_type_and_galvanoth_bad_x_execution"
+      ],
+      "official_rules": [
+        "107.3b",
+        "118.8",
+        "118.9",
+        "118.9a",
+        "118.9d",
+        "401.2",
+        "401.5",
+        "601.2",
+        "601.2b",
+        "601.2f",
+        "603.2",
+        "603.3",
+        "701.16"
+      ],
+      "positive_tests": [
+        "test_upkeep_top_spell_and_guildmage_registry_and_exports",
+        "test_galvanoth_casts_top_instant_without_paying_mana_cost",
+        "test_galvanoth_optional_additional_cost_allowed_and_empty_library_autocontinues"
+      ],
+      "privacy_tests": [
+        "test_galvanoth_non_instant_stays_on_top_unrevealed",
+        "test_galvanoth_declining_look_or_cast_preserves_top_card_and_privacy"
+      ],
+      "replay_tests": [
+        "test_galvanoth_casts_top_instant_without_paying_mana_cost",
+        "test_galvanoth_declining_look_or_cast_preserves_top_card_and_privacy"
       ],
       "required_evidence": [
         "positive",

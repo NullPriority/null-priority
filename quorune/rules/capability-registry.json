@@ -294,7 +294,7 @@
       "mechanic_id": "vanishing"
     }
   ],
-  "capability_count": 4326,
+  "capability_count": 4338,
   "effective_date": "2026-11-06",
   "format": "sharded-v1",
   "profiles": [
@@ -302,44 +302,44 @@
     "commander_duel",
     "commander_review"
   ],
-  "registry_version": 1476,
+  "registry_version": 1477,
   "schema_version": 1,
   "shard_count": 5,
   "shards": [
     {
-      "count": 866,
+      "count": 868,
       "first_id": "ability.grant.attack_double_source_counter_power_draw",
       "last_id": "continuous.characteristics.query_count_modifier",
       "path": "capability-registry-shards/shard-00.json",
-      "sha256": "cfd6f9b45e9453a50a868497d3902b2560c775e149af4b52309657fd5a174e81"
+      "sha256": "2052307f81b26382ef8a73e5574d3324ca5204f965d08ac44b0a0b93294166cf"
     },
     {
-      "count": 865,
+      "count": 868,
       "first_id": "continuous.characteristics.query_power_toughness_definition",
-      "last_id": "pairing.soulbond",
+      "last_id": "permanent.convert.face_change",
       "path": "capability-registry-shards/shard-01.json",
-      "sha256": "7aa8fdaa7bbed03fcbda7d405b68cf5ed730a272d15ebfc54abefbe267541cb6"
+      "sha256": "2979e223b153ceabee2d724632d2965782aea8597b73e7ffd07e11444f6b4b2a"
     },
     {
-      "count": 865,
-      "first_id": "permanent.animate.up_to_two_lands_untap_5_5_flying_haste_eot",
-      "last_id": "spell.tricksters_stratagem.tuck_and_connive",
+      "count": 868,
+      "first_id": "permanent.designation.harnessed",
+      "last_id": "spell.traverse_eternity.draw_greatest_historic_mv",
       "path": "capability-registry-shards/shard-02.json",
-      "sha256": "8319a40871c1bda463c0cc5f97959bf15fec657034f76dc40d47eefc4741c48a"
+      "sha256": "7aa6b062bf6296e132732936c32c1eb99a2524dd415e9a3c0a98b08290033ab4"
     },
     {
-      "count": 865,
-      "first_id": "spell.truth_or_consequences.secret_council_draw_random_damage",
-      "last_id": "trigger.etb.reveal_top_five_land_to_bf_rest_graveyard",
+      "count": 867,
+      "first_id": "spell.tricksters_stratagem.tuck_and_connive",
+      "last_id": "trigger.etb.return_non_assassin_historic_graveyard_to_hand",
       "path": "capability-registry-shards/shard-03.json",
-      "sha256": "d2e81eb02d5412021bb813573c6f7e644881f40063ccc6e0a2ea60aa6435bcf2"
+      "sha256": "bc7a2ccc8f1f7d5cf566e0e1807f99585065f44d82a8ff4a4e38ae94ec5a77d5"
     },
     {
-      "count": 865,
-      "first_id": "trigger.etb.royal_guard_legendary_indestructible_while_controlled",
+      "count": 867,
+      "first_id": "trigger.etb.reveal_top_five_land_to_bf_rest_graveyard",
       "last_id": "zone.turn_history.permanent_death",
       "path": "capability-registry-shards/shard-04.json",
-      "sha256": "03c35b395c31861ca01c370ee06b4a6ce81bc7b2ffb7d74a358387c388aeb7c1"
+      "sha256": "a0bbcb734a377b98edfaeb984fde0a59d7beb8dbf27d4dd6cef140d5bf564587"
     }
   ],
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829"

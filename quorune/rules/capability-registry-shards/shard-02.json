@@ -3,251 +3,6 @@
     {
       "applicability": {
         "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
-        ],
-        "inputs": [
-          "Compiled card program node gated by permanent.animate.up_to_two_lands_untap_5_5_flying_haste_eot and its trusted dependencies."
-        ],
-        "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_pw_loyalty_all_eight_cards_exact_with_caps, test_p2_wire_pw_loyalty_fail_closed_without_caps_and_none_registry, test_p2_wire_pw_loyalty_nissa_rulings_lki_loyalty_and_base_pt."
-        ],
-        "summary": "Hub-verified P2 wiring capability permanent.animate.up_to_two_lands_untap_5_5_flying_haste_eot (P2_wire_pw_loyalty_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
-      },
-      "blockers": [],
-      "dependencies": [
-        "activation.loyalty.committed_usage"
-      ],
-      "dependency_fail_closed_rationale": "All dependencies (activation.loyalty.committed_usage) are trusted and Hub-verified fail-closed gates passed in P2_wire_pw_loyalty_capabilities.json.",
-      "dependency_fail_closed_status": "passed",
-      "id": "permanent.animate.up_to_two_lands_untap_5_5_flying_haste_eot",
-      "implementation_components": [
-        "quorune.rules.p2_pw_loyalty.validate_nissa_ultimate_targets",
-        "quorune.rules.p2_pw_loyalty.resolve_nissa_ultimate",
-        "quorune.rules.p2_pw_loyalty.cleanup_nissa_land_animations",
-        "quorune.compiler.p2_wire_pw_loyalty.P2_FACE_HANDLERS"
-      ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_pw_loyalty_fail_closed_without_caps_and_none_registry) verify missing registry or capability gates reject cleanly.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_p2_wire_pw_loyalty_nissa_rulings_lki_loyalty_and_base_pt"
-      ],
-      "multiplayer_tests": [
-        "test_p2_wire_pw_loyalty_nissa_rulings_lki_loyalty_and_base_pt"
-      ],
-      "negative_tests": [
-        "test_p2_wire_pw_loyalty_fail_closed_without_caps_and_none_registry"
-      ],
-      "official_rules": [
-        "115.1",
-        "608.2b",
-        "613.1d",
-        "613.1f",
-        "613.4b",
-        "613.4c"
-      ],
-      "positive_tests": [
-        "test_p2_wire_pw_loyalty_all_eight_cards_exact_with_caps",
-        "test_p2_wire_pw_loyalty_nissa_rulings_lki_loyalty_and_base_pt"
-      ],
-      "privacy_tests": [
-        "test_p2_wire_pw_loyalty_fail_closed_without_caps_and_none_registry"
-      ],
-      "replay_tests": [
-        "test_p2_wire_pw_loyalty_all_eight_cards_exact_with_caps",
-        "test_p2_wire_pw_loyalty_nissa_rulings_lki_loyalty_and_base_pt"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "Class layouts with missing, duplicate, reordered, variable, hybrid, Phyrexian, snow, nonmana, or additional level bars",
-          "Room, Leveler, Prototype, granted, copied, and text-changed level structures",
-          "independently unsupported child abilities",
-          "cycle-sensitive dynamic characteristic children and affected type-changing interactions outside the safe characteristic boundary",
-          "effects that directly set, lower, or remove Class levels"
-        ],
-        "inputs": [
-          "one exact Class reminder line",
-          "exactly one fixed-mana Level 2 bar followed by one fixed-mana Level 3 bar",
-          "one or more source-spanned child abilities in each level section",
-          "current source incarnation and public Class level",
-          "independently capability-closed child programs"
-        ],
-        "outputs": [
-          "offer and commit parity for the next legal level",
-          "ordinary stack activation and payment",
-          "identity-pinned level transition on resolution",
-          "additive current child components",
-          "public persistence, projection, and exact replay"
-        ],
-        "summary": "Compile an ordinary two-bar Class lifecycle with fixed ordinary mana, sequential sorcery-speed advancement, a public noncopiable level designation, and additive child applicability through the shared layer-6 static-component query."
-      },
-      "blockers": [],
-      "dependencies": [],
-      "dependency_fail_closed_rationale": "Blocking the lifecycle capability leaves the reminder, activations, and independently exact level children outside a trusted Class composition before runtime admission.",
-      "dependency_fail_closed_status": "passed",
-      "id": "permanent.class.fixed_lifecycle",
-      "implementation_components": [
-        "quorune.class_levels.FixedClassLevelAbilitySpec",
-        "quorune.compiler.class_context_nodes.parse_class_context",
-        "quorune.compiler.class_context_nodes.apply_class_context",
-        "quorune.compiler.fixed_public_event_trigger_bindings.fixed_public_event_binding_spec",
-        "quorune.semantic_runtime.class_levels.ClassLevelActivationHandler",
-        "quorune.activation_condition_model.ActivationConditionKind.CLASS_LEVEL_EQUALS",
-        "quorune.rules.activation.conditions.activation_condition_status",
-        "quorune.permanent_designations.advance_class_level",
-        "quorune.ability_fragments.StaticComponentApplicabilitySpec",
-        "quorune.ability_fragments.static_component_keys",
-        "quorune.characteristic_evaluation_host.CharacteristicEvaluationHostMixin._effective_static_component_key_map",
-        "quorune.characteristic_evaluation_host.CharacteristicEvaluationHostMixin._static_component_applicability_effects",
-        "quorune.compiled_activated_abilities.compiled_activated_abilities",
-        "quorune.trigger_discovery.semantic_event_matches",
-        "quorune.projection.StateProjector",
-        "quorune.zone_object_state.reset_card_after_zone_change"
-      ],
-      "implementation_mutation_rationale": "The focused parser, capability, applicability, source-incarnation, designation, rollback, persistence, and replay witnesses reject omitted or broadened lifecycle behavior.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_class_source_incarnation_counter_and_resolution_locking",
-        "test_class_level_gates_children_and_is_noncopiable_and_zone_scoped",
-        "test_class_level_trigger_and_no_maximum_hand_size_complete_generic_program"
-      ],
-      "multiplayer_tests": [
-        "test_class_save_load_replay_and_four_player_projection"
-      ],
-      "negative_tests": [
-        "test_class_grammar_exclusions_remain_residual",
-        "test_class_insufficient_stale_and_removed_ability_roll_back"
-      ],
-      "official_rules": [
-        "107.16",
-        "107.16a",
-        "717.1",
-        "717.2",
-        "717.2a",
-        "717.2b",
-        "717.2c",
-        "717.2d",
-        "717.3",
-        "717.4"
-      ],
-      "positive_tests": [
-        "test_class_structure_compiles_three_lifecycle_nodes_and_scoped_children",
-        "test_class_level_trigger_and_no_maximum_hand_size_compile_exactly",
-        "test_class_offer_commit_and_sequential_stack_resolution"
-      ],
-      "privacy_tests": [
-        "test_class_save_load_replay_and_four_player_projection"
-      ],
-      "replay_tests": [
-        "test_class_save_load_replay_and_four_player_projection",
-        "test_class_level_trigger_and_no_maximum_hand_size_complete_generic_program"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 2
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "changed or absent incarnation",
-          "intervening conversion",
-          "an unrepresented face layout"
-        ],
-        "inputs": [
-          "one authorized transforming battlefield object",
-          "its expected conversion count for this instruction"
-        ],
-        "outputs": [
-          "the opposite printed face on the same incarnation",
-          "the canonical face-change event"
-        ],
-        "summary": "An authorized conversion turns the current transforming permanent over through the canonical face-change owner."
-      },
-      "blockers": [],
-      "dependencies": [
-        "permanent.transform.face_change"
-      ],
-      "dependency_fail_closed_rationale": "The conversion capability retains the existing face-change authority and rejects withdrawn transform authority.",
-      "dependency_fail_closed_status": "passed",
-      "id": "permanent.convert.face_change",
-      "implementation_components": [
-        "quorune.permanent_transform.commit_transform_batch",
-        "quorune.delayed_object_actions.apply_delayed_object_action"
-      ],
-      "implementation_mutation_rationale": "The conversion witness rejects changing a face after the captured conversion count changes.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_actual_upkeep_decline_converts_the_original_without_handoff",
-        "test_actual_converted_cast_deals_player_damage_and_converts_at_end_of_combat"
-      ],
-      "multiplayer_tests": [
-        "test_actual_upkeep_decline_converts_the_original_without_handoff",
-        "test_actual_converted_cast_deals_player_damage_and_converts_at_end_of_combat"
-      ],
-      "negative_tests": [
-        "test_conversion_rejects_stale_count",
-        "test_actual_delayed_conversion_rejects_reentry_and_intervening_conversion"
-      ],
-      "official_rules": [
-        "400.7",
-        "701.27g",
-        "701.28f"
-      ],
-      "positive_tests": [
-        "test_actual_upkeep_decline_converts_the_original_without_handoff",
-        "test_actual_converted_cast_deals_player_damage_and_converts_at_end_of_combat"
-      ],
-      "privacy_tests": [],
-      "replay_tests": [
-        "test_actual_upkeep_decline_converts_the_original_without_handoff",
-        "test_actual_delayed_conversion_rejects_reentry_and_intervening_conversion"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 2
-    },
-    {
-      "applicability": {
-        "exclusions": [
           "a missing or replaced source incarnation",
           "a foreign-controlled payment object",
           "different unrepresented prices"
@@ -44134,6 +43889,80 @@
     {
       "applicability": {
         "exclusions": [
+          "noncreature spells, battlefield-only power modifiers (such as Collective Blessing), and missing targets on resolution"
+        ],
+        "inputs": [
+          "target creature spell on the stack (including spells that can't be countered) and its stack power or characteristic-defining power ability"
+        ],
+        "outputs": [
+          "counters the target creature spell if able (uncounterable spells remain on the stack) and deals damage equal to that spell's power to its controller"
+        ],
+        "summary": "Essence Backlash counters target creature spell if able and deals damage equal to that spell's power on the stack to its controller."
+      },
+      "blockers": [],
+      "dependencies": [
+        "damage.amount.positive",
+        "spell.counter.unless_pay_or_dragon_reveal_hard_counter"
+      ],
+      "dependency_fail_closed_rationale": "Illegal or noncreature targets fizzle with zero damage and no counter in tests.test_creature_counter_power_burn_and_color_pair_lifegain.CreatureCounterPowerBurnAndColorPairLifegainTests.test_essence_backlash_illegal_or_noncreature_target_fizzles.",
+      "dependency_fail_closed_status": "passed",
+      "id": "spell.counter_creature_deal_power_damage_to_controller",
+      "implementation_components": [
+        "quorune.semantic_runtime.creature_counter_power_burn_and_color_pair_lifegain.execute_creature_counter_power_burn_and_color_pair_lifegain_intent",
+        "quorune.semantic_runtime.creature_counter_power_burn_and_color_pair_lifegain.bind_creature_counter_power_burn_and_color_pair_lifegain_effect",
+        "quorune.semantic_choices.creature_counter_power_burn_and_color_pair_lifegain.EssenceBacklashChoiceHandler"
+      ],
+      "implementation_mutation_rationale": "Mutation checks on uncounterable targeting, battlefield power modifiers, and star CDA power are killed by tests.test_creature_counter_power_burn_and_color_pair_lifegain.CreatureCounterPowerBurnAndColorPairLifegainTests.test_essence_backlash_targets_uncounterable_and_still_deals_damage.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_essence_backlash_targets_uncounterable_and_still_deals_damage",
+        "test_essence_backlash_ignores_battlefield_power_modifiers",
+        "test_essence_backlash_uses_star_cda_power"
+      ],
+      "multiplayer_tests": [
+        "test_essence_backlash_counters_creature_and_burns_controller"
+      ],
+      "negative_tests": [
+        "test_essence_backlash_illegal_or_noncreature_target_fizzles"
+      ],
+      "official_rules": [
+        "115.1a",
+        "120.3a",
+        "208.2a",
+        "608.2b",
+        "701.6a"
+      ],
+      "positive_tests": [
+        "test_wire_spec_and_choice_registry_load_cleanly",
+        "test_essence_backlash_counters_creature_and_burns_controller",
+        "test_essence_backlash_targets_uncounterable_and_still_deals_damage",
+        "test_essence_backlash_uses_star_cda_power"
+      ],
+      "privacy_tests": [
+        "test_essence_backlash_counters_creature_and_burns_controller"
+      ],
+      "replay_tests": [
+        "test_essence_backlash_and_tablet_replay_determinism"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "lands, noncreature artifacts, noncreature enchantments, battles excluded",
           "spells with MV strictly greater than target spell's MV excluded",
           "alternative costs cannot be chosen when casting free"
@@ -46431,6 +46260,150 @@
         "test_p2_wire_sa_51_all_cards_exact_with_caps",
         "test_p2_wire_sa_51_preserves_exact_nodes_and_cards",
         "test_p2_wire_sa_51_ruling_transforming_flourish"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "does not mill if the target land becomes illegal before resolution"
+        ],
+        "inputs": [
+          "target land on battlefield and that land controller's library"
+        ],
+        "outputs": [
+          "target land destroyed unless indestructible, and controller's revealed library cards up to first land (or entire library) moved to graveyard"
+        ],
+        "summary": "Destroys target land; its controller reveals cards from the top of their library until revealing a land card (or emptying the library if none) and puts those cards into their graveyard."
+      },
+      "blockers": [],
+      "dependencies": [
+        "zone.draw.library_to_hand"
+      ],
+      "dependency_fail_closed_rationale": "Fizzles without milling when target land becomes illegal in tests.test_shuffle_top_free_cast_and_land_destroy_mill.UnexpectedResultsAndDestroyTheEvidenceTests.test_destroy_the_evidence_no_land_mills_entire_library_and_fizzles_if_illegal.",
+      "dependency_fail_closed_status": "passed",
+      "id": "spell.destroy_target_land_controller_mills_until_land",
+      "implementation_components": [
+        "quorune.semantic_runtime.shuffle_top_free_cast_and_land_destroy_mill.execute_shuffle_top_free_cast_and_land_destroy_mill_intent",
+        "quorune.semantic_runtime.shuffle_top_free_cast_and_land_destroy_mill.bind_shuffle_top_free_cast_and_land_destroy_mill_effect",
+        "quorune.semantic_choices.shuffle_top_free_cast_and_land_destroy_mill.DestroyTheEvidenceChoiceHandler"
+      ],
+      "implementation_mutation_rationale": "Tests cover normal stop-at-first-land, empty-library full mill when no land exists, illegal target fizzle, and indestructible land still milling its controller.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_destroy_the_evidence_indestructible_still_mills"
+      ],
+      "multiplayer_tests": [
+        "test_destroy_the_evidence_destroys_land_and_mills_until_land"
+      ],
+      "negative_tests": [
+        "test_destroy_the_evidence_no_land_mills_entire_library_and_fizzles_if_illegal"
+      ],
+      "official_rules": [
+        "115.1a",
+        "608.2b",
+        "608.2h",
+        "701.7",
+        "701.13",
+        "701.16"
+      ],
+      "positive_tests": [
+        "test_registry_and_exports_present",
+        "test_destroy_the_evidence_destroys_land_and_mills_until_land"
+      ],
+      "privacy_tests": [
+        "test_destroy_the_evidence_destroys_land_and_mills_until_land"
+      ],
+      "replay_tests": [
+        "test_destroy_the_evidence_destroys_land_and_mills_until_land"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Does not target any creature other than the one being destroyed",
+          "Does not apply -2/-0 if the target becomes illegal before resolution",
+          "Does not shrink creatures that enter or change control after resolution"
+        ],
+        "inputs": [
+          "resolving instant spell with controller and target creature controlled by an opponent",
+          "other phased-in creatures controlled by that target's controller as it resolves"
+        ],
+        "outputs": [
+          "destroys target creature unless it has indestructible or regenerates",
+          "locked-in -2/-0 until end of turn modifier on each other creature that player controlled at resolution",
+          "full fizzle with no -2/-0 when the target is illegal on resolution"
+        ],
+        "summary": "Public Execution destroys target creature an opponent controls and gives each other creature that player controls as it resolves -2/-0 until end of turn. If the target is illegal on resolution, the spell fizzles entirely; if the target has indestructible or regenerates, the other creatures still get -2/-0."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Self-contained spell resolution handler with no cross-capability dependencies.",
+      "dependency_fail_closed_status": "passed",
+      "id": "spell.destroy_target_opponent_creature_shrink_others",
+      "implementation_components": [
+        "quorune.semantic_runtime.team_pump_must_block_and_destroy_shrink_others.execute_team_pump_must_block_and_destroy_shrink_others_intent",
+        "quorune.semantic_choices.team_pump_must_block_and_destroy_shrink_others.PublicExecutionChoiceHandler"
+      ],
+      "implementation_mutation_rationale": "Direct intent execution covers target legality fizzle, indestructible/regeneration survival, and locked-in shrink set.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_public_execution_indestructible_and_regeneration_still_shrink_others"
+      ],
+      "multiplayer_tests": [
+        "test_public_execution_destroys_target_and_shrinks_only_locked_others"
+      ],
+      "negative_tests": [
+        "test_public_execution_fizzles_on_illegal_target_with_no_shrink"
+      ],
+      "official_rules": [
+        "115.1a",
+        "514.2",
+        "608.2b",
+        "611.2c",
+        "613.4c",
+        "701.7a",
+        "701.7b",
+        "702.12b"
+      ],
+      "positive_tests": [
+        "test_team_pump_must_block_and_execution_wire_specs_and_registry",
+        "test_public_execution_destroys_target_and_shrinks_only_locked_others"
+      ],
+      "privacy_tests": [
+        "test_public_execution_replay_and_privacy_invariants"
+      ],
+      "replay_tests": [
+        "test_public_execution_replay_and_privacy_invariants"
       ],
       "required_evidence": [
         "positive",
@@ -51532,6 +51505,81 @@
       ],
       "replay_tests": [
         "test_foray_of_orcs_creates_army_and_deals_reflexive_damage_p2_sb_270"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "creatures controlled by the spell's controller or other opponents",
+          "requiring the defending player to pay optional block costs",
+          "forcing which specific attacking creature is blocked"
+        ],
+        "inputs": [
+          "controller seat, stack spell ref, target opponent creature ref on battlefield"
+        ],
+        "outputs": [
+          "target creature untapped with must-block-if-able directive, other creatures controlled by that player marked cant-block this turn"
+        ],
+        "summary": "Target creature an opponent controls untaps and blocks this turn if able; other creatures that player controls can't block this turn."
+      },
+      "blockers": [],
+      "dependencies": [
+        "combat.block.capacity"
+      ],
+      "dependency_fail_closed_rationale": "Rejects non-opponent creature targets in tests.test_opponent_cant_block_and_artifact_land_sacrifice_burn.OpponentCantBlockAndArtifactLandSacrificeBurnTests.test_mark_for_death_untaps_forces_block_and_restricts_others_multiplayer.",
+      "dependency_fail_closed_status": "passed",
+      "id": "spell.force_single_blocker_untap_and_restrict_others_eot",
+      "implementation_components": [
+        "quorune.semantic_runtime.opponent_cant_block_and_artifact_land_sacrifice_burn.execute_opponent_cant_block_and_artifact_land_sacrifice_burn_intent",
+        "quorune.semantic_runtime.opponent_cant_block_and_artifact_land_sacrifice_burn.bind_opponent_cant_block_and_artifact_land_sacrifice_burn_effect",
+        "quorune.semantic_choices.opponent_cant_block_and_artifact_land_sacrifice_burn.MarkForDeathChoiceHandler"
+      ],
+      "implementation_mutation_rationale": "Illegal or vanished targets fizzle cleanly without applying untap or block restrictions in test_mark_for_death_no_targets_and_fizzle_on_resolution.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_mark_for_death_untaps_forces_block_and_restricts_others_multiplayer"
+      ],
+      "multiplayer_tests": [
+        "test_mark_for_death_untaps_forces_block_and_restricts_others_multiplayer"
+      ],
+      "negative_tests": [
+        "test_mark_for_death_no_targets_and_fizzle_on_resolution"
+      ],
+      "official_rules": [
+        "101.2",
+        "115.1a",
+        "509.1b",
+        "509.1c",
+        "509.1d",
+        "509.1e",
+        "514.2",
+        "608.2b"
+      ],
+      "positive_tests": [
+        "test_cantblock_sac_burn_registry_and_wire_specs",
+        "test_cantblock_sac_burn_binder_preserves_targets_and_defaults",
+        "test_mark_for_death_untaps_forces_block_and_restricts_others_multiplayer"
+      ],
+      "privacy_tests": [
+        "test_mark_for_death_untaps_forces_block_and_restricts_others_multiplayer"
+      ],
+      "replay_tests": [
+        "test_mark_for_death_untaps_forces_block_and_restricts_others_multiplayer"
       ],
       "required_evidence": [
         "positive",
@@ -65321,6 +65369,83 @@
     {
       "applicability": {
         "exclusions": [
+          "does not allow paying alternative costs when casting without paying mana cost",
+          "does not override non-type timing restrictions or mandatory additional costs"
+        ],
+        "inputs": [
+          "controller library, revealed top card, castability constraints, and player decision"
+        ],
+        "outputs": [
+          "shuffled library and either free cast of revealed nonland, land put onto battlefield with spell returned directly from stack to owner hand, or spell to graveyard"
+        ],
+        "summary": "Shuffles library and reveals top card; nonland may be cast without paying mana cost (X=0, ignores type timing) or land may be put onto battlefield to return the spell directly from the stack to its owner's hand."
+      },
+      "blockers": [],
+      "dependencies": [
+        "zone.draw.library_to_hand"
+      ],
+      "dependency_fail_closed_rationale": "Rejects alternative costs, non-zero X values, and uncastable revealed nonland spells in tests.test_shuffle_top_free_cast_and_land_destroy_mill.UnexpectedResultsAndDestroyTheEvidenceTests.test_unexpected_results_nonland_cast_free_forces_x_zero_and_blocks_alt_cost.",
+      "dependency_fail_closed_status": "passed",
+      "id": "spell.shuffle_reveal_top_free_cast_or_land_return_self",
+      "implementation_components": [
+        "quorune.semantic_runtime.shuffle_top_free_cast_and_land_destroy_mill.execute_shuffle_top_free_cast_and_land_destroy_mill_intent",
+        "quorune.semantic_runtime.shuffle_top_free_cast_and_land_destroy_mill.bind_shuffle_top_free_cast_and_land_destroy_mill_effect",
+        "quorune.semantic_choices.shuffle_top_free_cast_and_land_destroy_mill.UnexpectedResultsChoiceHandler"
+      ],
+      "implementation_mutation_rationale": "Tests enforce direct stack-to-hand return only when revealed land is put onto battlefield, graveyard otherwise, forced X=0, and rejection of alternative costs.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_unexpected_results_nonland_cast_free_forces_x_zero_and_blocks_alt_cost"
+      ],
+      "multiplayer_tests": [
+        "test_unexpected_results_land_returns_directly_to_hand"
+      ],
+      "negative_tests": [
+        "test_unexpected_results_uncastable_nonland_stays_on_top",
+        "test_unexpected_results_land_declined_goes_to_graveyard"
+      ],
+      "official_rules": [
+        "107.3b",
+        "118.9",
+        "118.9a",
+        "118.9d",
+        "305.4",
+        "401.2",
+        "608.2g",
+        "608.2n",
+        "701.16",
+        "701.20"
+      ],
+      "positive_tests": [
+        "test_registry_and_exports_present",
+        "test_unexpected_results_land_returns_directly_to_hand",
+        "test_unexpected_results_nonland_cast_free_forces_x_zero_and_blocks_alt_cost"
+      ],
+      "privacy_tests": [
+        "test_unexpected_results_land_returns_directly_to_hand"
+      ],
+      "replay_tests": [
+        "test_unexpected_results_land_returns_directly_to_hand"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Illegal targets, invalid costs, or phased-out/absent sources."
         ],
         "inputs": [
@@ -66939,6 +67064,85 @@
     {
       "applicability": {
         "exclusions": [
+          "targeting individual artifacts or lands directly",
+          "double-counting a single artifact land when another artifact or land exists"
+        ],
+        "inputs": [
+          "controller seat, stack spell ref, target player seat, target player's controlled artifact and land refs"
+        ],
+        "outputs": [
+          "target player sacrifices an artifact and a land (distinct if possible) ignoring hexproof and takes 2 damage"
+        ],
+        "summary": "Target player sacrifices an artifact and a land of their choice (enforcing distinct permanents with artifact lands when possible), then takes 2 damage."
+      },
+      "blockers": [],
+      "dependencies": [
+        "permanent.sacrifice.fixed_source",
+        "target.player.static_hexproof_shroud"
+      ],
+      "dependency_fail_closed_rationale": "Rejects double-counting an artifact land when a distinct artifact/land pair exists in test_structural_collapse_rejects_duplicate_artifact_land_when_distinct_exists.",
+      "dependency_fail_closed_status": "passed",
+      "id": "spell.target_player_sacrifice_distinct_artifact_land_and_damage",
+      "implementation_components": [
+        "quorune.semantic_runtime.opponent_cant_block_and_artifact_land_sacrifice_burn.execute_opponent_cant_block_and_artifact_land_sacrifice_burn_intent",
+        "quorune.semantic_runtime.opponent_cant_block_and_artifact_land_sacrifice_burn.bind_opponent_cant_block_and_artifact_land_sacrifice_burn_effect",
+        "quorune.semantic_choices.opponent_cant_block_and_artifact_land_sacrifice_burn.StructuralCollapseChoiceHandler"
+      ],
+      "implementation_mutation_rationale": "Ruling 70306 artifact land edge cases are enforced in both choice filtering and intent execution.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_structural_collapse_ruling_70306_artifact_land_plus_normal_land",
+        "test_structural_collapse_ruling_70306_artifact_land_plus_normal_artifact",
+        "test_structural_collapse_ruling_70306_single_artifact_land_only"
+      ],
+      "multiplayer_tests": [
+        "test_structural_collapse_standard_pair_and_hexproof_allowed"
+      ],
+      "negative_tests": [
+        "test_structural_collapse_rejects_duplicate_artifact_land_when_distinct_exists",
+        "test_structural_collapse_ruling_70305_no_permanents_still_deals_damage"
+      ],
+      "official_rules": [
+        "115.1a",
+        "120.1",
+        "120.3a",
+        "608.2b",
+        "608.2c",
+        "609.3",
+        "701.17a",
+        "701.21a",
+        "702.11b",
+        "702.11c"
+      ],
+      "positive_tests": [
+        "test_structural_collapse_standard_pair_and_hexproof_allowed",
+        "test_structural_collapse_artifact_only_and_land_only_plans"
+      ],
+      "privacy_tests": [
+        "test_structural_collapse_standard_pair_and_hexproof_allowed"
+      ],
+      "replay_tests": [
+        "test_structural_collapse_standard_pair_and_hexproof_allowed"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "targeting self, discarding land cards, or applying life loss when target is illegal on resolution"
         ],
         "inputs": [
@@ -67115,6 +67319,80 @@
       ],
       "replay_tests": [
         "test_tawnoss_tinkering_animates_tapped_artifact_p2_sb_294"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Does not force any creature to attack",
+          "Does not require opponents to pay optional costs to block",
+          "Does not grant +3/+3 to creatures that enter or change control after resolution"
+        ],
+        "inputs": [
+          "resolving sorcery spell with controller and current turn sequence",
+          "phased-in creatures controlled by the caster as it resolves",
+          "opponents and their current creatures during the declare blockers step"
+        ],
+        "outputs": [
+          "locked-in +3/+3 until end of turn bonus on creatures controlled at resolution",
+          "turn-wide must-block-if-able requirement on all opponents' creatures, including ones entering or changing control later",
+          "deterministic validation preserving opponent choice of blocker assignment and blocking ability exceptions"
+        ],
+        "summary": "Predatory Rampage gives each creature you control as it resolves +3/+3 until end of turn and requires each creature your opponents control to block this turn if able, including creatures that enter or change control later in the turn."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Self-contained spell resolution handler with no cross-capability dependencies.",
+      "dependency_fail_closed_status": "passed",
+      "id": "spell.team_pump_three_opponents_must_block",
+      "implementation_components": [
+        "quorune.semantic_runtime.team_pump_must_block_and_destroy_shrink_others.execute_team_pump_must_block_and_destroy_shrink_others_intent",
+        "quorune.semantic_choices.team_pump_must_block_and_destroy_shrink_others.PredatoryRampageChoiceHandler"
+      ],
+      "implementation_mutation_rationale": "Direct intent execution and pure validation helpers cover locked team pump and dynamic must-block rulings.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_predatory_rampage_must_block_dynamic_and_blocking_ability_exceptions"
+      ],
+      "multiplayer_tests": [
+        "test_predatory_rampage_must_block_dynamic_and_blocking_ability_exceptions"
+      ],
+      "negative_tests": [
+        "test_predatory_rampage_locks_team_pump_and_ignores_later_creatures"
+      ],
+      "official_rules": [
+        "509.1a",
+        "509.1b",
+        "509.1c",
+        "509.1d",
+        "514.2",
+        "611.2c",
+        "613.4c"
+      ],
+      "positive_tests": [
+        "test_team_pump_must_block_and_execution_wire_specs_and_registry",
+        "test_predatory_rampage_locks_team_pump_and_ignores_later_creatures"
+      ],
+      "privacy_tests": [
+        "test_public_execution_replay_and_privacy_invariants"
+      ],
+      "replay_tests": [
+        "test_predatory_rampage_locks_team_pump_and_ignores_later_creatures"
       ],
       "required_evidence": [
         "positive",
@@ -69029,68 +69307,6 @@
       ],
       "replay_tests": [
         "test_greatest_historic_mv_ignores_nonhistoric_and_opponents"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "Illegal targets, invalid costs, or phased-out/absent sources."
-        ],
-        "inputs": [
-          "Stage B verified inputs for spell.tricksters_stratagem.tuck_and_connive"
-        ],
-        "outputs": [
-          "Canonical CommanderEngine execution for spell.tricksters_stratagem.tuck_and_connive"
-        ],
-        "summary": "Stage B verified capability spell.tricksters_stratagem.tuck_and_connive (p2_sb_197)."
-      },
-      "blockers": [],
-      "dependencies": [],
-      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_197.TestP2SB197.test_tricksters_stratagem_tuck_second_from_top_and_connive_nonland_p2_sb_197.",
-      "dependency_fail_closed_status": "passed",
-      "id": "spell.tricksters_stratagem.tuck_and_connive",
-      "implementation_components": [
-        "quorune.semantic_runtime.combat_triggers_03_runtime"
-      ],
-      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_197.TestP2SB197.test_tricksters_stratagem_tuck_bottom_and_connive_land_no_counter_p2_sb_197.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_tricksters_stratagem_tuck_bottom_and_connive_land_no_counter_p2_sb_197",
-        "test_tricksters_stratagem_tuck_second_from_top_and_connive_nonland_p2_sb_197"
-      ],
-      "multiplayer_tests": [
-        "test_tricksters_stratagem_tuck_bottom_and_connive_land_no_counter_p2_sb_197"
-      ],
-      "negative_tests": [
-        "test_tricksters_stratagem_tuck_second_from_top_and_connive_nonland_p2_sb_197"
-      ],
-      "official_rules": [
-        "603.2",
-        "608.2"
-      ],
-      "positive_tests": [
-        "test_tricksters_stratagem_tuck_bottom_and_connive_land_no_counter_p2_sb_197"
-      ],
-      "privacy_tests": [
-        "test_tricksters_stratagem_tuck_bottom_and_connive_land_no_counter_p2_sb_197"
-      ],
-      "replay_tests": [
-        "test_tricksters_stratagem_tuck_bottom_and_connive_land_no_counter_p2_sb_197"
       ],
       "required_evidence": [
         "positive",

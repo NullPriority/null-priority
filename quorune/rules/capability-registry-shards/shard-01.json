@@ -79281,6 +79281,251 @@
         "commander_review"
       ],
       "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+        ],
+        "inputs": [
+          "Compiled card program node gated by permanent.animate.up_to_two_lands_untap_5_5_flying_haste_eot and its trusted dependencies."
+        ],
+        "outputs": [
+          "Exact trusted compilation and runtime execution verified by test_p2_wire_pw_loyalty_all_eight_cards_exact_with_caps, test_p2_wire_pw_loyalty_fail_closed_without_caps_and_none_registry, test_p2_wire_pw_loyalty_nissa_rulings_lki_loyalty_and_base_pt."
+        ],
+        "summary": "Hub-verified P2 wiring capability permanent.animate.up_to_two_lands_untap_5_5_flying_haste_eot (P2_wire_pw_loyalty_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+      },
+      "blockers": [],
+      "dependencies": [
+        "activation.loyalty.committed_usage"
+      ],
+      "dependency_fail_closed_rationale": "All dependencies (activation.loyalty.committed_usage) are trusted and Hub-verified fail-closed gates passed in P2_wire_pw_loyalty_capabilities.json.",
+      "dependency_fail_closed_status": "passed",
+      "id": "permanent.animate.up_to_two_lands_untap_5_5_flying_haste_eot",
+      "implementation_components": [
+        "quorune.rules.p2_pw_loyalty.validate_nissa_ultimate_targets",
+        "quorune.rules.p2_pw_loyalty.resolve_nissa_ultimate",
+        "quorune.rules.p2_pw_loyalty.cleanup_nissa_land_animations",
+        "quorune.compiler.p2_wire_pw_loyalty.P2_FACE_HANDLERS"
+      ],
+      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_pw_loyalty_fail_closed_without_caps_and_none_registry) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_p2_wire_pw_loyalty_nissa_rulings_lki_loyalty_and_base_pt"
+      ],
+      "multiplayer_tests": [
+        "test_p2_wire_pw_loyalty_nissa_rulings_lki_loyalty_and_base_pt"
+      ],
+      "negative_tests": [
+        "test_p2_wire_pw_loyalty_fail_closed_without_caps_and_none_registry"
+      ],
+      "official_rules": [
+        "115.1",
+        "608.2b",
+        "613.1d",
+        "613.1f",
+        "613.4b",
+        "613.4c"
+      ],
+      "positive_tests": [
+        "test_p2_wire_pw_loyalty_all_eight_cards_exact_with_caps",
+        "test_p2_wire_pw_loyalty_nissa_rulings_lki_loyalty_and_base_pt"
+      ],
+      "privacy_tests": [
+        "test_p2_wire_pw_loyalty_fail_closed_without_caps_and_none_registry"
+      ],
+      "replay_tests": [
+        "test_p2_wire_pw_loyalty_all_eight_cards_exact_with_caps",
+        "test_p2_wire_pw_loyalty_nissa_rulings_lki_loyalty_and_base_pt"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Class layouts with missing, duplicate, reordered, variable, hybrid, Phyrexian, snow, nonmana, or additional level bars",
+          "Room, Leveler, Prototype, granted, copied, and text-changed level structures",
+          "independently unsupported child abilities",
+          "cycle-sensitive dynamic characteristic children and affected type-changing interactions outside the safe characteristic boundary",
+          "effects that directly set, lower, or remove Class levels"
+        ],
+        "inputs": [
+          "one exact Class reminder line",
+          "exactly one fixed-mana Level 2 bar followed by one fixed-mana Level 3 bar",
+          "one or more source-spanned child abilities in each level section",
+          "current source incarnation and public Class level",
+          "independently capability-closed child programs"
+        ],
+        "outputs": [
+          "offer and commit parity for the next legal level",
+          "ordinary stack activation and payment",
+          "identity-pinned level transition on resolution",
+          "additive current child components",
+          "public persistence, projection, and exact replay"
+        ],
+        "summary": "Compile an ordinary two-bar Class lifecycle with fixed ordinary mana, sequential sorcery-speed advancement, a public noncopiable level designation, and additive child applicability through the shared layer-6 static-component query."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Blocking the lifecycle capability leaves the reminder, activations, and independently exact level children outside a trusted Class composition before runtime admission.",
+      "dependency_fail_closed_status": "passed",
+      "id": "permanent.class.fixed_lifecycle",
+      "implementation_components": [
+        "quorune.class_levels.FixedClassLevelAbilitySpec",
+        "quorune.compiler.class_context_nodes.parse_class_context",
+        "quorune.compiler.class_context_nodes.apply_class_context",
+        "quorune.compiler.fixed_public_event_trigger_bindings.fixed_public_event_binding_spec",
+        "quorune.semantic_runtime.class_levels.ClassLevelActivationHandler",
+        "quorune.activation_condition_model.ActivationConditionKind.CLASS_LEVEL_EQUALS",
+        "quorune.rules.activation.conditions.activation_condition_status",
+        "quorune.permanent_designations.advance_class_level",
+        "quorune.ability_fragments.StaticComponentApplicabilitySpec",
+        "quorune.ability_fragments.static_component_keys",
+        "quorune.characteristic_evaluation_host.CharacteristicEvaluationHostMixin._effective_static_component_key_map",
+        "quorune.characteristic_evaluation_host.CharacteristicEvaluationHostMixin._static_component_applicability_effects",
+        "quorune.compiled_activated_abilities.compiled_activated_abilities",
+        "quorune.trigger_discovery.semantic_event_matches",
+        "quorune.projection.StateProjector",
+        "quorune.zone_object_state.reset_card_after_zone_change"
+      ],
+      "implementation_mutation_rationale": "The focused parser, capability, applicability, source-incarnation, designation, rollback, persistence, and replay witnesses reject omitted or broadened lifecycle behavior.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_class_source_incarnation_counter_and_resolution_locking",
+        "test_class_level_gates_children_and_is_noncopiable_and_zone_scoped",
+        "test_class_level_trigger_and_no_maximum_hand_size_complete_generic_program"
+      ],
+      "multiplayer_tests": [
+        "test_class_save_load_replay_and_four_player_projection"
+      ],
+      "negative_tests": [
+        "test_class_grammar_exclusions_remain_residual",
+        "test_class_insufficient_stale_and_removed_ability_roll_back"
+      ],
+      "official_rules": [
+        "107.16",
+        "107.16a",
+        "717.1",
+        "717.2",
+        "717.2a",
+        "717.2b",
+        "717.2c",
+        "717.2d",
+        "717.3",
+        "717.4"
+      ],
+      "positive_tests": [
+        "test_class_structure_compiles_three_lifecycle_nodes_and_scoped_children",
+        "test_class_level_trigger_and_no_maximum_hand_size_compile_exactly",
+        "test_class_offer_commit_and_sequential_stack_resolution"
+      ],
+      "privacy_tests": [
+        "test_class_save_load_replay_and_four_player_projection"
+      ],
+      "replay_tests": [
+        "test_class_save_load_replay_and_four_player_projection",
+        "test_class_level_trigger_and_no_maximum_hand_size_complete_generic_program"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 2
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "changed or absent incarnation",
+          "intervening conversion",
+          "an unrepresented face layout"
+        ],
+        "inputs": [
+          "one authorized transforming battlefield object",
+          "its expected conversion count for this instruction"
+        ],
+        "outputs": [
+          "the opposite printed face on the same incarnation",
+          "the canonical face-change event"
+        ],
+        "summary": "An authorized conversion turns the current transforming permanent over through the canonical face-change owner."
+      },
+      "blockers": [],
+      "dependencies": [
+        "permanent.transform.face_change"
+      ],
+      "dependency_fail_closed_rationale": "The conversion capability retains the existing face-change authority and rejects withdrawn transform authority.",
+      "dependency_fail_closed_status": "passed",
+      "id": "permanent.convert.face_change",
+      "implementation_components": [
+        "quorune.permanent_transform.commit_transform_batch",
+        "quorune.delayed_object_actions.apply_delayed_object_action"
+      ],
+      "implementation_mutation_rationale": "The conversion witness rejects changing a face after the captured conversion count changes.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_actual_upkeep_decline_converts_the_original_without_handoff",
+        "test_actual_converted_cast_deals_player_damage_and_converts_at_end_of_combat"
+      ],
+      "multiplayer_tests": [
+        "test_actual_upkeep_decline_converts_the_original_without_handoff",
+        "test_actual_converted_cast_deals_player_damage_and_converts_at_end_of_combat"
+      ],
+      "negative_tests": [
+        "test_conversion_rejects_stale_count",
+        "test_actual_delayed_conversion_rejects_reentry_and_intervening_conversion"
+      ],
+      "official_rules": [
+        "400.7",
+        "701.27g",
+        "701.28f"
+      ],
+      "positive_tests": [
+        "test_actual_upkeep_decline_converts_the_original_without_handoff",
+        "test_actual_converted_cast_deals_player_damage_and_converts_at_end_of_combat"
+      ],
+      "privacy_tests": [],
+      "replay_tests": [
+        "test_actual_upkeep_decline_converts_the_original_without_handoff",
+        "test_actual_delayed_conversion_rejects_reentry_and_intervening_conversion"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 2
     }
   ]
 }

@@ -6,6 +6,68 @@
           "Illegal targets, invalid costs, or phased-out/absent sources."
         ],
         "inputs": [
+          "Stage B verified inputs for spell.tricksters_stratagem.tuck_and_connive"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for spell.tricksters_stratagem.tuck_and_connive"
+        ],
+        "summary": "Stage B verified capability spell.tricksters_stratagem.tuck_and_connive (p2_sb_197)."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_197.TestP2SB197.test_tricksters_stratagem_tuck_second_from_top_and_connive_nonland_p2_sb_197.",
+      "dependency_fail_closed_status": "passed",
+      "id": "spell.tricksters_stratagem.tuck_and_connive",
+      "implementation_components": [
+        "quorune.semantic_runtime.combat_triggers_03_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_197.TestP2SB197.test_tricksters_stratagem_tuck_bottom_and_connive_land_no_counter_p2_sb_197.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_tricksters_stratagem_tuck_bottom_and_connive_land_no_counter_p2_sb_197",
+        "test_tricksters_stratagem_tuck_second_from_top_and_connive_nonland_p2_sb_197"
+      ],
+      "multiplayer_tests": [
+        "test_tricksters_stratagem_tuck_bottom_and_connive_land_no_counter_p2_sb_197"
+      ],
+      "negative_tests": [
+        "test_tricksters_stratagem_tuck_second_from_top_and_connive_nonland_p2_sb_197"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_tricksters_stratagem_tuck_bottom_and_connive_land_no_counter_p2_sb_197"
+      ],
+      "privacy_tests": [
+        "test_tricksters_stratagem_tuck_bottom_and_connive_land_no_counter_p2_sb_197"
+      ],
+      "replay_tests": [
+        "test_tricksters_stratagem_tuck_bottom_and_connive_land_no_counter_p2_sb_197"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
           "Stage B verified inputs for spell.truth_or_consequences.secret_council_draw_random_damage"
         ],
         "outputs": [
@@ -2028,6 +2090,86 @@
       ],
       "replay_tests": [
         "test_wisecrack_attacking_creature_deals_2_to_controller_p2_sb_215"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "countered or illegal-target resolutions (which go to owner's graveyard without damage, exile replacement, or shuffle) and non-damage lethal events"
+        ],
+        "inputs": [
+          "controller, source spell ref, non-negative X value, legal any-target ref, and current turn sequence"
+        ],
+        "outputs": [
+          "X damage to any target, turn-scoped death-to-exile replacement mark on damaged creatures, and deterministic shuffle into owner's library"
+        ],
+        "summary": "Deals X damage to any target; if a creature dealt damage this way would die this turn, exile it instead; shuffle the spell into its owner's library."
+      },
+      "blockers": [],
+      "dependencies": [
+        "damage.batch.announced_x_each_target",
+        "quantity_expression.scalar_effect_amount"
+      ],
+      "dependency_fail_closed_rationale": "Fails closed when the target is illegal on resolution (no damage, no exile mark, goes to owner's graveyard instead of library) in tests.test_charge_counter_spell_burn_and_zenith_exile_shuffle.",
+      "dependency_fail_closed_status": "passed",
+      "id": "spell.x_damage_any_target_die_exile_shuffle_self",
+      "implementation_components": [
+        "quorune.semantic_runtime.charge_counter_spell_burn_and_zenith_exile_shuffle.execute_charge_counter_spell_burn_and_zenith_exile_shuffle_intent",
+        "quorune.semantic_runtime.charge_counter_spell_burn_and_zenith_exile_shuffle.bind_charge_counter_spell_burn_and_zenith_exile_shuffle_effect",
+        "quorune.semantic_runtime.charge_counter_spell_burn_and_zenith_exile_shuffle.resolve_red_suns_zenith_death_replacement",
+        "quorune.semantic_choices.charge_counter_spell_burn_and_zenith_exile_shuffle.RedSunsZenithChoiceHandler"
+      ],
+      "implementation_mutation_rationale": "Mutating illegal-target graveyard routing, X=0 exile-mark gating, turn-scoped replacement expiry, or owner-vs-controller library shuffle breaks tests.test_charge_counter_spell_burn_and_zenith_exile_shuffle.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_zenith_death_replacement_exiles_creature_this_turn_only",
+        "test_zenith_x_zero_still_shuffles_without_exile_mark"
+      ],
+      "multiplayer_tests": [
+        "test_zenith_shuffles_into_owner_library_when_controlled_by_opponent"
+      ],
+      "negative_tests": [
+        "test_zenith_fizzles_to_owner_graveyard_without_damage_or_shuffle"
+      ],
+      "official_rules": [
+        "115.1a",
+        "120.3a",
+        "120.3b",
+        "120.3c",
+        "120.3e",
+        "608.2b",
+        "608.2h",
+        "608.2n",
+        "614.1",
+        "614.1a",
+        "614.6",
+        "701.20a"
+      ],
+      "positive_tests": [
+        "test_zenith_deals_x_damage_to_player_and_shuffles_into_library",
+        "test_zenith_deals_x_damage_to_creature_and_marks_exile",
+        "test_zenith_wire_spec_and_choice_round_trip"
+      ],
+      "privacy_tests": [
+        "test_zenith_choice_request_uses_public_visibility"
+      ],
+      "replay_tests": [
+        "test_zenith_shuffle_is_deterministic_across_replays"
       ],
       "required_evidence": [
         "positive",
@@ -42118,6 +42260,86 @@
     {
       "applicability": {
         "exclusions": [
+          "opponent-cast instant or sorcery spells, non-instant/non-sorcery spells, and abilities that leave the stack with an illegal target or after the source leaves the battlefield"
+        ],
+        "inputs": [
+          "controller instant or sorcery cast trigger, optional charge counter decision, legal any-target ref, and current battlefield source incarnation"
+        ],
+        "outputs": [
+          "optional charge counter placement followed by damage equal to the source's total charge counters to the chosen target"
+        ],
+        "summary": "Whenever you cast an instant or sorcery spell, you may put a charge counter on this artifact; if you do, it deals damage equal to its charge counters to any target."
+      },
+      "blockers": [],
+      "dependencies": [
+        "counter.producer.optional_fixed_event_trigger",
+        "trigger.placement.apnap",
+        "damage.batch.fixed_set"
+      ],
+      "dependency_fail_closed_rationale": "Fails closed when the target is illegal on resolution, the controller declines the optional counter, or the artifact leaves the battlefield before resolution in tests.test_charge_counter_spell_burn_and_zenith_exile_shuffle.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.cast_instant_sorcery_optional_charge_counter_damage",
+      "implementation_components": [
+        "quorune.semantic_runtime.charge_counter_spell_burn_and_zenith_exile_shuffle.execute_charge_counter_spell_burn_and_zenith_exile_shuffle_intent",
+        "quorune.semantic_runtime.charge_counter_spell_burn_and_zenith_exile_shuffle.bind_charge_counter_spell_burn_and_zenith_exile_shuffle_effect",
+        "quorune.semantic_choices.charge_counter_spell_burn_and_zenith_exile_shuffle.SphinxBoneWandChoiceHandler"
+      ],
+      "implementation_mutation_rationale": "Mutating trigger gating, illegal-target fizzling, source-left-battlefield guard, or cumulative charge counter damage breaks unit assertions in tests.test_charge_counter_spell_burn_and_zenith_exile_shuffle.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_wand_accumulates_charge_counters_across_multiple_triggers"
+      ],
+      "multiplayer_tests": [
+        "test_wand_ignores_opponent_spell_casts_and_targets_any_player"
+      ],
+      "negative_tests": [
+        "test_wand_fizzles_on_illegal_target_without_counter_or_damage",
+        "test_wand_no_damage_when_source_leaves_battlefield",
+        "test_wand_decline_places_no_counter_and_deals_no_damage"
+      ],
+      "official_rules": [
+        "115.1d",
+        "120.3a",
+        "120.3b",
+        "120.3c",
+        "120.3e",
+        "122.1",
+        "603.2",
+        "603.3",
+        "603.5",
+        "608.2b"
+      ],
+      "positive_tests": [
+        "test_wand_adds_charge_counter_and_deals_damage_to_player",
+        "test_wand_deals_damage_to_creature_and_planeswalker",
+        "test_wand_triggers_only_for_controller_instant_or_sorcery",
+        "test_wand_wire_spec_and_choice_round_trip"
+      ],
+      "privacy_tests": [
+        "test_wand_choice_request_uses_public_visibility"
+      ],
+      "replay_tests": [
+        "test_wand_records_resolution_on_player_stats"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
         ],
         "inputs": [
@@ -69254,79 +69476,6 @@
         "test_p2_wire_charge_storage_all_five_cards_exact",
         "test_p2_wire_charge_storage_already_exact_nodes_untouched",
         "test_p2_wire_charge_storage_elena_rulings"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
-        ],
-        "inputs": [
-          "Compiled card program node gated by trigger.etb.reveal_top_five_land_to_bf_rest_graveyard and its trusted dependencies."
-        ],
-        "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_40_all_cards_exact_with_caps, test_p2_wire_sa_40_fail_closed_without_caps_or_none, test_p2_wire_sa_40_preserves_exact_nodes, test_p2_wire_sa_40_ruling_burning_curiosity_and_cavalier."
-        ],
-        "summary": "Hub-verified P2 wiring capability trigger.etb.reveal_top_five_land_to_bf_rest_graveyard (P2_wire_sa_40_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
-      },
-      "blockers": [],
-      "dependencies": [
-        "trigger.event.normalized_zone_change",
-        "trigger.placement.apnap"
-      ],
-      "dependency_fail_closed_rationale": "All dependencies (trigger.event.normalized_zone_change, trigger.placement.apnap) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_40_capabilities.json.",
-      "dependency_fail_closed_status": "passed",
-      "id": "trigger.etb.reveal_top_five_land_to_bf_rest_graveyard",
-      "implementation_components": [
-        "quorune.compiler.p2_wire_sa_40.compile_cavalier_of_thorns_faces",
-        "quorune.rules.p2_sa_40.resolve_cavalier_etb_trigger"
-      ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_40_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_p2_wire_sa_40_ruling_burning_curiosity_and_cavalier"
-      ],
-      "multiplayer_tests": [
-        "test_p2_wire_sa_40_ruling_burning_curiosity_and_cavalier"
-      ],
-      "negative_tests": [
-        "test_p2_wire_sa_40_fail_closed_without_caps_or_none"
-      ],
-      "official_rules": [
-        "401.1",
-        "401.3",
-        "404.1",
-        "603.2",
-        "603.6a",
-        "608.2c"
-      ],
-      "positive_tests": [
-        "test_p2_wire_sa_40_all_cards_exact_with_caps",
-        "test_p2_wire_sa_40_preserves_exact_nodes",
-        "test_p2_wire_sa_40_ruling_burning_curiosity_and_cavalier"
-      ],
-      "privacy_tests": [
-        "test_p2_wire_sa_40_fail_closed_without_caps_or_none"
-      ],
-      "replay_tests": [
-        "test_p2_wire_sa_40_all_cards_exact_with_caps",
-        "test_p2_wire_sa_40_preserves_exact_nodes",
-        "test_p2_wire_sa_40_ruling_burning_curiosity_and_cavalier"
       ],
       "required_evidence": [
         "positive",

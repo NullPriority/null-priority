@@ -1,5 +1,5 @@
 {
-  "declaration_count": 83376,
+  "declaration_count": 83499,
   "document": {
     "schema_version": 1
   },
@@ -7,29 +7,29 @@
   "shard_count": 5,
   "shards": [
     {
-      "count": 16676,
+      "count": 16700,
       "path": "capability-evidence-declarations-shards/shard-00.json",
-      "sha256": "44209bc18d0cf2ea178f1b9c3dbef3478a666ec2b6d95ab0a4e6cfed0f965d55"
+      "sha256": "1b9300f8ff6abe6c8f5defce39ca35a06799d98057075dab85001a4d9ae2823f"
     },
     {
-      "count": 16675,
+      "count": 16700,
       "path": "capability-evidence-declarations-shards/shard-01.json",
-      "sha256": "65a7f387f82a6b6d55ba11a6f1970b4d93771fb369c269f09b40b0dbed6341c1"
+      "sha256": "d91d4023a1b91312e46f917e62c17508022f98d7bbd08f2b1ed8e1998dc96dc5"
     },
     {
-      "count": 16675,
+      "count": 16700,
       "path": "capability-evidence-declarations-shards/shard-02.json",
-      "sha256": "a07f609bc5eb309dd4f2f7c468d551133eb77c2c544c527e51b92a1c676f7f5b"
+      "sha256": "aeab8321bd05d68c214542c4143ec824fae2047fd5d00227a3b61d7be649ac45"
     },
     {
-      "count": 16675,
+      "count": 16700,
       "path": "capability-evidence-declarations-shards/shard-03.json",
-      "sha256": "e53addcbb383992ad62876e0038a9a8c2fc774968939bb29449df733291daa08"
+      "sha256": "a6c895036eb7f9ad4217c18bb9a7e93d2d0744a09b1f05746d3699b187c00bda"
     },
     {
-      "count": 16675,
+      "count": 16699,
       "path": "capability-evidence-declarations-shards/shard-04.json",
-      "sha256": "d7e3e46be41a281c2e7fa42ce133b31f98c7911490011303da9010260bdf7e1c"
+      "sha256": "f48f5d0ed31623b6129525ad8f33c41e101d6cea60f64fe833cf74dd248ba8f4"
     }
   ]
 }
