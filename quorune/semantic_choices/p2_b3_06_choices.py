@@ -244,7 +244,7 @@ class WilfredMottUpkeepChoiceHandler:
                 minimum=0,
                 maximum=1,
                 optional=True,
-                visibility="private",
+                visibility="actor_private",
             ),
             public_context=FrozenMap({
                 "handler_id": self.handler_id,
