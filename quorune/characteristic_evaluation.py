@@ -159,8 +159,11 @@ def _printed_stat(value: Any) -> int | None:
 def _annotation_terms(
     card: CardInstance,
 ) -> tuple[dict[str, Any], list[str], list[str]]:
-    temporary = dict(card.annotations.get("until_end_of_turn") or {})
-    overrides = dict(card.annotations.get("copy_overrides") or {})
+    annotations = card.annotations
+    if not annotations:
+        return {}, [], []
+    temporary = dict(annotations.get("until_end_of_turn") or {})
+    overrides = dict(annotations.get("copy_overrides") or {})
     from .rules.copied_flip_faces import current_flip_copy_values
     overrides = current_flip_copy_values(card, overrides)
     if DEFINED_TOKEN_FACES_FIELD in overrides:

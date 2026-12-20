@@ -2,6 +2,8 @@ from __future__ import annotations
 
 """Select the same live layer-four effects for off-board and prospective spell reads."""
 
+from weakref import WeakKeyDictionary
+
 from ..characteristic_evaluation import off_battlefield_self_creature_effects, render_layered_type_line
 from ..characteristic_read_frames import memoized_characteristic_read
 from ..continuous_effects import CharacteristicState, Layer, evaluate_continuous_effects
@@ -19,6 +21,37 @@ _SUBTYPE_ENTRY_HANDLER_IDS = _CROSS_ZONE_HANDLER_IDS | {
     CONTROLLED_CHOSEN_CREATURE_SUBTYPE_HANDLER,
 }
 _FOOD_ENTRY_HANDLER_IDS = frozenset({SUBTYPE_COMPOSITE_GRANT_HANDLER})
+_EVAL_HANDLER_IDS_CACHE: WeakKeyDictionary[object, tuple[object, frozenset[str]]] = WeakKeyDictionary()
+_GLOBAL_COLORLESS_STATE: tuple[frozenset[str], frozenset[str]] | None = None
+_TYPE_PARTS_MOD = None
+
+
+def _characteristic_eval_handler_ids(semantics) -> frozenset[str] | None:
+    identity = getattr(semantics, "_oracle_lookup_identity", None)
+    if identity is None:
+        return None
+    try:
+        cached = _EVAL_HANDLER_IDS_CACHE.get(semantics)
+    except TypeError:
+        return None
+    if cached is not None and cached[0] is identity:
+        return cached[1]
+    ids = frozenset(
+        hid
+        for program in semantics.programs_for_event("characteristics.evaluate")
+        for descriptor in program.handlers
+        if (hid := descriptor.get("handler_id")) is not None
+    )
+    _EVAL_HANDLER_IDS_CACHE[semantics] = (identity, ids)
+    return ids
+
+
+def _global_colorless_constants() -> tuple[frozenset[str], frozenset[str]]:
+    global _GLOBAL_COLORLESS_STATE
+    if _GLOBAL_COLORLESS_STATE is None:
+        from ..semantic_runtime.global_color_setting import GLOBAL_COLORLESS_HANDLER, GLOBAL_COLORLESS_ZONES
+        _GLOBAL_COLORLESS_STATE = (frozenset({GLOBAL_COLORLESS_HANDLER}), GLOBAL_COLORLESS_ZONES)
+    return _GLOBAL_COLORLESS_STATE
 
 
 def project_live_stats(zone: str, result: dict[str, object]) -> None:
@@ -27,11 +60,12 @@ def project_live_stats(zone: str, result: dict[str, object]) -> None:
     Effective stat strings precede counters and journal deltas. Those belong to
     exact_numeric_characteristic. A base query remains numeric and independent.
     """
-    from ..characteristic_evaluation import type_parts
-
+    global _TYPE_PARTS_MOD
     if zone != "battlefield" and result.get("power") is not None and result.get("toughness") is not None:
         return
-    creature = "creature" in type_parts(str(result.get("type_line") or ""))[0]
+    if _TYPE_PARTS_MOD is None:
+        from .. import characteristic_evaluation as _TYPE_PARTS_MOD
+    creature = "creature" in _TYPE_PARTS_MOD.type_parts(str(result.get("type_line") or ""))[0]
     for field in ("power", "toughness"):
         missing = result.get(field) is None
         if creature:
@@ -49,9 +83,13 @@ def project_live_stats(zone: str, result: dict[str, object]) -> None:
 
 def _cross_zone_program_effects(host, handler_ids, layer):
     def read():
-        if not any(descriptor.get("handler_id") in handler_ids
-                   for program in host.semantics.programs_for_event("characteristics.evaluate")
-                   for descriptor in program.handlers):
+        present = _characteristic_eval_handler_ids(host.semantics)
+        if present is not None:
+            if present.isdisjoint(handler_ids):
+                return ()
+        elif not any(descriptor.get("handler_id") in handler_ids
+                     for program in host.semantics.programs_for_event("characteristics.evaluate")
+                     for descriptor in program.handlers):
             return ()
         from ..card_programs.runtime import collect_card_program_continuous_effects
 
@@ -63,7 +101,7 @@ def _cross_zone_program_effects(host, handler_ids, layer):
             handler_ids=handler_ids,
         )
 
-    return memoized_characteristic_read(host, ("cross-zone-program-effects", handler_ids, layer), read)
+    return memoized_characteristic_read(host, ("cross-zone-program-effects", handler_ids, layer), read, immutable=True)
 
 
 def _scoped_type_addition_effects(host, handler_ids):
@@ -72,13 +110,13 @@ def _scoped_type_addition_effects(host, handler_ids):
 
 def cross_zone_color_effects_for_card(host, card, *, maximum_layer=None):
     """Apply live global layer-five effects to off-board cards and spells."""
-    from ..semantic_runtime.global_color_setting import GLOBAL_COLORLESS_HANDLER, GLOBAL_COLORLESS_ZONES
+    handler_ids, zones = _global_colorless_constants()
 
     if (maximum_layer is not None and maximum_layer < Layer.COLOR
-            or card.zone == "battlefield" or card.zone not in GLOBAL_COLORLESS_ZONES
+            or card.zone == "battlefield" or card.zone not in zones
             or card.zone != "stack" and not card.is_card_object):
         return ()
-    return _cross_zone_program_effects(host, frozenset({GLOBAL_COLORLESS_HANDLER}), Layer.COLOR)
+    return _cross_zone_program_effects(host, handler_ids, Layer.COLOR)
 
 
 def battlefield_entry_type_addition_effects(host, controller):

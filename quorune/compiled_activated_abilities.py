@@ -41,6 +41,8 @@ class CompiledActivatedAbilityHost(Protocol):
 def _custom_activated_abilities(
     card: Any,
 ) -> tuple[ActivatedAbility, ...] | None:
+    if not card.annotations:
+        return None
     characteristics = dict(defined_token_characteristic_values(card))
     if DEFINED_TOKEN_FACES_FIELD in characteristics:
         characteristics = defined_token_current_characteristics(card, characteristics)

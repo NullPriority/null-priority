@@ -201,50 +201,86 @@ def _attached_type_and_control_components():
     return ConditionalCreatureTypeRemovalHandler(), AttachedControlHandler()
 
 
+_OFF_BATTLEFIELD_HELPERS: tuple | None = None
+_OFF_BATTLEFIELD_FLASH_HELPERS: tuple | None = None
+_OFF_BATTLEFIELD_READ_HELPERS: tuple | None = None
+
+
+def _off_battlefield_helpers():
+    global _OFF_BATTLEFIELD_HELPERS
+    if _OFF_BATTLEFIELD_HELPERS is None:
+        from ..continuous_effect_model import Layer
+        from .graveyard_unearth_grants import GRAVEYARD_UNEARTH_GRANT_HANDLER
+        from .hand_ninjutsu_grants import HAND_NINJUTSU_GRANT_HANDLER
+        _OFF_BATTLEFIELD_HELPERS = (
+            Layer,
+            {"graveyard": GRAVEYARD_UNEARTH_GRANT_HANDLER, "hand": HAND_NINJUTSU_GRANT_HANDLER},
+        )
+    return _OFF_BATTLEFIELD_HELPERS
+
+
+def _off_battlefield_flash_helpers():
+    global _OFF_BATTLEFIELD_FLASH_HELPERS
+    if _OFF_BATTLEFIELD_FLASH_HELPERS is None:
+        from .conditional_flash import OWNED_FLASH_HANDLER, OWNED_FLASH_ZONES
+        _OFF_BATTLEFIELD_FLASH_HELPERS = (OWNED_FLASH_HANDLER, OWNED_FLASH_ZONES)
+    return _OFF_BATTLEFIELD_FLASH_HELPERS
+
+
+def _off_battlefield_read_helpers():
+    global _OFF_BATTLEFIELD_READ_HELPERS
+    if _OFF_BATTLEFIELD_READ_HELPERS is None:
+        from .. import characteristic_read_frames
+        from ..continuous_effect_model import Layer
+        from ..rules import cross_zone_characteristics
+        _OFF_BATTLEFIELD_READ_HELPERS = (characteristic_read_frames, Layer, cross_zone_characteristics)
+    return _OFF_BATTLEFIELD_READ_HELPERS
+
+
 def off_battlefield_ability_grant_effects(host, card, *, maximum_layer=None):
     """Collect typed battlefield grants for a card's current zone and owner."""
-    from ..continuous_effect_model import Layer
-    from .graveyard_unearth_grants import GRAVEYARD_UNEARTH_GRANT_HANDLER
-    from .hand_ninjutsu_grants import HAND_NINJUTSU_GRANT_HANDLER
-
-    if card.is_token or (maximum_layer is not None and maximum_layer < Layer.ABILITY):
+    layer, zone_handlers = _off_battlefield_helpers()
+    if card.is_token or (maximum_layer is not None and maximum_layer < layer.ABILITY):
         return ()
-    handler_id = {
-        "graveyard": GRAVEYARD_UNEARTH_GRANT_HANDLER,
-        "hand": HAND_NINJUTSU_GRANT_HANDLER,
-    }.get(card.zone)
+    handler_id = zone_handlers.get(card.zone)
     activations = () if handler_id is None else _off_battlefield_grant_effects(host, card, handler_id)
     return (*activations, *owned_off_battlefield_flash_effects(host, card))
 
 
 def owned_off_battlefield_flash_effects(host, card):
-    from .conditional_flash import OWNED_FLASH_HANDLER, OWNED_FLASH_ZONES
-
-    if not card.is_card_object or card.zone not in OWNED_FLASH_ZONES:
+    owned_flash_handler, owned_flash_zones = _off_battlefield_flash_helpers()
+    if not card.is_card_object or card.zone not in owned_flash_zones:
         return ()
-    return _off_battlefield_grant_effects(host, card, OWNED_FLASH_HANDLER)
+    return _off_battlefield_grant_effects(host, card, owned_flash_handler)
 
 
 def _off_battlefield_grant_effects(host, card, handler_id):
-    from ..characteristic_read_frames import memoized_characteristic_read
-    from ..continuous_effect_model import Layer
+    frames_mod, layer, cross_zone_mod = _off_battlefield_read_helpers()
 
     def collect():
-        if not any(descriptor.get("handler_id") == handler_id
-                   for program in host.semantics.programs_for_event("characteristics.evaluate")
-                   for descriptor in program.handlers):
+        present = cross_zone_mod._characteristic_eval_handler_ids(host.semantics)
+        if present is not None:
+            if handler_id not in present:
+                return ()
+        elif not any(descriptor.get("handler_id") == handler_id
+                     for program in host.semantics.programs_for_event("characteristics.evaluate")
+                     for descriptor in program.handlers):
             return ()
         from ..card_programs.runtime import collect_card_program_continuous_effects
 
         keys = host._effective_static_component_key_map()
         return collect_card_program_continuous_effects(
             host.state, host.semantics, host.semantic_program_is_current_trusted,
-            maximum_layer=Layer.ABILITY, static_component_resolver=lambda source: keys.get(source.object_id, ()),
+            maximum_layer=layer.ABILITY, static_component_resolver=lambda source: keys.get(source.object_id, ()),
             early_static_component_resolver=host._static_component_keys_at_layer,
             copied_static_source_resolver=host._copied_static_source_fragments,
             ability_source_participation=host._static_component_presence_at_ability_start,
             handler_ids=frozenset({handler_id}),
         )
 
-    return tuple(effect for effect in memoized_characteristic_read(host, ("off-battlefield-grant", handler_id), collect)
-                 if effect.applies.owner == card.owner)
+    effects = frames_mod.memoized_characteristic_read(
+        host, ("off-battlefield-grant", handler_id), collect, immutable=True,
+    )
+    if not effects:
+        return ()
+    return tuple(effect for effect in effects if effect.applies.owner == card.owner)
