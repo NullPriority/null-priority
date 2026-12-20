@@ -463,6 +463,7 @@ def _selection_and_replacement_handlers():
         SteamboatAttackExileChoiceHandler,
         SteamboatEtbExileChoiceHandler,
     )
+    from .p2_b1_19_choices import DispersalBounceAndDiscardChoiceHandler
     return (
         SynthAttackExileChoiceHandler(),
         PlayerCounterAllocationHandler(),
@@ -519,6 +520,7 @@ def _selection_and_replacement_handlers():
         HavocEaterEtbChoiceHandler(),
         FathomFleetCaptainAttackChoiceHandler(),
         BoltbenderRetargetChoiceHandler(),
+        DispersalBounceAndDiscardChoiceHandler(),
         ShaunAttackCopyChoiceHandler(),
         ShaunAttackCopyDestChoiceHandler(),
         MotherlodeEtbEnergyChoiceHandler(),
