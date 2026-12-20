@@ -190,9 +190,11 @@ class TestP2Sb185(unittest.TestCase):
             self.assertNotIn("oracle_id", handler)
             self.assertNotIn("oracle_text_hash", handler)
 
-        loaded_handlers = {h.handler_id: h for h in load_p2_wire_spec_handlers()}
-        self.assertIn("p2-b5-05-a-good-day-to-die", loaded_handlers)
-        self.assertIn("p2-b5-05-cantankerous-captain", loaded_handlers)
+        loaded_face_names = set()
+        for handler in load_p2_wire_spec_handlers():
+            loaded_face_names.update(handler.face_names)
+        self.assertIn(A_GOOD_DAY_TO_DIE_NAME, loaded_face_names)
+        self.assertIn(CANTANKEROUS_CAPTAIN_NAME, loaded_face_names)
 
         die_ir = compile_oracle_card(die_rec)
         cap_ir = compile_oracle_card(cap_rec)
