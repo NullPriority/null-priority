@@ -1517,6 +1517,8 @@ def _dispatch_cast_events(
     from ..x_cost_spell_history import X_COST_SPELL_NUMBER_CONTEXT, record_x_cost_spell_cast
 
     x_cost_spell_ordinal = record_x_cost_spell_cast(host.state, proposal.seat, mana_cost)
+    from ...semantic_runtime.p2_b2_21_runtime import record_peri_brown_historic_cast
+    record_peri_brown_historic_cast(host.state, proposal.seat, cast_type_line)
     lifecycle = item.context.get(FIXED_CAST_LIFECYCLE_CONTEXT_FIELD)
     if isinstance(lifecycle, Mapping) and lifecycle.get("kind") == FixedCastLifecycleKind.WARP.value:
         from ...turn_history import record_warped_spell
