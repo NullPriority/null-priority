@@ -1,0 +1,101 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b2-35-thrill-kill-disciple",
+      "card_name": "Thrill-Kill Disciple",
+      "face_name": "Thrill-Kill Disciple",
+      "expected_node_count": 2,
+      "require_siblings_exact": true,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Squad—{1}, Discard a card."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "permanent.enter.self",
+          "event_condition": {
+            "field": "paid_entry_copy_count",
+            "op": "gte",
+            "value": 1
+          },
+          "template_id": "p2-b2-35-thrill-kill-disciple-squad-v1",
+          "effects": [
+            {
+              "op": "p2_b2_35_thrill_kill_squad_etb",
+              "p2_b2_35_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b2-35",
+            "cr-702-157-squad",
+            "cr-701-9-discard",
+            "cr-707-2-copy-effects",
+            "cr-603-handling-triggered-abilities",
+            "cr-608-2h-last-known-information"
+          ],
+          "capability_deps": [
+            "keyword.squad.fixed_mana_and_discard",
+            "casting.additional.paid_entry_copy",
+            "choice.affected_player.fixed_discard",
+            "token.creation.fixed_copy",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ThrillKillSquadEtbHandler, ThrillKillSquadDiscardChoiceHandler, and pay_thrill_kill_squad_cost; awaiting trust promotion of keyword.squad.fixed_mana_and_discard."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b2-35-kate-stewart",
+      "card_name": "Kate Stewart",
+      "face_name": "Kate Stewart",
+      "expected_node_count": 2,
+      "require_siblings_exact": true,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever Kate Stewart attacks, you may pay {8}. If you do, attacking creatures get +X/+X until end of turn, where X is the number of time counters among permanents you control."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.attacks",
+          "event_condition": {
+            "field": "card",
+            "op": "eq",
+            "value": "$source.ref"
+          },
+          "template_id": "p2-b2-35-kate-stewart-attack-pump-v1",
+          "effects": [
+            {
+              "op": "p2_b2_35_kate_stewart_attack_pump",
+              "p2_b2_35_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b2-35",
+            "cr-508-1-declare-attackers",
+            "cr-603-handling-triggered-abilities",
+            "cr-118-12-if-you-do",
+            "cr-611-2c-continuous-effect-lock-in",
+            "cr-613-4c-pt-modifications",
+            "cr-122-1-counters"
+          ],
+          "capability_deps": [
+            "trigger.attack.kate_stewart_optional_pay_8_pump_by_time_counters",
+            "trigger.event.normalized_self_attack",
+            "trigger.placement.apnap",
+            "continuous.resolution.fixed_characteristics_until_end_of_turn"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via KateStewartAttackChoiceHandler and execute_kate_stewart_pay_and_pump_intent; awaiting trust promotion of trigger.attack.kate_stewart_optional_pay_8_pump_by_time_counters."
+        }
+      ]
+    }
+  ]
+}
