@@ -1,0 +1,82 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b4-38-fortunate-few",
+      "card_name": "Fortunate Few",
+      "face_name": "Fortunate Few",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Choose a nonland permanent you don't control, then each other player chooses a nonland permanent they don't control that hasn't been chosen this way. Destroy all other nonland permanents."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b4-38-fortunate-few-v1",
+          "effects": [
+            {
+              "op": "p2_b4_38_fortunate_few",
+              "p2_b4_38_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-38",
+            "cr-101-4",
+            "cr-608-2c",
+            "cr-701-7"
+          ],
+          "capability_deps": [
+            "spell.fortunate_few.choose_and_destroy_other_nonlands"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via FortunateFewChoiceHandler and FortunateFewIntent: controller chooses a nonland permanent they don't control, then each other in-game player in APNAP order chooses a distinct unchosen nonland permanent they don't control; all other nonland permanents are destroyed simultaneously (respecting indestructible)."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b4-38-kindred-charge",
+      "card_name": "Kindred Charge",
+      "face_name": "Kindred Charge",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Choose a creature type. For each creature you control of the chosen type, create a token that's a copy of that creature. Those tokens gain haste. Exile them at the beginning of the next end step."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b4-38-kindred-charge-v1",
+          "effects": [
+            {
+              "op": "p2_b4_38_kindred_charge",
+              "p2_b4_38_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-38",
+            "cr-205-3m",
+            "cr-603-7",
+            "cr-702-10",
+            "cr-707-2"
+          ],
+          "capability_deps": [
+            "spell.kindred_charge.copy_chosen_type_with_haste_exile_end_step"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via KindredChargeChoiceHandler and KindredChargeIntent: controller chooses a creature type, creates a token copy of each controlled creature of that type with haste, and records a CR 400.7-safe delayed-exile rider on PlayerState.stats for the beginning of the next end step."
+        }
+      ]
+    }
+  ]
+}
