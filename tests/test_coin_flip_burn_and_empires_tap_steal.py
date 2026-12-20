@@ -433,24 +433,13 @@ class TestCoinFlipBurnAndEmpiresTapSteal(unittest.TestCase):
         self.assertIn(CROWN_OF_EMPIRES_NAME, face_names)
 
         # Validate wire spec matches exact Oracle text for both cards via compile_oracle_card.
-        gb_rec = _FakeCardRecord(
-            name=GOBLIN_BANGCHUCKERS_NAME,
-            type_line="Creature — Goblin Warrior",
-            oracle_text="{T}: Flip a coin. If you win the flip, this creature deals 2 damage to any target. If you lose the flip, this creature deals 2 damage to itself.",
-            mana_cost="{2}{R}{R}",
-            mana_value=4.0,
-            colors=("R",),
-            power="2",
-            toughness="2",
-        )
-        cr_rec = _FakeCardRecord(
-            name=CROWN_OF_EMPIRES_NAME,
-            type_line="Artifact",
-            oracle_text="{3}, {T}: Tap target creature. Gain control of that creature instead if you control artifacts named Scepter of Empires and Throne of Empires.",
-            mana_cost="{2}",
-            mana_value=2.0,
-        )
-        for rec in (gb_rec, cr_rec):
+        from quorune.carddb import CardDatabase
+        from tests.common import resolve_pinned_card_db
+
+        db = CardDatabase(resolve_pinned_card_db())
+        for card_name in (GOBLIN_BANGCHUCKERS_NAME, CROWN_OF_EMPIRES_NAME):
+            rec = db.lookup(card_name)
+            self.assertIsNotNone(rec)
             compiled = compile_oracle_card(rec)
             self.assertIsNotNone(compiled)
 
