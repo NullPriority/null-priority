@@ -115,13 +115,78 @@ def _is_nonland_permanent_types(types: Sequence[str] | set[str] | frozenset[str]
 
 
 def _active_seat_set(engine: Any) -> set[str]:
+    attr = getattr(engine, "active_seats", None)
+    if callable(attr):
+        return set(attr())
+    if attr is not None:
+        return set(attr)
     if hasattr(engine, "_active_seats"):
         return set(engine._active_seats())
     return {
         seat
         for seat, player in engine.state.players.items()
-        if not getattr(player, "eliminated", False) and not getattr(player, "conceded", False)
+        if getattr(player, "in_game", True)
     }
+
+
+def scoped_lonis_revealed_library(
+    host: Any,
+    stack_item: Any,
+    actor: str,
+    choice_effect: Mapping[str, Any],
+) -> dict[str, list[str]]:
+    """Expose target opponent's library refs strictly during Lonis's resolving choice."""
+    if choice_effect.get("op") != LONIS_OP:
+        return {}
+    if stack_item is None or stack_item.controller != actor:
+        return {}
+    target_player = choice_effect.get("target_player")
+    x_value = choice_effect.get("x_value", 0)
+    if (
+        type(target_player) is not str
+        or target_player == actor
+        or target_player not in host.state.players
+        or type(x_value) is not int
+        or x_value <= 0
+    ):
+        return {}
+    lib = host.state.players[target_player].zones["library"]
+    return {
+        target_player: [
+            host.state.cards[oid].ref
+            for oid in lib
+            if oid in host.state.cards
+        ]
+    }
+
+
+def scoped_lonis_revealed_refs(
+    host: Any,
+    stack_item: Any,
+    actor: str,
+    choice_effect: Mapping[str, Any],
+) -> tuple[str, ...]:
+    """Expose strictly the top X revealed card refs of target opponent's library."""
+    if choice_effect.get("op") != LONIS_OP:
+        return ()
+    if stack_item is None or stack_item.controller != actor:
+        return ()
+    target_player = choice_effect.get("target_player")
+    x_value = choice_effect.get("x_value", 0)
+    if (
+        type(target_player) is not str
+        or target_player == actor
+        or target_player not in host.state.players
+        or type(x_value) is not int
+        or x_value <= 0
+    ):
+        return ()
+    top_ids = host.state.players[target_player].zones["library"][-x_value:]
+    return tuple(
+        host.state.cards[oid].ref
+        for oid in top_ids
+        if oid in host.state.cards
+    )
 
 
 def _find_card_by_ref(engine: Any, ref: str) -> Any | None:
@@ -642,4 +707,6 @@ __all__ = [
     "execute_p2_b1_24_intent",
     "execute_serene_sleuth_combat_intent",
     "is_clue_artifact",
+    "scoped_lonis_revealed_library",
+    "scoped_lonis_revealed_refs",
 ]
