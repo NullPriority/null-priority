@@ -130,7 +130,7 @@ def _make_sink(
 class TestP2Sb316(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.card_db = CardDatabase.load(resolve_pinned_card_db())
+        cls.card_db = CardDatabase(resolve_pinned_card_db())
         cls.registry = default_semantic_choice_registry()
 
     def test_wire_spec_and_registry_registration_p2_sb_316(self) -> None:
