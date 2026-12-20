@@ -11,10 +11,14 @@ from __future__ import annotations
 from collections.abc import Mapping
 import re
 
-from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..errors import GameRuleError
-from ..replacement.immutable import FrozenMap, thaw_value
 from .effect_shape_walkers import nested_effects
+from .rdup_2_common import (
+    clean_effect,
+    normalize_clause,
+    validate_resolving_trigger,
+    validate_trigger_program,
+)
 
 
 OPERATION = "mysterious_stranger_exile"
@@ -41,8 +45,7 @@ def instruction(player: str = "$controller") -> dict:
 
 
 def matches_clause(text: str) -> bool:
-    normalized = " ".join(text.replace("’", "'").split())
-    normalized = re.sub(r"^[A-Z][A-Za-z' ]{0,40} [—-] ", "", normalized)
+    normalized = normalize_clause(text, strip_prefix=True)
     return re.fullmatch(
         r"when (?:this creature|mysterious stranger) enters, for each graveyard with an instant or sorcery card in it, "
         r"exile target instant or sorcery card from that graveyard\. if two or more cards are exiled this way, "
@@ -58,42 +61,15 @@ def program_dependencies(program) -> tuple[str, ...]:
         for effect in nested_effects((program.effects, program.handlers))
     ):
         return ()
-    if (
-        (program.event, program.active_zone) != (EVENT, "battlefield")
-        or FrozenMap(program.event_condition or {}) != FrozenMap(EVENT_CONDITION)
-        or program.target_schema is not None
-        or program.cost_schema is not None
-        or program.handlers
-        or program.trigger_limit is not None
-        or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
-        or len(program.effects) != 1
-        or type(program.effects[0].get("schema_version")) is not int
-        or thaw_value(FrozenMap(program.effects[0])) != instruction()
-    ):
-        raise ValueError("Mysterious Stranger requires its exact ETB per-graveyard exile trigger")
-    return DEPENDENCIES
-
-
-def _validate_resolving_trigger(host, effect: Mapping, *, actor: str):
-    from ..continuous_effect_state import ResolutionEffectSource
-
-    source_meta = ResolutionEffectSource.from_effect(effect)
-    item = next((entry for entry in host.state.stack if entry.ref == source_meta.stack_ref), None)
-    program = host.semantics.get(item.semantic_key) if item is not None else None
-    if (
-        item is None
-        or item.kind not in {"triggered_ability", "triggered_ability_copy"}
-        or item.controller != actor
-        or actor not in host.active_seats
-        or item.context.get("currently_resolving") is not True
-        or item.context.get("event") != EVENT
-        or program is None
-        or not host.semantic_program_is_current_trusted(program)
-        or not program_dependencies(program)
-        or not set(DEPENDENCIES).issubset(program.capability_dependencies)
-    ):
-        raise ValueError("Mysterious Stranger lost its trusted resolving ETB trigger")
-    return item
+    return validate_trigger_program(
+        program,
+        event=EVENT,
+        event_condition=EVENT_CONDITION,
+        expected_effects=(instruction(),),
+        dependencies=DEPENDENCIES,
+        error="Mysterious Stranger requires its exact ETB per-graveyard exile trigger",
+        check_schema_version_index=0,
+    )
 
 
 def is_instant_or_sorcery_card(host, card) -> bool:
@@ -110,12 +86,20 @@ def apply_action(host, effect: Mapping, *, actor: str, operation: str, reason: s
     from .random_selection import sample_identity_rows
 
     del operation
-    clean = {k: v for k, v in effect.items() if k not in ("_runtime_source", "reason", "_replacement_selections")}
+    clean = clean_effect(effect)
     action = clean.get("action")
     if clean.get("op") != "move" or type(clean.get(APPLY_FIELD)) is not int:
         raise GameRuleError("Mysterious Stranger action instruction is malformed")
     try:
-        item = _validate_resolving_trigger(host, effect, actor=actor)
+        item = validate_resolving_trigger(
+            host,
+            effect,
+            actor=actor,
+            event=EVENT,
+            program_dependencies=program_dependencies,
+            dependencies=DEPENDENCIES,
+            error="Mysterious Stranger lost its trusted resolving ETB trigger",
+        )
     except (TypeError, ValueError, KeyError) as exc:
         raise GameRuleError(str(exc)) from exc
 
