@@ -141,6 +141,14 @@ def _apply_bounce_or_destroy_or_discard_or_exile_or_move_or_sacrifice(
             return apply_boonweaver_aura_attach(
                 host, effect, actor=actor, operation=op, reason=reason,
             )
+        from ..rules.vault_101_birthday_party import (
+            APPLY_FIELD as VAULT_101_APPLY_FIELD, apply_vault_101_entry,
+        )
+
+        if VAULT_101_APPLY_FIELD in effect:
+            return apply_vault_101_entry(
+                host, effect, actor=actor, operation=op, reason=reason,
+            )
         from ..rules.sycorax_commander import (
             APPLY_FIELD as SYCORAX_APPLY_FIELD, apply_branch as apply_sycorax_branch,
         )

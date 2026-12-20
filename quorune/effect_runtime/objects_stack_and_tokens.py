@@ -1308,6 +1308,14 @@ def _apply_counter(
     operation: str,
     reason: str,
 ) -> Any:
+    from ..rules.overseer_vault_76 import (
+        OVERSEER_COMBAT_FIELD,
+        OVERSEER_REFLEXIVE_EFFECT_FIELD,
+        apply_overseer_effect,
+    )
+
+    if OVERSEER_COMBAT_FIELD in effect or OVERSEER_REFLEXIVE_EFFECT_FIELD in effect:
+        return apply_overseer_effect(host, effect, actor=actor, operation=operation, reason=reason)
     op = operation
     card = host._resolve_object(actor, str(effect["card"]), zones={"battlefield"})
     name = str(effect.get("counter") or "+1/+1")

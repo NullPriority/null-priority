@@ -27,6 +27,8 @@ OPPONENT_LIFE_GAIN_TO_LOSS_HANDLER_ID = "replacement.life.gain.to_loss.opponent.
 OPPONENT_LIFE_GAIN_TO_LOSS_CAPABILITY = "life.gain.replacement.to_loss.opponent"
 OPPONENT_LIFE_LOSS_MULTIPLIER_HANDLER_ID = "replacement.life.loss.multiplier.opponent_own_turn.v1"
 OPPONENT_LIFE_LOSS_MULTIPLIER_CAPABILITY = "life.loss.replacement.opponent_during_controller_turn"
+RADIATION_LIFE_LOSS_TO_GAIN_HANDLER_ID = "replacement.life.radiation_loss_to_gain.v1"
+RADIATION_LIFE_LOSS_TO_GAIN_CAPABILITY = "replacement.life.radiation_loss_to_gain"
 _RELATIONS = {"any", "source_controller", "opponent"}
 
 
@@ -321,6 +323,53 @@ class OpponentOwnTurnLossMultiplierHandler:
         return (self.replacement_effect(descriptor, context),)
 
 
+@dataclass(frozen=True, slots=True)
+class RadiationLifeLossToGainHandler:
+    """Replace life loss caused by radiation for the source's controller with life gain (CR 614.1, 725.1)."""
+
+    handler_id: str = RADIATION_LIFE_LOSS_TO_GAIN_HANDLER_ID
+    schema_version: int = 1
+    family: str = "replacement.life.radiation_loss_to_gain"
+    event: str = "life.change"
+    rule_references: tuple[str, ...] = ("119.3", "119.7", "614.1", "614.5", "616.1", "725.1")
+    capability_dependencies: tuple[str, ...] = ("life.change.effect", "variant.rad.inherent_resolution")
+
+    def validate(self, descriptor: Mapping[str, Any]) -> None:
+        exact_fields(descriptor, {"handler_id", "schema_version", "event"}, field="runtime handler")
+        if (
+            descriptor["handler_id"] != self.handler_id
+            or type(descriptor["schema_version"]) is not int
+            or descriptor["schema_version"] != self.schema_version
+            or descriptor["event"] != self.event
+        ):
+            raise SemanticNodeError("Radiation life-loss replacement requires its exact versioned descriptor")
+
+    def replacement_effect(
+        self,
+        descriptor: Mapping[str, Any],
+        context: LifeReplacementSourceContext,
+    ) -> ReplacementEffect:
+        self.validate(descriptor)
+        base = _positive_life_amount_replacement(
+            context,
+            handler_id=self.handler_id,
+            event=self.event,
+            relation="source_controller",
+            direction="loss",
+            quantity="radiation",
+            operation=SetField(field="direction", value="gain"),
+            label="gain life rather than lose life from radiation",
+        )
+        return from_radiation(base)
+
+    def lower(
+        self,
+        descriptor: Mapping[str, Any],
+        context: LifeReplacementSourceContext,
+    ) -> tuple[ReplacementEffect, ...]:
+        return (self.replacement_effect(descriptor, context),)
+
+
 class LifeReplacementRegistry(
     RuntimeComponentRegistry[
         LifeReplacementSourceContext,
@@ -346,6 +395,7 @@ def default_life_replacement_registry() -> LifeReplacementRegistry:
             capability_dependencies=(LOW_LIFE_GAIN_MULTIPLIER_CAPABILITY,),
         ),
         LifeGainAdditionHandler(), OpponentLifeGainToLossHandler(), OpponentOwnTurnLossMultiplierHandler(),
+        RadiationLifeLossToGainHandler(),
         LifeGainProhibitionHandler(), LifeTotalProhibitionHandler(),
     ))
     return registry.freeze_with_capabilities(load_default_capability_registry())
@@ -395,11 +445,17 @@ def collect_life_change_replacement_effects(
                     raise SemanticNodeError("All-player life-gain replacement requires its current source ability")
                 if not program_has_current_ability_fragments(program, host._effective_card_data(source)):
                     continue
-            current_scope = {OPPONENT_LIFE_GAIN_TO_LOSS_HANDLER_ID, OPPONENT_LIFE_LOSS_MULTIPLIER_HANDLER_ID}
+            current_scope = {
+                OPPONENT_LIFE_GAIN_TO_LOSS_HANDLER_ID,
+                OPPONENT_LIFE_LOSS_MULTIPLIER_HANDLER_ID,
+                RADIATION_LIFE_LOSS_TO_GAIN_HANDLER_ID,
+            }
             if any(descriptor.get("handler_id") in current_scope for _index, descriptor in selected):
                 if CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage:
                     if any(descriptor.get("handler_id") == OPPONENT_LIFE_GAIN_TO_LOSS_HANDLER_ID for _index, descriptor in selected):
                         raise SemanticNodeError("Opposing life-gain conversion lacks current source-ability scope")
+                    if any(descriptor.get("handler_id") == RADIATION_LIFE_LOSS_TO_GAIN_HANDLER_ID for _index, descriptor in selected):
+                        raise SemanticNodeError("Radiation life-loss replacement lacks current source-ability scope")
                     raise SemanticNodeError("Opposing life-loss replacement lacks current source-ability scope")
                 if not program_has_current_ability_fragments(program, host._effective_card_data(source)):
                     continue

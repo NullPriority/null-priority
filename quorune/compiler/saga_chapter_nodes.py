@@ -103,6 +103,23 @@ def _same_turn_cast_counter(body):
     )
 
 
+def _vault_101_aura_or_equipment(body):
+    from ..rules.vault_101_birthday_party import (
+        CAPABILITY,
+        MECHANIC,
+        chapter_effect,
+        matches_chapter_body,
+    )
+
+    if not matches_chapter_body(body):
+        return None
+    return (
+        ("vault-101-aura-or-equipment-entry-v1", (chapter_effect(),), None, (MECHANIC,)),
+        (),
+        (CAPABILITY, "attachment.action.controlled_aura_or_equipment", "attachment.aura.simple_object"),
+    )
+
+
 def _opponent_land_tap_and_front_return_chapter(line, *, card_name, declared_chapters):
     from ..rules.linked_exile_return_shapes import (
         saga_opponent_land_tap_return_capabilities, saga_opponent_land_tap_return_effects,
@@ -222,6 +239,10 @@ def _special_chapter_body(
         from .protected_attack_payment_templates import next_turn_attack_payment_template
 
         prepared = next_turn_attack_payment_template(parsed.body, card_name=card_name) or _same_turn_cast_counter(parsed.body)
+        if prepared is None:
+            vault_101 = _vault_101_aura_or_equipment(parsed.body)
+            if vault_101 is not None:
+                prepared, children, grant_dependencies = vault_101
     if prepared is None and printed_saga and chapter_set_closed and parsed.chapters == (4,):
         from ..native_rules import native
         from ..ring_model import RING_MECHANIC

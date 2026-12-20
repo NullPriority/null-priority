@@ -92,11 +92,29 @@
           "kind": "triggered_ability",
           "active_zone": "battlefield",
           "event": "step.begin",
+          "event_condition": {
+            "all": [
+              {
+                "field": "player",
+                "op": "eq",
+                "value": "$source.controller"
+              },
+              {
+                "field": "step",
+                "op": "eq",
+                "value": "beginning_combat"
+              }
+            ]
+          },
           "template_id": "p2-b1-w03-overseer-of-vault-76-combat-v1",
           "effects": [
             {
-              "op": "p2_b1_w03_overseer_of_vault_76_combat",
-              "p2_b1_w03_version": 1
+              "op": "counter",
+              "card": "$source.zone_object",
+              "counter": "quest",
+              "delta": -3,
+              "source": "$source",
+              "overseer_quest_reflexive_version": 1
             }
           ],
           "mechanics": [
@@ -112,8 +130,8 @@
             "trigger.beginning_of_combat.remove_three_quest_counters_reflexive_team_buff",
             "trigger.placement.apnap"
           ],
-          "lowerable": false,
-          "reason": "Overseer of Vault 76 removes exactly three quest counters at beginning of combat to reflexively buff and grant vigilance."
+          "lowerable": true,
+          "reason": "Overseer of Vault 76 optionally removes exactly three quest counters at beginning of combat to reflexively place +1/+1 counters and grant vigilance EOT."
         }
       ]
     },
@@ -129,15 +147,20 @@
             "exact_material": "You gain life rather than lose life from radiation."
           },
           "node_index": 2,
-          "kind": "static_ability",
+          "kind": "replacement_effect",
           "active_zone": "battlefield",
-          "event": "continuous",
+          "event": "life.change",
           "template_id": "p2-b1-w03-strong-radiation-life-gain-v1",
-          "effects": [
+          "effects": [],
+          "handlers": [
             {
-              "op": "p2_b1_w03_strong_radiation_life_gain",
-              "p2_b1_w03_version": 1
+              "handler_id": "replacement.life.radiation_loss_to_gain.v1",
+              "schema_version": 1,
+              "event": "life.change"
             }
+          ],
+          "runtime_coverage": [
+            "current_ability_fragment_required"
           ],
           "mechanics": [
             "p2-b1-w03",
@@ -149,8 +172,8 @@
             "replacement.life.radiation_loss_to_gain",
             "variant.rad.inherent_resolution"
           ],
-          "lowerable": false,
-          "reason": "Strong, the Brutish Thespian replaces life loss from radiation with life gain."
+          "lowerable": true,
+          "reason": "Strong, the Brutish Thespian replaces radiation-caused life loss with equal life gain via semantic_runtime.life_replacements.from_radiation."
         }
       ]
     },
@@ -196,7 +219,7 @@
       "handler_id": "p2-b1-w03-vault-101-birthday-party",
       "card_name": "Vault 101: Birthday Party",
       "face_name": "Vault 101: Birthday Party",
-      "expected_node_count": 2,
+      "expected_node_count": 3,
       "require_siblings_exact": true,
       "nodes": [
         {
@@ -206,16 +229,18 @@
           "node_index": 1,
           "kind": "triggered_ability",
           "active_zone": "battlefield",
-          "event": "saga.chapter.2_3",
-          "template_id": "p2-b1-w03-vault-101-birthday-party-chapters-2-3-v1",
+          "event": "saga.chapter.2",
+          "template_id": "p2-b1-w03-vault-101-birthday-party-ch2-v1",
           "effects": [
             {
-              "op": "p2_b1_w03_vault_101_birthday_party_chapter",
-              "p2_b1_w03_version": 1
+              "op": "move",
+              "vault_101_apply_entry": 1,
+              "player": "$controller"
             }
           ],
           "mechanics": [
             "p2-b1-w03",
+            "trigger-event-saga-chapter",
             "cr-303-4f-aura-entry",
             "cr-701-3-attach",
             "cr-714-sagas"
@@ -228,8 +253,42 @@
             "trigger.placement.apnap",
             "zone.change.destination_replacement"
           ],
-          "lowerable": false,
-          "reason": "Vault 101: Birthday Party chapters II and III optionally put an Aura or Equipment from hand or graveyard onto the battlefield."
+          "lowerable": true,
+          "reason": "Vault 101: Birthday Party chapter II optionally puts an Aura or Equipment from hand or graveyard onto the battlefield."
+        },
+        {
+          "match": {
+            "startswith": "II, III — You may put an Aura or Equipment card from your hand or graveyard onto the battlefield."
+          },
+          "node_index": 2,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "saga.chapter.3",
+          "template_id": "p2-b1-w03-vault-101-birthday-party-ch3-v1",
+          "effects": [
+            {
+              "op": "move",
+              "vault_101_apply_entry": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b1-w03",
+            "trigger-event-saga-chapter",
+            "cr-303-4f-aura-entry",
+            "cr-701-3-attach",
+            "cr-714-sagas"
+          ],
+          "capability_deps": [
+            "attachment.action.controlled_aura_or_equipment",
+            "attachment.aura.simple_object",
+            "counter.producer.saga_lore",
+            "saga.chapter.optional_put_aura_or_equipment_from_hand_or_graveyard",
+            "trigger.placement.apnap",
+            "zone.change.destination_replacement"
+          ],
+          "lowerable": true,
+          "reason": "Vault 101: Birthday Party chapter III optionally puts an Aura or Equipment from hand or graveyard onto the battlefield."
         }
       ]
     }
