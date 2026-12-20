@@ -16,10 +16,10 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
-from quorune.carddb import CardDatabase, resolve_pinned_card_db
+from quorune.carddb import CardDatabase
+from tests.common import resolve_pinned_card_db
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.config import GameConfig
-from quorune.models import CardInstance, StackItem
+from quorune.model import CardInstance, GameConfig, StackItem
 from quorune.rules.random_selection import resolve_coin
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import AutoContinue, ObjectChoice, ScalarChoice
