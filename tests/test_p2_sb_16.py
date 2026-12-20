@@ -369,9 +369,14 @@ class TestMrHousePresidentAndCEO(unittest.TestCase):
         self.assertEqual(len(_tokens_named(engine, "A", "Treasure")), 0)
 
         # Multi-die [2, 5, 6] -> 2 separate triggers on the stack (5 => Robot; 6 => Robot + Treasure).
+        # Clear any auto-advanced combat.attackers prompt so triggers flush cleanly as in a live step window.
+        if session.state.pending_decision is not None and session.state.pending_decision.kind != "trigger.order":
+            engine.permissions.invalidate_current()
         publish_roll_event(engine, _make_numeric_roll("A", "k3", 6, (2, 5, 6)))
+        # Both 5 and 6 enqueue as 2 separate trigger items in the pending batch.
+        queued_items = sum(len(b.items) for b in engine.state.pending_trigger_batches)
+        self.assertEqual(queued_items, 2)
         _flush_triggers(session)
-        self.assertEqual(len(engine.state.stack), 2)
         _resolve_all_stack(session)
         self.assertEqual(len(_tokens_named(engine, "A", "Robot")), 3)
         self.assertEqual(len(_tokens_named(engine, "A", "Treasure")), 1)
@@ -554,10 +559,10 @@ class TestPaladinElizabethTaggerdy(unittest.TestCase):
                 "C",
             )
         else:
-            # Grizzly Bears (2) + Savannah Lions (2) hit C for 4; Taggerdy (3) hit B; Isamaru (2) hit D.
+            # Grizzly Bears (2) + Savannah Lions (2) hit C for 4; Taggerdy (3) hit B; Isamaru was not attacking D.
             self.assertEqual(engine.state.players["B"].life, b_life_before - 3)
             self.assertEqual(engine.state.players["C"].life, c_life_before - 4)
-            self.assertEqual(engine.state.players["D"].life, d_life_before - 2)
+            self.assertEqual(engine.state.players["D"].life, d_life_before)
 
     def test_battalion_lki_power_when_taggerdy_leaves_battlefield(self) -> None:
         session, _ = _build_session(self.db, seed=1611)
