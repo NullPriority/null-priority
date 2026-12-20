@@ -486,6 +486,7 @@ def default_semantic_handler_registry() -> SemanticHandlerRegistry:
     from .p2_b2_22_runtime import P2_B2_22_HANDLERS
     from .p2_b2_49_runtime import P2_B2_49_HANDLERS
     from .p2_b2_47_runtime import P2_B2_47_HANDLERS
+    from .p2_b3_07_runtime import P2_B3_07_HANDLERS
     from .p2_b2_36_runtime import P2_B2_36_HANDLERS
     from .p2_b2_41_runtime import P2_B2_41_HANDLERS
     from .p2_b2_53_runtime import P2_B2_53_HANDLERS
@@ -543,6 +544,7 @@ def default_semantic_handler_registry() -> SemanticHandlerRegistry:
             *P2_B2_22_HANDLERS,
             *P2_B2_49_HANDLERS,
             *P2_B2_47_HANDLERS,
+            *P2_B3_07_HANDLERS,
             *P2_B2_36_HANDLERS,
             *P2_B2_41_HANDLERS,
             *P2_B2_53_HANDLERS,
