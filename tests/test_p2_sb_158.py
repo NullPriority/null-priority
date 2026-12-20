@@ -264,50 +264,50 @@ class TestP2Sb158(unittest.TestCase):
         # Step 1: p1 chooses a nonland permanent they don't control
         prep1 = handler.prepare(effect, _ctx(engine, "p1"))
         self.assertIsNotNone(prep1.request)
-        self.assertEqual(prep1.request.actor, "p1")
-        self.assertNotIn(p1_ring.ref, prep1.request.schema.options)
-        self.assertNotIn(land_p1.ref, prep1.request.schema.options)
-        self.assertIn(p2_elf.ref, prep1.request.schema.options)
+        self.assertEqual(prep1.request.public_context["chooser"], "p1")
+        self.assertNotIn(p1_ring.ref, prep1.request.choice.legal_refs)
+        self.assertNotIn(land_p1.ref, prep1.request.choice.legal_refs)
+        self.assertIn(p2_elf.ref, prep1.request.choice.legal_refs)
 
         comp1 = handler.complete(
-            p2_elf.ref,
-            prep1.request,
-            _ctx(engine, "p1", continuation_effect=prep1.continuation_effect),
+            prep1.continuation_effect,
+            {"chosen_ref": p2_elf.ref},
+            _ctx(engine, "p1"),
         )
-        self.assertIsNotNone(comp1.continuation_effect)
+        self.assertEqual(len(comp1.prepend_effects), 1)
 
         # Step 2: p2 chooses (cannot pick p2's own permanents or p2_elf)
-        prep2 = handler.prepare(comp1.continuation_effect, _ctx(engine, "p1"))
+        prep2 = handler.prepare(comp1.prepend_effects[0], _ctx(engine, "p1"))
         self.assertIsNotNone(prep2.request)
-        self.assertEqual(prep2.request.actor, "p2")
-        self.assertNotIn(p2_elf.ref, prep2.request.schema.options)
-        self.assertNotIn(p2_goblin.ref, prep2.request.schema.options)
+        self.assertEqual(prep2.request.public_context["chooser"], "p2")
+        self.assertNotIn(p2_elf.ref, prep2.request.choice.legal_refs)
+        self.assertNotIn(p2_goblin.ref, prep2.request.choice.legal_refs)
         with self.assertRaises(SemanticChoiceError):
             handler.complete(
-                p2_goblin.ref,
-                prep2.request,
-                _ctx(engine, "p2", continuation_effect=prep2.continuation_effect),
+                prep2.continuation_effect,
+                {"chosen_ref": p2_goblin.ref},
+                _ctx(engine, "p2"),
             )
         comp2 = handler.complete(
-            p1_ring.ref,
-            prep2.request,
-            _ctx(engine, "p2", continuation_effect=prep2.continuation_effect),
+            prep2.continuation_effect,
+            {"chosen_ref": p1_ring.ref},
+            _ctx(engine, "p2"),
         )
-        self.assertIsNotNone(comp2.continuation_effect)
+        self.assertEqual(len(comp2.prepend_effects), 1)
 
         # Step 3: p3 chooses (cannot pick p1_ring or p2_elf or p3's permanents)
-        prep3 = handler.prepare(comp2.continuation_effect, _ctx(engine, "p1"))
+        prep3 = handler.prepare(comp2.prepend_effects[0], _ctx(engine, "p1"))
         self.assertIsNotNone(prep3.request)
-        self.assertEqual(prep3.request.actor, "p3")
-        self.assertNotIn(p1_ring.ref, prep3.request.schema.options)
-        self.assertNotIn(p2_elf.ref, prep3.request.schema.options)
-        self.assertNotIn(p3_bear.ref, prep3.request.schema.options)
+        self.assertEqual(prep3.request.public_context["chooser"], "p3")
+        self.assertNotIn(p1_ring.ref, prep3.request.choice.legal_refs)
+        self.assertNotIn(p2_elf.ref, prep3.request.choice.legal_refs)
+        self.assertNotIn(p3_bear.ref, prep3.request.choice.legal_refs)
         comp3 = handler.complete(
-            p2_goblin.ref,
-            prep3.request,
-            _ctx(engine, "p3", continuation_effect=prep3.continuation_effect),
+            prep3.continuation_effect,
+            {"chosen_ref": p2_goblin.ref},
+            _ctx(engine, "p3"),
         )
-        self.assertIsNone(comp3.continuation_effect)
+        self.assertEqual(comp3.prepend_effects, ())
         self.assertEqual(len(comp3.intents), 1)
 
         actor, result = execute_creation_intent(engine, comp3.intents[0])
@@ -354,12 +354,12 @@ class TestP2Sb158(unittest.TestCase):
         }
         prep1 = handler.prepare(effect, _ctx(engine, "p1"))
         comp1 = handler.complete(
-            only_perm.ref,
-            prep1.request,
-            _ctx(engine, "p1", continuation_effect=prep1.continuation_effect),
+            prep1.continuation_effect,
+            {"chosen_ref": only_perm.ref},
+            _ctx(engine, "p1"),
         )
         # p2 has no legal choice, so completion goes straight to intent
-        self.assertIsNone(comp1.continuation_effect)
+        self.assertEqual(comp1.prepend_effects, ())
         self.assertEqual(len(comp1.intents), 1)
         _actor, result = execute_creation_intent(engine, comp1.intents[0])
         self.assertEqual(only_perm.zone, "battlefield")
@@ -419,8 +419,12 @@ class TestP2Sb158(unittest.TestCase):
         }
         prep = handler.prepare(effect, _ctx(engine, "p1"))
         self.assertIsNotNone(prep.request)
-        self.assertIn("Goblin", prep.request.schema.options)
-        comp = handler.complete("Goblin", prep.request, _ctx(engine, "p1"))
+        self.assertIn("Goblin", prep.request.choice.legal_values)
+        comp = handler.complete(
+            prep.continuation_effect,
+            {"creature_type": "Goblin"},
+            _ctx(engine, "p1"),
+        )
         self.assertEqual(len(comp.intents), 1)
 
         actor, result = execute_creation_intent(engine, comp.intents[0])
@@ -461,9 +465,9 @@ class TestP2Sb158(unittest.TestCase):
         exile_handler = KindredChargeDelayedExileChoiceHandler()
         exile_prep = exile_handler.prepare(exile_effect, _ctx(engine, "p1"))
         self.assertIsNone(exile_prep.request)
-        self.assertEqual(len(exile_prep.auto_continue.intents), 1)
+        self.assertEqual(len(exile_prep.preparation_intents), 1)
 
-        _actor, exile_res = execute_creation_intent(engine, exile_prep.auto_continue.intents[0])
+        _actor, exile_res = execute_creation_intent(engine, exile_prep.preparation_intents[0])
         self.assertEqual(set(exile_res["exiled_object_ids"]), set(token_ids))
         for tid in token_ids:
             self.assertEqual(engine.state.cards[tid].zone, "exile")
@@ -502,7 +506,7 @@ class TestP2Sb158(unittest.TestCase):
             _ctx(engine, "p1"),
         )
         self.assertIsNone(prep.request)
-        _actor, res = execute_creation_intent(engine, prep.auto_continue.intents[0])
+        _actor, res = execute_creation_intent(engine, prep.preparation_intents[0])
         self.assertEqual(len(res["tokens_created"]), 1)
         self.assertEqual(res["source_refs"], [ch.ref])
 
@@ -520,7 +524,7 @@ class TestP2Sb158(unittest.TestCase):
             },
             _ctx(engine, "p1"),
         )
-        _actor, res_none = execute_creation_intent(engine, prep_none.auto_continue.intents[0])
+        _actor, res_none = execute_creation_intent(engine, prep_none.preparation_intents[0])
         self.assertEqual(res_none["tokens_created"], [])
         self.assertIsNone(res_none["rider_id"])
 

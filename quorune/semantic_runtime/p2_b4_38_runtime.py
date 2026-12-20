@@ -131,8 +131,8 @@ def _card_type_parts(card: Any, host: Any | None = None) -> tuple[frozenset[str]
             frozenset(str(s).casefold() for s in subtypes),
         )
     if isinstance(parsed, tuple) and len(parsed) >= 3:
-        # (supertypes, card_types, subtypes)
-        card_types, subtypes = parsed[1], parsed[2]
+        # quorune.characteristic_evaluation.type_parts -> (types, subtypes, supertypes)
+        card_types, subtypes = parsed[0], parsed[1]
         return (
             frozenset(str(t).casefold() for t in card_types),
             frozenset(str(s).casefold() for s in subtypes),

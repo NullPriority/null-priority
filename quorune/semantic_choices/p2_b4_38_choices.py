@@ -64,13 +64,15 @@ def _host_from_context(context: Any) -> Any:
     return getattr(context, "host", None)
 
 
-def _extract_selected_ref(selection: Any, legal_refs: tuple[str, ...]) -> str:
+def _extract_selected_ref(response: Any, legal_refs: tuple[str, ...]) -> str:
+    if isinstance(response, Mapping):
+        selection = response.get("chosen_ref", response.get("ref"))
+    else:
+        selection = response
     if isinstance(selection, str):
         chosen = selection
     elif isinstance(selection, (list, tuple)) and len(selection) == 1:
         chosen = selection[0]
-    elif isinstance(selection, Mapping) and "ref" in selection:
-        chosen = selection["ref"]
     else:
         raise SemanticChoiceError("Must select exactly one legal nonland permanent ref")
     if type(chosen) is not str or chosen not in set(legal_refs):
@@ -78,12 +80,16 @@ def _extract_selected_ref(selection: Any, legal_refs: tuple[str, ...]) -> str:
     return chosen
 
 
-def _extract_creature_type(selection: Any) -> str:
-    if isinstance(selection, str):
-        value = selection.strip()
-    elif isinstance(selection, Mapping):
-        raw = selection.get("value") or selection.get("creature_type") or ""
+def _extract_creature_type(response: Any) -> str:
+    if isinstance(response, Mapping):
+        raw = (
+            response.get("creature_type")
+            or response.get("value")
+            or ""
+        )
         value = str(raw).strip()
+    elif isinstance(response, str):
+        value = response.strip()
     else:
         raise SemanticChoiceError("Creature type choice must be a non-empty string")
     if not value:
@@ -163,19 +169,19 @@ class FortunateFewChoiceHandler:
                 step_index += 1
                 continue
             request = SemanticChoiceRequest(
-                actor=chooser,
-                kind=f"{FORTUNATE_FEW_HANDLER_ID}:choose",
                 prompt=(
-                    f"{FORTUNATE_FEW_NAME}: choose a nonland permanent you don't "
-                    "control that hasn't been chosen this way."
+                    f"{FORTUNATE_FEW_NAME}: {chooser} chooses a nonland permanent "
+                    "they don't control that hasn't been chosen this way."
                 ),
-                schema=ObjectChoice(
-                    options=legal,
-                    min_select=1,
-                    max_select=1,
-                    allow_duplicates=False,
+                choice=ObjectChoice(
+                    field_name="chosen_ref",
+                    legal_refs=legal,
+                    zones=("battlefield",),
+                    minimum=1,
+                    maximum=1,
+                    distinct=True,
                 ),
-                metadata=FrozenMap(
+                public_context=FrozenMap(
                     {
                         "source_ref": base["_source_ref"],
                         "controller": controller,
@@ -192,7 +198,6 @@ class FortunateFewChoiceHandler:
             cont["player_choices"] = player_choices
             return SemanticChoicePreparation(
                 request=request,
-                auto_continue=None,
                 continuation_effect=FrozenMap(cont),
             )
 
@@ -206,33 +211,35 @@ class FortunateFewChoiceHandler:
         )
         return SemanticChoicePreparation(
             request=None,
-            auto_continue=AutoContinue(intents=(intent,)),
             continuation_effect=None,
+            preparation_intents=(intent,),
+            auto_continue=AutoContinue(reason="no_remaining_choices"),
         )
 
     def complete(
         self,
-        selection: Any,
-        request: SemanticChoiceRequest,
+        continuation: Any,
+        response: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoiceCompletion:
         host = _host_from_context(context)
         if host is None:
             raise SemanticChoiceError("Missing host context for Fortunate Few completion")
-        meta = request.metadata or {}
-        controller = str(meta.get("controller", ""))
-        chooser = str(meta.get("chooser", request.actor))
-        source_ref = str(meta.get("source_ref", ""))
-        already_chosen = tuple(str(r) for r in meta.get("already_chosen", ()))
-        legal = fortunate_few_legal_refs(host, chooser, already_chosen)
-        chosen = _extract_selected_ref(selection, legal)
-
-        cont_in = getattr(context, "continuation_effect", None) or {}
-        order = tuple(str(s) for s in cont_in.get("player_order", fortunate_few_player_order(host.state, controller)))
-        step_index = int(meta.get("step_index", cont_in.get("step_index", 0)) or 0)
-        chosen_refs = list(cont_in.get("chosen_refs", already_chosen))
-        player_choices = [list(pair) for pair in cont_in.get("player_choices", ())]
+        cont_in = continuation or {}
+        controller = str(cont_in.get("_actor") or cont_in.get("player") or getattr(context, "actor", ""))
+        source_ref = str(cont_in.get("_source_ref") or "")
         source_object_id = cont_in.get("_source_object_id")
+        order = tuple(
+            str(s)
+            for s in cont_in.get("player_order", fortunate_few_player_order(host.state, controller))
+        )
+        step_index = int(cont_in.get("step_index", 0) or 0)
+        chooser = order[step_index] if step_index < len(order) else str(getattr(context, "actor", controller))
+        chosen_refs = list(cont_in.get("chosen_refs") or ())
+        player_choices = [list(pair) for pair in (cont_in.get("player_choices") or ())]
+
+        legal = fortunate_few_legal_refs(host, chooser, chosen_refs)
+        chosen = _extract_selected_ref(response, legal)
 
         chosen_refs.append(chosen)
         player_choices.append([chooser, chosen])
@@ -258,7 +265,7 @@ class FortunateFewChoiceHandler:
             }
             return SemanticChoiceCompletion(
                 intents=(),
-                continuation_effect=FrozenMap(next_cont),
+                prepend_effects=(FrozenMap(next_cont),),
             )
 
         intent = FortunateFewIntent(
@@ -269,7 +276,7 @@ class FortunateFewChoiceHandler:
             player_choices=tuple((str(s), None if r is None else str(r)) for s, r in player_choices),
             reason=FORTUNATE_FEW_NAME,
         )
-        return SemanticChoiceCompletion(intents=(intent,), continuation_effect=None)
+        return SemanticChoiceCompletion(intents=(intent,))
 
 
 # ---------------------------------------------------------------------------
@@ -321,8 +328,9 @@ class KindredChargeChoiceHandler:
             )
             return SemanticChoicePreparation(
                 request=None,
-                auto_continue=AutoContinue(intents=(intent,)),
                 continuation_effect=None,
+                preparation_intents=(intent,),
+                auto_continue=AutoContinue(reason="preset_creature_type"),
             )
 
         options = available_creature_types_for_controller(host, controller)
@@ -330,16 +338,16 @@ class KindredChargeChoiceHandler:
             options = ("Human",)
 
         request = SemanticChoiceRequest(
-            actor=controller,
-            kind=f"{KINDRED_CHARGE_HANDLER_ID}:choose_creature_type",
             prompt=(
                 f"{KINDRED_CHARGE_NAME}: choose a creature type. Create a token "
                 "copy with haste of each creature you control of that type."
             ),
-            schema=ScalarChoice(
-                options=options,
+            choice=ScalarChoice(
+                field_name="creature_type",
+                legal_values=options,
+                value_type="str",
             ),
-            metadata=FrozenMap(
+            public_context=FrozenMap(
                 {
                     "source_ref": source_ref,
                     "source_object_id": source_object_id,
@@ -348,23 +356,30 @@ class KindredChargeChoiceHandler:
                 }
             ),
         )
+        cont = {
+            "op": KINDRED_CHARGE_OP,
+            "p2_b4_38_version": 1,
+            "_actor": controller,
+            "player": controller,
+            "_source_ref": source_ref,
+            "_source_object_id": source_object_id,
+        }
         return SemanticChoicePreparation(
             request=request,
-            auto_continue=None,
-            continuation_effect=None,
+            continuation_effect=FrozenMap(cont),
         )
 
     def complete(
         self,
-        selection: Any,
-        request: SemanticChoiceRequest,
+        continuation: Any,
+        response: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoiceCompletion:
-        meta = request.metadata or {}
-        controller = str(meta.get("controller", request.actor))
-        source_ref = str(meta.get("source_ref", ""))
-        source_object_id = meta.get("source_object_id")
-        chosen_type = _extract_creature_type(selection)
+        cont_in = continuation or {}
+        controller = str(cont_in.get("_actor") or cont_in.get("player") or getattr(context, "actor", ""))
+        source_ref = str(cont_in.get("_source_ref") or "")
+        source_object_id = cont_in.get("_source_object_id")
+        chosen_type = _extract_creature_type(response)
         intent = KindredChargeIntent(
             actor=controller,
             source_ref=source_ref,
@@ -372,7 +387,7 @@ class KindredChargeChoiceHandler:
             chosen_creature_type=chosen_type,
             reason=KINDRED_CHARGE_NAME,
         )
-        return SemanticChoiceCompletion(intents=(intent,), continuation_effect=None)
+        return SemanticChoiceCompletion(intents=(intent,))
 
 
 # ---------------------------------------------------------------------------
@@ -422,14 +437,15 @@ class KindredChargeDelayedExileChoiceHandler:
         )
         return SemanticChoicePreparation(
             request=None,
-            auto_continue=AutoContinue(intents=(intent,)),
             continuation_effect=None,
+            preparation_intents=(intent,),
+            auto_continue=AutoContinue(reason="delayed_exile_auto_resolve"),
         )
 
     def complete(
         self,
-        selection: Any,
-        request: SemanticChoiceRequest,
+        continuation: Any,
+        response: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoiceCompletion:
         raise SemanticChoiceError("Kindred Charge delayed exile trigger takes no choice")
