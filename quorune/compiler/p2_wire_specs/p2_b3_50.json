@@ -1,0 +1,109 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b3-50-protection-racket",
+      "card_name": "Protection Racket",
+      "face_name": "Protection Racket",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "At the beginning of your upkeep, repeat the following process for each opponent in turn order. Reveal the top card of your library. That player may pay life equal to that card's mana value. If they do, exile that card. Otherwise, put it into your hand."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "step.begin",
+          "event_condition": {
+            "all": [
+              {
+                "field": "player",
+                "op": "eq",
+                "value": "$source.controller"
+              },
+              {
+                "field": "step",
+                "op": "eq",
+                "value": "upkeep"
+              }
+            ]
+          },
+          "template_id": "p2-b3-50-protection-racket-v1",
+          "effects": [
+            {
+              "op": "p2_b3_50_protection_racket",
+              "p2_b3_50_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-50",
+            "cr-119-4",
+            "cr-603-2",
+            "cr-701-16"
+          ],
+          "capability_deps": [
+            "trigger.protection_racket.upkeep_reveal_pay_life"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ProtectionRacketChoiceHandler and ProtectionRacketIntent: at the beginning of your upkeep, for each opponent in turn order, reveals the top card of your library; that opponent may pay life equal to its mana value to exile it, otherwise puts it into your hand."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b3-50-sizzling-soloist",
+      "card_name": "Sizzling Soloist",
+      "face_name": "Sizzling Soloist",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Alliance \u2014 Whenever another creature you control enters, target creature an opponent controls can't block this turn. If this is the second time this ability has resolved this turn, that creature attacks during its controller's next combat phase if able."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.enter",
+          "event_condition": {
+            "all": [
+              {
+                "field": "controller",
+                "op": "eq",
+                "value": "$source.controller"
+              },
+              {
+                "field": "card",
+                "op": "ne",
+                "value": "$source.ref"
+              }
+            ]
+          },
+          "template_id": "p2-b3-50-sizzling-soloist-v1",
+          "effects": [
+            {
+              "op": "p2_b3_50_sizzling_soloist",
+              "p2_b3_50_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-50",
+            "cr-508-1d",
+            "cr-509-1b",
+            "cr-603-2"
+          ],
+          "capability_deps": [
+            "trigger.sizzling_soloist.alliance_cant_block_and_goad_second"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via SizzlingSoloistChoiceHandler and SizzlingSoloistIntent: whenever another creature you control enters, target creature an opponent controls can't block this turn; on the second resolution this turn, it also must attack during its controller's next combat phase if able."
+        }
+      ]
+    }
+  ]
+}
