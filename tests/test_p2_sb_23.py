@@ -195,6 +195,7 @@ def _attach_card(
         zone=zone,
         known_to=list(engine.seats) if is_public else [card_owner],
         revealed_to=list(engine.seats) if is_public else [],
+        zone_timestamp=engine._next_zone_timestamp() if zone == "battlefield" else 0,
         entered_battlefield_turn_sequence=max(0, engine.state.turn_sequence - 1) if zone == "battlefield" else None,
     )
     engine.state.cards[object_id] = card
@@ -504,7 +505,7 @@ class P2Sb23ClavilenoEngineTests(unittest.TestCase):
         cls.db = CardDatabase(resolve_pinned_card_db())
 
     def test_clavileno_attack_blesses_vampire_and_death_draws_and_creates_token(self) -> None:
-        from quorune.combat_relationship_state import AttackRecipient, BlockDeclarationAssignment
+        from quorune.replacement.immutable import FrozenMap
         from quorune.semantic_runtime.p2_b2_08_runtime import (
             ClavilenoGrantIntent,
             execute_clavileno_grant_intent,
@@ -547,13 +548,13 @@ class P2Sb23ClavilenoEngineTests(unittest.TestCase):
                 quantity=1,
                 name="Vampire Demon Token",
                 tapped=True,
-                characteristics={
+                characteristics=FrozenMap({
                     "type_line": "Token Creature — Vampire Demon",
                     "colors": ("W", "B"),
                     "power": "4",
                     "toughness": "3",
                     "keywords": ("Flying",),
-                },
+                }),
                 reason=CLAVILENO_NAME,
             ),
         )

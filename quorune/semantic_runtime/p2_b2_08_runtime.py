@@ -180,7 +180,7 @@ def _remove_from_all_zone_lists(sink: Any, object_id: str, zone: str) -> None:
 def _remove_card_from_combat(sink: Any, card: Any) -> None:
     remover = getattr(sink, "_remove_object_from_combat", None)
     if callable(remover):
-        remover(card)
+        remover(card, reason="warp_world")
 
 
 def _clear_zone_object_effects(sink: Any, card: Any) -> None:
@@ -238,7 +238,7 @@ def _select_legal_aura_target(
 
     Returns ``("permanent", object_id)`` or ``("player", seat)`` or ``None``.
     """
-    from ..rules.p2_aura_flicker import can_aura_legally_attach
+    from ..rules.p2_aura_flicker import _has_protection_from
 
     restriction = _card_enchant_restriction(sink, aura)
     if restriction == "player":
@@ -257,13 +257,36 @@ def _select_legal_aura_target(
         for oid in eligible_permanent_ids
         if oid in sink.state.cards
     ]
-    # Deterministic order: prefer owner's permanents first? No, strict canonical
-    # order across replays: (controller, logical_object_id, object_id).
     candidates.sort(key=lambda c: (c.controller, c.logical_object_id, c.object_id))
     for target in candidates:
         if target.object_id == aura.object_id:
             continue
-        if can_aura_legally_attach(sink, aura, target):
+        if target.zone != "battlefield" or target.phased_out:
+            continue
+        if _has_protection_from(sink, target, aura):
+            continue
+        target_types, target_subtypes, _ = _card_type_parts(sink, target)
+        if restriction in ("permanent", "any permanent"):
+            return ("permanent", target.object_id)
+        if restriction == "creature" and "creature" in target_types:
+            return ("permanent", target.object_id)
+        if restriction == "artifact" and "artifact" in target_types:
+            return ("permanent", target.object_id)
+        if restriction == "enchantment" and "enchantment" in target_types:
+            return ("permanent", target.object_id)
+        if restriction == "land" and "land" in target_types:
+            return ("permanent", target.object_id)
+        if restriction == "planeswalker" and "planeswalker" in target_types:
+            return ("permanent", target.object_id)
+        if restriction == "nonland permanent" and "land" not in target_types:
+            return ("permanent", target.object_id)
+        if restriction == "creature or planeswalker" and ("creature" in target_types or "planeswalker" in target_types):
+            return ("permanent", target.object_id)
+        if restriction == "artifact or creature" and ("artifact" in target_types or "creature" in target_types):
+            return ("permanent", target.object_id)
+        if restriction == "artifact or enchantment" and ("artifact" in target_types or "enchantment" in target_types):
+            return ("permanent", target.object_id)
+        if restriction in target_types or restriction in target_subtypes:
             return ("permanent", target.object_id)
     return None
 
@@ -302,8 +325,11 @@ def _record_event_safe(sink: Any, event_type: str, payload: Mapping[str, Any]) -
 
 
 def _next_zone_timestamp(sink: Any) -> int:
-    seq = int(getattr(sink.state, "zone_timestamp_sequence", 0)) + 1
-    setattr(sink.state, "zone_timestamp_sequence", seq)
+    next_ts = getattr(sink, "_next_zone_timestamp", None)
+    if callable(next_ts):
+        return int(next_ts())
+    seq = int(getattr(sink.state, "timestamp_sequence", 0)) + 1
+    setattr(sink.state, "timestamp_sequence", seq)
     return seq
 
 
@@ -577,6 +603,7 @@ def clavileno_demon_dies_program() -> Any:
         .to_dict()
     )
     oracle_hash = hashlib.sha256(CLAVILENO_DEATH_TEXT.encode("utf-8")).hexdigest()
+    rulings_hash = hashlib.sha256(b"").hexdigest()
     return SemanticProgram(
         key=CLAVILENO_DEATH_SEMANTIC_KEY,
         label="Clavileño Demon death trigger: draw and create 4/3 Vampire Demon",
@@ -605,6 +632,7 @@ def clavileno_demon_dies_program() -> Any:
         provenance={
             "granted_only": True,
             "source_oracle_hash": oracle_hash,
+            "source_rulings_hash": rulings_hash,
             "authored_by": "p2-b2-08",
             "review_status": "tested",
         },
@@ -694,7 +722,7 @@ def execute_clavileno_grant_intent(sink: Any, intent: ClavilenoGrantIntent) -> s
         Layer,
     )
     from ..object_predicate import ObjectQuerySpec
-    from ..rules.entry_subtype_grants import commit_entry_effects
+    from ..rules.entry_subtype_grants import commit_entry_effects, entry_clock
 
     target = sink._resolve_object(intent.actor, intent.target_ref, zones={"battlefield"})
     if (
@@ -709,7 +737,7 @@ def execute_clavileno_grant_intent(sink: Any, intent: ClavilenoGrantIntent) -> s
         return None
 
     semantic_key = ensure_clavileno_demon_dies_program(sink.semantics)
-    ts = _next_effect_timestamp(sink)
+    ts = entry_clock(sink, target) + 1
     locked = (ContinuousObjectIdentity(target.object_id, target.logical_object_id),)
     grant_spec = GrantedTriggeredAbilitySpec(
         ability_id=CLAVILENO_DEATH_ABILITY_ID,
