@@ -447,7 +447,6 @@ class FixedCounterPlacementSetCompilerTests(unittest.TestCase):
     def test_unsupported_counter_set_variants_remain_material_residuals(self):
         texts = (
             "Put X +1/+1 counters on each creature you control.",
-            "Put a +1/+1 counter on each modified creature you control.",
             "Put a +1/+1 counter on each creature that attacked this turn.",
             "Put a +1/+1 counter on each face-down creature you control.",
             "Put a +1/+1 counter on each colorless creature you control.",

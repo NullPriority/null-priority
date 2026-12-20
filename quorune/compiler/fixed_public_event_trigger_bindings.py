@@ -1696,6 +1696,8 @@ def _source_any_damage_spec(material_line, *, card_name):
     )
     if match is None:return None
     if match['dmg_target'] is not None:
+        if re.search(r"\bthat source\b", match['body'], re.I):
+            return None
         subject, receiving, combat = match['dmg_target'], True, match['src_combat']
     else:
         subject, receiving, combat = match['source'], match['verb'].casefold()=='is dealt', match['combat']

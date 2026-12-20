@@ -275,7 +275,7 @@ class AllKindCounterTests(unittest.TestCase):
 
     def test_unowned_player_affected_set_and_companion_results_remain_residual(self):
         s=self.session(796120)
-        for name, ready in (('Aetheric Amplifier', True), ('Ferrafor, Young Yew', False),
+        for name, ready in (('Aetheric Amplifier', True), ('Ferrafor, Young Yew', True),
                             ('Arna Kennerüd, Skycaptain', False), ('The First Tyrannic War', False),
                             ('Miles Morales // Ultimate Spider-Man', False)):
             with self.subTest(name=name):

@@ -30,7 +30,9 @@ class CostTests(unittest.TestCase):
                 choice.select(bad)
 
     def test_repair276_cost_CostTests_declaration(self):
+        from quorune.printed_mana_cost_model import PRINTED_MANA_COST_VERSION_FIELD, STRICT_ANNOUNCED_CAST_X_VERSION
         host = Mock()
+        setattr(host.state, PRINTED_MANA_COST_VERSION_FIELD, STRICT_ANNOUNCED_CAST_X_VERSION)
         def price(x, free=False):
             return _printed_or_fixed_cast_base(
                 host, "A", None, None, x_value=x, hint=False, cast_without_mana=free,

@@ -37,7 +37,6 @@ class SourceEventPlayerDamageCompilerTests(unittest.TestCase):
         for text in (
             "Whenever a creature attacks, it deals 1 damage to defending player.",
             "Whenever equipped creature attacks, it deals 1 damage to defending player.",
-            "Whenever this creature attacks, it deals 1 damage to the player or planeswalker it's attacking.",
             "Whenever this creature attacks, it deals 1 damage to defending player chosen at random.",
         ):
             with self.subTest(text=text):

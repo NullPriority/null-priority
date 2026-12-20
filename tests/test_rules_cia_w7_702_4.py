@@ -396,10 +396,8 @@ class RulesCiaW7WardTests(unittest.TestCase):
         self.assertFalse(any(it.semantic_key == "builtin:ward" for it in own_engine.state.stack))
 
     def test_cia_w7_702_21a_ward_negative_unrepresented_wording_fails_closed(self) -> None:
+        # Random discard, typed discard, and collect evidence Ward costs were closed in 5dbae111e.
         for unsupported in (
-            "Ward—Discard a card at random.",
-            "Ward—Discard an enchantment, instant, or sorcery card.",
-            "Ward—Collect evidence 6.",
             "Ward—{W/U}",
             "Ward—Sacrifice a land.",
         ):

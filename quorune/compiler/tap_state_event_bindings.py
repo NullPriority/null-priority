@@ -201,9 +201,7 @@ def public_trigger_binding_spec(material_line: str, *, card_name: str | None):
         from .entrant_x_reflexive import fixed_public_binding_with_entrant_x as fixed_public_event_binding_spec
         from .qualified_zone_event_bindings import attached_player_creature_entry_binding_spec
         from .fixed_public_action_event_bindings import _point_combat_spec, fixed_public_action_event_binding_spec
-        from .fixed_public_multi_event_bindings import (
-            fixed_public_multi_event_binding_spec, opponent_attack_draw_cast_binding_spec,
-        )
+        from .fixed_public_multi_event_bindings import opponent_attack_draw_cast_binding_spec
         from .room_bindings import eerie_binding_spec
         from .target_announcement_bindings import target_announcement_binding_spec
         from .counter_placement_event_bindings import counter_placement_event_binding_spec
@@ -218,8 +216,9 @@ def public_trigger_binding_spec(material_line: str, *, card_name: str | None):
         from .unblocked_attacker_bindings import unblocked_attacker_binding_spec
         from .occurrence_object_results import entry_aura_reattachment_binding
         from ..native_rules import native
-        _LAZY_IMPORTS_PUBLIC_TRIGGER_BINDING_SPEC = (fixed_public_event_binding_spec, attached_player_creature_entry_binding_spec, _point_combat_spec, fixed_public_action_event_binding_spec, fixed_public_multi_event_binding_spec, opponent_attack_draw_cast_binding_spec, eerie_binding_spec, target_announcement_binding_spec, _phase_occurrence_templates, _event_card_return_templates, counter_placement_event_binding_spec, scheduled_player_binding_spec, source_damage_death_binding, token_creation_event_binding_spec, crime_event_binding_spec, chosen_color_event_binding_spec, chosen_type_event_binding_spec, explore_event_binding_spec, mutate_event_binding_spec, unblocked_attacker_binding_spec, _attacking_token_results, entry_aura_reattachment_binding, native)
-    (fixed_public_event_binding_spec, attached_player_creature_entry_binding_spec, _point_combat_spec, fixed_public_action_event_binding_spec, fixed_public_multi_event_binding_spec, opponent_attack_draw_cast_binding_spec, eerie_binding_spec, target_announcement_binding_spec, _phase_occurrence_templates, _event_card_return_templates, counter_placement_event_binding_spec, scheduled_player_binding_spec, source_damage_death_binding, token_creation_event_binding_spec, crime_event_binding_spec, chosen_color_event_binding_spec, chosen_type_event_binding_spec, explore_event_binding_spec, mutate_event_binding_spec, unblocked_attacker_binding_spec, _attacking_token_results, entry_aura_reattachment_binding, native) = _LAZY_IMPORTS_PUBLIC_TRIGGER_BINDING_SPEC
+        _LAZY_IMPORTS_PUBLIC_TRIGGER_BINDING_SPEC = (fixed_public_event_binding_spec, attached_player_creature_entry_binding_spec, _point_combat_spec, fixed_public_action_event_binding_spec, opponent_attack_draw_cast_binding_spec, eerie_binding_spec, target_announcement_binding_spec, _phase_occurrence_templates, _event_card_return_templates, counter_placement_event_binding_spec, scheduled_player_binding_spec, source_damage_death_binding, token_creation_event_binding_spec, crime_event_binding_spec, chosen_color_event_binding_spec, chosen_type_event_binding_spec, explore_event_binding_spec, mutate_event_binding_spec, unblocked_attacker_binding_spec, _attacking_token_results, entry_aura_reattachment_binding, native)
+    (fixed_public_event_binding_spec, attached_player_creature_entry_binding_spec, _point_combat_spec, fixed_public_action_event_binding_spec, opponent_attack_draw_cast_binding_spec, eerie_binding_spec, target_announcement_binding_spec, _phase_occurrence_templates, _event_card_return_templates, counter_placement_event_binding_spec, scheduled_player_binding_spec, source_damage_death_binding, token_creation_event_binding_spec, crime_event_binding_spec, chosen_color_event_binding_spec, chosen_type_event_binding_spec, explore_event_binding_spec, mutate_event_binding_spec, unblocked_attacker_binding_spec, _attacking_token_results, entry_aura_reattachment_binding, native) = _LAZY_IMPORTS_PUBLIC_TRIGGER_BINDING_SPEC
+    from .fixed_public_multi_event_bindings import fixed_public_multi_event_binding_spec
     phase_occurrence_binding_spec = _phase_occurrence_templates.phase_occurrence_binding_spec
     self_death_return_binding = _event_card_return_templates.self_death_return_binding
     source_departure_hand_return_binding = _event_card_return_templates.source_departure_hand_return_binding

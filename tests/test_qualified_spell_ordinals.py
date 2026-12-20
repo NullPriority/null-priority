@@ -45,9 +45,11 @@ class QualifiedSpellOrdinalCompilerTests(unittest.TestCase):
             self.assertEqual(number,parsed.subject.caster_spell_number);self.assertIsNone(parsed.subject.qualified_spell_number)
             self.assertNotIn(CAPABILITY,qualified_spell_ordinal_dependencies(parsed.subject.event_condition))
         for text in ('Whenever you cast your first blue spell each turn, draw a card.',
-                'Whenever you cast your first spell with {X} in its mana cost each turn, draw a card.',
                 'Whenever an opponent casts their first instant spell from your graveyard each turn, draw a card.'):
             self.assertIsNone(fixed_spell_cast_binding_spec(text))
+        x_ordinal=fixed_spell_cast_binding_spec(
+            'Whenever you cast your first spell with {X} in its mana cost each turn, draw a card.')
+        self.assertEqual(1,x_ordinal.subject.x_cost_spell_number)
 
     def test_ordinal_is_matching_prefix_per_caster_not_whole_turn_or_current_objects(self):
         state,context,spec=self.scene();before=state.turn_history.to_dict()
