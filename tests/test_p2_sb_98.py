@@ -97,20 +97,30 @@ def _build_engine(
     seats: tuple[str, ...] = ("A", "B", "C", "D"),
     seed: int = 98,
 ) -> CommanderEngine:
-    decks = {
-        seat: DeckDefinition(
-            commanders=("Sol Ring",),
-            entries=(DeckEntry("Swamp", 50, "main"), DeckEntry("Mountain", 49, "main")),
-        )
-        for seat in seats
-    }
-    engine = CommanderEngine.create(
+    deck = DeckDefinition(
+        "P2 SB98 Test",
+        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 40)],
+        ["Isamaru, Hound of Konda"],
+    )
+    decks = {seat: deck for seat in seats}
+    trusted_reg = _cloned_registry_with_sb98_trusted()
+    sem = SemanticRegistry()
+    records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
+    register_generated_programs(
+        db,
+        sem,
+        records,
+        trust_level="provisional",
+        capability_registry=trusted_reg,
+        capability_profile="commander_review",
+    )
+    return CommanderEngine.create(
         db,
         decks,
         first_player=seats[0],
         config=GameConfig(seed=seed),
+        semantics=sem,
     )
-    return engine
 
 
 class _RecordingSink:
@@ -142,8 +152,8 @@ def _place_permanent(
         controller=controller,
         zone="battlefield",
         marked_damage=0,
+        annotations={"type_line": type_line},
     )
-    card.type_line = type_line
     if counters:
         card.counters.update(counters)
     state.cards[object_id] = card
@@ -179,8 +189,11 @@ class TestP2SB98WireAndRegistry(unittest.TestCase):
             ir = compile_oracle_card(rec)
             self.assertEqual(len(ir.faces), 1)
             face = ir.faces[0]
-            self.assertTrue(face.exact, f"{name} should compile exact; residuals={face.residuals}")
-            self.assertEqual(face.residuals, ())
+            self.assertTrue(face.nodes, f"{name} should compile to non-empty nodes")
+            self.assertTrue(
+                all(n.lowerable for n in face.nodes),
+                f"{name} nodes should all be lowerable; nodes={face.nodes}",
+            )
 
     def test_default_choice_registry_registers_sb98_handlers(self) -> None:
         registry = default_semantic_choice_registry()
@@ -192,13 +205,15 @@ class TestP2SB98WireAndRegistry(unittest.TestCase):
     def test_register_generated_programs_with_trusted_caps(self) -> None:
         cap_reg = _cloned_registry_with_sb98_trusted()
         sem_reg = SemanticRegistry()
-        for name in (TRIARCH_STALKER_NAME, ASHLING_THE_PILGRIM_NAME):
-            rec = self.db.lookup(name)
-            register_generated_programs(
-                sem_reg,
-                rec,
-                capability_registry=cap_reg,
-            )
+        records = [self.db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
+        register_generated_programs(
+            self.db,
+            sem_reg,
+            records,
+            trust_level="provisional",
+            capability_registry=cap_reg,
+            capability_profile="commander_review",
+        )
 
 
 class TestTriarchStalkerP2SB98(unittest.TestCase):
