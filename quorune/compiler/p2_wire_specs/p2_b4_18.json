@@ -1,0 +1,127 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b4-18-valiant-endeavor",
+      "card_name": "Valiant Endeavor",
+      "face_name": "Valiant Endeavor",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Roll two d6 and choose one result. Destroy each creature with power greater than or equal to that result. Then create a number of 2/2 white Knight creature tokens with vigilance equal to the other result."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b4-18-valiant-endeavor-v1",
+          "effects": [
+            {
+              "op": "p2_b4_18_valiant_endeavor",
+              "p2_b4_18_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-18",
+            "cr-111-1",
+            "cr-701-7",
+            "cr-706-2"
+          ],
+          "capability_deps": [
+            "spell.valiant_endeavor.roll_two_d6_destroy_and_create_knights"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ValiantEndeavorChoiceHandler and ValiantEndeavorIntent: rolls two deterministic d6 via plan_fixed_die_roll, lets controller choose which result sets the power threshold, destroys each non-indestructible creature with effective power >= that result simultaneously, then creates 2/2 white Knight creature tokens with vigilance equal to the other result."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b4-18-vrondiss-rage-of-ancients",
+      "card_name": "Vrondiss, Rage of Ancients",
+      "face_name": "Vrondiss, Rage of Ancients",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Enrage — Whenever Vrondiss is dealt damage, you may create a 5/4 red and green Dragon Spirit creature token with \"When this token deals damage, sacrifice it.\""
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "damage.dealt",
+          "event_condition": {
+            "all": [
+              {
+                "field": "target",
+                "op": "eq",
+                "value": "$source"
+              }
+            ]
+          },
+          "template_id": "p2-b4-18-vrondiss-enrage-v1",
+          "effects": [
+            {
+              "op": "p2_b4_18_vrondiss_enrage",
+              "p2_b4_18_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-18",
+            "cr-111-1",
+            "cr-120-3",
+            "cr-603-2"
+          ],
+          "capability_deps": [
+            "trigger.vrondiss.enrage_create_dragon_spirit_token"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via VrondissEnrageChoiceHandler and VrondissEnrageIntent: whenever Vrondiss is dealt damage, controller may create a 5/4 red and green Dragon Spirit creature token with 'When this token deals damage, sacrifice it.'."
+        },
+        {
+          "match": {
+            "exact_material": "Whenever you roll one or more dice, you may have Vrondiss deal 1 damage to itself."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "random.dice.rolled",
+          "event_condition": {
+            "all": [
+              {
+                "field": "player",
+                "op": "eq",
+                "value": "$source.controller"
+              }
+            ]
+          },
+          "template_id": "p2-b4-18-vrondiss-dice-roll-v1",
+          "effects": [
+            {
+              "op": "p2_b4_18_vrondiss_dice_roll",
+              "p2_b4_18_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-18",
+            "cr-120-3",
+            "cr-603-2",
+            "cr-706-2"
+          ],
+          "capability_deps": [
+            "trigger.vrondiss.dice_roll_self_damage"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via VrondissDiceRollChoiceHandler and VrondissDiceRollIntent: whenever the controller rolls one or more dice, controller may have Vrondiss deal 1 damage to itself."
+        }
+      ]
+    }
+  ]
+}
