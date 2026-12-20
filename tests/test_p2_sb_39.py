@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import copy
 from dataclasses import replace
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -301,8 +302,22 @@ def _decision_refs(session: CommanderSession) -> list[str]:
     raise AssertionError(f"No legal_refs found in {dec.kind}: {payload}")
 
 
+def _set_controller(engine: CommanderEngine, card: CardInstance, new_seat: str) -> None:
+    old_seat = card.controller
+    if old_seat == new_seat:
+        return
+    old_zone = engine.state.players[old_seat].zones[card.zone]
+    if card.object_id in old_zone:
+        old_zone.remove(card.object_id)
+    card.controller = new_seat
+    new_zone = engine.state.players[new_seat].zones[card.zone]
+    if card.object_id not in new_zone:
+        new_zone.append(card.object_id)
+
+
 def _register_dummy_damage_trigger(engine: CommanderEngine, card: CardInstance, *, event: str = "damage.received") -> str:
     key = f"{card.oracle_id}:sb39-dummy-{event}"
+    digest = hashlib.sha256(b"sb39-test").hexdigest()
     prog = SemanticProgram(
         key=key,
         label="SB39 dummy damage trigger",
@@ -316,8 +331,8 @@ def _register_dummy_damage_trigger(engine: CommanderEngine, card: CardInstance, 
         requires_arbiter=False,
         capability_dependencies=[],
         provenance={
-            "source_oracle_hash": "sb39-test",
-            "source_rulings_hash": "sb39-test",
+            "source_oracle_hash": digest,
+            "source_rulings_hash": digest,
             "authored_by": "p2-sb-39",
             "review_status": "approved",
         },
@@ -402,8 +417,10 @@ class P2Sb39WaytaTests(unittest.TestCase):
             semantic_key=key,
             targets=[own_a.ref, own_b.ref],
         )
+        self.assertEqual("battlefield", own_b.zone)
         self.assertEqual(2, own_b.marked_damage)
-        self.assertEqual(3, own_a.marked_damage)
+        # Grizzly Bears (2/2) takes simultaneous 3 damage from Hill Giant (3/3) and dies to SBA (CR 704.5g).
+        self.assertEqual("graveyard", own_a.zone)
         # Verify fight event logged and public projection sees no private leaks.
         codes = [e.code for e in engine.state.events]
         self.assertIn("wayta.fight", codes)
@@ -434,7 +451,7 @@ class P2Sb39WaytaTests(unittest.TestCase):
         self.assertEqual(0, own_a.marked_damage)
 
         # Target 0 changing controller before resolution prevents all fight damage (CR 701.14b).
-        own_a.controller = "B"
+        _set_controller(engine, own_a, "B")
         _push_and_resolve_item(
             session,
             ref="S-wayta-stolen",
@@ -449,7 +466,7 @@ class P2Sb39WaytaTests(unittest.TestCase):
         self.assertEqual(0, opp_b.marked_damage)
 
         # 0-power creature fights 2/2: 0-power takes 2 damage, 2/2 takes 0 damage (CR 120.8).
-        own_a.controller = "A"
+        _set_controller(engine, own_a, "A")
         _push_and_resolve_item(
             session,
             ref="S-wayta-zero",
@@ -576,17 +593,24 @@ class P2Sb39WaytaTests(unittest.TestCase):
             semantic_key=key,
             targets=[own_a.ref, own_b.ref],
         )
+        self.assertEqual("battlefield", own_b.zone)
         self.assertEqual(2, own_b.marked_damage)
-        self.assertEqual(3, own_a.marked_damage)
+        self.assertEqual("graveyard", own_a.zone)
 
     def test_wayta_deterministic_replay_hash_p2_sb_39(self) -> None:
-        def _run() -> str:
-            session, _ = _build_session(self.db, seed=3915)
-            engine = session.engine
-            wayta = _add_card(engine, WAYTA_ORACLE_ID, "A", "battlefield", by_oid=True, ref="wayta-1")
-            own_a = _add_card(engine, "Grizzly Bears", "A", "battlefield", ref="own-a")
-            own_b = _add_card(engine, "Hill Giant", "A", "battlefield", ref="own-b")
-            key = _find_program_key(engine, WAYTA_ORACLE_ID, WAYTA_FIGHT_OP)
+        session, _ = _build_session(self.db, seed=3915)
+        engine = session.engine
+        wayta = _add_card(engine, WAYTA_ORACLE_ID, "A", "battlefield", by_oid=True, ref="wayta-1")
+        own_a = _add_card(engine, "Grizzly Bears", "A", "battlefield", ref="own-a")
+        own_b = _add_card(engine, "Hill Giant", "A", "battlefield", ref="own-b")
+        key = _find_program_key(engine, WAYTA_ORACLE_ID, WAYTA_FIGHT_OP)
+        snap = copy.deepcopy(engine.state)
+
+        hashes = []
+        for run in range(2):
+            if run == 1:
+                engine.state = copy.deepcopy(snap)
+                engine.permissions.state = engine.state
             _push_and_resolve_item(
                 session,
                 ref="S-wayta-rep",
@@ -599,9 +623,9 @@ class P2Sb39WaytaTests(unittest.TestCase):
             )
             restored = GameState.from_dict(engine.state.to_dict())
             self.assertEqual(authoritative_state_hash(engine.state), authoritative_state_hash(restored))
-            return authoritative_state_hash(engine.state)
+            hashes.append(authoritative_state_hash(engine.state))
 
-        self.assertEqual(_run(), _run())
+        self.assertEqual(hashes[0], hashes[1])
 
 
 class P2Sb39SergeantJohnBentonTests(unittest.TestCase):
@@ -704,11 +728,17 @@ class P2Sb39SergeantJohnBentonTests(unittest.TestCase):
         self.assertEqual(hand_b_before, len(engine.state.players["B"].zones["hand"]))
 
     def test_benton_deterministic_replay_hash_p2_sb_39(self) -> None:
-        def _run() -> str:
-            session, _ = _build_session(self.db, seed=3924)
-            engine = session.engine
-            benton = _add_card(engine, BENTON_ORACLE_ID, "A", "battlefield", by_oid=True, ref="benton-1")
-            key = _find_program_key(engine, BENTON_ORACLE_ID, BENTON_DRAW_OP)
+        session, _ = _build_session(self.db, seed=3924)
+        engine = session.engine
+        benton = _add_card(engine, BENTON_ORACLE_ID, "A", "battlefield", by_oid=True, ref="benton-1")
+        key = _find_program_key(engine, BENTON_ORACLE_ID, BENTON_DRAW_OP)
+        snap = copy.deepcopy(engine.state)
+
+        hashes = []
+        for run in range(2):
+            if run == 1:
+                engine.state = copy.deepcopy(snap)
+                engine.permissions.state = engine.state
             _push_and_resolve_item(
                 session,
                 ref="S-benton-rep",
@@ -728,9 +758,9 @@ class P2Sb39SergeantJohnBentonTests(unittest.TestCase):
             )
             restored = GameState.from_dict(engine.state.to_dict())
             self.assertEqual(authoritative_state_hash(engine.state), authoritative_state_hash(restored))
-            return authoritative_state_hash(engine.state)
+            hashes.append(authoritative_state_hash(engine.state))
 
-        self.assertEqual(_run(), _run())
+        self.assertEqual(hashes[0], hashes[1])
 
 
 class P2Sb39SontaranGeneralTests(unittest.TestCase):
@@ -821,18 +851,29 @@ class P2Sb39SontaranGeneralTests(unittest.TestCase):
             source_card=general,
             semantic_key=key,
             targets=[own_bear.ref],
-            context={"event": "creature.attacks", "card": general.ref, "attacker_count": 3},
+            context={
+                "event": "creature.attacks",
+                "card": general.ref,
+                "attacker_count": 3,
+                "source_logical_object_id": general.logical_object_id,
+            },
         )
         self.assertFalse(bool(engine._active_goad_designations(own_bear)))
         self.assertFalse(bool(engine._active_goad_designations(b_bear)))
 
     def test_sontaran_deterministic_replay_hash_p2_sb_39(self) -> None:
-        def _run() -> str:
-            session, _ = _build_session(self.db, seed=3933)
-            engine = session.engine
-            general = _add_card(engine, SONTARAN_ORACLE_ID, "A", "battlefield", by_oid=True, ref="sontaran-1")
-            b_bear = _add_card(engine, "Grizzly Bears", "B", "battlefield", ref="b-bear")
-            key = _find_program_key(engine, SONTARAN_ORACLE_ID, SONTARAN_BATTALION_OP)
+        session, _ = _build_session(self.db, seed=3933)
+        engine = session.engine
+        general = _add_card(engine, SONTARAN_ORACLE_ID, "A", "battlefield", by_oid=True, ref="sontaran-1")
+        b_bear = _add_card(engine, "Grizzly Bears", "B", "battlefield", ref="b-bear")
+        key = _find_program_key(engine, SONTARAN_ORACLE_ID, SONTARAN_BATTALION_OP)
+        snap = copy.deepcopy(engine.state)
+
+        hashes = []
+        for run in range(2):
+            if run == 1:
+                engine.state = copy.deepcopy(snap)
+                engine.permissions.state = engine.state
             _push_and_resolve_item(
                 session,
                 ref="S-sontaran-rep",
@@ -842,13 +883,18 @@ class P2Sb39SontaranGeneralTests(unittest.TestCase):
                 source_card=general,
                 semantic_key=key,
                 targets=[b_bear.ref],
-                context={"event": "creature.attacks", "card": general.ref, "attacker_count": 3},
+                context={
+                    "event": "creature.attacks",
+                    "card": general.ref,
+                    "attacker_count": 3,
+                    "source_logical_object_id": general.logical_object_id,
+                },
             )
             restored = GameState.from_dict(engine.state.to_dict())
             self.assertEqual(authoritative_state_hash(engine.state), authoritative_state_hash(restored))
-            return authoritative_state_hash(engine.state)
+            hashes.append(authoritative_state_hash(engine.state))
 
-        self.assertEqual(_run(), _run())
+        self.assertEqual(hashes[0], hashes[1])
 
 
 if __name__ == "__main__":

@@ -38,7 +38,7 @@ from ..trigger_participation import (
     TriggerMultiplierSpec,
 )
 from .context import ReadOnlyHandlerContext, SemanticNodeError
-from .intents import DrawCardsIntent, IntentPlan
+from .intents import IntentPlan
 
 # ---------------------------------------------------------------------------
 # Card & capability metadata
@@ -403,7 +403,7 @@ def bind_p2_b2_25_effect(host: Any, item: Any, raw_effect: Mapping[str, Any]) ->
         if item.kind not in {"triggered_ability", "triggered_ability_copy"}:
             raise ValueError("Sergeant John Benton requires a resolving triggered ability")
         if item.context.get("target_kind") != "player" or not item.context.get("combat"):
-            return None
+            return {**dict(raw_effect), "_noop": True}
         damaged_player = item.context.get("target")
         amount = item.context.get("amount")
         if type(damaged_player) is not str or not damaged_player:
@@ -411,7 +411,7 @@ def bind_p2_b2_25_effect(host: Any, item: Any, raw_effect: Mapping[str, Any]) ->
         if type(amount) is not int:
             raise ValueError("Sergeant John Benton requires an integer combat damage amount")
         if amount <= 0:
-            return None
+            return {**dict(raw_effect), "_noop": True}
         return {
             **dict(raw_effect),
             "_controller": item.controller,
@@ -423,12 +423,18 @@ def bind_p2_b2_25_effect(host: Any, item: Any, raw_effect: Mapping[str, Any]) ->
     if op == SONTARAN_BATTALION_OP:
         if item.kind not in {"triggered_ability", "triggered_ability_copy"}:
             raise ValueError("Sontaran General battalion requires a resolving triggered ability")
+        src_obj_id = str(item.source_object_id or "")
+        src_logical_id = str(item.context.get("source_logical_object_id") or "")
+        if not src_logical_id and src_obj_id:
+            src_card = host.state.cards.get(src_obj_id)
+            if src_card is not None:
+                src_logical_id = str(src_card.logical_object_id or "")
         bound: dict[str, Any] = {
             **dict(raw_effect),
             "controller": item.controller,
             "stack_ref": item.ref,
-            "source_object_id": str(item.source_object_id or ""),
-            "source_logical_object_id": str(item.context.get("source_logical_object_id") or ""),
+            "source_object_id": src_obj_id,
+            "source_logical_object_id": src_logical_id,
         }
         prebound = tuple(item.targets or ())
         if prebound:
@@ -452,6 +458,8 @@ class WaytaFightHandler:
     capability_dependencies: tuple[str, ...] = WAYTA_FIGHT_DEPS
 
     def lower(self, effect: Mapping[str, Any], context: ReadOnlyHandlerContext) -> IntentPlan:
+        if effect.get("_noop") is True:
+            return IntentPlan(self.operation, self.handler_id, ())
         stack_ref = effect.get("_stack_ref") or (context.source.stack_ref if context.source is not None else None)
         if not stack_ref:
             raise SemanticNodeError("Wayta fight requires a resolving stack item")
@@ -483,9 +491,18 @@ class SergeantJohnBentonDrawHandler:
 
     def lower(self, effect: Mapping[str, Any], context: ReadOnlyHandlerContext) -> IntentPlan:
         stack_ref = effect.get("_stack_ref") or (context.source.stack_ref if context.source is not None else None)
+        controller = str(effect.get("_controller") or context.actor)
+        if effect.get("_noop") is True:
+            noop_intent = SergeantJohnBentonDrawIntent(
+                actor=controller,
+                stack_ref=str(stack_ref or ""),
+                damaged_player="",
+                amount=0,
+                reason=context.default_reason or BENTON_NAME,
+            )
+            return IntentPlan(self.operation, self.handler_id, (noop_intent,))
         if not stack_ref:
             raise SemanticNodeError("Sergeant John Benton requires a resolving stack item")
-        controller = str(effect.get("_controller") or context.actor)
         damaged_player = effect.get("_damaged_player")
         amount = effect.get("_amount")
         if type(damaged_player) is not str or not damaged_player:
@@ -592,6 +609,8 @@ def _execute_wayta_fight(sink: Any, intent: WaytaFightIntent) -> dict[str, Any]:
 
 def _execute_sergeant_john_benton_draw(sink: Any, intent: SergeantJohnBentonDrawIntent) -> dict[str, Any]:
     """Resolve Share Intelligence (CR 101.4 APNAP draw order)."""
+    if intent.amount <= 0 or not intent.damaged_player:
+        return {"amount": 0, "draw_order": (), "drawn_by_player": {}}
     _current_resolving_item(
         sink,
         intent.stack_ref,
@@ -603,14 +622,7 @@ def _execute_sergeant_john_benton_draw(sink: Any, intent: SergeantJohnBentonDraw
     draw_order = _apnap_seats_from_active(sink.state, sink.active_seats, seats_raw)
     drawn_by_player: dict[str, int] = {}
     for seat in draw_order:
-        drawn_refs = sink.draw_cards_intent(
-            DrawCardsIntent(
-                actor=seat,
-                count=intent.amount,
-                reason=intent.reason,
-                source_ref=intent.stack_ref,
-            )
-        )
+        drawn_refs = sink.draw(seat, intent.amount, reason=intent.reason)
         drawn_by_player[seat] = len(drawn_refs) if drawn_refs is not None else 0
     sink._log(
         intent.actor,
