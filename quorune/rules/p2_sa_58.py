@@ -38,15 +38,18 @@ No locked engine/compiler/registry files are modified by this module.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any
 
 from ..errors import GameRuleError
 from .p2_common import (
-    PERMANENT_TYPES,
     normalize_tokens as _normalize_tokens,
     split_type_line as _split_type_line,
+)
+from .p2_common import (
+    STANDARD_CARD_TYPES as CARD_TYPES,
+    extract_standard_card_types as extract_card_types,
+    is_permanent_type_line,
 )
 
 FAMILY_ID = "p2-sa-58"
@@ -81,30 +84,8 @@ CAPABILITY_BELLO_ANIMATE_STATIC = (
     "static.your_turn_non_equip_artifact_non_aura_enchantment_mv4_elemental_4_4"
 )
 
-# Official Magic card types (CR 205.2a / 300.1; supertypes and subtypes excluded).
-CARD_TYPES: frozenset[str] = frozenset(
-    {
-        "artifact",
-        "battle",
-        "creature",
-        "enchantment",
-        "instant",
-        "kindred",
-        "land",
-        "planeswalker",
-        "sorcery",
-    }
-)
 WRENN_EMBLEM_TEXT = "You have no maximum hand size."
 BELLO_COMBAT_DRAW_TEXT = "Whenever this creature deals combat damage to a player, draw a card."
-
-
-
-
-def extract_card_types(type_line: str) -> frozenset[str]:
-    """Return only official card types (excludes supertypes and subtypes)."""
-    primary, _ = _split_type_line(type_line)
-    return primary & CARD_TYPES
 
 
 def distinct_card_types_in_cards(type_lines: Sequence[str]) -> frozenset[str]:
@@ -113,11 +94,6 @@ def distinct_card_types_in_cards(type_lines: Sequence[str]) -> frozenset[str]:
     for line in type_lines:
         found.update(extract_card_types(line))
     return frozenset(found)
-
-
-def is_permanent_type_line(type_line: str) -> bool:
-    """Return True iff the type line includes a permanent card type."""
-    return bool(extract_card_types(type_line) & PERMANENT_TYPES)
 
 
 # ---------------------------------------------------------------------------

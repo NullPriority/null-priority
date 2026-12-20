@@ -7,10 +7,16 @@ from dataclasses import dataclass
 import re
 from typing import Any
 
-from ..creature_subtypes import canonical_creature_subtype
 from ..errors import GameRuleError
 from ..replacement.immutable import thaw_value
 from ..semantic_runtime.intents import ExilePermanentIntent, LifeChangeIntent
+from .rdup_6_common import (
+    build_subtype_marker_effect,
+    canonical_subtype_or_raise,
+    match_subtype_marker_template,
+    subtype_marker_node_capabilities,
+    validate_subtype_marker_effect,
+)
 
 FIELD = "exile_unless_subtype_life"
 VERSION = 114
@@ -28,7 +34,6 @@ DEPENDENCIES = (
     "zone.change.destination_replacement",
     "life.change.effect",
 )
-_RUNTIME_FIELDS = frozenset({"_runtime_source", "_replacement_selections", "reason"})
 _PATTERN = re.compile(
     r"Exile target creature\. "
     r"If you don['’]t control an? (?P<subtype>[A-Za-z][A-Za-z'-]*), "
@@ -42,17 +47,14 @@ def exile_unless_subtype_life_effect(
     *,
     card: str = "$target.0",
 ) -> dict[str, Any]:
-    canonical = canonical_creature_subtype(subtype)
-    if canonical is None:
-        raise ValueError(f"Unsupported exile subtype check: {subtype!r}")
-    return {
-        "op": "exile_permanent",
-        "card": card,
-        FIELD: {
-            "schema_version": VERSION,
-            "subtype": canonical.casefold(),
-        },
-    }
+    return build_subtype_marker_effect(
+        op="exile_permanent",
+        field=FIELD,
+        version=VERSION,
+        subtype=subtype,
+        error_prefix="Unsupported exile subtype check",
+        card=card,
+    )
 
 
 def uses_exile_unless_subtype_life(effect: Any) -> bool:
@@ -68,44 +70,24 @@ def validate_exile_unless_subtype_life(
     *,
     materialized: bool = False,
 ) -> str:
-    if (
-        not isinstance(effect, Mapping)
-        or set(effect) - _RUNTIME_FIELDS != {"op", "card", FIELD}
-        or effect.get("op") != "exile_permanent"
-    ):
-        raise ValueError("Exile unless subtype life descriptor is malformed")
-    card = effect.get("card")
-    if not materialized and card != "$target.0":
-        raise ValueError("Exile unless subtype life requires $target.0")
-    if materialized and (type(card) is not str or not card or card.startswith("$")):
-        raise ValueError("Resolved exile unless subtype life requires a bound card")
-    marker = effect.get(FIELD)
-    if (
-        not isinstance(marker, Mapping)
-        or set(marker) != {"schema_version", "subtype"}
-        or type(marker.get("schema_version")) is not int
-        or marker["schema_version"] != VERSION
-        or type(marker.get("subtype")) is not str
-    ):
-        raise ValueError("Exile unless subtype life marker is malformed")
-    canonical = canonical_creature_subtype(marker["subtype"])
-    if canonical is None or canonical.casefold() != marker["subtype"]:
-        raise ValueError("Exile unless subtype life requires a canonical creature subtype")
-    return marker["subtype"]
+    return validate_subtype_marker_effect(
+        effect,
+        op="exile_permanent",
+        field=FIELD,
+        version=VERSION,
+        label="Exile unless subtype life",
+        materialized=materialized,
+    )
 
 
 def exile_unless_subtype_life_template(text: str):
-    match = _PATTERN.fullmatch(" ".join(text.strip().split()))
-    if match is None:
-        return None
-    canonical = canonical_creature_subtype(match.group("subtype"))
-    if canonical is None:
-        return None
-    return (
-        TEMPLATE,
-        (exile_unless_subtype_life_effect(canonical),),
-        dict(CREATURE_TARGET),
-        (MECHANIC, "cr-115-targets", "cr-119-life"),
+    return match_subtype_marker_template(
+        text,
+        pattern=_PATTERN,
+        template_id=TEMPLATE,
+        effect_builder=exile_unless_subtype_life_effect,
+        target_schema=CREATURE_TARGET,
+        mechanics=(MECHANIC, "cr-115-targets", "cr-119-life"),
     )
 
 
@@ -114,18 +96,15 @@ def exile_unless_subtype_life_node_capabilities(
     target_schema,
     mechanics,
 ) -> tuple[str, ...]:
-    if (
-        len(effects) != 1
-        or not isinstance(effects[0], Mapping)
-        or not {MECHANIC, "cr-115-targets", "cr-119-life"}.issubset(mechanics)
-        or thaw_value(target_schema) != CREATURE_TARGET
-    ):
-        return ()
-    try:
-        validate_exile_unless_subtype_life(effects[0])
-    except (TypeError, ValueError):
-        return ()
-    return DEPENDENCIES
+    return subtype_marker_node_capabilities(
+        effects,
+        target_schema,
+        mechanics,
+        required_mechanics={MECHANIC, "cr-115-targets", "cr-119-life"},
+        expected_target=CREATURE_TARGET,
+        validator=validate_exile_unless_subtype_life,
+        dependencies=DEPENDENCIES,
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -135,9 +114,10 @@ class ExileUnlessSubtypeLifeIntent(ExilePermanentIntent):
 
     def __post_init__(self) -> None:
         ExilePermanentIntent.__post_init__(self)
-        canonical = canonical_creature_subtype(self.subtype)
-        if canonical is None or canonical.casefold() != self.subtype:
-            raise ValueError("Exile unless subtype life requires a canonical subtype")
+        canonical_subtype_or_raise(
+            self.subtype,
+            error_message="Exile unless subtype life requires a canonical subtype",
+        )
         if self.stack_ref is not None and (type(self.stack_ref) is not str or not self.stack_ref):
             raise ValueError("Exile unless subtype life stack reference must be nonempty")
 

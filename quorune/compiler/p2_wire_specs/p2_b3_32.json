@@ -1,0 +1,89 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b3-32-anrakyr-the-traveller",
+      "card_name": "Anrakyr the Traveller",
+      "face_name": "Anrakyr the Traveller",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Lord of the Pyrrhian Legions — Whenever Anrakyr the Traveller attacks, you may cast an artifact spell from your hand or graveyard by paying life equal to its mana value rather than paying its mana cost."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.attacks",
+          "event_condition": {
+            "field": "card",
+            "op": "eq",
+            "value": "$source.ref"
+          },
+          "template_id": "p2-b3-32-anrakyr-the-traveller-attack-v1",
+          "effects": [
+            {
+              "op": "p2_b3_32_anrakyr_the_traveller_attack",
+              "p2_b3_32_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-32",
+            "cr-118-9",
+            "cr-119-4",
+            "cr-508-1",
+            "cr-601-2",
+            "cr-603-2"
+          ],
+          "capability_deps": [
+            "trigger.anrakyr_the_traveller.attack_cast_artifact_pay_life"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via AnrakyrAttackChoiceHandler and AnrakyrCastArtifactIntent: whenever Anrakyr the Traveller attacks, controller may choose an artifact card in their hand or graveyard whose mana value is at most their current life total, pay life equal to its mana value instead of its mana cost (X=0), and cast it via commit_resolving_cast."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b3-32-chaos-mutation",
+      "card_name": "Chaos Mutation",
+      "face_name": "Chaos Mutation",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Exile any number of target creatures controlled by different players. For each creature exiled this way, its controller reveals cards from the top of their library until they reveal a creature card, puts that card onto the battlefield, then puts the rest on the bottom of their library in a random order."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b3-32-chaos-mutation-v1",
+          "effects": [
+            {
+              "op": "p2_b3_32_chaos_mutation",
+              "p2_b3_32_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-32",
+            "cr-401-4",
+            "cr-608-2b",
+            "cr-701-10",
+            "cr-701-16"
+          ],
+          "capability_deps": [
+            "spell.chaos_mutation.exile_creatures_different_controllers_polymorph"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ChaosMutationChoiceHandler and ChaosMutationIntent: validates any number of target creatures controlled by different players (CR 608.2b, 2022-10-07 ruling), exiles each legal target, and for each creature exiled this way in APNAP controller order reveals cards from the top of that controller's library until a creature card is revealed, puts it onto the battlefield under that controller's control, and puts the rest on the bottom of their library in a deterministic random order."
+        }
+      ]
+    }
+  ]
+}

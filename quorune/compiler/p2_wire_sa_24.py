@@ -1,12 +1,10 @@
-"""P2 face-handler wiring for Stage A ``sa-24`` (2026 Commander precon cards).
+"""P2 face-handler wiring for Stage A ``sa-24`` non-declarative modal span collapse.
 
-Covers all 6 cards in ``quorune/rules/p2_sa_24.py``:
-- Kimoyo Beads (front:n1..n4 collapsed into modal end-step trigger with blink reset)
-- Klaw, Master of Sound (front:n2, front:n3; front:n1 Deathtouch already exact and preserved)
-- Lady Loki, Agent of Chaos (front:n1)
-- Living Laser (front:n2; front:n1 Haste already exact and preserved)
-- Loki, the Deceiver (front:n1; front:n2 Villain combat damage draw already exact and preserved)
-- Love on the Battlefield (front:n1)"""
+Only ``Kimoyo Beads`` remains in Python because it collapses 4 modal nodes
+(``front:n1..n4``) into a single gated ``triggered_ability`` node with a
+combined ``SourceSpan``. The other 5 ``sa-24`` handlers live declaratively in
+``quorune/compiler/p2_wire_specs/sa_15_28.json``.
+"""
 
 from __future__ import annotations
 
@@ -16,92 +14,14 @@ from typing import Any
 from .dependency_gate import explicit_capabilities_gate
 from .ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
 from .p2_face_registry import P2FaceHandler
-from .p2_wire_helpers import NodeWireSpec, build_face_handler, normalize_line
+from .p2_wire_helpers import normalize_line
 
 KIMOYO_BEADS_CAPABILITY = "trigger.end_step.kimoyo_beads_modal_unchosen_blink_reset"
-KLAW_PLAY_FROM_EXILE_CAPABILITY = "trigger.play_from_exile.self_indestructible_eot"
-KLAW_COMBAT_EXILE_PLAY_CAPABILITY = (
-    "trigger.combat_damage.exile_opponent_top_facedown_play_any_mana"
-)
-LADY_LOKI_CAPABILITY = (
-    "trigger.spell_cast.first_instant_sorcery_villain_exile_cascade_diff_damage"
-)
-LIVING_LASER_CAPABILITY = (
-    "trigger.attack.token_copy_self_nonlegendary_per_discard_exile_end_step"
-)
-LOKI_DECEIVER_CAPABILITY = (
-    "trigger.attack.token_copy_other_villain_nonlegendary_illusion_sacrifice_end_step"
-)
-LOVE_ON_BATTLEFIELD_CAPABILITY = (
-    "trigger.attack.exactly_two_first_strike_draw_delayed_combat_counter"
-)
 KIMOYO_BEADS_CAPS: tuple[str, ...] = tuple(
     sorted(
         {
             KIMOYO_BEADS_CAPABILITY,
             "life.gain.fixed_public_scope",
-            "trigger.event.normalized_public_action",
-            "trigger.placement.apnap",
-            "zone.draw.library_to_hand",
-        }
-    )
-)
-KLAW_PLAY_FROM_EXILE_CAPS: tuple[str, ...] = tuple(
-    sorted(
-        {
-            KLAW_PLAY_FROM_EXILE_CAPABILITY,
-            "trigger.event.normalized_public_action",
-            "trigger.placement.apnap",
-        }
-    )
-)
-KLAW_COMBAT_EXILE_PLAY_CAPS: tuple[str, ...] = tuple(
-    sorted(
-        {
-            KLAW_COMBAT_EXILE_PLAY_CAPABILITY,
-            "trigger.event.normalized_public_action",
-            "trigger.placement.apnap",
-        }
-    )
-)
-KLAW_ALL_CAPS: tuple[str, ...] = tuple(
-    sorted(set(KLAW_PLAY_FROM_EXILE_CAPS) | set(KLAW_COMBAT_EXILE_PLAY_CAPS))
-)
-LADY_LOKI_CAPS: tuple[str, ...] = tuple(
-    sorted(
-        {
-            LADY_LOKI_CAPABILITY,
-            "damage.amount.positive",
-            "trigger.event.normalized_public_action",
-            "trigger.placement.apnap",
-        }
-    )
-)
-LIVING_LASER_CAPS: tuple[str, ...] = tuple(
-    sorted(
-        {
-            LIVING_LASER_CAPABILITY,
-            "token.copy.optional_controlled_set",
-            "trigger.event.normalized_public_action",
-            "trigger.placement.apnap",
-        }
-    )
-)
-LOKI_DECEIVER_CAPS: tuple[str, ...] = tuple(
-    sorted(
-        {
-            LOKI_DECEIVER_CAPABILITY,
-            "token.copy.optional_controlled_set",
-            "trigger.event.normalized_public_action",
-            "trigger.placement.apnap",
-        }
-    )
-)
-LOVE_ON_BATTLEFIELD_CAPS: tuple[str, ...] = tuple(
-    sorted(
-        {
-            LOVE_ON_BATTLEFIELD_CAPABILITY,
-            "counter.producer.fixed_effect",
             "trigger.event.normalized_public_action",
             "trigger.placement.apnap",
             "zone.draw.library_to_hand",
@@ -116,38 +36,7 @@ _KIMOYO_PRIME = (
     "• Prime Bead — You gain 3 life. Exile this artifact, then return it to the "
     "battlefield under its owner's control."
 )
-_KLAW_PLAY_EXILE_TEXT = (
-    "Whenever you play a card from exile, Klaw gains indestructible until end of turn."
-)
-_KLAW_COMBAT_TEXT = (
-    "Whenever Klaw deals combat damage to a player, look at the top card of that "
-    "player's library, then exile it face down. You may play it for as long as it "
-    "remains exiled. Mana of any type can be spent to cast a spell this way."
-)
-_LADY_LOKI_TEXT = (
-    "Whenever you cast your first instant, sorcery, or Villain spell each turn, exile it, "
-    "then exile cards from the top of your library until you exile a nonland card. "
-    "Lady Loki deals damage to each opponent equal to the difference between that spell's "
-    "mana value and that nonland card's mana value. You may cast that card without paying "
-    "its mana cost."
-)
-_LIVING_LASER_TEXT = (
-    "Whenever Living Laser attacks, for each card you've discarded this turn, create a "
-    "token that's a copy of Living Laser, except the token isn't legendary. The tokens "
-    "enter tapped and attacking. Exile the tokens at the beginning of the next end step."
-)
-_LOKI_DECEIVER_TEXT = (
-    "Whenever Loki attacks, create a tapped and attacking token that's a copy of another "
-    "target Villain you control, except it isn't legendary and it's an Illusion in "
-    "addition to its other types. Sacrifice that token at the beginning of the next end step."
-)
-_LOVE_ON_BATTLEFIELD_TEXT = (
-    "Whenever you attack with exactly two creatures, those creatures gain first strike "
-    "until end of turn, then draw a card. Whenever either of those creatures deals combat "
-    "damage to a player this combat, put a +1/+1 counter on it."
-)
 
-_PRESERVE = frozenset({'cost', 'event_condition', 'target_schema'})
 
 def _node_matches(node: OracleNode, expected_text: str, material_line_for: Any) -> bool:
     target = normalize_line(expected_text)
@@ -279,168 +168,18 @@ def compile_kimoyo_beads_faces(
     return tuple(updated)
 
 
-_KLAW_MASTER_OF_SOUND_HANDLER = build_face_handler(
-    'Klaw, Master of Sound',
-    (
-        NodeWireSpec(
-            kind='triggered_ability',
-            active_zone='battlefield',
-            event='card.played',
-            template_id='p2-sa-24-klaw-play-from-exile-v1',
-            effects=({"op": 'p2_sa_24_klaw_play_from_exile_trigger', _MARKER_FIELD: 1},),
-            capability_deps=KLAW_PLAY_FROM_EXILE_CAPS,
-            mechanics=('p2-sa-24-klaw-play-from-exile-indestructible', 'cr-702-12-indestructible'),
-            reason='Klaw, Master of Sound requires granting indestructible until end of turn whenever its controller plays a card from exile.',
-            exact_text=_KLAW_PLAY_EXILE_TEXT,
-            node_index=1,
-            preserve_fields=_PRESERVE,
-        ),
-        NodeWireSpec(
-            kind='triggered_ability',
-            active_zone='battlefield',
-            event='damage.dealt.self',
-            template_id='p2-sa-24-klaw-combat-exile-play-v1',
-            effects=({"op": 'p2_sa_24_klaw_combat_damage_trigger', _MARKER_FIELD: 1},),
-            capability_deps=KLAW_COMBAT_EXILE_PLAY_CAPS,
-            mechanics=('p2-sa-24-klaw-facedown-exile-any-mana', 'cr-406-3-face-down-exile', 'cr-708-2-face-down-visibility'),
-            reason="Klaw, Master of Sound requires exiling the damaged player's top card face down with persistent play permission and mana of any type to cast it.",
-            exact_text=_KLAW_COMBAT_TEXT,
-            node_index=2,
-            preserve_fields=_PRESERVE,
-        ),
-    ),
-    source="p2_wire_sa_24",
-    expected_node_count=3,
-    require_siblings_exact=True,
-    required_capabilities=KLAW_ALL_CAPS,
-)
-
-_LADY_LOKI_HANDLER = build_face_handler(
-    'Lady Loki, Agent of Chaos',
-    (
-        NodeWireSpec(
-            kind='triggered_ability',
-            active_zone='battlefield',
-            event='spell.cast',
-            template_id='p2-sa-24-lady-loki-chaos-cascade-v1',
-            effects=({"op": 'p2_sa_24_lady_loki_trigger', _MARKER_FIELD: 1},),
-            capability_deps=LADY_LOKI_CAPS,
-            mechanics=('p2-sa-24-lady-loki-first-spell-mv-diff', 'cr-118-9-without-paying-mana-cost', 'cr-202-3-mana-value'),
-            reason='Lady Loki, Agent of Chaos requires exiling the first instant/sorcery/Villain spell each turn, exiling until a nonland card, dealing the mana value difference to each opponent, and optionally casting that card for free.',
-            exact_text=_LADY_LOKI_TEXT,
-            node_index=0,
-            preserve_fields=_PRESERVE,
-        ),
-    ),
-    source="p2_wire_sa_24",
-    expected_node_count=1,
-    required_capabilities=LADY_LOKI_CAPS,
-)
-
-_LIVING_LASER_HANDLER = build_face_handler(
-    'Living Laser',
-    (
-        NodeWireSpec(
-            kind='triggered_ability',
-            active_zone='battlefield',
-            event='creature.attacks',
-            template_id='p2-sa-24-living-laser-attack-v1',
-            effects=({"op": 'p2_sa_24_living_laser_attack_trigger', _MARKER_FIELD: 1},),
-            capability_deps=LIVING_LASER_CAPS,
-            mechanics=('p2-sa-24-living-laser-discard-scaled-copies', 'cr-508-4-tapped-and-attacking', 'cr-707-9b-copy-exception'),
-            reason='Living Laser requires creating nonlegendary tapped-and-attacking self copies equal to cards discarded this turn and exiling them at the next end step.',
-            exact_text=_LIVING_LASER_TEXT,
-            node_index=1,
-            preserve_fields=_PRESERVE,
-        ),
-    ),
-    source="p2_wire_sa_24",
-    expected_node_count=2,
-    require_siblings_exact=True,
-    required_capabilities=LIVING_LASER_CAPS,
-)
-
-_LOKI_THE_DECEIVER_HANDLER = build_face_handler(
-    'Loki, the Deceiver',
-    (
-        NodeWireSpec(
-            kind='triggered_ability',
-            active_zone='battlefield',
-            event='creature.attacks',
-            template_id='p2-sa-24-loki-deceiver-attack-v1',
-            effects=({"op": 'p2_sa_24_loki_deceiver_attack_trigger', _MARKER_FIELD: 1},),
-            capability_deps=LOKI_DECEIVER_CAPS,
-            mechanics=('p2-sa-24-loki-villain-illusion-copy', 'cr-508-4-tapped-and-attacking', 'cr-707-9b-copy-exception', 'cr-707-9d-copy-additional-subtype'),
-            reason='Loki, the Deceiver requires creating a nonlegendary Illusion tapped-and-attacking token copy of another target Villain you control and sacrificing it at the next end step.',
-            exact_text=_LOKI_DECEIVER_TEXT,
-            node_index=0,
-            preserve_fields=_PRESERVE,
-        ),
-    ),
-    source="p2_wire_sa_24",
-    expected_node_count=2,
-    require_siblings_exact=True,
-    required_capabilities=LOKI_DECEIVER_CAPS,
-)
-
-_LOVE_ON_THE_BATTLEFIELD_HANDLER = build_face_handler(
-    'Love on the Battlefield',
-    (
-        NodeWireSpec(
-            kind='triggered_ability',
-            active_zone='battlefield',
-            event='creature.attacks',
-            template_id='p2-sa-24-love-on-the-battlefield-v1',
-            effects=({"op": 'p2_sa_24_love_on_the_battlefield_trigger', _MARKER_FIELD: 1},),
-            capability_deps=LOVE_ON_BATTLEFIELD_CAPS,
-            mechanics=('p2-sa-24-exact-two-attackers-delayed-counter', 'cr-603-7-delayed-triggered-ability', 'cr-702-7-first-strike'),
-            reason='Love on the Battlefield requires triggering only when attacking with exactly two creatures, granting them first strike, drawing a card, and setting delayed combat-damage +1/+1 counter triggers for this combat.',
-            exact_text=_LOVE_ON_BATTLEFIELD_TEXT,
-            node_index=0,
-            preserve_fields=_PRESERVE,
-        ),
-    ),
-    source="p2_wire_sa_24",
-    expected_node_count=1,
-    required_capabilities=LOVE_ON_BATTLEFIELD_CAPS,
-)
-
-compile_klaw_master_of_sound_faces = _KLAW_MASTER_OF_SOUND_HANDLER.compile_fn
-compile_lady_loki_faces = _LADY_LOKI_HANDLER.compile_fn
-compile_living_laser_faces = _LIVING_LASER_HANDLER.compile_fn
-compile_loki_the_deceiver_faces = _LOKI_THE_DECEIVER_HANDLER.compile_fn
-compile_love_on_the_battlefield_faces = _LOVE_ON_THE_BATTLEFIELD_HANDLER.compile_fn
-
 P2_FACE_HANDLERS: tuple[P2FaceHandler, ...] = (
-    P2FaceHandler(frozenset({'Kimoyo Beads'}), compile_kimoyo_beads_faces, source="p2_wire_sa_24", required_capabilities=KIMOYO_BEADS_CAPS),
-    _KLAW_MASTER_OF_SOUND_HANDLER,
-    _LADY_LOKI_HANDLER,
-    _LIVING_LASER_HANDLER,
-    _LOKI_THE_DECEIVER_HANDLER,
-    _LOVE_ON_THE_BATTLEFIELD_HANDLER,
+    P2FaceHandler(
+        frozenset({"Kimoyo Beads"}),
+        compile_kimoyo_beads_faces,
+        source="p2_wire_sa_24",
+        required_capabilities=KIMOYO_BEADS_CAPS,
+    ),
 )
 
 __all__ = [
     "KIMOYO_BEADS_CAPABILITY",
     "KIMOYO_BEADS_CAPS",
-    "KLAW_ALL_CAPS",
-    "KLAW_COMBAT_EXILE_PLAY_CAPABILITY",
-    "KLAW_COMBAT_EXILE_PLAY_CAPS",
-    "KLAW_PLAY_FROM_EXILE_CAPABILITY",
-    "KLAW_PLAY_FROM_EXILE_CAPS",
-    "LADY_LOKI_CAPABILITY",
-    "LADY_LOKI_CAPS",
-    "LIVING_LASER_CAPABILITY",
-    "LIVING_LASER_CAPS",
-    "LOKI_DECEIVER_CAPABILITY",
-    "LOKI_DECEIVER_CAPS",
-    "LOVE_ON_BATTLEFIELD_CAPABILITY",
-    "LOVE_ON_BATTLEFIELD_CAPS",
     "P2_FACE_HANDLERS",
     "compile_kimoyo_beads_faces",
-    "compile_klaw_master_of_sound_faces",
-    "compile_lady_loki_faces",
-    "compile_living_laser_faces",
-    "compile_loki_the_deceiver_faces",
-    "compile_love_on_the_battlefield_faces",
 ]

@@ -1,0 +1,90 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "nonartifact-destroy-mill-grisly-spectacle",
+      "card_name": "Grisly Spectacle",
+      "face_name": "Grisly Spectacle",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Destroy target nonartifact creature. Its controller mills cards equal to that creature's power."
+          },
+          "node_index": 0,
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "grisly-spectacle-destroy-nonartifact-mill-power-v1",
+          "effects": [
+            {
+              "op": "grisly_spectacle_destroy_nonartifact_creature_mill",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "targeted-destroy",
+            "nonartifact-creature-restriction",
+            "mill",
+            "last-known-information",
+            "cr-115-1a",
+            "cr-608-2b-illegal-targets",
+            "cr-608-2h-last-known-information",
+            "cr-701-8-destroy",
+            "cr-701-17a-mill"
+          ],
+          "capability_deps": [
+            "spell.destroy_nonartifact_creature_controller_mills_power"
+          ],
+          "lowerable": true,
+          "reason": "Wired via GrislySpectacleChoiceHandler: destroys target nonartifact creature (fizzling with no mill if illegal on resolution), snapshots its last-known power and controller, and has that controller mill cards equal to max(0, power) even if the creature survives via indestructible or regeneration."
+        }
+      ]
+    },
+    {
+      "handler_id": "combat-bounce-leyline-phantom",
+      "card_name": "Leyline Phantom",
+      "face_name": "Leyline Phantom",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "When this creature deals combat damage, return it to its owner's hand."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "combat_damage_dealt",
+          "template_id": "leyline-phantom-combat-damage-return-hand-v1",
+          "effects": [
+            {
+              "op": "leyline_phantom_combat_damage_return_to_hand",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "combat-damage-trigger",
+            "self-return-to-hand",
+            "owner-zone-destination",
+            "survival-check",
+            "cr-400-7-zone-change-new-object",
+            "cr-510-2-combat-damage",
+            "cr-603-2-triggered-abilities",
+            "cr-603-3-trigger-resolution"
+          ],
+          "capability_deps": [
+            "trigger.combat_damage.return_self_to_owners_hand"
+          ],
+          "lowerable": true,
+          "reason": "Wired via LeylinePhantomChoiceHandler: when Leyline Phantom deals positive combat damage, returns it to its owner's hand only if that same permanent survived combat and is still phased-in on the battlefield."
+        }
+      ]
+    }
+  ]
+}

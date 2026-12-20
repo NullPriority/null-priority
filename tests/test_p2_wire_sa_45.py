@@ -7,23 +7,26 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_sa_45 import (
-    BRENARD_ALL_CAPS,
-    BRENARD_DIES_COPY_CAPS,
-    BRENARD_DIES_COPY_DEPS,
-    BRENARD_STATIC_CAPS,
-    BRENARD_STATIC_DEPS,
-    BRUSE_TARL_TRIGGER_CAPS,
-    BRUSE_TARL_TRIGGER_DEPS,
-    DOUBLE_DOWN_COPY_CAPS,
-    DOUBLE_DOWN_COPY_DEPS,
-    REALMBREAKER_MILL_LAND_CAPS,
-    REALMBREAKER_MILL_LAND_DEPS,
-    SHAPESHARER_COPY_CAPS,
-    SHAPESHARER_COPY_DEPS,
-    WORLDSOULS_RAGE_CAPS,
-    WORLDSOULS_RAGE_DEPS,
-)
+# Constants migrated from retired quorune.compiler.p2_wire_sa_45 to p2_wire_specs/sa_43_56.json.
+import json as _sa_json
+from pathlib import Path as _sa_Path
+
+_SA_SPEC_HANDLERS = {h["handler_id"]: h for h in _sa_json.loads((_sa_Path(__file__).resolve().parent.parent / "quorune" / "compiler" / "p2_wire_specs" / "sa_43_56.json").read_text(encoding="utf-8"))["handlers"]}
+BRENARD_ALL_CAPS = ('card.exile.public_graveyard', 'combat.damage.assignment.trample', 'continuous.ability.fixed_query_keyword_grant', 'continuous.power_toughness.fixed_anthem', 'static.food_or_golem_anthem_plus_two_trample', 'token.creation.fixed_copy', 'trigger.dies.exile_create_food_golem_copy_token', 'trigger.event.normalized_zone_change', 'trigger.placement.apnap')
+BRENARD_DIES_COPY_CAPS: tuple[str, ...] = tuple(_SA_SPEC_HANDLERS["sa-45-brenard-ginger-sculptor"]["nodes"][1]["capability_deps"])
+BRENARD_DIES_COPY_DEPS = ('card.exile.public_graveyard', 'token.creation.fixed_copy', 'trigger.event.normalized_zone_change', 'trigger.placement.apnap')
+BRENARD_STATIC_CAPS: tuple[str, ...] = tuple(_SA_SPEC_HANDLERS["sa-45-brenard-ginger-sculptor"]["nodes"][0]["capability_deps"])
+BRENARD_STATIC_DEPS = ('combat.damage.assignment.trample', 'continuous.ability.fixed_query_keyword_grant', 'continuous.power_toughness.fixed_anthem')
+BRUSE_TARL_TRIGGER_CAPS: tuple[str, ...] = tuple(_SA_SPEC_HANDLERS["sa-45-bruse-tarl-roving-rancher"]["nodes"][0]["capability_deps"])
+BRUSE_TARL_TRIGGER_DEPS = ('token.creation.fixed_definition', 'trigger.event.normalized_public_action', 'trigger.placement.apnap', 'zone.change.destination_replacement')
+DOUBLE_DOWN_COPY_CAPS: tuple[str, ...] = tuple(_SA_SPEC_HANDLERS["sa-45-double-down"]["nodes"][0]["capability_deps"])
+DOUBLE_DOWN_COPY_DEPS = ('stack.copy.cast_event_spell', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
+REALMBREAKER_MILL_LAND_CAPS: tuple[str, ...] = tuple(_SA_SPEC_HANDLERS["sa-45-realmbreaker-the-invasion-tree"]["nodes"][0]["capability_deps"])
+REALMBREAKER_MILL_LAND_DEPS = ('activation.library_mill.fixed_cost', 'zone.change.destination_replacement')
+SHAPESHARER_COPY_CAPS: tuple[str, ...] = tuple(_SA_SPEC_HANDLERS["sa-45-shapesharer"]["nodes"][0]["capability_deps"])
+SHAPESHARER_COPY_DEPS = ('continuous.characteristics.changeling', 'copy.card.retained_snapshot')
+WORLDSOULS_RAGE_CAPS: tuple[str, ...] = tuple(_SA_SPEC_HANDLERS["sa-45-worldsoul-s-rage"]["nodes"][0]["capability_deps"])
+WORLDSOULS_RAGE_DEPS = ('zone.change.destination_replacement',)
 from quorune.errors import GameRuleError
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
@@ -185,7 +188,7 @@ class P2WireSA45Tests(unittest.TestCase):
 
     def test_p2_wire_sa_45_handlers_discovered(self) -> None:
         handlers = discover_p2_face_handlers(refresh=True)
-        claimed = {name for h in handlers if h.source == "p2_wire_sa_45" for name in h.face_names}
+        claimed = {name for h in handlers if h.source.startswith("p2_wire_specs.sa_43_56:sa-45-") for name in h.face_names}
         self.assertEqual(claimed, set(FAMILY_CARDS))
 
     def test_p2_wire_sa_45_all_cards_exact_with_caps(self) -> None:

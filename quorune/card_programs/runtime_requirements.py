@@ -1,9 +1,13 @@
 from __future__ import annotations
 
+from collections import OrderedDict
 from contextlib import contextmanager
 from contextvars import ContextVar
+import hashlib
 import marshal
-from operator import attrgetter
+from operator import attrgetter, is_, itemgetter
+import sys
+import threading
 from ..rules.effect_shape_walkers import decoded_effect_shapes
 from .descriptor_requirements import descriptor_requirement_snapshot
 from ..rules.activation.restriction_requirements import activation_restriction_runtime_dependencies
@@ -2167,24 +2171,79 @@ def _battlefield_runtime_requirements(program, required, blockers):
 _deck_requirement_cache: ContextVar[
     dict[bytes, tuple[frozenset[str], frozenset[str]]] | None
 ] = ContextVar("deck_requirement_cache", default=None)
+_snapshot_l2_valid: ContextVar[bool | None] = ContextVar("snapshot_l2_valid", default=None)
 _SEMANTIC_PROGRAM_TYPE = None
 _SEMANTIC_PROGRAM_KEY_VALUES = None
+_DESCRIPTOR_REQUIREMENTS_MOD = None
+
+_PERSISTENT_REQUIREMENT_CACHE_MAX = 4096
+_PERSISTENT_REQUIREMENT_CACHE: OrderedDict[bytes, tuple[frozenset[str], frozenset[str]]] = OrderedDict()
+_PERSISTENT_REQUIREMENT_LOCK = threading.Lock()
+_PERSISTENT_REQUIREMENT_HITS = 0
+_PERSISTENT_REQUIREMENT_MISSES = 0
+_PERSISTENT_REQUIREMENT_BYPASSES = 0
+
+_L2_GUARD_STATE: tuple[
+    Any,
+    tuple[Any, ...],
+    Any,
+    tuple[Any, ...],
+    tuple[tuple[dict[str, Any], Any, tuple[Any, ...]], ...],
+    tuple[tuple[dict[str, Any], str, Any], ...],
+] | None = None
+
+_L2_IGNORED_GLOBAL_NAMES = frozenset({
+    "_deck_requirement_cache",
+    "_snapshot_l2_valid",
+    "_SEMANTIC_PROGRAM_TYPE",
+    "_SEMANTIC_PROGRAM_KEY_VALUES",
+    "_DESCRIPTOR_REQUIREMENTS_MOD",
+    "_PERSISTENT_REQUIREMENT_CACHE_MAX",
+    "_PERSISTENT_REQUIREMENT_CACHE",
+    "_PERSISTENT_REQUIREMENT_LOCK",
+    "_PERSISTENT_REQUIREMENT_HITS",
+    "_PERSISTENT_REQUIREMENT_MISSES",
+    "_PERSISTENT_REQUIREMENT_BYPASSES",
+    "_L2_GUARD_STATE",
+    "_L2_IGNORED_GLOBAL_NAMES",
+    "_L2_IGNORED_ATTR_PREFIXES",
+    "_L2_EXTRA_MODULE_NAMES",
+    "_STOCK_COLLECT_DYNAMIC",
+    "_STOCK_COLLECT_DYNAMIC_CODE",
+    "_STOCK_PROGRAM_DYNAMIC",
+    "_STOCK_PROGRAM_DYNAMIC_CODE",
+})
+_L2_IGNORED_ATTR_PREFIXES = (
+    "_PERSISTENT_",
+    "_TRUST_CLOSURE_",
+    "_L2_",
+    "_CACHE",
+    "_deck_",
+    "_snapshot_",
+    "_DECODED_SHAPES",
+    "_DESCRIPTOR_CACHE",
+)
+_L2_EXTRA_MODULE_NAMES = frozenset({
+    "quorune.object_predicate",
+    "quorune.next_turn_effect",
+    "quorune.adventure",
+    "quorune.cast_face_offers",
+    "quorune.omen",
+    "quorune.targeted_spell_costs",
+    "quorune.multikicker_result_amounts",
+    "quorune.mana_spent_amounts",
+    "quorune.activation_mana_cost",
+    "quorune.protection_attachment_exceptions",
+    "quorune.qualified_hexproof",
+    "quorune.query_effect_amount_model",
+    "quorune.emblem_program_model",
+    "quorune.compiler.attached_ability_templates",
+    "quorune.compiler.conditional_granted_ability_templates",
+    "quorune.compiler.player_target_protection_nodes",
+})
 
 
-@contextmanager
-def deck_requirement_snapshot():
-    """Reuse exact program requirements within one capability-pinned deck review."""
-    token = _deck_requirement_cache.set({})
-    try:
-        yield
-    finally:
-        _deck_requirement_cache.reset(token)
-
-
-def program_dynamic_runtime_requirements(program):
-    cache = _deck_requirement_cache.get()
-    if cache is None:
-        return _collect_dynamic_runtime_requirements(program)
+def _get_program_accessors():
     global _SEMANTIC_PROGRAM_TYPE, _SEMANTIC_PROGRAM_KEY_VALUES
     program_type = _SEMANTIC_PROGRAM_TYPE
     if program_type is None:
@@ -2193,23 +2252,292 @@ def program_dynamic_runtime_requirements(program):
         program_type = SemanticProgram
         _SEMANTIC_PROGRAM_KEY_VALUES = attrgetter(*SemanticProgram.__slots__)
         _SEMANTIC_PROGRAM_TYPE = program_type
+    return program_type, _SEMANTIC_PROGRAM_KEY_VALUES
 
+
+def _program_digest(program) -> bytes | None:
+    program_type, key_values = _get_program_accessors()
     if type(program) is not program_type:
-        return _collect_dynamic_runtime_requirements(program)
+        return None
     # SemanticProgram is mutable. Key every slot's complete current content
     # so even a changed nested result cannot use the earlier requirements.
     try:
-        key = marshal.dumps(_SEMANTIC_PROGRAM_KEY_VALUES(program), 2)
+        raw = marshal.dumps(key_values(program), 2)
     except (TypeError, ValueError):
+        return None
+    return hashlib.sha256(raw).digest()
+
+
+def _descriptor_mods_loaded() -> bool:
+    global _DESCRIPTOR_REQUIREMENTS_MOD
+    mod = _DESCRIPTOR_REQUIREMENTS_MOD
+    if mod is None:
+        from . import descriptor_requirements as mod
+        _DESCRIPTOR_REQUIREMENTS_MOD = mod
+    return bool(getattr(mod, "_MODS_LOADED", False))
+
+
+def _collect_seed_module_names(seed_modules) -> set[str]:
+    names: set[str] = set()
+    for mod in seed_modules:
+        mod_dict = getattr(mod, "__dict__", None)
+        if type(mod_dict) is not dict:
+            continue
+        for attr, val in tuple(mod_dict.items()):
+            if attr.startswith("__") or attr.startswith(_L2_IGNORED_ATTR_PREFIXES):
+                continue
+            mod_name = getattr(val, "__name__", None)
+            if type(val).__name__ == "module" and isinstance(mod_name, str) and mod_name.startswith("quorune."):
+                names.add(mod_name)
+                continue
+            owner_name = getattr(val, "__module__", None)
+            if isinstance(owner_name, str) and owner_name.startswith("quorune."):
+                names.add(owner_name)
+    return names
+
+
+def _build_l2_guard_state():
+    rr_globals = tuple(
+        (k, v)
+        for k, v in globals().items()
+        if not k.startswith("__") and k not in _L2_IGNORED_GLOBAL_NAMES
+    )
+    this_name = __name__
+    seed_modules = [sys.modules[this_name]]
+    for sibling in (
+        "quorune.card_programs.descriptor_requirements",
+        "quorune.card_programs.cost_runtime_requirements",
+        "quorune.card_programs.typed_amount_requirements",
+        "quorune.card_programs.event_subscription_requirements",
+        "quorune.card_programs.zone_result_runtime_requirements",
+        "quorune.card_programs.independent_seat_runtime_requirements",
+    ):
+        mod = sys.modules.get(sibling)
+        if mod is not None:
+            seed_modules.append(mod)
+    target_names = _collect_seed_module_names(seed_modules)
+    target_names.update(
+        sibling for sibling in (
+            "quorune.card_programs.descriptor_requirements",
+            "quorune.card_programs.cost_runtime_requirements",
+            "quorune.card_programs.typed_amount_requirements",
+            "quorune.card_programs.event_subscription_requirements",
+            "quorune.card_programs.zone_result_runtime_requirements",
+            "quorune.card_programs.independent_seat_runtime_requirements",
+        )
+        if sibling in sys.modules
+    )
+    target_names.update(_L2_EXTRA_MODULE_NAMES)
+    target_names.discard(this_name)
+
+    tracked_mods = []
+    mod_attrs = []
+    modules = sys.modules
+    for name in sorted(target_names):
+        mod = modules.get(name)
+        if mod is None:
+            continue
+        tracked_mods.append((name, mod))
+        mod_dict = getattr(mod, "__dict__", None)
+        if type(mod_dict) is not dict:
+            continue
+        is_descriptor = name == "quorune.card_programs.descriptor_requirements"
+        for attr, val in tuple(mod_dict.items()):
+            if attr.startswith("__") or attr.startswith(_L2_IGNORED_ATTR_PREFIXES):
+                continue
+            if is_descriptor or callable(val) or type(val) in (bool, str, tuple, frozenset):
+                mod_attrs.append((mod_dict, attr, val))
+    g_keys = tuple(k for k, _ in rr_globals)
+    g_vals = tuple(v for _, v in rr_globals)
+    g_getter = itemgetter(*g_keys) if len(g_keys) >= 2 else None
+
+    m_keys = tuple(k for k, _ in tracked_mods)
+    m_vals = tuple(v for _, v in tracked_mods)
+    m_getter = itemgetter(*m_keys) if len(m_keys) >= 2 else None
+
+    by_dict: dict[int, tuple[dict[str, Any], list[str], list[Any]]] = {}
+    for mod_dict, attr, val in mod_attrs:
+        entry = by_dict.get(id(mod_dict))
+        if entry is None:
+            by_dict[id(mod_dict)] = (mod_dict, [attr], [val])
+        else:
+            entry[1].append(attr)
+            entry[2].append(val)
+    grouped_multi = []
+    grouped_single = []
+    for mod_dict, attrs, vals in by_dict.values():
+        if len(attrs) == 1:
+            grouped_single.append((mod_dict, attrs[0], vals[0]))
+        else:
+            grouped_multi.append((mod_dict, itemgetter(*attrs), tuple(vals)))
+    return g_getter, g_vals, m_getter, m_vals, tuple(grouped_multi), tuple(grouped_single)
+
+
+def _check_rr_globals_valid() -> bool:
+    state = _L2_GUARD_STATE
+    if state is None:
+        return False
+    if (
+        _collect_dynamic_runtime_requirements is not _STOCK_COLLECT_DYNAMIC
+        or getattr(_collect_dynamic_runtime_requirements, "__code__", None) is not _STOCK_COLLECT_DYNAMIC_CODE
+    ):
+        return False
+    g_getter = state[0]
+    if g_getter is None:
+        return False
+    try:
+        return all(map(is_, g_getter(globals()), state[1]))
+    except KeyError:
+        return False
+
+
+def _check_persistent_cache_valid_full() -> bool:
+    state = _L2_GUARD_STATE
+    if state is None:
+        return False
+    if not _check_rr_globals_valid():
+        return False
+    m_getter = state[2]
+    try:
+        if m_getter is not None and not all(map(is_, m_getter(sys.modules), state[3])):
+            return False
+        for mod_dict, getter, expected_vals in state[4]:
+            if not all(map(is_, getter(mod_dict), expected_vals)):
+                return False
+        for mod_dict, attr, expected_val in state[5]:
+            if mod_dict[attr] is not expected_val:
+                return False
+    except KeyError:
+        return False
+    return True
+
+
+def _init_l2_guard_if_ready() -> bool:
+    global _L2_GUARD_STATE
+    if _L2_GUARD_STATE is not None:
+        return _check_persistent_cache_valid_full()
+    if not _MODS_LOADED or not _descriptor_mods_loaded():
+        return False
+    if (
+        _collect_dynamic_runtime_requirements is not _STOCK_COLLECT_DYNAMIC
+        or getattr(_collect_dynamic_runtime_requirements, "__code__", None) is not _STOCK_COLLECT_DYNAMIC_CODE
+    ):
+        return False
+    _L2_GUARD_STATE = _build_l2_guard_state()
+    return True
+
+
+def persistent_requirements_cache_valid() -> bool:
+    """Return True iff persistent requirement memoization matches live modules."""
+    if _L2_GUARD_STATE is None:
+        return False
+    if _deck_requirement_cache.get() is not None:
+        return _snapshot_l2_valid.get() is True and _check_rr_globals_valid()
+    return _check_persistent_cache_valid_full()
+
+
+def requirement_cache_stats() -> dict[str, int]:
+    """Return a snapshot of persistent requirement cache counters."""
+    with _PERSISTENT_REQUIREMENT_LOCK:
+        size = len(_PERSISTENT_REQUIREMENT_CACHE)
+    return {
+        "hits": _PERSISTENT_REQUIREMENT_HITS,
+        "misses": _PERSISTENT_REQUIREMENT_MISSES,
+        "bypasses": _PERSISTENT_REQUIREMENT_BYPASSES,
+        "size": size,
+        "max_size": _PERSISTENT_REQUIREMENT_CACHE_MAX,
+    }
+
+
+def _l2_get(key: bytes) -> tuple[frozenset[str], frozenset[str]] | None:
+    with _PERSISTENT_REQUIREMENT_LOCK:
+        entry = _PERSISTENT_REQUIREMENT_CACHE.get(key)
+        if entry is not None:
+            _PERSISTENT_REQUIREMENT_CACHE.move_to_end(key)
+        return entry
+
+
+def _l2_put(key: bytes, value: tuple[frozenset[str], frozenset[str]]) -> None:
+    with _PERSISTENT_REQUIREMENT_LOCK:
+        _PERSISTENT_REQUIREMENT_CACHE[key] = value
+        _PERSISTENT_REQUIREMENT_CACHE.move_to_end(key)
+        while len(_PERSISTENT_REQUIREMENT_CACHE) > _PERSISTENT_REQUIREMENT_CACHE_MAX:
+            _PERSISTENT_REQUIREMENT_CACHE.popitem(last=False)
+
+
+@contextmanager
+def deck_requirement_snapshot():
+    """Reuse exact program requirements within one capability-pinned deck review."""
+    l2_ok = _check_persistent_cache_valid_full() if _L2_GUARD_STATE is not None else None
+    token = _deck_requirement_cache.set({})
+    l2_token = _snapshot_l2_valid.set(l2_ok)
+    try:
+        yield
+    finally:
+        _snapshot_l2_valid.reset(l2_token)
+        _deck_requirement_cache.reset(token)
+
+
+def program_dynamic_runtime_requirements(program):
+    global _PERSISTENT_REQUIREMENT_HITS, _PERSISTENT_REQUIREMENT_MISSES, _PERSISTENT_REQUIREMENT_BYPASSES
+    cache = _deck_requirement_cache.get()
+    is_stock_collect = (
+        _collect_dynamic_runtime_requirements is _STOCK_COLLECT_DYNAMIC
+        and getattr(_collect_dynamic_runtime_requirements, "__code__", None) is _STOCK_COLLECT_DYNAMIC_CODE
+    )
+    if cache is None and not is_stock_collect:
+        _PERSISTENT_REQUIREMENT_BYPASSES += 1
         return _collect_dynamic_runtime_requirements(program)
-    cached = cache.get(key)
-    if cached is not None:
-        required, blockers = cached
-        return set(required), set(blockers)
+
+    key = _program_digest(program)
+    if key is None:
+        return _collect_dynamic_runtime_requirements(program)
+
+    if cache is not None:
+        cached = cache.get(key)
+        if cached is not None:
+            required, blockers = cached
+            return set(required), set(blockers)
+
+    l2_ok = False
+    if is_stock_collect:
+        if cache is not None:
+            snap_ok = _snapshot_l2_valid.get()
+            if snap_ok is True:
+                l2_ok = _check_rr_globals_valid()
+            elif snap_ok is None and _L2_GUARD_STATE is not None:
+                l2_ok = _check_persistent_cache_valid_full()
+                _snapshot_l2_valid.set(l2_ok)
+        else:
+            l2_ok = _check_persistent_cache_valid_full() if _L2_GUARD_STATE is not None else False
+        if l2_ok:
+            l2_cached = _l2_get(key)
+            if l2_cached is not None:
+                _PERSISTENT_REQUIREMENT_HITS += 1
+                if cache is not None and len(cache) < 4096:
+                    cache[key] = l2_cached
+                return set(l2_cached[0]), set(l2_cached[1])
+        else:
+            _PERSISTENT_REQUIREMENT_BYPASSES += 1
+    else:
+        _PERSISTENT_REQUIREMENT_BYPASSES += 1
+
     required, blockers = _collect_dynamic_runtime_requirements(program)
-    if len(cache) < 4096:
-        cache[key] = frozenset(required), frozenset(blockers)
-    return required, blockers
+    frozen = (frozenset(required), frozenset(blockers))
+    if cache is not None and len(cache) < 4096:
+        cache[key] = frozen
+    if is_stock_collect:
+        if l2_ok:
+            if _check_rr_globals_valid():
+                _PERSISTENT_REQUIREMENT_MISSES += 1
+                _l2_put(key, frozen)
+        elif _L2_GUARD_STATE is None and _MODS_LOADED and _descriptor_mods_loaded():
+            if _init_l2_guard_if_ready():
+                if cache is not None:
+                    _snapshot_l2_valid.set(True)
+                _PERSISTENT_REQUIREMENT_MISSES += 1
+                _l2_put(key, frozen)
+    return set(frozen[0]), set(frozen[1])
 
 
 def _paid_effect_runtime_requirements(program, required, blockers):
@@ -2418,3 +2746,9 @@ def _cost_and_resolution_runtime_requirements(program, required, blockers):
     except (TypeError,ValueError) as exc:
         blockers.add(f'runtime_increment:invalid:{exc}')
     return required,blockers
+
+
+_STOCK_COLLECT_DYNAMIC = _collect_dynamic_runtime_requirements
+_STOCK_COLLECT_DYNAMIC_CODE = _collect_dynamic_runtime_requirements.__code__
+_STOCK_PROGRAM_DYNAMIC = program_dynamic_runtime_requirements
+_STOCK_PROGRAM_DYNAMIC_CODE = program_dynamic_runtime_requirements.__code__

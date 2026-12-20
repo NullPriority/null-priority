@@ -12,16 +12,15 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_deathtouch_saboteur import (
-    ANHELO_DEPENDENCIES,
-    ANHELO_NAME,
-    ASHNOD_DEPENDENCIES,
-    ASHNOD_NAME,
-    SHADOW_DEPENDENCIES,
-    SHADOW_NAME,
-    SILAS_DEPENDENCIES,
-    SILAS_NAME,
-)
+# Constants migrated from retired quorune.compiler.p2_wire_deathtouch_saboteur to p2_wire_specs/sb_3.json.
+ANHELO_DEPENDENCIES = ('casting.additional_cost.casualty_fixed', 'casting.grant.first_instant_sorcery_casualty_fixed')
+ANHELO_NAME = 'Anhelo, the Painter'
+ASHNOD_DEPENDENCIES = ('trigger.copy.activated_ability_with_permanent_sacrifice', 'trigger.placement.apnap')
+ASHNOD_NAME = 'Ashnod the Uncaring'
+SHADOW_DEPENDENCIES = ('combat.damage.player_optional_sacrifice_nonland_draw_mv_loss', 'trigger.event.normalized_damage', 'trigger.placement.apnap', 'zone.draw.library_to_hand')
+SHADOW_NAME = 'Shadow, Mysterious Assassin'
+SILAS_DEPENDENCIES = ('combat.damage.player_target_graveyard_artifact_cast_turn', 'trigger.event.normalized_damage', 'trigger.placement.apnap')
+SILAS_NAME = 'Silas Renn, Seeker Adept'
 from quorune.errors import GameRuleError
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry

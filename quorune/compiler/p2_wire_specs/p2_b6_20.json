@@ -1,0 +1,83 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b6-20-no-witnesses",
+      "card_name": "No Witnesses",
+      "face_name": "No Witnesses",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Each player who controls the most creatures investigates. Then destroy all creatures."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b6-20-no-witnesses-v1",
+          "effects": [
+            {
+              "op": "p2_b6_20_no_witnesses",
+              "p2_b6_20_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-20",
+            "cr-608-2",
+            "cr-701-7",
+            "cr-701-35"
+          ],
+          "capability_deps": [
+            "spell.no_witnesses.most_creatures_investigate_destroy_all_creatures"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via NoWitnessesChoiceHandler and NoWitnessesIntent: each in-game player tied for controlling the most creatures (including zero when no player controls a creature) investigates in APNAP order to create a Clue token, then all non-indestructible creatures on the battlefield are destroyed simultaneously."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b6-20-projektor-inspector",
+      "card_name": "Projektor Inspector",
+      "face_name": "Projektor Inspector",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever this creature or another Detective you control enters and whenever a Detective you control is turned face up, you may draw a card. If you do, discard a card."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "permanent.entered_or_turned_face_up",
+          "template_id": "p2-b6-20-projektor-inspector-v1",
+          "effects": [
+            {
+              "op": "p2_b6_20_projektor_inspector",
+              "p2_b6_20_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-20",
+            "cr-603-2",
+            "cr-603-12",
+            "cr-701-8",
+            "cr-701-9",
+            "cr-708-8"
+          ],
+          "capability_deps": [
+            "triggered.projektor_inspector.detective_etb_or_face_up_may_loot"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ProjektorInspectorChoiceHandler, ProjektorInspectorDiscardChoiceHandler, ProjektorInspectorDrawIntent, and ProjektorInspectorDiscardIntent: whenever this creature or another Detective you control enters or a Detective you control is turned face up, you may draw a card; if you actually draw a card, you then choose a card from your hand (including the drawn card) to discard."
+        }
+      ]
+    }
+  ]
+}

@@ -12,23 +12,38 @@ import unittest
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
 from quorune.compiler.p2_wire_b25_burn_dmg import (
-    BITTER_FEUD_CHOOSE_TEMPLATE_ID,
-    BITTER_FEUD_DOUBLE_TEMPLATE_ID,
-    BITTER_FEUD_NAME,
-    ENCHANTERS_BANE_NAME,
-    ENCHANTERS_BANE_TEMPLATE_ID,
-    EVERLASTING_TORMENT_NAME,
-    EVERLASTING_TORMENT_WITHER_TEMPLATE_ID,
-    FLAMEBLAST_DRAGON_NAME,
-    FLAMEBLAST_DRAGON_TEMPLATE_ID,
-    P2_B25_BURN_DMG_CAPABILITIES,
-    P2_B25_BURN_DMG_WIRED_ORACLE_IDS,
     THEATER_OF_HORRORS_NAME,
     THEATER_PLAY_TEMPLATE_ID,
     THEATER_UPKEEP_TEMPLATE_ID,
-    WILDFIRE_DEVILS_NAME,
-    WILDFIRE_DEVILS_TEMPLATE_ID,
 )
+# Constants migrated from p2_wire_b25_burn_dmg to p2_wire_specs/sb_1.json (except Theater of Horrors).
+WILDFIRE_DEVILS_NAME = "Wildfire Devils"
+BITTER_FEUD_NAME = "Bitter Feud"
+ENCHANTERS_BANE_NAME = "Enchanter's Bane"
+EVERLASTING_TORMENT_NAME = "Everlasting Torment"
+FLAMEBLAST_DRAGON_NAME = "Flameblast Dragon"
+WILDFIRE_DEVILS_TEMPLATE_ID = "wildfire-devils-random-exile-copy-free-cast-v1"
+BITTER_FEUD_CHOOSE_TEMPLATE_ID = "bitter-feud-as-enters-choose-two-players-v1"
+BITTER_FEUD_DOUBLE_TEMPLATE_ID = "bitter-feud-symmetric-damage-double-v1"
+ENCHANTERS_BANE_TEMPLATE_ID = "enchanters-bane-end-step-damage-or-sac-v1"
+EVERLASTING_TORMENT_WITHER_TEMPLATE_ID = "everlasting-torment-all-damage-wither-v1"
+FLAMEBLAST_DRAGON_TEMPLATE_ID = "flameblast-dragon-attack-pay-xr-damage-v1"
+P2_B25_BURN_DMG_WIRED_ORACLE_IDS: dict[str, str] = {
+    THEATER_OF_HORRORS_NAME: "b391a4ce-52ce-4a8c-bbe5-6053951ee1d4",
+    WILDFIRE_DEVILS_NAME: "b446b485-c10b-4175-bb49-16ac2f9e7718",
+    BITTER_FEUD_NAME: "e4add901-3f2b-4f92-bb26-7f599e288802",
+    ENCHANTERS_BANE_NAME: "1f0548f8-5dec-44b5-b5a9-e55fa4366e08",
+    EVERLASTING_TORMENT_NAME: "de41081e-713c-4005-90f7-65d9426208f1",
+    FLAMEBLAST_DRAGON_NAME: "3180ee4f-66d7-4b73-bc10-9ee0c790ec18",
+}
+P2_B25_BURN_DMG_CAPABILITIES: dict[str, str] = {
+    THEATER_OF_HORRORS_NAME: "zone.exile.upkeep_top_play_if_opponent_lost_life",
+    WILDFIRE_DEVILS_NAME: "trigger.etb_upkeep.random_player_exile_copy_free_cast",
+    BITTER_FEUD_NAME: "replacement.damage.chosen_two_players_double",
+    ENCHANTERS_BANE_NAME: "trigger.end_step.target_enchantment_damage_unless_sacrifice",
+    EVERLASTING_TORMENT_NAME: "damage.static.all_damage_as_wither",
+    FLAMEBLAST_DRAGON_NAME: "trigger.attack.optional_pay_xr_damage_any_target",
+}
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.p2_b25_burn_dmg import (

@@ -7,20 +7,18 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_sa_18 import (
-    AGE_OF_ULTRON_CAPABILITY,
-    AGE_OF_ULTRON_CAPS,
-    ANCESTRAL_COMMUNION_CAPABILITY,
-    ANCESTRAL_COMMUNION_CAPS,
-    BARON_STRUCKER_CAPABILITY,
-    BARON_STRUCKER_CAPS,
-    LATHIEL_CAPABILITY,
-    LATHIEL_CAPS,
-    PHYREXIAN_PROCESSOR_CAPABILITY,
-    PHYREXIAN_PROCESSOR_CAPS,
-    SONG_OF_FREYALISE_CAPABILITY,
-    SONG_OF_FREYALISE_CAPS,
-)
+AGE_OF_ULTRON_CAPABILITY = 'saga.age_of_ultron.robot_villain_tokens_and_artifact_buff'
+AGE_OF_ULTRON_CAPS: tuple[str, ...] = ('combat.damage.assignment.deathtouch', 'counter.producer.saga_lore', 'damage.result.deathtouch', 'saga.age_of_ultron.robot_villain_tokens_and_artifact_buff', 'state_based.saga_final_chapter', 'token.creation.fixed_definition', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
+ANCESTRAL_COMMUNION_CAPABILITY = 'trigger.cast.while_control_commander_copy_spell'
+ANCESTRAL_COMMUNION_CAPS: tuple[str, ...] = ('stack.copy.additional_spell_copy', 'stack.copy.cast_event_spell', 'trigger.cast.while_control_commander_copy_spell', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
+BARON_STRUCKER_CAPABILITY = 'trigger.etb.other_villain_optional_connive_once_each_turn'
+BARON_STRUCKER_CAPS: tuple[str, ...] = ('casting.cost.modifier.fixed_query', 'hand.connive.fixed_count', 'trigger.etb.other_villain_optional_connive_once_each_turn', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
+LATHIEL_CAPABILITY = 'trigger.end_step.intervening_if_life_gained_distribute_counters'
+LATHIEL_CAPS: tuple[str, ...] = ('damage.result.lifelink', 'life.gain.fixed_public_scope', 'trigger.end_step.intervening_if_life_gained_distribute_counters', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
+PHYREXIAN_PROCESSOR_CAPABILITY = 'artifact.etb_pay_any_life_linked_token_factory'
+PHYREXIAN_PROCESSOR_CAPS: tuple[str, ...] = ('artifact.etb_pay_any_life_linked_token_factory', 'token.creation.fixed_definition', 'zone.change.destination_replacement')
+SONG_OF_FREYALISE_CAPABILITY = 'saga.song_of_freyalise.mana_grant_and_chapter_iii_buff'
+SONG_OF_FREYALISE_CAPS: tuple[str, ...] = ('combat.attack.vigilance', 'combat.damage.assignment.trample', 'counter.producer.saga_lore', 'permanent.indestructible.ordinary', 'saga.song_of_freyalise.mana_grant_and_chapter_iii_buff', 'state_based.saga_final_chapter', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.p2_sa_18 import (

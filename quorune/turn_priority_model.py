@@ -6,7 +6,7 @@ from dataclasses import asdict, dataclass
 from typing import TYPE_CHECKING, Any, Literal, Mapping, Protocol, Sequence
 
 from .turn_skip_model import TurnBoundary
-from quorune.native_rules import translated_wire as _generated_decode
+import _quorune_rules_native as _native_codecs
 
 
 if TYPE_CHECKING:
@@ -362,18 +362,10 @@ class PriorityGrantPlan:
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> "PriorityGrantPlan":
-        if cls is PriorityGrantPlan:
-            native = _generated_decode("decode_priority_grant_plan", data)
-            if native is not None:
-                return cls(**native)
-        expected = {"seat", "priority_epoch", "cleanup_frame"}
-        if set(data) != expected:
-            raise ValueError("Priority grant plan has an invalid shape")
-        return cls(
-            seat=data["seat"],
-            priority_epoch=data["priority_epoch"],
-            cleanup_frame=data["cleanup_frame"],
-        )
+        fields = _native_codecs.decode_priority_grant_plan(data)
+        if fields is None:
+            raise ValueError('Priority grant plan has an invalid shape')
+        return cls(**fields)
 
 
 @dataclass(frozen=True, slots=True)

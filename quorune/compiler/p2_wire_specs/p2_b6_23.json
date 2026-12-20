@@ -1,0 +1,82 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b6-23-battlefield-improvisation",
+      "card_name": "Battlefield Improvisation",
+      "face_name": "Battlefield Improvisation",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Target creature gets +2/+2 until end of turn. If that creature is attacking, you may attach any number of Equipment you control to it."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b6-23-battlefield-improvisation-v1",
+          "effects": [
+            {
+              "op": "p2_b6_23_battlefield_improvisation",
+              "p2_b6_23_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-23",
+            "cr-301-5",
+            "cr-608-2",
+            "cr-613-4c",
+            "cr-701-3"
+          ],
+          "capability_deps": [
+            "spell.battlefield_improvisation.pump_and_attach_equipment"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via BattlefieldImprovisationChoiceHandler, BattlefieldImprovisationAttachChoiceHandler, BattlefieldImprovisationPumpIntent, and BattlefieldImprovisationAttachIntent: gives target creature +2/+2 until end of turn, and if that creature is attacking lets the controller attach any number of Equipment they control to it."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b6-23-misthioss-fury",
+      "card_name": "Misthios's Fury",
+      "face_name": "Misthios's Fury",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Misthios's Fury deals 3 damage to target creature. If you control an Equipment, Misthios's Fury also deals 2 damage to that creature's controller."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b6-23-misthioss-fury-v1",
+          "effects": [
+            {
+              "op": "p2_b6_23_misthioss_fury",
+              "p2_b6_23_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-23",
+            "cr-120-3",
+            "cr-301-5",
+            "cr-608-2b"
+          ],
+          "capability_deps": [
+            "spell.misthioss_fury.damage_creature_and_controller_if_equipment"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via MisthiossFuryChoiceHandler and MisthiossFuryIntent: deals 3 damage to target creature, and if the controller controls an Equipment on resolution also deals 2 damage to that creature's controller."
+        }
+      ]
+    }
+  ]
+}

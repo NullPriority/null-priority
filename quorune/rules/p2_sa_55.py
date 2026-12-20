@@ -16,21 +16,9 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-VALID_MANA_TYPES: frozenset[str] = frozenset({"W", "U", "B", "R", "G", "C"})
+from .p2_common import STANDARD_CARD_TYPES as CARD_TYPES
 
-CARD_TYPES: frozenset[str] = frozenset(
-    {
-        "artifact",
-        "battle",
-        "creature",
-        "enchantment",
-        "instant",
-        "kindred",
-        "land",
-        "planeswalker",
-        "sorcery",
-    }
-)
+VALID_MANA_TYPES: frozenset[str] = frozenset({"W", "U", "B", "R", "G", "C"})
 
 BASIC_LAND_MANA_MAP: dict[str, str] = {
     "plains": "W",

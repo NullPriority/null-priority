@@ -1158,18 +1158,6 @@ class RuntimeTrustManifestSchemaTests(unittest.TestCase):
 
         untouched = expected({"a": first_wire, "z": second_wire})
 
-        class OffSwitch:
-            calls = 0
-
-            def __bool__(self):
-                self.calls += 1
-                return False
-
-        switch = OffSwitch()
-        with patch.object(record_trust.util, "_native_canonical_enabled", switch):
-            self.assertEqual(untouched, record_trust.semantics_fingerprint(registry))
-        self.assertEqual(1, switch.calls)
-
         class InstanceReader:
             def __get__(self, instance, owner):
                 if instance is None:

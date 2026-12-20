@@ -1,0 +1,127 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b3-04-the-war-doctor",
+      "card_name": "The War Doctor",
+      "face_name": "The War Doctor",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever one or more other permanents phase out and whenever one or more other cards are put into exile from anywhere, put a time counter on The War Doctor."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "permanent.phases_out",
+          "template_id": "p2-b3-04-the-war-doctor-time-counter-v1",
+          "effects": [
+            {
+              "op": "p2_b3_04_war_doctor_time_counter",
+              "p2_b3_04_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-04",
+            "cr-111-6",
+            "cr-122-1",
+            "cr-603-handling-triggered-abilities",
+            "cr-702-26b"
+          ],
+          "capability_deps": [
+            "trigger.the_war_doctor.phase_out_or_exile_time_counter",
+            "trigger.placement.apnap",
+            "counter.add.fixed_permanent"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired for The War Doctor's phase-out / exile trigger putting a time counter on itself (skipping self and simultaneous self phase-out per ruling 68815, and skipping tokens since tokens are not cards per CR 111.6)."
+        },
+        {
+          "match": {
+            "exact_material": "Whenever The War Doctor attacks, it deals damage equal to the number of time counters on it to any target. If a creature dealt damage this way would die this turn, exile it instead."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.attacks",
+          "event_condition": {
+            "field": "card",
+            "op": "eq",
+            "value": "$source.ref"
+          },
+          "template_id": "p2-b3-04-the-war-doctor-attack-damage-v1",
+          "effects": [
+            {
+              "op": "p2_b3_04_war_doctor_attack_damage",
+              "p2_b3_04_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-04",
+            "cr-120-3",
+            "cr-603-handling-triggered-abilities",
+            "cr-608-2h",
+            "cr-614-1"
+          ],
+          "capability_deps": [
+            "trigger.the_war_doctor.attack_time_counter_damage_exile",
+            "trigger.placement.apnap",
+            "damage.followup.exile_on_death",
+            "target.revalidate_resolution"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via WarDoctorAttackTargetChoiceHandler using LKI time counters (ruling 68814), resolve_damage_batch, and commit_damage_death_exile (DamageDeathExileScope.DEALT_CREATURES)."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b3-04-this-is-how-it-ends",
+      "card_name": "This Is How It Ends",
+      "face_name": "This Is How It Ends",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Target creature's owner shuffles it into their library, then faces a villainous choice — They lose 5 life, or they shuffle another creature they own into their library."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b3-04-this-is-how-it-ends-resolve-v1",
+          "effects": [
+            {
+              "op": "p2_b3_04_this_is_how_it_ends",
+              "p2_b3_04_version": 1,
+              "player": "$controller",
+              "life_loss": 5
+            }
+          ],
+          "mechanics": [
+            "p2-b3-04",
+            "cr-608-2b",
+            "cr-701-20a",
+            "cr-701-55a",
+            "cr-701-55b",
+            "cr-701-55c"
+          ],
+          "capability_deps": [
+            "spell.this_is_how_it_ends.shuffle_owner_villainous_choice",
+            "library.shuffle.fixed_controller",
+            "life.change.effect",
+            "target.revalidate_resolution"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ThisIsHowItEndsChoiceHandler shuffling target creature into its owner's library, then prompting the owner to face a villainous choice (lose 5 life or shuffle another owned creature into their library, both options always legal per ruling 26641)."
+        }
+      ]
+    }
+  ]
+}

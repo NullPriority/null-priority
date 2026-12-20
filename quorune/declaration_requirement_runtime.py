@@ -258,6 +258,11 @@ def typed_attacker_block_requirements(
                     ),
                 )
             )
+    from .semantic_runtime.combat_triggers_12_runtime import nacatl_exact_one_blocker_requirement
+
+    exact_one = nacatl_exact_one_blocker_requirement(host, attacker)
+    if exact_one is not None:
+        result.append(exact_one)
     return result
 
 

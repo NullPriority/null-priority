@@ -606,7 +606,7 @@ def plan_all_counter_removal_effect(
 
 
 def _commit_removal_counter_plan(
-    host: CounterRemovalHost, plan: CounterStatePlan,
+    host: CounterRemovalHost, plan: CounterStatePlan, *, actor: str | None = None,
 ) -> tuple[CounterTransition, ...]:
     from .counter_removal_events import capture_counter_removal_events, dispatch_counter_removal_events
     try:
@@ -615,13 +615,27 @@ def _commit_removal_counter_plan(
         raise CounterRemovalError(str(exc)) from exc
     events = capture_counter_removal_events(host, transitions)
     dispatch_counter_removal_events(host, events)
-    if any(value.counter_name == "time" and value.before > 0 and value.after == 0 for value in transitions):
-        from .suspend import suspend_last_counter_trigger_items
+    has_last_time = any(value.counter_name == "time" and value.before > 0 and value.after == 0 for value in transitions)
+    has_exile_time = any(
+        value.subject_kind == "permanent"
+        and value.counter_name == "time"
+        and value.applied_delta < 0
+        and value.expected_zone == "exile"
+        for value in transitions
+    )
+    if has_last_time or has_exile_time:
         from .trigger_processing import enqueue_trigger_batch
-
-        triggers = suspend_last_counter_trigger_items(host, transitions)
-        if triggers:
-            enqueue_trigger_batch(host, triggers)
+        extra_triggers = []
+        if has_last_time:
+            from .suspend import suspend_last_counter_trigger_items
+            extra_triggers.extend(suspend_last_counter_trigger_items(host, transitions))
+        if has_exile_time:
+            from .semantic_runtime.tokens_counters_07_runtime import exile_time_counter_removed_trigger_items
+            extra_triggers.extend(
+                exile_time_counter_removed_trigger_items(host, transitions, removing_player=actor)
+            )
+        if extra_triggers:
+            enqueue_trigger_batch(host, tuple(extra_triggers))
     return transitions
 
 
@@ -821,11 +835,13 @@ def validate_counter_removal_effect_plan(
 def commit_counter_removal_effect(
     host: CounterRemovalHost,
     plan: CounterRemovalEffectPlan,
+    *,
+    actor: str | None = None,
 ) -> CounterRemovalResult:
     """Commit one preflighted fixed removal through counter state."""
 
     validate_counter_removal_effect_plan(host, plan)
-    transitions = _commit_removal_counter_plan(host, plan.counter_plan)
+    transitions = _commit_removal_counter_plan(host, plan.counter_plan, actor=actor)
     if len(transitions) != 1:
         raise CounterRemovalError(
             "Counter-removal effect committed an invalid transition shape"

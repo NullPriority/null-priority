@@ -7,20 +7,18 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_sa_27 import (
-    PUPPET_MASTER_CAPABILITY,
-    PUPPET_MASTER_CAPS,
-    RESCUE_PEPPER_POTTS_CAPABILITY,
-    RESCUE_PEPPER_POTTS_CAPS,
-    SCARLET_WITCH_CAPABILITY,
-    SCARLET_WITCH_CAPS,
-    SHANG_CHI_DRAW_COUNTER_CAPABILITY,
-    SHANG_CHI_DRAW_COUNTER_CAPS,
-    SHANG_CHI_TENTH_COUNTER_CAPABILITY,
-    SHANG_CHI_TENTH_COUNTER_CAPS,
-    SHE_HULK_BLOCKED_CAPABILITY,
-    SHE_HULK_BLOCKED_CAPS,
-)
+PUPPET_MASTER_CAPABILITY = 'trigger.combat_damage_opponent.one_or_more_goaded_create_treasure'
+PUPPET_MASTER_CAPS: tuple[str, ...] = ('combat.goad.fixed_instruction', 'trigger.combat_damage_opponent.one_or_more_goaded_create_treasure', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
+RESCUE_PEPPER_POTTS_CAPABILITY = 'trigger.etb.bounce_up_to_one_other_artifact_or_creature_counter_if_artifact'
+RESCUE_PEPPER_POTTS_CAPS: tuple[str, ...] = ('trigger.etb.bounce_up_to_one_other_artifact_or_creature_counter_if_artifact', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
+SCARLET_WITCH_CAPABILITY = 'trigger.combat_damage_player.exile_top_two_face_down_cast_hero_or_noncreature_free'
+SCARLET_WITCH_CAPS: tuple[str, ...] = ('trigger.combat_damage_player.exile_top_two_face_down_cast_hero_or_noncreature_free', 'trigger.event.normalized_public_action', 'trigger.placement.apnap', 'zone.exile.linked_library_face_down')
+SHANG_CHI_DRAW_COUNTER_CAPABILITY = 'trigger.draw.put_plus1_counter_on_self'
+SHANG_CHI_DRAW_COUNTER_CAPS: tuple[str, ...] = ('trigger.draw.put_plus1_counter_on_self', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
+SHANG_CHI_TENTH_COUNTER_CAPABILITY = 'trigger.tenth_plus1_counter.draw_five_gain_five'
+SHANG_CHI_TENTH_COUNTER_CAPS: tuple[str, ...] = ('trigger.event.normalized_public_action', 'trigger.placement.apnap', 'trigger.tenth_plus1_counter.draw_five_gain_five')
+SHE_HULK_BLOCKED_CAPABILITY = 'trigger.hero_becomes_blocked.plus1_counters_per_blocker'
+SHE_HULK_BLOCKED_CAPS: tuple[str, ...] = ('combat.damage.assignment.trample', 'trigger.event.normalized_public_action', 'trigger.hero_becomes_blocked.plus1_counters_per_blocker', 'trigger.placement.apnap')
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.p2_sa_27 import (

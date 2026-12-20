@@ -2,6 +2,8 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
+pub const PLAYER_ATTACHMENT_PREFIX: &str = "player:";
+
 #[derive(Default)]
 #[cfg_attr(feature = "python", derive(pyo3::FromPyObject), pyo3(from_item_all))]
 pub struct PermanentSnapshot {
@@ -28,6 +30,58 @@ pub struct PermanentSnapshot {
     pub saga_sacrifice: bool,
     pub pair: (i64, i64),
     pub maxima_and_actual: Vec<(String, i64, i64)>,
+    #[cfg_attr(feature = "python", pyo3(default))]
+    pub battle_protector: Option<String>,
+    #[cfg_attr(feature = "python", pyo3(default))]
+    pub other_zone_attachment_controller: Option<String>,
+}
+
+/// Frozen clockwise seating and per-seat range-of-influence radii (CR 801).
+#[derive(Clone, Debug)]
+pub struct InfluenceScope {
+    pub seats: Vec<String>,
+    pub radii: Vec<usize>,
+}
+
+impl InfluenceScope {
+    fn seat_index(&self, seat: &str) -> Option<usize> {
+        self.seats.iter().position(|entry| entry == seat)
+    }
+
+    fn is_valid(&self) -> bool {
+        if self.seats.is_empty() || self.seats.len() != self.radii.len() {
+            return false;
+        }
+        let mut seen = BTreeSet::new();
+        for seat in &self.seats {
+            if seat.is_empty() || seat != seat.trim() || !seen.insert(seat.as_str()) {
+                return false;
+            }
+        }
+        true
+    }
+
+    fn reaches(&self, controller: &str, target_seat: &str) -> Option<bool> {
+        let start = self.seat_index(controller)?;
+        let target = self.seat_index(target_seat)?;
+        let distance = target.abs_diff(start);
+        let ring = self.seats.len();
+        Some(distance.min(ring - distance) <= self.radii[start])
+    }
+
+    fn permanent_in_scope(&self, controller: &str, row: &PermanentSnapshot) -> Option<bool> {
+        if let Some(row_controller) = row.controller.as_deref() {
+            if self.reaches(controller, row_controller)? {
+                return Some(true);
+            }
+        }
+        if row.battle {
+            if let Some(protector) = row.battle_protector.as_deref() {
+                return self.reaches(controller, protector);
+            }
+        }
+        Some(false)
+    }
 }
 
 #[derive(Default)]
@@ -56,12 +110,34 @@ pub fn evaluate(
     permanents: &[PermanentSnapshot],
     objects: impl IntoIterator<Item = ObjectSnapshot>,
 ) -> Option<StateBasedBatch> {
+    evaluate_with_influence(permanents, objects, None)
+}
+
+pub fn evaluate_with_influence(
+    permanents: &[PermanentSnapshot],
+    objects: impl IntoIterator<Item = ObjectSnapshot>,
+    influence: Option<&InfluenceScope>,
+) -> Option<StateBasedBatch> {
+    if let Some(scope) = influence {
+        if !scope.is_valid() {
+            return None;
+        }
+    }
+    let live_objects: HashMap<&str, &PermanentSnapshot> = if influence.is_some() {
+        permanents
+            .iter()
+            .filter(|row| !row.phased)
+            .map(|row| (row.id.as_str(), row))
+            .collect()
+    } else {
+        HashMap::new()
+    };
     let mut graveyard = BTreeSet::new();
     let mut destroy = BTreeSet::new();
     let mut detach = BTreeSet::new();
     let mut pairs = BTreeMap::new();
     let mut maxima = BTreeMap::new();
-    let mut worlds = Vec::new();
+    let mut worlds: Vec<(&str, i64, &PermanentSnapshot)> = Vec::new();
     let mut roles = HashMap::<(&str, &str), Vec<(&str, i64)>>::new();
     let mut deathtouch = BTreeSet::new();
     let mut saga = Vec::new();
@@ -73,8 +149,40 @@ pub fn evaluate(
         if permanent.phased {
             continue;
         }
+        // CR 801.8-9: apply range-of-influence attachment legality before Role
+        // competition and independent Aura/Equipment/Fortification checks.
+        let effective_attachment_legal =
+            if let (Some(scope), Some(attached_to)) = (influence, permanent.attached.as_deref()) {
+                if permanent.attachment_legal == Some(false) {
+                    Some(false)
+                } else {
+                    let controller = permanent.controller.as_deref()?;
+                    let legal = if let Some(target) = live_objects.get(attached_to) {
+                        scope.permanent_in_scope(controller, target)?
+                    } else if let Some(seat) = attached_to.strip_prefix(PLAYER_ATTACHMENT_PREFIX) {
+                        if scope.seat_index(seat).is_some() {
+                            scope.reaches(controller, seat)?
+                        } else {
+                            true
+                        }
+                    } else if let Some(other_ctrl) =
+                        permanent.other_zone_attachment_controller.as_deref()
+                    {
+                        permanent.aura && scope.reaches(controller, other_ctrl)?
+                    } else {
+                        true
+                    };
+                    if legal {
+                        permanent.attachment_legal
+                    } else {
+                        Some(false)
+                    }
+                }
+            } else {
+                permanent.attachment_legal
+            };
         if let Some(subject) = permanent.attached.as_deref() {
-            if permanent.role && permanent.attachment_legal != Some(false) {
+            if permanent.role && effective_attachment_legal != Some(false) {
                 let controller = permanent
                     .controller
                     .as_deref()
@@ -87,7 +195,7 @@ pub fn evaluate(
             }
         }
         if permanent.world {
-            worlds.push((id, permanent.world_timestamp?));
+            worlds.push((id, permanent.world_timestamp?, permanent));
         }
         if permanent.saga_sacrifice {
             saga.push(index);
@@ -111,7 +219,7 @@ pub fn evaluate(
         let cannot_remain_attached = permanent.creature || permanent.battle;
         if permanent.aura
             && (permanent.attached.is_none()
-                || permanent.attachment_legal == Some(false)
+                || effective_attachment_legal == Some(false)
                 || cannot_remain_attached)
         {
             graveyard.insert(id);
@@ -119,7 +227,7 @@ pub fn evaluate(
         if permanent.attached.is_some()
             && (cannot_remain_attached
                 || (permanent.equipment_or_fortification
-                    && permanent.attachment_legal == Some(false))
+                    && effective_attachment_legal == Some(false))
                 || !(permanent.aura || permanent.equipment_or_fortification))
         {
             detach.insert(id);
@@ -150,7 +258,29 @@ pub fn evaluate(
         );
     }
     let mut world_rule = BTreeSet::new();
-    if worlds.len() >= 2 {
+    if let Some(scope) = influence {
+        // CR 801.12: directional World rule evaluated from each World's controller.
+        for &(observer_id, observer_stamp, observer) in &worlds {
+            let controller = observer.controller.as_deref()?;
+            let mut visible_count = 0usize;
+            let mut latest = i64::MIN;
+            let mut latest_count = 0usize;
+            for &(_, stamp, candidate) in &worlds {
+                if scope.permanent_in_scope(controller, candidate)? {
+                    visible_count += 1;
+                    if visible_count == 1 || stamp > latest {
+                        latest = stamp;
+                        latest_count = 1;
+                    } else if stamp == latest {
+                        latest_count += 1;
+                    }
+                }
+            }
+            if visible_count >= 2 && (latest_count != 1 || observer_stamp < latest) {
+                world_rule.insert(observer_id);
+            }
+        }
+    } else if worlds.len() >= 2 {
         let latest = worlds.iter().map(|row| row.1).max()?;
         let tied = worlds.iter().filter(|row| row.1 == latest).count() != 1;
         world_rule.extend(
@@ -327,5 +457,127 @@ mod tests {
         assert_eq!(batch.put_in_graveyard, ["zero"]);
         assert_eq!(batch.destroy, ["lethal"]);
         assert_eq!(batch.cease, ["departed"]);
+    }
+
+    #[test]
+    fn asymmetric_influence_world_rule_matches_cr_801_12() {
+        let scope = InfluenceScope {
+            seats: ["a", "b", "c", "d", "e", "f"]
+                .into_iter()
+                .map(str::to_string)
+                .collect(),
+            radii: vec![1, 2, 1, 1, 2, 1],
+        };
+        let verdict = |rows: &[(&str, i64)]| {
+            let permanents: Vec<_> = rows
+                .iter()
+                .map(|&(seat, stamp)| PermanentSnapshot {
+                    id: seat.into(),
+                    controller: Some(seat.into()),
+                    world: true,
+                    world_timestamp: Some(stamp),
+                    ..Default::default()
+                })
+                .collect();
+            evaluate_with_influence(&permanents, [], Some(&scope))
+                .unwrap()
+                .world_rule
+        };
+        assert_eq!(verdict(&[("b", 1), ("d", 2)]), ["b"]);
+        assert_eq!(verdict(&[("d", 2), ("b", 1)]), ["b"]);
+        assert!(verdict(&[("d", 1), ("b", 2)]).is_empty());
+        assert!(verdict(&[("a", 1), ("d", 2)]).is_empty());
+        assert_eq!(verdict(&[("a", 1), ("b", 1)]), ["a", "b"]);
+    }
+
+    #[test]
+    fn asymmetric_influence_scopes_attachments_before_role_and_aura_checks() {
+        let scope = InfluenceScope {
+            seats: ["a", "b", "c", "d", "e", "f"]
+                .into_iter()
+                .map(str::to_string)
+                .collect(),
+            radii: vec![1, 2, 1, 1, 2, 1],
+        };
+        let permanents = [
+            PermanentSnapshot {
+                id: "far".into(),
+                controller: Some("d".into()),
+                ..Default::default()
+            },
+            PermanentSnapshot {
+                id: "near".into(),
+                controller: Some("b".into()),
+                ..Default::default()
+            },
+            PermanentSnapshot {
+                id: "aura".into(),
+                controller: Some("a".into()),
+                aura: true,
+                attached: Some("far".into()),
+                attachment_legal: Some(true),
+                ..Default::default()
+            },
+            PermanentSnapshot {
+                id: "good".into(),
+                controller: Some("a".into()),
+                aura: true,
+                attached: Some("near".into()),
+                attachment_legal: Some(true),
+                ..Default::default()
+            },
+            PermanentSnapshot {
+                id: "curse".into(),
+                controller: Some("a".into()),
+                aura: true,
+                attached: Some("player:d".into()),
+                attachment_legal: Some(true),
+                ..Default::default()
+            },
+            PermanentSnapshot {
+                id: "gear".into(),
+                controller: Some("a".into()),
+                equipment_or_fortification: true,
+                attached: Some("far".into()),
+                attachment_legal: Some(true),
+                ..Default::default()
+            },
+            PermanentSnapshot {
+                id: "battle_far_ctrl_near_prot".into(),
+                controller: Some("d".into()),
+                battle: true,
+                battle_protector: Some("b".into()),
+                ..Default::default()
+            },
+            PermanentSnapshot {
+                id: "aura_on_battle".into(),
+                controller: Some("a".into()),
+                aura: true,
+                attached: Some("battle_far_ctrl_near_prot".into()),
+                attachment_legal: Some(true),
+                ..Default::default()
+            },
+            PermanentSnapshot {
+                id: "other_zone_aura".into(),
+                controller: Some("a".into()),
+                aura: true,
+                attached: Some("exiled_card".into()),
+                attachment_legal: Some(true),
+                other_zone_attachment_controller: Some("d".into()),
+                ..Default::default()
+            },
+            PermanentSnapshot {
+                id: "other_zone_gear".into(),
+                controller: Some("a".into()),
+                equipment_or_fortification: true,
+                attached: Some("exiled_card".into()),
+                attachment_legal: Some(true),
+                other_zone_attachment_controller: Some("b".into()),
+                ..Default::default()
+            },
+        ];
+        let batch = evaluate_with_influence(&permanents, [], Some(&scope)).unwrap();
+        assert_eq!(batch.put_in_graveyard, ["aura", "curse", "other_zone_aura"]);
+        assert_eq!(batch.detach, ["gear", "other_zone_gear"]);
     }
 }

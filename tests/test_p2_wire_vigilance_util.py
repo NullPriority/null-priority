@@ -7,14 +7,13 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_vigilance_util import (
-    ADARKAR_DELAYED_RETURN_CAPABILITY,
-    AMBASSADOR_PARLEY_CAPABILITY,
-    KIMAHRI_RONSO_RAGE_CAPABILITY,
-    RIDERS_PROTECTION_CAPABILITY,
-    TARIEL_REANIMATE_CAPABILITY,
-    YENNETT_ATTACK_TRIGGER_CAPABILITY,
-)
+
+ADARKAR_DELAYED_RETURN_CAPABILITY = "activation.vigilance.adarkar_delayed_dies_return"
+AMBASSADOR_PARLEY_CAPABILITY = "trigger.vigilance.parley_beginning_combat_counters"
+KIMAHRI_RONSO_RAGE_CAPABILITY = "trigger.vigilance.ronso_rage_counter_tap_copy"
+RIDERS_PROTECTION_CAPABILITY = "static.vigilance.riders_human_protection_chosen_type"
+TARIEL_REANIMATE_CAPABILITY = "activation.vigilance.tariel_random_opponent_graveyard_reanimate"
+YENNETT_ATTACK_TRIGGER_CAPABILITY = "trigger.vigilance.yennett_attack_reveal_odd_free_cast_or_draw"
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.p2_vigilance_util import (

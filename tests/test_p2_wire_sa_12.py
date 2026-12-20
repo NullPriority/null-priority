@@ -7,18 +7,17 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_sa_12 import (
-    GODDRIC_CAPABILITY,
-    GODDRIC_CAPS,
-    KALITAS_CAPABILITY,
-    KALITAS_CAPS,
-    PUGNACIOUS_HAMMERSKULL_CAPABILITY,
-    PUGNACIOUS_HAMMERSKULL_CAPS,
-    SARKHAN_BEHOLD_CAPABILITY,
-    SARKHAN_BEHOLD_CAPS,
-    SARKHAN_DRAGON_ETB_CAPABILITY,
-    SARKHAN_DRAGON_ETB_CAPS,
-)
+# Inlined from declarative spec p2_wire_specs/sa_01_14.json
+GODDRIC_CAPABILITY = 'static.celebration.become_dragon_4_4_flying_firebreathing'
+GODDRIC_CAPS = ('continuous.characteristics.fixed_type_replacement', 'static.celebration.become_dragon_4_4_flying_firebreathing', 'trigger.event.normalized_public_action')
+KALITAS_CAPABILITY = 'replacement.dies.opponent_nontoken_exile_create_zombie'
+KALITAS_CAPS = ('replacement.dies.opponent_nontoken_exile_create_zombie', 'token.creation.fixed_definition', 'zone.change.destination_replacement')
+PUGNACIOUS_HAMMERSKULL_CAPABILITY = 'trigger.attack.intervening_if_no_other_dinosaur_stun_counter'
+PUGNACIOUS_HAMMERSKULL_CAPS = ('counter.producer.fixed_effect', 'trigger.attack.intervening_if_no_other_dinosaur_stun_counter', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
+SARKHAN_BEHOLD_CAPABILITY = 'trigger.etb.optional_behold_dragon_create_treasure'
+SARKHAN_BEHOLD_CAPS = ('token.creation.fixed_definition', 'trigger.etb.optional_behold_dragon_create_treasure', 'trigger.event.normalized_zone_change', 'trigger.placement.apnap')
+SARKHAN_DRAGON_ETB_CAPABILITY = 'trigger.etb.controlled_dragon_counter_become_dragon_flying'
+SARKHAN_DRAGON_ETB_CAPS = ('counter.producer.fixed_effect', 'trigger.etb.controlled_dragon_counter_become_dragon_flying', 'trigger.event.normalized_zone_change', 'trigger.placement.apnap')
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.p2_sa_12 import (
@@ -90,7 +89,7 @@ def _registry_with_fragment_caps(*, status: str = "trusted") -> CapabilityRegist
                 "supported_profiles": ["traditional", "commander_duel", "commander_review"],
                 "dependencies": list(deps),
                 "implementation_components": [
-                    "quorune.compiler.p2_wire_sa_12",
+                    "quorune/compiler/p2_wire_specs/sa_01_14.json",
                     "quorune.rules.p2_sa_12",
                 ],
                 "applicability": {
@@ -115,7 +114,7 @@ def _registry_with_fragment_caps(*, status: str = "trusted") -> CapabilityRegist
                 "replay_tests": ["test_p2_wire_sa_12_all_cards_exact_with_caps"],
                 "blockers": [],
                 "dependency_fail_closed_status": "passed",
-                "dependency_fail_closed_rationale": "Verified by explicit_capabilities_gate in p2_wire_sa_12.",
+                "dependency_fail_closed_rationale": "Verified by explicit_capabilities_gate in p2_wire_specs/sa_01_14.json.",
                 "implementation_mutation_status": "killed",
                 "implementation_mutation_rationale": "Verified by fail-closed tests without capability.",
             }
@@ -150,7 +149,7 @@ class P2WireSA12CompilerTests(unittest.TestCase):
         claimed = {
             name
             for handler in handlers
-            if handler.source == "p2_wire_sa_12"
+            if handler.source.startswith("p2_wire_specs.sa_01_14:sa-12-")
             for name in handler.face_names
         }
         self.assertEqual(claimed, set(WIRED_CARDS))

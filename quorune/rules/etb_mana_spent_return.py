@@ -18,6 +18,8 @@ from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..errors import GameRuleError
 from ..replacement.immutable import FrozenMap, thaw_value
 from .effect_shape_walkers import nested_effects
+from .p2_common import PERMANENT_TYPES as _PERMANENT_TYPES
+from .rdup_2_common import clean_effect, normalize_clause, validate_resolving_trigger
 from .source_references import SourceReferenceSpec
 
 
@@ -35,7 +37,6 @@ DEPENDENCIES = (
     "target.revalidate_resolution",
     "zone.change.destination_replacement",
 )
-_PERMANENT_TYPES = frozenset({"artifact", "battle", "creature", "enchantment", "land", "planeswalker"})
 _EXCLUDED_TYPES = ("creature", "land")
 _CLAUSE = re.compile(
     r"when (?P<subject1>.+?) enters, "
@@ -73,8 +74,7 @@ def instruction() -> dict:
 def matches_clause(text: str, *, card_name: str = "") -> bool:
     if not isinstance(text, str):
         return False
-    normalized = " ".join(text.replace("’", "'").split())
-    normalized = re.sub(r"^[A-Z][A-Za-z' ]{0,40} [—-] ", "", normalized)
+    normalized = normalize_clause(text, strip_prefix=True)
     match = _CLAUSE.fullmatch(normalized)
     if match is None:
         return False
@@ -204,28 +204,6 @@ def legal_graveyard_targets(host, controller: str, max_mana_value: int) -> tuple
     return tuple(eligible)
 
 
-def _validate_resolving_trigger(host, effect: Mapping, *, actor: str):
-    from ..continuous_effect_state import ResolutionEffectSource
-
-    source_meta = ResolutionEffectSource.from_effect(effect)
-    item = next((entry for entry in host.state.stack if entry.ref == source_meta.stack_ref), None)
-    program = host.semantics.get(item.semantic_key) if item is not None else None
-    if (
-        item is None
-        or item.kind not in {"triggered_ability", "triggered_ability_copy"}
-        or item.controller != actor
-        or actor not in host.active_seats
-        or item.context.get("currently_resolving") is not True
-        or item.context.get("event") != EVENT
-        or program is None
-        or not host.semantic_program_is_current_trusted(program)
-        or not program_dependencies(program)
-        or not set(DEPENDENCIES).issubset(program.capability_dependencies)
-    ):
-        raise ValueError("ETB mana-spent return lost its trusted resolving trigger")
-    return item
-
-
 def apply_etb_mana_spent_return(
     host,
     effect: Mapping,
@@ -242,7 +220,7 @@ def apply_etb_mana_spent_return(
     from ..zone_transitions import ZoneTransitionOwner
 
     del operation
-    clean = {k: v for k, v in effect.items() if k not in ("_runtime_source", "reason", "_replacement_selections")}
+    clean = clean_effect(effect)
     if set(clean) != {"op", APPLY_FIELD, "card"} or clean.get("op") != EFFECT_OP:
         raise GameRuleError("ETB mana-spent return payload is malformed")
     if type(clean.get(APPLY_FIELD)) is not int or clean[APPLY_FIELD] != 1:
@@ -252,7 +230,15 @@ def apply_etb_mana_spent_return(
         raise GameRuleError("ETB mana-spent return target ref is malformed")
 
     try:
-        item = _validate_resolving_trigger(host, effect, actor=actor)
+        item = validate_resolving_trigger(
+            host,
+            effect,
+            actor=actor,
+            event=EVENT,
+            program_dependencies=program_dependencies,
+            dependencies=DEPENDENCIES,
+            error="ETB mana-spent return lost its trusted resolving trigger",
+        )
         max_mv = resolve_entry_mana_spent_total(host, item)
     except (TypeError, ValueError, KeyError) as exc:
         raise GameRuleError(str(exc)) from exc

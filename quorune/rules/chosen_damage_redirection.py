@@ -7,6 +7,7 @@ from ..damage_source import REPRESENTED_DAMAGE_SOURCE_ZONES
 from ..object_query import ObjectQuerySpec
 from ..replacement.immutable import thaw_value
 from .effect_shape_walkers import contains_nested_key
+from .rdup_4_common import has_fixed_mana_price, is_closed_redirection_program, matching_activation_catalog
 
 
 CAPABILITY = "damage.redirection.next_event_from_chosen_source_to_self"
@@ -58,27 +59,6 @@ def chosen_damage_redirection_target(*, version=1):
     return DirectPermanentTargetSpec(types_any=("creature",)).to_target_schema()
 
 
-def _has_fixed_mana_price(cost, *, text="{1}{W}", generic=1, white=1):
-    if not isinstance(cost, Mapping):
-        return False
-    expected = {
-        "text": text,
-        "mana": {"B": 0, "C": 0, "G": 0, "GENERIC": generic, "R": 0, "U": 0, "W": white},
-        "complex_symbols": [], "tap_source": False, "untap_source": False,
-        "discard_source": False, "sacrifice_source": False, "exile_source": False,
-        "life_payment": 0, "energy_payment": 0, "loyalty_delta": None,
-        "source_counter_removal_cost": None, "choices": [], "uncompiled_costs": [],
-    }
-    return (
-        thaw_value(cost) == expected
-        and all(type(value) is int for value in cost["mana"].values())
-        and all(type(cost[field]) is type(expected[field]) for field in (
-            "tap_source", "untap_source", "discard_source", "sacrifice_source", "exile_source",
-            "life_payment", "energy_payment",
-        ))
-    )
-
-
 def chosen_damage_redirection_capabilities(*, effects, target_schema, mechanics, active_zone, cost_schema):
     if MECHANIC not in mechanics or active_zone != "battlefield" or len(effects) != 1:
         return ()
@@ -87,10 +67,10 @@ def chosen_damage_redirection_capabilities(*, effects, target_schema, mechanics,
     if type(version) is not int or version not in {1, CONTROLLER_REDIRECTION_VERSION}:
         return ()
     if version == CONTROLLER_REDIRECTION_VERSION:
-        price_ok = _has_fixed_mana_price(cost_schema, text="{3}", generic=3, white=0)
+        price_ok = has_fixed_mana_price(cost_schema, text="{3}", generic=3, white=0)
         cap = CONTROLLER_REDIRECTION_CAPABILITY
     else:
-        price_ok = _has_fixed_mana_price(cost_schema)
+        price_ok = has_fixed_mana_price(cost_schema)
         cap = CAPABILITY
     if (
         not price_ok
@@ -106,27 +86,6 @@ def uses_chosen_damage_redirection(effects):
     return contains_nested_key(effects, VERSION_FIELD)
 
 
-def _catalog_matches(program):
-    if not program.handlers:
-        return True
-    if len(program.handlers) != 1:
-        return False
-    from ..compiler.activated_costs import activated_ability_cost
-    from ..semantic_runtime.activated_abilities import ActivatedAbilityCatalogHandler
-    from ..semantic_runtime.context import SemanticNodeError
-
-    try:
-        ability = ActivatedAbilityCatalogHandler().validate(program.handlers[0])
-    except SemanticNodeError:
-        return False
-    return (
-        ability.builtin_semantic_key == program.key
-        and not ability.mana_ability and ability.zones == ("battlefield",)
-        and thaw_value(ability.target_schema) == program.target_schema
-        and activated_ability_cost(ability) == program.cost_schema
-    )
-
-
 def chosen_damage_redirection_runtime_dependencies(program):
     if (MECHANIC not in program.coverage and CAPABILITY not in program.capability_dependencies
             and not uses_chosen_damage_redirection((*program.effects, *program.handlers))):
@@ -137,18 +96,14 @@ def chosen_damage_redirection_runtime_dependencies(program):
     )
     if (
         not required or program.event != "activate" or not program.ability_id.startswith("ability:")
-        or program.event_condition is not None or not _catalog_matches(program)
+        or program.event_condition is not None or not matching_activation_catalog(program)
     ):
         raise ValueError("Chosen-source redirection requires its complete paid target activation")
     return required
 
 
 def is_closed_chosen_damage_redirection(program):
-    try:
-        required = chosen_damage_redirection_runtime_dependencies(program)
-    except ValueError:
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_redirection_program(program, chosen_damage_redirection_runtime_dependencies)
 
 
 def validate_chosen_redirection_result(effect, *, selected=False):

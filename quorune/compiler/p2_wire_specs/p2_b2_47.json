@@ -1,0 +1,87 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b2-47-ashcloud-phoenix",
+      "card_name": "Ashcloud Phoenix",
+      "face_name": "Ashcloud Phoenix",
+      "expected_node_count": 4,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "When this creature dies, return it to the battlefield face down under your control."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.dies.self",
+          "template_id": "p2-b2-47-ashcloud-phoenix-dies-return-face-down-v1",
+          "effects": [
+            {
+              "op": "p2_b2_47_ashcloud_phoenix_return_face_down",
+              "p2_b2_47_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b2-47",
+            "cr-400-7-zone-change-object-identity",
+            "cr-603-handling-triggered-abilities",
+            "cr-702-37-morph",
+            "cr-708-2-face-down-characteristics"
+          ],
+          "capability_deps": [
+            "trigger.self_dies.return_battlefield_face_down",
+            "trigger.event.normalized_zone_change",
+            "trigger.placement.apnap",
+            "zone.change.destination_replacement",
+            "casting.morph.fixed_mana"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via AshcloudPhoenixReturnFaceDownHandler and execute_ashcloud_phoenix_return_face_down_intent; awaiting trust promotion of trigger.self_dies.return_battlefield_face_down."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b2-48-everything-comes-to-dust",
+      "card_name": "Everything Comes to Dust",
+      "face_name": "Everything Comes to Dust",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Exile all creatures except those that share a creature type with a creature that convoked this spell, all artifacts, and all enchantments."
+          },
+          "node_index": 1,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b2-48-everything-comes-to-dust-resolve-v1",
+          "effects": [
+            {
+              "op": "p2_b2_48_everything_comes_to_dust",
+              "p2_b2_48_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b2-48",
+            "cr-608-2-spell-resolution",
+            "cr-701-10-exile",
+            "cr-702-51-convoke"
+          ],
+          "capability_deps": [
+            "spell.everything_comes_to_dust_exile_non_convoker_types",
+            "casting.payment.convoke",
+            "permanent.exile.effect",
+            "zone.change.destination_replacement"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via EverythingComesToDustHandler and execute_everything_comes_to_dust_intent; awaiting trust promotion of spell.everything_comes_to_dust_exile_non_convoker_types."
+        }
+      ]
+    }
+  ]
+}

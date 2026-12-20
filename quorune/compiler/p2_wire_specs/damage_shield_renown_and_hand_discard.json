@@ -1,0 +1,87 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "damage-shield-renown-enshrouding-mist",
+      "card_name": "Enshrouding Mist",
+      "face_name": "Enshrouding Mist",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Target creature gets +1/+1 until end of turn. Prevent all damage that would be dealt to it this turn. If it's renowned, untap it."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "damage-shield-renown-enshrouding-mist-v1",
+          "effects": [
+            {
+              "op": "enshrouding_mist_pump_shield",
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "damage-shield-renown-and-hand-discard",
+            "cr-115-1a",
+            "cr-514-2",
+            "cr-608-2b",
+            "cr-613-4c",
+            "cr-615-1",
+            "cr-615-7",
+            "cr-702-112a",
+            "cr-702-112b"
+          ],
+          "capability_deps": [
+            "spell.enshrouding_mist.pump_prevent_damage_untap_if_renowned"
+          ],
+          "lowerable": true,
+          "reason": "Runtime wired via EnshroudingMistChoiceHandler: target creature gets +1/+1 until end of turn, all damage that would be dealt to it this turn is prevented, and it is untapped if renowned at resolution time (CR 615.1, CR 702.112)."
+        }
+      ]
+    },
+    {
+      "handler_id": "hand-pick-discard-nightsnare",
+      "card_name": "Nightsnare",
+      "face_name": "Nightsnare",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Target opponent reveals their hand. You may choose a nonland card from it. If you do, that player discards that card. If you don't, that player discards two cards."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "hand-pick-discard-nightsnare-v1",
+          "effects": [
+            {
+              "op": "nightsnare_target_opponent",
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "damage-shield-renown-and-hand-discard",
+            "cr-115-1a",
+            "cr-608-2b",
+            "cr-701-9a",
+            "cr-701-9b",
+            "cr-701-16a",
+            "cr-701-20a"
+          ],
+          "capability_deps": [
+            "spell.nightsnare.reveal_hand_pick_nonland_or_opponent_discards_two"
+          ],
+          "lowerable": true,
+          "reason": "Runtime wired via NightsnareTargetChoiceHandler, NightsnareChooseNonlandChoiceHandler, and NightsnareOpponentDiscardTwoChoiceHandler: target opponent reveals their hand; controller may choose a nonland card to discard, otherwise that opponent chooses and discards two cards (CR 701.9a/b, CR 701.16a, CR 701.20a)."
+        }
+      ]
+    }
+  ]
+}

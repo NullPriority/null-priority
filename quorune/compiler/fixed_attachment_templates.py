@@ -13,7 +13,7 @@ from ..rules.attachment_actions import (
 from ..attachment_references import AttachmentReferenceKind
 from ..event_counter_reference import EVENT_ENTRY_OBJECT
 from ..rules.source_references import SourceReferenceSpec
-from .creature_subtypes import canonical_creature_subtype
+from ..creature_subtypes import canonical_creature_subtype
 from .direct_target import DirectPermanentTargetSpec, direct_permanent_target_spec
 from .token_templates import fixed_token_creation_effect_template
 

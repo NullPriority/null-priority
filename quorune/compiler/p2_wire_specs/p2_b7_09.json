@@ -1,0 +1,138 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b7-09-demilich-cost-reduction",
+      "card_name": "Demilich",
+      "face_name": "Demilich",
+      "expected_node_count": 3,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "This spell costs {U} less to cast for each instant and sorcery spell you've cast this turn."
+          },
+          "node_index": 0,
+          "kind": "static_ability",
+          "active_zone": "stack",
+          "event": "cast_cost_reduction",
+          "template_id": "p2-b7-09-demilich-cost-reduction-v1",
+          "effects": [
+            {
+              "op": "p2_b7_09_demilich_cost_reduction",
+              "p2_b7_09_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-09",
+            "cr-118-7",
+            "cr-601-2f"
+          ],
+          "capability_deps": [
+            "static.demilich.cost_reduction_per_instant_sorcery_cast"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via DemilichCostReductionChoiceHandler: reduces Demilich's {U}{U}{U}{U} mana cost by {U} for each instant and sorcery spell the controller has cast this turn (clamped to the four {U} pips)."
+        },
+        {
+          "match": {
+            "exact_material": "Whenever this creature attacks, exile up to one target instant or sorcery card from your graveyard. Copy it. You may cast the copy."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "self.attacks",
+          "template_id": "p2-b7-09-demilich-attack-v1",
+          "effects": [
+            {
+              "op": "p2_b7_09_demilich_attack",
+              "p2_b7_09_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-09",
+            "cr-115-1",
+            "cr-508-1",
+            "cr-603-1",
+            "cr-707-12"
+          ],
+          "capability_deps": [
+            "trigger.attacks.demilich_exile_graveyard_instant_sorcery_copy_cast"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via DemilichAttackChoiceHandler: on attack, optionally targets and exiles one instant or sorcery card from controller's graveyard, copies it, and allows casting the copy."
+        },
+        {
+          "match": {
+            "exact_material": "You may cast this card from your graveyard by exiling four instant and/or sorcery cards from your graveyard in addition to paying its other costs."
+          },
+          "node_index": 2,
+          "kind": "static_ability",
+          "active_zone": "graveyard",
+          "event": "cast_from_graveyard",
+          "template_id": "p2-b7-09-demilich-graveyard-cast-v1",
+          "effects": [
+            {
+              "op": "p2_b7_09_demilich_graveyard_cast",
+              "p2_b7_09_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-09",
+            "cr-118-8",
+            "cr-601-2",
+            "cr-601-3"
+          ],
+          "capability_deps": [
+            "static.demilich.cast_from_graveyard_exile_four_instant_sorcery"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via DemilichGraveyardCastChoiceHandler: allows casting Demilich from controller's graveyard by exiling four instant and/or sorcery cards from that graveyard as an additional cost."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b7-09-devouring-tendrils",
+      "card_name": "Devouring Tendrils",
+      "face_name": "Devouring Tendrils",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Target creature you control deals damage equal to its power to target creature or planeswalker you don't control. When the permanent you don't control dies this turn, you gain 2 life."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b7-09-devouring-tendrils-v1",
+          "effects": [
+            {
+              "op": "p2_b7_09_devouring_tendrils",
+              "p2_b7_09_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-09",
+            "cr-115-1",
+            "cr-120-3",
+            "cr-603-7",
+            "cr-608-2b"
+          ],
+          "capability_deps": [
+            "spell.devouring_tendrils.bite_damage_and_delayed_death_life_gain"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via DevouringTendrilsChoiceHandler: target creature you control deals damage equal to its power to target creature or planeswalker you don't control, and registers a CR 603.7 delayed trigger to gain 2 life when that permanent dies this turn."
+        }
+      ]
+    }
+  ]
+}

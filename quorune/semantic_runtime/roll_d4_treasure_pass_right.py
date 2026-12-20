@@ -23,8 +23,12 @@ def roll_d4_treasures_pass_right_effect() -> dict[str, Any]:
 def roll_d4_treasures_pass_right_template(text: str, *, source_name: str):
     import re
 
-    source = SourceReferenceSpec(source_name).regex_pattern
     normalized = " ".join(text.strip().split()).replace("’", "'")
+    head = normalized[:70]
+    if ("\u017f" not in head and "\u212a" not in head
+            and head.lower() != "roll a d4 and create a number of treasure tokens equal to the result. "):
+        return None
+    source = SourceReferenceSpec(source_name).regex_pattern
     if re.fullmatch(
         rf"Roll a d4 and create a number of Treasure tokens equal to the result\. "
         rf"The player to your right gains control of (?:{source}|this artifact)\.?",

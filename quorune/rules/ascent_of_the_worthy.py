@@ -108,6 +108,9 @@ def ascent_chapter_template(chapters: tuple[int, ...], body: str):
     return None
 
 
+from .rdup_3_common import validate_single_effect_branch
+
+
 def ascent_runtime_dependencies(program) -> tuple[str, ...]:
     has_redir = any(uses_creature_redirection_next_turn(e) for e in program.effects)
     has_reanim = any(uses_flying_angel_warrior_reanimation(e) for e in program.effects)
@@ -116,28 +119,23 @@ def ascent_runtime_dependencies(program) -> tuple[str, ...]:
     if has_redir and has_reanim:
         raise ValueError("Ascent of the Worthy chapters must be separate abilities")
     if has_redir:
-        if (
-            program.event not in {"saga.chapter.1", "saga.chapter.2"}
-            or program.active_zone != "battlefield"
-            or program.target_schema is not None
-            or program.cost_schema is not None
-            or program.handlers
-            or len(program.effects) != 1
-            or thaw_value(program.effects[0]) != redirection_effect()
-        ):
-            raise ValueError("Creature damage redirection requires a Saga chapter I or II trigger")
-        return (*REDIRECTION_DEPENDENCIES, "trigger.placement.apnap")
-    if (
-        program.event != "saga.chapter.3"
-        or program.active_zone != "battlefield"
-        or thaw_value(program.target_schema) != REANIMATE_TARGET
-        or program.cost_schema is not None
-        or program.handlers
-        or len(program.effects) != 1
-        or thaw_value(program.effects[0]) != reanimate_effect()
-    ):
-        raise ValueError("Flying Angel Warrior reanimation requires a Saga chapter III trigger")
-    return (*REANIMATE_DEPENDENCIES, "trigger.placement.apnap")
+        return validate_single_effect_branch(
+            program,
+            events={"saga.chapter.1", "saga.chapter.2"},
+            active_zone="battlefield",
+            expected_effect=redirection_effect(),
+            dependencies=(*REDIRECTION_DEPENDENCIES, "trigger.placement.apnap"),
+            error_message="Creature damage redirection requires a Saga chapter I or II trigger",
+        )
+    return validate_single_effect_branch(
+        program,
+        events={"saga.chapter.3"},
+        active_zone="battlefield",
+        expected_effect=reanimate_effect(),
+        expected_target=REANIMATE_TARGET,
+        dependencies=(*REANIMATE_DEPENDENCIES, "trigger.placement.apnap"),
+        error_message="Flying Angel Warrior reanimation requires a Saga chapter III trigger",
+    )
 
 
 def ascent_redirection_subjects(host, effect: Mapping, *, actor: str):

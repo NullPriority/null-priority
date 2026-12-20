@@ -8,13 +8,12 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_selected_sac import (
-    AUDACIOUS_RESHAPERS_CAPABILITY,
-    BAG_OF_DEVOURING_CAPABILITY,
-    GRIMOIRE_REANIMATE_CAPABILITY,
-    MERCURIAL_DAMAGE_CAPABILITY,
-    TURNTIMBER_PLANT_CAPABILITY,
-)
+
+AUDACIOUS_RESHAPERS_CAPABILITY = "activation.sel_sac.reveal_until_artifact_damage"
+GRIMOIRE_REANIMATE_CAPABILITY = "activation.sel_sac.reanimate_all_creatures_black_zombies"
+MERCURIAL_DAMAGE_CAPABILITY = "activation.sel_discard.damage_target_creature_mv"
+TURNTIMBER_PLANT_CAPABILITY = "trigger.gy_batch.land_cards_create_plant"
+BAG_OF_DEVOURING_CAPABILITY = "trigger.sel_sac.linked_exile_d10_return"
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.p2_selected_sac import (

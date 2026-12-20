@@ -1,0 +1,144 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b5-56-ruinous-waterbending",
+      "card_name": "Ruinous Waterbending",
+      "face_name": "Ruinous Waterbending",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "As an additional cost to cast this spell, you may waterbend {4}."
+          },
+          "node_index": 0,
+          "kind": "additional_cost",
+          "active_zone": "stack",
+          "event": "cast",
+          "template_id": "p2-b5-56-ruinous-waterbending-additional-cost-v1",
+          "effects": [
+            {
+              "op": "p2_b5_56_ruinous_waterbending_additional_cost",
+              "p2_b5_56_version": 1,
+              "player": "$controller",
+              "generic_cost": 4
+            }
+          ],
+          "mechanics": [
+            "p2-b5-56",
+            "cr-118-8",
+            "cr-701-67"
+          ],
+          "capability_deps": [
+            "casting.additional_cost.optional_waterbend_4"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via RuinousWaterbendingAdditionalCostChoiceHandler and RuinousWaterbendingAdditionalCostIntent: as an optional additional cost to cast Ruinous Waterbending, the controller may waterbend {4} (tapping their artifacts and creatures to pay {1} each, with remaining generic paid via mana)."
+        },
+        {
+          "match": {
+            "exact_material": "All creatures get -2/-2 until end of turn. If this spell's additional cost was paid, whenever a creature dies this turn, you gain 1 life."
+          },
+          "node_index": 1,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b5-56-ruinous-waterbending-v1",
+          "effects": [
+            {
+              "op": "p2_b5_56_ruinous_waterbending",
+              "p2_b5_56_version": 1,
+              "player": "$controller",
+              "power_delta": -2,
+              "toughness_delta": -2,
+              "life_gain": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b5-56",
+            "cr-118-8",
+            "cr-603-7",
+            "cr-608-2",
+            "cr-613-4c",
+            "cr-700-4"
+          ],
+          "capability_deps": [
+            "spell.ruinous_waterbending.all_creatures_minus_2_minus_2_conditional_dies_gain_life"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via RuinousWaterbendingChoiceHandler and RuinousWaterbendingIntent: gives all creatures -2/-2 until end of turn; if the optional waterbend {4} additional cost was paid, registers a delayed triggered rider granting 1 life whenever a creature dies this turn."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b5-56-tui-and-la-moon-and-ocean",
+      "card_name": "Tui and La, Moon and Ocean",
+      "face_name": "Tui and La, Moon and Ocean",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever Tui and La become tapped, draw a card."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "becomes_tapped",
+          "template_id": "p2-b5-56-tui-and-la-tapped-v1",
+          "effects": [
+            {
+              "op": "p2_b5_56_tui_and_la_tapped",
+              "p2_b5_56_version": 1,
+              "player": "$controller",
+              "draw_count": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b5-56",
+            "cr-121-1",
+            "cr-603-2",
+            "cr-608-2"
+          ],
+          "capability_deps": [
+            "trigger.tui_and_la.becomes_tapped_draw"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via TuiAndLaTappedChoiceHandler and TuiAndLaTappedIntent: whenever Tui and La, Moon and Ocean become tapped, its controller draws a card."
+        },
+        {
+          "match": {
+            "exact_material": "Whenever Tui and La become untapped, put a +1/+1 counter on them."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "becomes_untapped",
+          "template_id": "p2-b5-56-tui-and-la-untapped-v1",
+          "effects": [
+            {
+              "op": "p2_b5_56_tui_and_la_untapped",
+              "p2_b5_56_version": 1,
+              "player": "$controller",
+              "counter_count": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b5-56",
+            "cr-122-1",
+            "cr-603-2",
+            "cr-608-2"
+          ],
+          "capability_deps": [
+            "trigger.tui_and_la.becomes_untapped_plus_one_counter"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via TuiAndLaUntappedChoiceHandler and TuiAndLaUntappedIntent: whenever Tui and La, Moon and Ocean become untapped, puts a +1/+1 counter on them."
+        }
+      ]
+    }
+  ]
+}

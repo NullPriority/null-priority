@@ -1,0 +1,122 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b4-19-wild-endeavor",
+      "card_name": "Wild Endeavor",
+      "face_name": "Wild Endeavor",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Roll two d4 and choose one result. Create a number of 3/3 green Beast creature tokens equal to that result. Then search your library for a number of basic land cards equal to the other result, put them onto the battlefield tapped, then shuffle."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b4-19-wild-endeavor-v1",
+          "effects": [
+            {
+              "op": "p2_b4_19_wild_endeavor",
+              "p2_b4_19_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-19",
+            "cr-111-1",
+            "cr-701-19",
+            "cr-701-20",
+            "cr-706-2"
+          ],
+          "capability_deps": [
+            "spell.wild_endeavor.roll_two_d4_beasts_and_basic_lands"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via WildEndeavorChoiceHandler and WildEndeavorIntent: rolls two deterministic d4 via plan_fixed_die_roll, lets the controller choose one result for 3/3 green Beast creature tokens and uses the other result to search the library for up to that many basic land cards onto the battlefield tapped, then shuffles."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b4-19-geometric-nexus",
+      "card_name": "Geometric Nexus",
+      "face_name": "Geometric Nexus",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever a player casts an instant or sorcery spell, put a number of charge counters on this artifact equal to that spell's mana value."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "spell.cast",
+          "event_condition": {
+            "field": "types",
+            "op": "contains_any",
+            "value": [
+              "instant",
+              "sorcery"
+            ]
+          },
+          "template_id": "p2-b4-19-geometric-nexus-charge-trigger-v1",
+          "effects": [
+            {
+              "op": "p2_b4_19_geometric_nexus_charge_trigger",
+              "p2_b4_19_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-19",
+            "cr-122-1",
+            "cr-202-3",
+            "cr-603-2"
+          ],
+          "capability_deps": [
+            "trigger.geometric_nexus.cast_instant_sorcery_charge_counters"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via GeometricNexusChargeTriggerChoiceHandler and GeometricNexusChargeTriggerIntent: whenever any player casts an instant or sorcery spell, puts a number of charge counters on Geometric Nexus equal to that spell's mana value."
+        },
+        {
+          "match": {
+            "exact_material": "{6}, {T}, Remove all charge counters from this artifact: Create a 0/0 green and blue Fractal creature token. Put X +1/+1 counters on it, where X is the number of charge counters removed this way."
+          },
+          "node_index": 1,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "preserve_fields": [
+            "cost",
+            "event"
+          ],
+          "template_id": "p2-b4-19-geometric-nexus-fractal-activation-v1",
+          "effects": [
+            {
+              "op": "p2_b4_19_geometric_nexus_fractal",
+              "p2_b4_19_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-19",
+            "cr-111-1",
+            "cr-122-1",
+            "cr-602-2",
+            "cr-608-2"
+          ],
+          "capability_deps": [
+            "activation.geometric_nexus.remove_all_charge_create_fractal"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via GeometricNexusFractalChoiceHandler and GeometricNexusFractalIntent: pays {6}, taps this artifact, removes all charge counters as a cost (recording X), and on resolution creates a 0/0 green and blue Fractal creature token with X +1/+1 counters on it."
+        }
+      ]
+    }
+  ]
+}

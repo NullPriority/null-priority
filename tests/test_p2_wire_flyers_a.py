@@ -11,19 +11,18 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_flyers_a import (
-    ARCHANGEL_CAPABILITY,
-    ARCHANGEL_OF_STRIFE_NAME,
-    COMBAT_CALLIGRAPHER_CAPABILITY,
-    COMBAT_CALLIGRAPHER_NAME,
-    CONUNDRUM_SPHINX_CAPABILITY,
-    CONUNDRUM_SPHINX_NAME,
-    DJINN_CAPABILITY,
-    DJINN_OF_INFINITE_DECEITS_NAME,
-    DRAGON_WHELP_CAPABILITY,
-    DRAGON_WHELP_NAME,
-    P2_FACE_HANDLERS,
-)
+# Constants migrated from retired quorune.compiler.p2_wire_flyers_a to p2_wire_specs/sb_3.json.
+ARCHANGEL_CAPABILITY = 'choice.enters.apnap_war_or_peace_linked_pt'
+ARCHANGEL_OF_STRIFE_NAME = 'Archangel of Strife'
+COMBAT_CALLIGRAPHER_CAPABILITY = 'token.creation.combat_calligrapher_inkling_attack'
+COMBAT_CALLIGRAPHER_NAME = 'Combat Calligrapher'
+CONUNDRUM_SPHINX_CAPABILITY = 'trigger.attack.apnap_card_name_simultaneous_top_reveal'
+CONUNDRUM_SPHINX_NAME = 'Conundrum Sphinx'
+DJINN_CAPABILITY = 'activated.control.noncombat_exchange_two_nonlegendary_creatures'
+DJINN_OF_INFINITE_DECEITS_NAME = 'Djinn of Infinite Deceits'
+DRAGON_WHELP_CAPABILITY = 'activated.pump.fourth_activation_delayed_end_step_sacrifice'
+DRAGON_WHELP_NAME = 'Dragon Whelp'
+P2_FACE_HANDLERS = tuple(h for h in discover_p2_face_handlers(refresh=True) if h.source == "p2_wire_flyers_a")
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import (
     CapabilityRegistry,

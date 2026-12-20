@@ -140,7 +140,7 @@ def _closed_priority(host):
 
 
 def _position_signature(state, receivers):
-    payload = state.to_dict(include_ephemeral=False)
+    payload = state.to_dict(include_ephemeral=False, copy_journal_context=False)
     for field in (
         "mandatory_linked_loop", "revision", "event_sequence", "priority_epoch", "ref_counters",
         "timestamp_sequence", "action_opportunities", "opportunity_sequence",

@@ -1,0 +1,90 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "no-regen-burn-incinerate",
+      "card_name": "Incinerate",
+      "face_name": "Incinerate",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Incinerate deals 3 damage to any target. A creature dealt damage this way can't be regenerated this turn."
+          },
+          "node_index": 0,
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "incinerate-burn-no-regeneration-v1",
+          "effects": [
+            {
+              "op": "incinerate_burn_no_regeneration",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "any-target-damage",
+            "regeneration-prohibition",
+            "duration-this-turn",
+            "cr-115-1a",
+            "cr-120-3",
+            "cr-608-2b-illegal-targets",
+            "cr-701-15-regenerate"
+          ],
+          "capability_deps": [
+            "spell.any_target_damage_no_regeneration_this_turn"
+          ],
+          "lowerable": true,
+          "reason": "Wired via IncinerateChoiceHandler: deals 3 damage to any target (player, creature, planeswalker, or battle) and prohibits any creature actually dealt damage this way from regenerating for the rest of the turn, even from other lethal damage or destruction effects."
+        }
+      ]
+    },
+    {
+      "handler_id": "unblocked-draw-ophidian",
+      "card_name": "Ophidian",
+      "face_name": "Ophidian",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever this creature attacks and isn't blocked, you may draw a card. If you do, this creature assigns no combat damage this turn."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "attacks_and_isnt_blocked",
+          "template_id": "ophidian-unblocked-optional-draw-no-combat-damage-v1",
+          "effects": [
+            {
+              "op": "ophidian_unblocked_optional_draw_no_combat_damage",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "attacks-and-isnt-blocked-trigger",
+            "optional-draw",
+            "if-you-do",
+            "suppress-combat-damage-assignment",
+            "duration-this-turn",
+            "cr-121-1-draw",
+            "cr-509-1h-unblocked",
+            "cr-510-1a-combat-damage",
+            "cr-603-2-trigger",
+            "cr-603-12-if-you-do"
+          ],
+          "capability_deps": [
+            "trigger.unblocked_optional_draw_suppress_combat_damage"
+          ],
+          "lowerable": true,
+          "reason": "Wired via OphidianChoiceHandler: triggers in declare blockers step whenever this creature is attacking and no creatures block it (including put-onto-battlefield attacking); optionally draws a card, and only if a card is drawn suppresses this creature's combat damage assignment for the rest of the turn."
+        }
+      ]
+    }
+  ]
+}

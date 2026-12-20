@@ -1,0 +1,84 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b7-38-rakdoss-return",
+      "card_name": "Rakdos's Return",
+      "face_name": "Rakdos's Return",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Rakdos's Return deals X damage to target opponent or planeswalker. That player or that planeswalker's controller discards X cards."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b7-38-rakdoss-return-v1",
+          "effects": [
+            {
+              "op": "p2_b7_38_rakdoss_return",
+              "p2_b7_38_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-38",
+            "cr-107-3a",
+            "cr-120-3a",
+            "cr-120-3c",
+            "cr-608-2",
+            "cr-701-8a"
+          ],
+          "capability_deps": [
+            "spell.rakdoss_return.damage_x_target_opponent_or_planeswalker_and_discard_x"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via RakdossReturnChoiceHandler: deals X damage to target opponent or planeswalker, then that player or that planeswalker's controller discards X cards."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b7-38-dovins-dismissal",
+      "card_name": "Dovin's Dismissal",
+      "face_name": "Dovin's Dismissal",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Put up to one target tapped creature on top of its owner's library. You may search your library and/or graveyard for a card named Dovin, Architect of Law, reveal it, and put it into your hand. If you search your library this way, shuffle."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b7-38-dovins-dismissal-v1",
+          "effects": [
+            {
+              "op": "p2_b7_38_dovins_dismissal",
+              "p2_b7_38_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-38",
+            "cr-401-2",
+            "cr-608-2",
+            "cr-701-19a",
+            "cr-701-20a"
+          ],
+          "capability_deps": [
+            "spell.dovins_dismissal.tuck_tapped_creature_optional_search_dovin"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via DovinsDismissalChoiceHandler: puts up to one target tapped creature on top of its owner's library, then controller may search library and/or graveyard for a card named Dovin, Architect of Law, reveal it, and put it into hand (shuffling if library was searched)."
+        }
+      ]
+    }
+  ]
+}

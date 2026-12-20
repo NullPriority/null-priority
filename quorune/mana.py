@@ -340,7 +340,7 @@ def _has_unresolved_dynamic_output(oracle_text: str) -> bool:
 
 
 def _is_unrestricted_any_output(output_text: str) -> bool:
-    if _quorune_rules_native is not None and type(output_text) is str:
+    if type(output_text) is str:
         try:
             result = _quorune_rules_native.is_unrestricted_any_output(output_text)
         except UnicodeError:
@@ -598,7 +598,7 @@ def _snow_payment_option(
             )
             else None
         )
-    if (spending_policy is None and _quorune_rules_native is not None
+    if (spending_policy is None
             and _quorune_rules_native.MANA_SEARCH_COLORS == MANA_COLORS):
         prepared = _quorune_rules_native.unrestricted_snow_payment(
             pool, snow_pool, fixed_need, reserve, generic_need, snow_required,
@@ -679,7 +679,7 @@ def _select_unit_payment_sources(
     reserve: Mapping[str, int],
     target_total: int,
 ) -> list[tuple[ManaSource, ManaMode]] | None:
-    if (_quorune_rules_native is not None and len(grouped) == len(colors)
+    if (len(grouped) == len(colors)
             and _quorune_rules_native.MANA_SEARCH_COLORS == MANA_COLORS):
         prepared = _quorune_rules_native.select_unit_mana_sources(
             colors, starting_pool, fixed_need, reserve, target_total,
@@ -797,7 +797,7 @@ def _select_payment_sources(
         if unit_colors is not None:
             return _select_unit_payment_sources(grouped, unit_colors, starting_pool, fixed_need, reserve, target_total)
     simple = spending_policy is None and not snow_required
-    if _quorune_rules_native is not None and spending_policy is None:
+    if spending_policy is None:
         native = _native_mana_sources(
             grouped, starting_pool, starting_snow_pool, fixed_need,
             reserve, generic_need, snow_required, prefer_lower_life_cost,

@@ -7,18 +7,16 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_sa_15 import (
-    EXCHANGE_OF_WORDS_CAPABILITY,
-    EXCHANGE_OF_WORDS_CAPS,
-    EXTINCTION_EVENT_CAPABILITY,
-    EXTINCTION_EVENT_CAPS,
-    PLAN_FOR_ALL_OUTCOMES_CAPABILITY,
-    PLAN_FOR_ALL_OUTCOMES_CAPS,
-    PROTEUS_STAFF_CAPABILITY,
-    PROTEUS_STAFF_CAPS,
-    VENSER_FERVENT_FORGER_CAPABILITY,
-    VENSER_FERVENT_FORGER_CAPS,
-)
+EXCHANGE_OF_WORDS_CAPABILITY = 'trigger.etb.exchange_text_boxes_duration'
+EXCHANGE_OF_WORDS_CAPS: tuple[str, ...] = ('trigger.etb.exchange_text_boxes_duration', 'trigger.placement.apnap')
+EXTINCTION_EVENT_CAPABILITY = 'spell.resolution.choose_parity_exile_creatures'
+EXTINCTION_EVENT_CAPS: tuple[str, ...] = ('permanent.exile.effect', 'spell.resolution.choose_parity_exile_creatures', 'zone.change.destination_replacement')
+PLAN_FOR_ALL_OUTCOMES_CAPABILITY = 'trigger.etb_and_first_noncreature_empower_jace'
+PLAN_FOR_ALL_OUTCOMES_CAPS: tuple[str, ...] = ('keyword_action.empower_jace.fixed', 'library.surveil.fixed_controller', 'trigger.etb_and_first_noncreature_empower_jace', 'trigger.event.normalized_public_action', 'trigger.placement.apnap', 'zone.draw.library_to_hand')
+PROTEUS_STAFF_CAPABILITY = 'activated.sorcery.library_bottom_reveal_until_creature'
+PROTEUS_STAFF_CAPS: tuple[str, ...] = ('activated.sorcery.library_bottom_reveal_until_creature', 'zone.change.destination_replacement')
+VENSER_FERVENT_FORGER_CAPABILITY = 'trigger.modal.copy_opponent_spell_or_hasty_permanent_tokens'
+VENSER_FERVENT_FORGER_CAPS: tuple[str, ...] = ('casting.permission.classic_flash_cleanup', 'combat.attack.haste', 'token.creation.fixed_definition', 'trigger.modal.copy_opponent_spell_or_hasty_permanent_tokens', 'trigger.placement.apnap')
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.p2_sa_15 import (

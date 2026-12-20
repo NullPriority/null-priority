@@ -1,0 +1,91 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b5-21-hulk-smash",
+      "card_name": "HULK SMASH!",
+      "face_name": "HULK SMASH!",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Teamwork 4\nChoose one. If this spell was cast using teamwork, choose both instead.\n• Destroy target noncreature artifact.\n• Target creature you control deals damage equal to its power to target creature an opponent controls."
+          },
+          "node_index": 0,
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "spell.resolve",
+          "template_id": "p2-b5-21-hulk-smash-v1",
+          "effects": [
+            {
+              "op": "p2_b5_21_hulk_smash",
+              "p2_b5_21_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-21",
+            "cr-115-1",
+            "cr-118-8",
+            "cr-120-3",
+            "cr-601-2b",
+            "cr-601-2h",
+            "cr-608-2b",
+            "cr-700-2",
+            "cr-701-7a",
+            "cr-702-teamwork"
+          ],
+          "capability_deps": [
+            "spell.hulk_smash.teamwork_modal_destroy_artifact_or_bite"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via HulkSmashChoiceHandler and HulkSmashIntent: instant with Teamwork 4 (reusing TeamworkDeclaration and FixedTapCostCandidate from quorune.rules.casting.additional_tap_costs). When cast without teamwork, choose one mode: destroy target noncreature artifact (respecting indestructible, shroud, hexproof, protection) or have target creature you control deal damage equal to its effective power (Layer 7c, clamped >= 0) to target creature an opponent controls. When cast using teamwork (live power >= 4 checked only at payment, never at resolution), choose both modes instead; CR 608.2b resolves any remaining legal target if the other mode's target becomes illegal."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b5-21-jessica-jones-private-eye",
+      "card_name": "Jessica Jones, Private Eye",
+      "face_name": "Jessica Jones, Private Eye",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "{T}, Put a stun counter on Jessica Jones: Exile the top X cards of your library, where X is Jessica Jones's power. You may play those cards this turn."
+          },
+          "node_index": 0,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": "ability.activate",
+          "template_id": "p2-b5-21-jessica-jones-impulse-v1",
+          "effects": [
+            {
+              "op": "p2_b5_21_jessica_jones_impulse",
+              "p2_b5_21_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-21",
+            "cr-118-4",
+            "cr-122-1d",
+            "cr-400-7",
+            "cr-514-2",
+            "cr-602-2b",
+            "cr-608-2h",
+            "cr-613-4c"
+          ],
+          "capability_deps": [
+            "activation.jessica_jones.tap_stun_impulse_exile_power"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via JessicaJonesImpulseChoiceHandler and JessicaJonesImpulseIntent: activated ability costing {T} and putting a stun counter on Jessica Jones (handled natively on untap by quorune.tap_state). On resolution, exiles the top X cards of controller's library (library[-1] top convention, via ZoneTransitionOwner.move_card when available), where X is Jessica Jones's effective power (Layer 7c, using LKI power snapshot if she left the battlefield before resolution, clamped >= 0), and installs CR 400.7 play-this-turn permission riders on PlayerState.stats keyed to object_id and turn_sequence."
+        }
+      ]
+    }
+  ]
+}

@@ -346,10 +346,13 @@ def pin_targeting_source_departures(host,cards,*,error_type=GameRuleError,phase_
     from .trigger_processing import replace_pending_trigger_batch
     try:
         departures={(c.object_id,c.logical_object_id):c for c in cards}
-        from .event_spell_copy_model import SAME_TURN_CAST_KEYWORD_FIELD
+        from .event_spell_copy_model import SAME_TURN_CAST_COUNTER_FIELD, SAME_TURN_CAST_KEYWORD_FIELD
         from .trigger_processing import pin_same_turn_cast_keyword_source_departures
         for trigger in host.state.delayed_triggers:
-            if not trigger.active or SAME_TURN_CAST_KEYWORD_FIELD not in trigger.condition:
+            if not trigger.active or (
+                SAME_TURN_CAST_KEYWORD_FIELD not in trigger.condition
+                and SAME_TURN_CAST_COUNTER_FIELD not in trigger.condition
+            ):
                 continue
             source = departures.get((trigger.source_object_id, trigger.source_logical_object_id))
             if source is None:

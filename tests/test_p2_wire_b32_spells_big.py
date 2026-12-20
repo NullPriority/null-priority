@@ -11,40 +11,55 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_b32_spells_big import (
-    CLAN_DEFIANCE_CAPABILITY,
-    CLAN_DEFIANCE_HEADER_TEMPLATE_ID,
-    CLAN_DEFIANCE_MODE_FLYING_TEMPLATE_ID,
-    CLAN_DEFIANCE_MODE_NONFLYING_TEMPLATE_ID,
-    CLAN_DEFIANCE_MODE_PLAYER_PW_TEMPLATE_ID,
-    CLAN_DEFIANCE_NAME,
-    CLEANSING_BEAM_CAPABILITY,
-    CLEANSING_BEAM_NAME,
-    CLEANSING_BEAM_TEMPLATE_ID,
-    CLOUDS_LIMIT_BREAK_BLADE_BEAM_TEMPLATE_ID,
-    CLOUDS_LIMIT_BREAK_CAPABILITY,
-    CLOUDS_LIMIT_BREAK_CROSS_SLASH_TEMPLATE_ID,
-    CLOUDS_LIMIT_BREAK_NAME,
-    CLOUDS_LIMIT_BREAK_OMNISLASH_TEMPLATE_ID,
-    CLOUDS_LIMIT_BREAK_TIERED_TEMPLATE_ID,
-    COLLECTIVE_VOYAGE_CAPABILITY,
-    COLLECTIVE_VOYAGE_NAME,
-    COLLECTIVE_VOYAGE_TEMPLATE_ID,
-    COMMANDERS_INSIGHT_CAPABILITY,
-    COMMANDERS_INSIGHT_NAME,
-    COMMANDERS_INSIGHT_TEMPLATE_ID,
-    DIVINE_RECKONING_CAPABILITY,
-    DIVINE_RECKONING_NAME,
-    DIVINE_RECKONING_TEMPLATE_ID,
-    EARTH_NAME,
-    EARTH_TEMPLATE_ID,
-    HEAVEN_EARTH_CAPABILITY,
-    HEAVEN_EARTH_NAME,
-    HEAVEN_NAME,
-    HEAVEN_TEMPLATE_ID,
-    P2_B32_SPELLS_BIG_CAPABILITIES,
-    P2_B32_SPELLS_BIG_ORACLE_IDS,
-)
+# Constants migrated from retired quorune.compiler.p2_wire_b32_spells_big to p2_wire_specs/sb_1.json.
+CLAN_DEFIANCE_NAME = "Clan Defiance"
+CLEANSING_BEAM_NAME = "Cleansing Beam"
+CLOUDS_LIMIT_BREAK_NAME = "Cloud's Limit Break"
+COLLECTIVE_VOYAGE_NAME = "Collective Voyage"
+COMMANDERS_INSIGHT_NAME = "Commander's Insight"
+DIVINE_RECKONING_NAME = "Divine Reckoning"
+HEAVEN_NAME = "Heaven"
+EARTH_NAME = "Earth"
+HEAVEN_EARTH_NAME = "Heaven // Earth"
+CLAN_DEFIANCE_CAPABILITY = "spell.modal.clan_defiance_shared_x_damage"
+CLEANSING_BEAM_CAPABILITY = "spell.radiance.cleansing_beam_two_damage"
+CLOUDS_LIMIT_BREAK_CAPABILITY = "spell.tiered.clouds_limit_break_destroy_tapped"
+COLLECTIVE_VOYAGE_CAPABILITY = "spell.join_forces.collective_voyage_basic_ramp"
+COMMANDERS_INSIGHT_CAPABILITY = "spell.draw.commanders_insight_x_plus_casts"
+DIVINE_RECKONING_CAPABILITY = "spell.wipe.divine_reckoning_apnap_keep_one"
+HEAVEN_EARTH_CAPABILITY = "spell.aftermath.heaven_earth_split_x_damage"
+P2_B32_SPELLS_BIG_CAPABILITIES: dict[str, str] = {
+    CLAN_DEFIANCE_NAME: CLAN_DEFIANCE_CAPABILITY,
+    CLEANSING_BEAM_NAME: CLEANSING_BEAM_CAPABILITY,
+    CLOUDS_LIMIT_BREAK_NAME: CLOUDS_LIMIT_BREAK_CAPABILITY,
+    COLLECTIVE_VOYAGE_NAME: COLLECTIVE_VOYAGE_CAPABILITY,
+    COMMANDERS_INSIGHT_NAME: COMMANDERS_INSIGHT_CAPABILITY,
+    DIVINE_RECKONING_NAME: DIVINE_RECKONING_CAPABILITY,
+    HEAVEN_EARTH_NAME: HEAVEN_EARTH_CAPABILITY,
+}
+P2_B32_SPELLS_BIG_ORACLE_IDS: dict[str, str] = {
+    CLAN_DEFIANCE_NAME: "abcf5e77-88fc-4b76-a1e8-907a5b27d612",
+    CLEANSING_BEAM_NAME: "5c208258-f987-4d41-8eee-62e188d47ffb",
+    CLOUDS_LIMIT_BREAK_NAME: "93df61b5-6abe-4603-9a6e-cba90a834173",
+    COLLECTIVE_VOYAGE_NAME: "00f82f84-81a5-45e5-9c35-9d627a180950",
+    COMMANDERS_INSIGHT_NAME: "54d7d7f8-22cd-4859-b203-924d248b422b",
+    DIVINE_RECKONING_NAME: "15d8b339-7520-43c9-b2dc-4a936357042b",
+    HEAVEN_EARTH_NAME: "03d3fee8-f7de-4152-8c18-6d279cc6c125",
+}
+CLAN_DEFIANCE_HEADER_TEMPLATE_ID = "clan-defiance-modal-header-v1"
+CLAN_DEFIANCE_MODE_FLYING_TEMPLATE_ID = "clan-defiance-mode-flying-v1"
+CLAN_DEFIANCE_MODE_NONFLYING_TEMPLATE_ID = "clan-defiance-mode-nonflying-v1"
+CLAN_DEFIANCE_MODE_PLAYER_PW_TEMPLATE_ID = "clan-defiance-mode-player-pw-v1"
+CLEANSING_BEAM_TEMPLATE_ID = "cleansing-beam-radiance-damage-v1"
+CLOUDS_LIMIT_BREAK_TIERED_TEMPLATE_ID = "clouds-limit-break-tiered-keyword-v1"
+CLOUDS_LIMIT_BREAK_CROSS_SLASH_TEMPLATE_ID = "clouds-limit-break-cross-slash-v1"
+CLOUDS_LIMIT_BREAK_BLADE_BEAM_TEMPLATE_ID = "clouds-limit-break-blade-beam-v1"
+CLOUDS_LIMIT_BREAK_OMNISLASH_TEMPLATE_ID = "clouds-limit-break-omnislash-v1"
+COLLECTIVE_VOYAGE_TEMPLATE_ID = "collective-voyage-join-forces-ramp-v1"
+COMMANDERS_INSIGHT_TEMPLATE_ID = "commanders-insight-x-plus-casts-draw-v1"
+DIVINE_RECKONING_TEMPLATE_ID = "divine-reckoning-apnap-keep-one-wipe-v1"
+HEAVEN_TEMPLATE_ID = "heaven-split-flying-x-damage-v1"
+EARTH_TEMPLATE_ID = "earth-aftermath-nonflying-x-damage-v1"
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.p2_b32_spells_big import (

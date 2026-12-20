@@ -1,0 +1,108 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b5-55-lo-and-li-twin-tutors",
+      "card_name": "Lo and Li, Twin Tutors",
+      "face_name": "Lo and Li, Twin Tutors",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "When Lo and Li enter, search your library for a Lesson or Noble card, reveal it, put it into your hand, then shuffle."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "enter_battlefield",
+          "template_id": "p2-b5-55-lo-and-li-etb-search-v1",
+          "effects": [
+            {
+              "op": "p2_b5_55_lo_and_li_search",
+              "p2_b5_55_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-55",
+            "cr-603-2",
+            "cr-701-19",
+            "cr-701-20",
+            "cr-701-16"
+          ],
+          "capability_deps": [
+            "trigger.etb.lo_and_li_search_lesson_or_noble"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via LoAndLiSearchChoiceHandler and LoAndLiSearchIntent: controller searches library for a Lesson or Noble card (may fail to find under CR 701.19b), reveals it, puts it into hand, then shuffles."
+        },
+        {
+          "match": {
+            "exact_material": "Noble creatures you control and Lesson spells you control have lifelink."
+          },
+          "node_index": 1,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "static",
+          "template_id": "p2-b5-55-lo-and-li-lifelink-static-v1",
+          "effects": [
+            {
+              "op": "p2_b5_55_lo_and_li_lifelink_static",
+              "p2_b5_55_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-55",
+            "cr-613-1f",
+            "cr-702-15"
+          ],
+          "capability_deps": [
+            "static.lo_and_li_noble_creatures_and_lesson_spells_lifelink"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via LoAndLiLifelinkStaticIntent and static query helpers: while on the battlefield, grants lifelink to Noble creatures the controller controls and Lesson spells the controller controls."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b5-55-pipsqueak-rebel-strongarm",
+      "card_name": "Pipsqueak, Rebel Strongarm",
+      "face_name": "Pipsqueak, Rebel Strongarm",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Pipsqueak can't attack alone unless he has a +1/+1 counter on him."
+          },
+          "node_index": 0,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "static",
+          "template_id": "p2-b5-55-pipsqueak-cant-attack-alone-v1",
+          "effects": [
+            {
+              "op": "p2_b5_55_pipsqueak_attack_restriction",
+              "p2_b5_55_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-55",
+            "cr-506-5",
+            "cr-508-1c"
+          ],
+          "capability_deps": [
+            "static.pipsqueak_cant_attack_alone_without_plus_one_counter"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via PipsqueakAttackRestrictionIntent and attack-declaration validation helpers: Pipsqueak cannot be declared as the sole attacker unless he has at least one +1/+1 counter on him."
+        }
+      ]
+    }
+  ]
+}

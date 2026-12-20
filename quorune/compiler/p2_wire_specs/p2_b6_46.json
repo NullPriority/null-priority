@@ -1,0 +1,83 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b6-46-miraculous-recovery",
+      "card_name": "Miraculous Recovery",
+      "face_name": "Miraculous Recovery",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Return target creature card from your graveyard to the battlefield. Put a +1/+1 counter on it."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b6-46-miraculous-recovery-v1",
+          "effects": [
+            {
+              "op": "p2_b6_46_miraculous_recovery",
+              "p2_b6_46_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-46",
+            "cr-122-1",
+            "cr-400-7",
+            "cr-608-2",
+            "cr-608-2b"
+          ],
+          "capability_deps": [
+            "spell.miraculous_recovery.reanimate_own_creature_plus_counter"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via MiraculousRecoveryChoiceHandler and MiraculousRecoveryIntent: returns target creature card from your graveyard to the battlefield under your control and immediately puts a +1/+1 counter on it during the same resolution."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b6-46-ob-nixiliss-cruelty",
+      "card_name": "Ob Nixilis's Cruelty",
+      "face_name": "Ob Nixilis's Cruelty",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Target creature gets -5/-5 until end of turn. If that creature would die this turn, exile it instead."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b6-46-ob-nixiliss-cruelty-v1",
+          "effects": [
+            {
+              "op": "p2_b6_46_ob_nixiliss_cruelty",
+              "p2_b6_46_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-46",
+            "cr-400-7",
+            "cr-608-2b",
+            "cr-613-4c",
+            "cr-614-1a"
+          ],
+          "capability_deps": [
+            "spell.ob_nixiliss_cruelty.shrink_five_exile_on_death_eot"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ObNixilissCrueltyChoiceHandler and ObNixilissCrueltyIntent: gives target creature -5/-5 until end of turn and installs an end-of-turn replacement effect that exiles that creature instead if it would die this turn for any reason."
+        }
+      ]
+    }
+  ]
+}

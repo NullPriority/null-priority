@@ -68,8 +68,8 @@ class BoundedHandCastOfferModelTests(unittest.TestCase):
             self.assertEqual('free',kwargs['resolving_payment']);self.assertEqual('hand',kwargs['resolving_origin'])
             return SimpleNamespace(offer=SimpleNamespace(to_dict=lambda **ignored:{'face':kwargs['face_name'],'label':'Canonical offer',
                 'cost_options':[{'id':'base','label':'Pay additional price','mana':{'G':7},'additional_costs':[]}]}))
-        self.enterContext(patch.object(cast_owner,'offered_cast_methods',return_value=((None,'cheap'),(None,'dear'),('fuse',None),('prototype',None))))
-        self.enterContext(patch.object(cast_owner,'build_cast_offer',side_effect=offer))
+        self.enterContext(patch('quorune.rules.casting.face_queries.offered_cast_methods',return_value=((None,'cheap'),(None,'dear'),('fuse',None),('prototype',None))))
+        self.enterContext(patch('quorune.rules.casting.proposal.build_cast_offer',side_effect=offer))
         self.enterContext(patch.object(cast_owner,'characteristic_cast_view',side_effect=lambda h,c,r,m:(SimpleNamespace(face='fuse' if m=='fuse' else None),r)))
         self.enterContext(patch.object(cast_owner,'prospective_cast_card',side_effect=lambda h,v,f:SimpleNamespace(face=f or v.face)))
         return host,item,card

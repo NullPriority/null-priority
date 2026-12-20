@@ -1,0 +1,87 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b7-10-emergent-sequence",
+      "card_name": "Emergent Sequence",
+      "face_name": "Emergent Sequence",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Search your library for a basic land card, put it onto the battlefield tapped, then shuffle. That land becomes a 0/0 green and blue Fractal creature that's still a land. Put a +1/+1 counter on it for each land you had enter the battlefield under your control this turn."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b7-10-emergent-sequence-v1",
+          "effects": [
+            {
+              "op": "p2_b7_10_emergent_sequence",
+              "p2_b7_10_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-10",
+            "cr-122-1",
+            "cr-205-1b",
+            "cr-208-3",
+            "cr-400-7",
+            "cr-608-2",
+            "cr-701-19",
+            "cr-701-20"
+          ],
+          "capability_deps": [
+            "spell.emergent_sequence.search_basic_land_animate_fractal"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via EmergentSequenceChoiceHandler: searches the controller's library for a basic land card (fail-to-find legal), puts it onto the battlefield tapped, shuffles the library, animates that land into a 0/0 green and blue Fractal creature that is still a land, and puts a +1/+1 counter on it for each land that entered the battlefield under the controller's control this turn."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b7-10-exponential-growth",
+      "card_name": "Exponential Growth",
+      "face_name": "Exponential Growth",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Until end of turn, double target creature's power X times."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b7-10-exponential-growth-v1",
+          "effects": [
+            {
+              "op": "p2_b7_10_exponential_growth",
+              "p2_b7_10_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-10",
+            "cr-107-3a",
+            "cr-115-1",
+            "cr-400-7",
+            "cr-608-2",
+            "cr-613-4c"
+          ],
+          "capability_deps": [
+            "spell.exponential_growth.double_target_creature_power_x_times"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ExponentialGrowthChoiceHandler: chooses target creature on the battlefield and doubles its power X times until end of turn by applying the accumulated Layer 7c +N/+0 modifier (handling positive, zero, and negative power as well as X=0)."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,98 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b7-02-venom-connoisseur",
+      "card_name": "Venom Connoisseur",
+      "face_name": "Venom Connoisseur",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Alliance \u2014 Whenever another creature you control enters, this creature gains deathtouch until end of turn. If this is the second time this ability has resolved this turn, all creatures you control gain deathtouch until end of turn."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.enter",
+          "event_condition": {
+            "all": [
+              {
+                "field": "controller",
+                "op": "eq",
+                "value": "$source.controller"
+              },
+              {
+                "field": "card",
+                "op": "ne",
+                "value": "$source.ref"
+              }
+            ]
+          },
+          "template_id": "p2-b7-02-venom-connoisseur-v1",
+          "effects": [
+            {
+              "op": "p2_b7_02_venom_connoisseur",
+              "p2_b7_02_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-02",
+            "cr-603-2",
+            "cr-608-2",
+            "cr-613-1f",
+            "cr-702-2"
+          ],
+          "capability_deps": [
+            "trigger.venom_connoisseur.alliance_deathtouch_and_team_second"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via VenomConnoisseurChoiceHandler and VenomConnoisseurIntent: whenever another creature you control enters, Venom Connoisseur gains deathtouch until end of turn; on the second resolution this turn, all creatures you control gain deathtouch until end of turn."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b7-02-burn-the-accursed",
+      "card_name": "Burn the Accursed",
+      "face_name": "Burn the Accursed",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Burn the Accursed deals 5 damage to target creature and 2 damage to that creature's controller. If that creature would die this turn, exile it instead."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b7-02-burn-the-accursed-v1",
+          "effects": [
+            {
+              "op": "p2_b7_02_burn_the_accursed",
+              "p2_b7_02_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-02",
+            "cr-115-1",
+            "cr-120-3",
+            "cr-400-7",
+            "cr-608-2",
+            "cr-614-1a"
+          ],
+          "capability_deps": [
+            "spell.burn_the_accursed.damage_creature_controller_exile_on_die"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via BurnTheAccursedChoiceHandler and BurnTheAccursedIntent: deals 5 damage to target creature and 2 damage to that creature's controller, and installs a CR 614.1a / CR 400.7 replacement rider exiling that creature instead if it would die this turn."
+        }
+      ]
+    }
+  ]
+}

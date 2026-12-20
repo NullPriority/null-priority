@@ -17,10 +17,11 @@ No locked engine/compiler/registry files are modified by this module.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import random
 from typing import Any
-from .p2_common import apnap_order, state_replay_hash
+from .p2_common import apnap_order, non_empty_str, require_nonneg_int, state_replay_hash
+from .p2_impulse_exile import check_cast_window_access, exile_top_cards
 
 
 FAMILY_ID = "p2-b24-spell-util"
@@ -71,8 +72,7 @@ def fresh_meat_beast_count(
     even if controlled by another player. Excludes non-creatures, other
     players' graveyards, and moves from zones other than the battlefield.
     """
-    if type(caster_seat) is not str or not caster_seat:
-        raise ValueError("caster_seat must be a non-empty string")
+    non_empty_str(caster_seat, "caster_seat", strip=False)
     count = 0
     for event in died_events:
         if not event.get("is_creature", False):
@@ -248,8 +248,7 @@ def resolve_unexpectedly_absent(
     - X = 0 puts the permanent on top (index 0).
     - If fewer than X cards are in the owner's library, puts it on the bottom.
     """
-    if isinstance(x_value, bool) or not isinstance(x_value, int) or x_value < 0:
-        raise ValueError("x_value must be a non-negative integer")
+    require_nonneg_int(x_value, "x_value")
     ok, reason = is_legal_unexpectedly_absent_target(permanent, caster_seat=caster_seat)
     new_libraries = {
         seat: tuple(dict(card) for card in cards)
@@ -426,8 +425,7 @@ def resolve_animists_awakening(
     - Putting the rest on the bottom in a random order is NOT a shuffle event.
     - Spell itself on the stack does not count toward spell mastery.
     """
-    if isinstance(x_value, bool) or not isinstance(x_value, int) or x_value < 0:
-        raise ValueError("x_value must be a non-negative integer")
+    require_nonneg_int(x_value, "x_value")
     mastery = is_spell_mastery_active(graveyard_cards, stack_card_id=stack_card_id)
     lib_list = [dict(c) for c in library]
     take = min(x_value, len(lib_list))
@@ -495,9 +493,7 @@ def resolve_apex_of_power(
         mana_color = None
         mana_added = 0
 
-    lib_list = [dict(c) for c in library]
-    exiled = tuple(lib_list[:7])
-    remaining = tuple(lib_list[7:])
+    remaining, exiled = exile_top_cards(library, 7)
     castable_ids = frozenset(str(c["id"]) for c in exiled)
     window = ApexExileWindow(
         source_ref=source_ref,
@@ -518,21 +514,14 @@ def cast_from_apex_window(
     timing_ok: bool = True,
 ) -> tuple[ApexExileWindow, bool, str | None]:
     """Attempt to cast a card from an Apex of Power exile window."""
-    if card_id not in window.castable_card_ids:
-        return window, False, "not_in_exile_window"
-    if is_land:
-        return window, False, "cannot_cast_land"
-    if not timing_ok:
-        return window, False, "illegal_timing"
-    updated = ApexExileWindow(
-        source_ref=window.source_ref,
-        controller_seat=window.controller_seat,
-        exiled_cards=window.exiled_cards,
-        castable_card_ids=window.castable_card_ids - {card_id},
-        expires_at=window.expires_at,
-        mana_added=window.mana_added,
-        mana_color=window.mana_color,
+    ok, reason = check_cast_window_access(
+        in_window=card_id in window.castable_card_ids,
+        is_land_card=is_land,
+        timing_ok=timing_ok,
     )
+    if not ok:
+        return window, False, reason
+    updated = replace(window, castable_card_ids=window.castable_card_ids - {card_id})
     return updated, True, None
 
 

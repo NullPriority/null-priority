@@ -8,9 +8,16 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_sac_source import (
-    P2_FACE_HANDLERS,
-    P2_WIRE_SAC_SOURCE_CAPABILITIES,
+
+P2_WIRE_SAC_SOURCE_CAPABILITIES: tuple[str, ...] = (
+    "activation.cost.exile_graveyard_cards",
+    "balance.equalize_lands_hands_creatures",
+    "choice.opponent_split_linked_exile",
+    "continuous.grant_death_manifest_face_up_nontoken_until_eot",
+    "library.search.basic_lands_opponent_lead_count",
+    "monarch.become_controller",
+    "protection.permanent.from_each_opponent_until_eot",
+    "turn_order.reverse.effect",
 )
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import (
@@ -169,9 +176,12 @@ class P2WireSacSourceTests(unittest.TestCase):
             if handler.source == "p2_wire_sac_source"
             for name in handler.face_names
         }
+        discovered_handlers = [
+            handler for handler in discovered if handler.source == "p2_wire_sac_source"
+        ]
         self.assertEqual(discovered_faces, set(_WIRED_CARDS))
-        self.assertEqual(len(P2_FACE_HANDLERS), len(_WIRED_CARDS))
-        for handler in P2_FACE_HANDLERS:
+        self.assertEqual(len(discovered_handlers), len(_WIRED_CARDS))
+        for handler in discovered_handlers:
             self.assertTrue(handler.required_capabilities)
 
     def test_p2_wire_sac_source_all_cards_exact_with_caps(self) -> None:

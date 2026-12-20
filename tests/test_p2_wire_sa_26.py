@@ -7,22 +7,20 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_sa_26 import (
-    NAMOR_ATTACK_CAPABILITY,
-    NAMOR_ATTACK_CAPS,
-    NEGATIVE_ZONE_EXILE_CAPABILITY,
-    NEGATIVE_ZONE_EXILE_CAPS,
-    NEGATIVE_ZONE_UPKEEP_CAPABILITY,
-    NEGATIVE_ZONE_UPKEEP_CAPS,
-    NOVA_FLAME_CAPABILITY,
-    NOVA_FLAME_CAPS,
-    OKOYE_COMBAT_CAPABILITY,
-    OKOYE_COMBAT_CAPS,
-    PANTHER_HABIT_CAPABILITY,
-    PANTHER_HABIT_CAPS,
-    POWER_PACK_CAPABILITY,
-    POWER_PACK_CAPS,
-)
+NAMOR_ATTACK_CAPABILITY = 'trigger.attack_player_more_life.other_attackers_same_player_plus2_0'
+NAMOR_ATTACK_CAPS: tuple[str, ...] = ('trigger.attack_player_more_life.other_attackers_same_player_plus2_0', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
+NEGATIVE_ZONE_EXILE_CAPABILITY = 'activated.exile_opponent_graveyard_creature_draw'
+NEGATIVE_ZONE_EXILE_CAPS: tuple[str, ...] = ('activated.exile_opponent_graveyard_creature_draw', 'state_query.public_zone.condition', 'zone.change.destination_replacement')
+NEGATIVE_ZONE_UPKEEP_CAPABILITY = 'trigger.upkeep.four_exiled_creatures_coin_flip_sac_return_random'
+NEGATIVE_ZONE_UPKEEP_CAPS: tuple[str, ...] = ('state_query.public_zone.condition', 'trigger.event.normalized_public_action', 'trigger.placement.apnap', 'trigger.upkeep.four_exiled_creatures_coin_flip_sac_return_random')
+NOVA_FLAME_CAPABILITY = 'spell.put_x_plus1_counters_then_bite_each_other_creature'
+NOVA_FLAME_CAPS: tuple[str, ...] = ('counter.placement.mixed_controlled_recipients_plus_one', 'spell.put_x_plus1_counters_then_bite_each_other_creature')
+OKOYE_COMBAT_CAPABILITY = 'trigger.begin_combat.counter_delayed_attack_monarch_double_strike_trample'
+OKOYE_COMBAT_CAPS: tuple[str, ...] = ('combat.damage.assignment.trample', 'trigger.begin_combat.counter_delayed_attack_monarch_double_strike_trample', 'trigger.event.normalized_monarch_change', 'trigger.placement.apnap')
+PANTHER_HABIT_CAPABILITY = 'static.equipped_creature_prevent_damage_plus1_counters'
+PANTHER_HABIT_CAPS: tuple[str, ...] = ('damage.prevention.attached_recipient', 'damage.prevention.order', 'static.equipped_creature_prevent_damage_plus1_counters')
+POWER_PACK_CAPABILITY = 'trigger.combat_damage_player.exile_random_gy_spell_cast_next_upkeep_free'
+POWER_PACK_CAPS: tuple[str, ...] = ('casting.resolution.random_own_graveyard_exile', 'trigger.combat_damage_player.exile_random_gy_spell_cast_next_upkeep_free', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.p2_sa_26 import (

@@ -51,13 +51,41 @@ def conspire_candidates(host, seat, card):
         key=lambda candidate: candidate.ref))
 
 
+def effective_conspire_specs(host, seat, card, *, origin=None, cast_type_line=None) -> tuple[FixedConspireSpec, ...]:
+    specs = list(compiled_conspire_spec(host, card))
+    from ...semantic_runtime.mana_casting_06_runtime import rassilon_conspire_specs
+    specs.extend(rassilon_conspire_specs(host, seat, card, origin=origin, cast_type_line=cast_type_line))
+    if len({spec.instance_id for spec in specs}) != len(specs):
+        raise ValueError('Duplicate Conspire declaration')
+    return tuple(specs)
+
+
 def expand_conspire_options(host, seat, card, options, *, suppress_source_costs, mechanics, mandatory):
-    specs = () if suppress_source_costs else compiled_conspire_spec(host, card)
-    if not specs:
+    if suppress_source_costs:
         return options
-    if mandatory or any(str(row.get('kind') or '').casefold() != 'affinity' for row in mechanics):
-        return []
-    return _expand_payments(specs, conspire_candidates(host, seat, card), options)
+    if card.zone != "exile":
+        specs = compiled_conspire_spec(host, card)
+        if not specs:
+            return options
+        if mandatory or any(str(row.get('kind') or '').casefold() != 'affinity' for row in mechanics):
+            return []
+        return _expand_payments(specs, conspire_candidates(host, seat, card), options)
+    static_specs = compiled_conspire_spec(host, card)
+    candidates = None
+    result = []
+    for option in options:
+        specs = effective_conspire_specs(host, seat, card, origin=card.zone, cast_type_line=option.get("cast_type_line"))
+        if not specs:
+            result.append(option)
+            continue
+        if mandatory or any(str(row.get('kind') or '').casefold() != 'affinity' for row in mechanics):
+            if not static_specs:
+                result.append(option)
+            continue
+        if candidates is None:
+            candidates = conspire_candidates(host, seat, card)
+        result.extend(_expand_payments(specs, candidates, [option]))
+    return result
 
 
 def _expand_payments(specs: tuple[FixedConspireSpec, ...], candidates, options):
@@ -90,7 +118,10 @@ def _expand_payments(specs: tuple[FixedConspireSpec, ...], candidates, options):
 def conspire_tap_cards(host, seat, card, option):
     if CONSPIRE_FIELD not in option:
         return ()
-    payments = bind_conspire_payments(compiled_conspire_spec(host, card), option[CONSPIRE_FIELD])
+    payments = bind_conspire_payments(
+        effective_conspire_specs(host, seat, card, origin=card.zone, cast_type_line=option.get("cast_type_line")),
+        option[CONSPIRE_FIELD],
+    )
     candidates = {candidate.ref: candidate for candidate in conspire_candidates(host, seat, card)}
     result = []
     for _, fact in payments:

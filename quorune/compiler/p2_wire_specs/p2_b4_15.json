@@ -1,0 +1,138 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b4-15-hurl-through-hell",
+      "card_name": "Hurl Through Hell",
+      "face_name": "Hurl Through Hell",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Exile target creature. Until the end of your next turn, you may cast that card and you may spend mana as though it were mana of any color to cast that spell."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b4-15-hurl-through-hell-v1",
+          "effects": [
+            {
+              "op": "p2_b4_15_hurl_through_hell",
+              "p2_b4_15_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-15",
+            "cr-400-7",
+            "cr-601-2",
+            "cr-611-2b",
+            "cr-701-10"
+          ],
+          "capability_deps": [
+            "spell.hurl_through_hell.exile_creature_cast_any_color_until_next_turn"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via HurlThroughHellChoiceHandler and HurlThroughHellIntent: exiles target creature via ZoneTransitionOwner and records a casting permission rider on PlayerState.stats until the end of the controller's next turn with spend-mana-as-any-color."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b4-15-netherese-puzzle-ward",
+      "card_name": "Netherese Puzzle-Ward",
+      "face_name": "Netherese Puzzle-Ward",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Focus Beam — At the beginning of your upkeep, roll a d4. Scry X, where X is the result."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "step.begin",
+          "event_condition": {
+            "all": [
+              {
+                "field": "player",
+                "op": "eq",
+                "value": "$source.controller"
+              },
+              {
+                "field": "step",
+                "op": "eq",
+                "value": "upkeep"
+              }
+            ]
+          },
+          "template_id": "p2-b4-15-netherese-puzzle-ward-focus-beam-v1",
+          "effects": [
+            {
+              "op": "p2_b4_15_netherese_focus_beam",
+              "p2_b4_15_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-15",
+            "cr-603-2",
+            "cr-701-18",
+            "cr-706-2"
+          ],
+          "capability_deps": [
+            "trigger.netherese_puzzle_ward.upkeep_roll_d4_scry"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via NethereseFocusBeamChoiceHandler and NethereseFocusBeamIntent: at the beginning of your upkeep, rolls a deterministic d4 via plan_fixed_die_roll and scries X, where X is the result, emitting a die_rolled event with is_highest_natural."
+        },
+        {
+          "match": {
+            "exact_material": "Perfect Illumination — Whenever you roll a die's highest natural result, draw a card."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "die.roll",
+          "event_condition": {
+            "all": [
+              {
+                "field": "player",
+                "op": "eq",
+                "value": "$source.controller"
+              },
+              {
+                "field": "is_highest_natural",
+                "op": "eq",
+                "value": true
+              }
+            ]
+          },
+          "template_id": "p2-b4-15-netherese-puzzle-ward-perfect-illumination-v1",
+          "effects": [
+            {
+              "op": "p2_b4_15_netherese_perfect_illumination",
+              "p2_b4_15_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-15",
+            "cr-121-1",
+            "cr-603-2",
+            "cr-706-2"
+          ],
+          "capability_deps": [
+            "trigger.netherese_puzzle_ward.highest_natural_die_draw"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via NetheresePerfectIlluminationChoiceHandler and NetheresePerfectIlluminationIntent: whenever the controller rolls a die's highest natural result (natural_result == sides), draws a card."
+        }
+      ]
+    }
+  ]
+}

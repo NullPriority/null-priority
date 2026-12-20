@@ -75,8 +75,7 @@ class JoinedQueryTests(TestCase):
         spec = q.ObjectQuerySpec(colors_any=("R",))
         effect = q.ObjectDescription.for_effect(spec)
         self.assertEqual(q.query_objects(rows, effect), rows[1::2])
-        with patch.object(q, "_quorune_rules_native", None):
-            self.assertEqual(q.query_objects((*rows, grave), effect), rows[1::2])
+        self.assertEqual(q.query_objects((*rows, grave), effect), rows[1::2])
         explicit = q.ObjectDescription.for_effect(replace(spec, zones=("graveyard",)))
         self.assertEqual(q.query_objects((*rows, grave), explicit), (grave,))
 

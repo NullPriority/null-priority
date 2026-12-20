@@ -1,0 +1,198 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b2-39-bronzebeak-foragers",
+      "card_name": "Bronzebeak Foragers",
+      "face_name": "Bronzebeak Foragers",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "When this creature enters, for each opponent, exile up to one target nonland permanent that player controls until this creature leaves the battlefield."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "permanent.enter.self",
+          "template_id": "p2-b2-39-bronzebeak-foragers-etb-v1",
+          "effects": [
+            {
+              "op": "p2_b2_39_bronzebeak_foragers_etb",
+              "p2_b2_39_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b2-39",
+            "cr-115-targets",
+            "cr-603-handling-triggered-abilities",
+            "cr-610-3-linked-exile-return"
+          ],
+          "capability_deps": [
+            "zone.exile_until_source_departure.bronzebeak_foragers",
+            "zone.exile_until_source_departure.fixed",
+            "target.cardinality.any_number",
+            "target.set.one_per_player",
+            "target.revalidate_resolution",
+            "trigger.event.normalized_zone_change",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via BronzebeakForagersEtbChoiceHandler and linked CR 610.3 ConditionalExileBinding; awaiting trust promotion of zone.exile_until_source_departure.bronzebeak_foragers."
+        },
+        {
+          "match": {
+            "exact_material": "{X}{W}: Put target card with mana value X exiled with this creature into its owner's graveyard. You gain X life."
+          },
+          "node_index": 1,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": "activate",
+          "preserve_fields": [
+            "cost"
+          ],
+          "template_id": "p2-b2-39-bronzebeak-foragers-activate-v1",
+          "effects": [
+            {
+              "op": "p2_b2_39_bronzebeak_foragers_activate",
+              "p2_b2_39_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b2-39",
+            "cr-107-3-x-costs",
+            "cr-602-activated-abilities",
+            "cr-608-2b-targeting",
+            "cr-610-3-linked-exile-return"
+          ],
+          "capability_deps": [
+            "activation.mana_cost.bronzebeak_foragers_exiled_mv",
+            "activation.mana_cost.announced_x",
+            "life.change.effect",
+            "target.revalidate_resolution",
+            "zone.exile.linked_ability_pair"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via BronzebeakForagersActivateChoiceHandler and execute_bronzebeak_activate; awaiting trust promotion of activation.mana_cost.bronzebeak_foragers_exiled_mv."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b2-40-strax-sontaran-nurse",
+      "card_name": "Strax, Sontaran Nurse",
+      "face_name": "Strax, Sontaran Nurse",
+      "expected_node_count": 3,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Vigilance, trample"
+          },
+          "node_index": 0,
+          "kind": "keyword_ability",
+          "active_zone": "battlefield",
+          "event": "continuous",
+          "preserve_fields": [
+            "mechanics"
+          ],
+          "template_id": "p2-b2-40-strax-keywords-v1",
+          "effects": [],
+          "mechanics": [
+            "p2-b2-40",
+            "vigilance",
+            "trample",
+            "cr-702-19-trample",
+            "cr-702-20-vigilance"
+          ],
+          "capability_deps": [
+            "combat.attack.vigilance",
+            "combat.damage.assignment.trample"
+          ],
+          "lowerable": true,
+          "reason": "Vigilance and trample keyword abilities backed by trusted combat capabilities."
+        },
+        {
+          "match": {
+            "contains": "Choose a player at random. When you do, Strax fights another target creature that player controls."
+          },
+          "node_index": 1,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": "activate",
+          "preserve_fields": [
+            "cost"
+          ],
+          "template_id": "p2-b2-40-strax-grenades-v1",
+          "effects": [
+            {
+              "op": "p2_b2_40_strax_grenades",
+              "p2_b2_39_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b2-40",
+            "cr-602-activated-abilities",
+            "cr-603-12-reflexive-trigger",
+            "cr-608-2b-targeting",
+            "cr-701-14-fight"
+          ],
+          "capability_deps": [
+            "activation.selected_zone_change.strax_grenades",
+            "activation.selected_zone_change.fixed",
+            "damage.amount.positive",
+            "damage.result.creature_mark",
+            "target.revalidate_resolution"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via StraxGrenadesChoiceHandler and resolve_simultaneous_fights; awaiting trust promotion of activation.selected_zone_change.strax_grenades."
+        },
+        {
+          "match": {
+            "contains": "Whenever Strax deals damage to a creature, put a +1/+1 counter on Strax."
+          },
+          "node_index": 2,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "damage.dealt",
+          "preserve_fields": [
+            "event_condition",
+            "mechanics",
+            "runtime_coverage"
+          ],
+          "template_id": "p2-b2-40-strax-glory-of-battle-v1",
+          "effects": [
+            {
+              "op": "place_counters",
+              "card": "$source.zone_object",
+              "counter": "+1/+1",
+              "amount": 1,
+              "source": "$source"
+            }
+          ],
+          "mechanics": [
+            "p2-b2-40",
+            "cr-122-counters",
+            "cr-603-handling-triggered-abilities",
+            "fixed-counter-event-trigger"
+          ],
+          "capability_deps": [
+            "counter.producer.fixed_effect",
+            "counter.producer.fixed_event_trigger",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "runtime_coverage": [
+            "current_ability_fragment_required"
+          ],
+          "reason": "Glory of Battle damage-dealt trigger backed by trusted fixed counter producer capabilities."
+        }
+      ]
+    }
+  ]
+}

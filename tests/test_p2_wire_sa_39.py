@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import unittest
 
 from quorune.carddb import CardDatabase
-from quorune.compiler.p2_wire_sa_39 import P2_FACE_HANDLERS
+from quorune.compiler.p2_face_registry import discover_p2_face_handlers
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.p2_sa_39 import (
@@ -102,7 +102,8 @@ def _base_registry_without(cap_id: str) -> CapabilityRegistry:
 
 class TestP2WireSa39(unittest.TestCase):
     def test_p2_wire_sa_39_handlers_registered_for_residual_cards_only(self) -> None:
-        names = {name for handler in P2_FACE_HANDLERS for name in handler.face_names}
+        handlers = tuple(h for h in discover_p2_face_handlers() if h.source == "p2_wire_sa_39")
+        names = {name for handler in handlers for name in handler.face_names}
         self.assertEqual(names, {HEROES_NAME, IRMA_NAME, LEONARDO_NAME, MOLE_MODULE_NAME})
         self.assertNotIn("Krang, the All-Powerful", names)
         self.assertNotIn("Raphael, the Muscle", names)

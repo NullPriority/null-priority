@@ -397,9 +397,19 @@ class CapabilityManager:
             from .opening_hand_model import OpeningOrder
             OpeningOrder.read(self.state).validate_declaration(self.state, decision, capability.actor)
         from .rules.secret_number_choices import is_secret_number_decision, parse_secret_number_response
+        from .semantic_runtime.tokens_counters_04_runtime import (
+            extract_vault11_legal_refs,
+            is_vault11_secret_vote_decision,
+            parse_vault11_vote_response,
+        )
 
         if is_secret_number_decision(decision):
             parse_secret_number_response(payload)
+        if is_vault11_secret_vote_decision(decision):
+            try:
+                parse_vault11_vote_response(payload, legal_refs=extract_vault11_legal_refs(decision))
+            except ValueError as exc:
+                raise PermissionDenied(str(exc)) from exc
         if decision.kind == "priority" and len(decision.actors) > 1:
             from .turn_priority_owner import TurnPriorityDecisionOwner
             # A partial decline can otherwise survive a changed holder until

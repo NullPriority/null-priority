@@ -1,0 +1,144 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b2-21-leela-sevateem-warrior",
+      "card_name": "Leela, Sevateem Warrior",
+      "face_name": "Leela, Sevateem Warrior",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever an opponent draws a card except the first one they draw in each of their draw steps, put a +1/+1 counter on Leela."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "card.draw_except_first_draw_step",
+          "event_condition": {
+            "field": "player",
+            "op": "ne",
+            "value": "$source.controller"
+          },
+          "template_id": "p2-b2-21-leela-extra-draw-counter-v1",
+          "effects": [
+            {
+              "op": "p2_b2_21_leela_add_counter",
+              "p2_b2_21_version": 1,
+              "count": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b2-21",
+            "cr-121-card-draw",
+            "cr-122-plus-one-counter",
+            "cr-504-draw-step",
+            "cr-603-triggered-abilities"
+          ],
+          "capability_deps": [
+            "trigger.leela.opponent_extra_draw_counter",
+            "trigger.event.normalized_card_draw",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via native DRAW_EXCEPT_FIRST_OWN_STEP_EVENT and LeelaExtraDrawCounterHandler; awaiting trust promotion of trigger.leela.opponent_extra_draw_counter."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b2-21-nyssa-of-traken",
+      "card_name": "Nyssa of Traken",
+      "face_name": "Nyssa of Traken",
+      "expected_node_count": 3,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Sonic Booster \u2014 Whenever Nyssa of Traken attacks, sacrifice any number of artifacts. When you sacrifice one or more artifacts this way, tap up to that many target creatures and draw that many cards."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.attacks",
+          "event_condition": {
+            "field": "card",
+            "op": "eq",
+            "value": "$source.ref"
+          },
+          "template_id": "p2-b2-21-nyssa-sonic-booster-v1",
+          "effects": [
+            {
+              "op": "p2_b2_21_nyssa_sonic_booster_sac",
+              "p2_b2_21_version": 1
+            },
+            {
+              "op": "p2_b2_21_nyssa_sonic_booster_choose_targets",
+              "p2_b2_21_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b2-21",
+            "cr-508-1-attacks",
+            "cr-603-12-reflexive-trigger",
+            "cr-608-2b-illegal-targets",
+            "cr-701-17-sacrifice",
+            "cr-701-26-tap"
+          ],
+          "capability_deps": [
+            "trigger.nyssa.sonic_booster_artifact_sacrifice_reflexive",
+            "trigger.event.normalized_public_action",
+            "trigger.reflexive.selected_sacrifice",
+            "permanent.tap.effect",
+            "zone.draw.library_to_hand",
+            "target.revalidate_resolution",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via NyssaSacrificeArtifactsChoiceHandler, NyssaReflexiveTargetChoiceHandler, and NyssaReflexiveResolveHandler (CR 603.12, CR 608.2b); awaiting trust promotion of trigger.nyssa.sonic_booster_artifact_sacrifice_reflexive."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b2-21-peri-brown",
+      "card_name": "Peri Brown",
+      "face_name": "Peri Brown",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "The first historic spell you cast each turn has convoke."
+          },
+          "node_index": 0,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "continuous",
+          "template_id": "p2-b2-21-peri-brown-historic-convoke-v1",
+          "effects": [
+            {
+              "op": "p2_b2_21_peri_brown_historic_convoke",
+              "p2_b2_21_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b2-21",
+            "cr-601-2-casting-spells",
+            "cr-700-6-historic",
+            "cr-702-51-convoke"
+          ],
+          "capability_deps": [
+            "continuous.grant.first_historic_spell_convoke",
+            "casting.payment.convoke",
+            "trigger.event.normalized_spell_cast"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via peri_brown_grants_convoke and record_peri_brown_historic_cast hooked into casting/costs.py and casting/commit.py; awaiting trust promotion of continuous.grant.first_historic_spell_convoke."
+        }
+      ]
+    }
+  ]
+}

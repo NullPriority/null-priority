@@ -8,6 +8,7 @@ from typing import Any
 from ..errors import GameRuleError
 from ..permanent_transform import transform_permanent
 from ..token_creation import create_tokens
+from .scope_store_common import card_by_id_or_ref, source_card_from_item
 
 
 CAPABILITY_FRONT = "trigger.smithy.gnome_soldier_cda_and_tap_five_transform"
@@ -159,18 +160,6 @@ def main_phase_event_condition() -> dict[str, Any]:
     }
 
 
-def _card_by_ref(host, ref: str | None):
-    if type(ref) is not str or not ref:
-        return None
-    card = host.state.cards.get(ref)
-    if card is not None:
-        return card
-    for candidate in host.state.cards.values():
-        if candidate.ref == ref:
-            return candidate
-    return None
-
-
 def _is_artifact_or_creature(host, card) -> bool:
     effective = host._effective_card_data(card)
     types = host._type_parts(str(effective.get("type_line") or ""))[0]
@@ -273,7 +262,7 @@ def create_gnome_soldier_token(
         reason=reason,
     )
     for token_ref in created_ids:
-        token = _card_by_ref(host, token_ref)
+        token = card_by_id_or_ref(host, token_ref)
         if token is not None:
             annotations = dict(token.annotations or {})
             annotations["gnome_soldier_cda_version"] = 1
@@ -294,23 +283,6 @@ def eligible_untapped_artifact_or_creature_refs(host, controller: str) -> tuple[
         if _is_artifact_or_creature(host, card):
             refs.append(card.ref)
     return tuple(sorted(refs))
-
-
-def _source_card(host, item):
-    ctx = item.context if isinstance(getattr(item, "context", None), Mapping) else {}
-    for key in ("source_object_id", "source_id"):
-        oid = ctx.get(key)
-        if type(oid) is str and oid:
-            card = host.state.cards.get(oid)
-            if card is not None:
-                return card
-    item_oid = getattr(item, "card_object_id", None)
-    if type(item_oid) is str and item_oid:
-        card = host.state.cards.get(item_oid)
-        if card is not None:
-            return card
-    source_ref = getattr(item, "source", None) or ctx.get("source_ref") or ctx.get("source")
-    return _card_by_ref(host, source_ref)
 
 
 def execute_smithy_etb(
@@ -447,7 +419,7 @@ def execute_smithy_tap_five_transform(
     del instruction_pointer
     controller = item.controller
     ctx = item.context if isinstance(getattr(item, "context", None), Mapping) else {}
-    source_card = _source_card(host, item)
+    source_card = source_card_from_item(host, item)
 
     tap_refs = raw_effect.get("tap_refs")
     if tap_refs is None:
@@ -496,7 +468,7 @@ def execute_smithy_tap_five_transform(
         if ref in seen:
             raise GameRuleError(f"Duplicate permanent in Thousand Moons Smithy tap choice: {ref!r}")
         seen.add(ref)
-        card = _card_by_ref(host, ref)
+        card = card_by_id_or_ref(host, ref)
         if card is None or card.zone != "battlefield":
             raise GameRuleError(f"Permanent is not on the battlefield: {ref!r}")
         if card.controller != controller:

@@ -1,0 +1,84 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b6-36-gandalf-the-grey",
+      "card_name": "Gandalf the Grey",
+      "face_name": "Gandalf the Grey",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever you cast an instant or sorcery spell, choose one that hasn't been chosen —\n• You may tap or untap target permanent.\n• Gandalf deals 3 damage to each opponent.\n• Copy target instant or sorcery spell you control. You may choose new targets for the copy.\n• Put Gandalf on top of its owner's library."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "spell.cast",
+          "template_id": "p2-b6-36-gandalf-the-grey-v1",
+          "effects": [
+            {
+              "op": "p2_b6_36_gandalf_the_grey",
+              "p2_b6_36_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-36",
+            "cr-400-7",
+            "cr-603-1",
+            "cr-700-2",
+            "cr-707-10"
+          ],
+          "capability_deps": [
+            "trigger.gandalf_the_grey.cast_instant_sorcery_unchosen_modal"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via GandalfTheGreyChoiceHandler and companion tap/untap and copy-spell handlers: tracks chosen modes per Gandalf object instance (reset on zone change per CR 400.7) and executes the chosen unchosen mode (tap/untap permanent, 3 damage to each opponent, copy instant/sorcery spell you control, or put Gandalf on top of its owner's library)."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b6-36-gixs-command",
+      "card_name": "Gix's Command",
+      "face_name": "Gix's Command",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Choose two —\n• Put two +1/+1 counters on up to one creature. It gains lifelink until end of turn.\n• Destroy each creature with power 2 or less.\n• Return up to two creature cards from your graveyard to your hand.\n• Each opponent sacrifices a creature with the greatest power among creatures they control."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b6-36-gixs-command-v1",
+          "effects": [
+            {
+              "op": "p2_b6_36_gixs_command",
+              "p2_b6_36_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-36",
+            "cr-122-1",
+            "cr-608-2",
+            "cr-700-2",
+            "cr-701-7",
+            "cr-701-17"
+          ],
+          "capability_deps": [
+            "spell.gixs_command.modal_choose_two_counters_destroy_return_sacrifice"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via GixsCommandChoiceHandler and mode execution handlers: chooses two distinct modes and executes them in printed order (two +1/+1 counters and lifelink until EOT, destroy each creature with power 2 or less, return up to two creature cards from graveyard to hand, each opponent sacrifices a creature with the greatest power among creatures they control)."
+        }
+      ]
+    }
+  ]
+}

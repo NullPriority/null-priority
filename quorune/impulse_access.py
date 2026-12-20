@@ -749,6 +749,24 @@ def temporary_play_permission_is_current(
         or duration != ImpulseAccessDuration.END_OF_TURN.value
     ):
         return False
+    from .rules.p2_b1_w02 import BREECHES_EXILE_PLAY_INCARNATION_FIELD
+
+    if BREECHES_EXILE_PLAY_INCARNATION_FIELD in permission:
+        owner = state.players.get(card.owner)
+        if (
+            permission[BREECHES_EXILE_PLAY_INCARNATION_FIELD] != card.logical_object_id
+            or card.zone != "exile" or card.face_down or not card.is_card_object
+            or owner is None or not owner.in_game
+            or permission.get("allow_land") is not True or permission.get("allow_spell") is not True
+            or permission.get("without_mana_cost") is not False
+            or duration != ImpulseAccessDuration.END_OF_TURN.value
+        ):
+            return False
+    from .semantic_runtime.tokens_counters_01_runtime import day_of_the_doctor_play_permission_is_current
+
+    dotd_current = day_of_the_doctor_play_permission_is_current(state, seat, card, permission)
+    if dotd_current is not None:
+        return dotd_current
     from .private_opponent_library_cast_model import (
         PRIVATE_OPPONENT_LIBRARY_CAST_DURATION, private_opponent_library_cast_is_current,
     )

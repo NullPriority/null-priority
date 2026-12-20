@@ -7,22 +7,21 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_b46 import (
-    THIEVING_AMALGAM_CAPABILITY,
-    THIEVING_AMALGAM_CAPS,
-    THUNDERCLOUD_SHAMAN_CAPABILITY,
-    THUNDERCLOUD_SHAMAN_CAPS,
-    THUNDERMANE_DRAGON_CAPABILITY,
-    THUNDERMANE_DRAGON_CAPS,
-    TIMOTHAR_CAPABILITY,
-    TIMOTHAR_CAPS,
-    TRENZALORE_CLOCKTOWER_CAPABILITY,
-    TRENZALORE_CLOCKTOWER_CAPS,
-    UGINS_MASTERY_CAPABILITY,
-    UGINS_MASTERY_CAPS,
-    UKKIMA_CAPABILITY,
-    UKKIMA_CAPS,
-)
+# Constants migrated from retired quorune.compiler.p2_wire_b46 to p2_wire_specs/sb_3.json.
+THIEVING_AMALGAM_CAPABILITY = 'trigger.manifest.thieving_amalgam_upkeep_and_nonowned_drain'
+THIEVING_AMALGAM_CAPS = ('keyword_action.manifest.card', 'trigger.event.normalized_public_action', 'trigger.manifest.thieving_amalgam_upkeep_and_nonowned_drain', 'trigger.placement.apnap')
+THUNDERCLOUD_SHAMAN_CAPABILITY = 'trigger.etb.giants_count_damage_nongiant_creatures'
+THUNDERCLOUD_SHAMAN_CAPS = ('damage.result.replacement_order', 'trigger.etb.giants_count_damage_nongiant_creatures', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
+THUNDERMANE_DRAGON_CAPABILITY = 'static.library_top.cast_power4_creature_haste_eot'
+THUNDERMANE_DRAGON_CAPS = ('combat.attack.haste', 'library.visibility.top.static', 'static.library_top.cast_power4_creature_haste_eot')
+TIMOTHAR_CAPABILITY = 'trigger.dies.vampire_optional_exile_linked_bat_token'
+TIMOTHAR_CAPS = ('card.exile.public_graveyard', 'token.creation.fixed_definition', 'trigger.dies.vampire_optional_exile_linked_bat_token', 'trigger.event.normalized_public_action', 'trigger.placement.apnap', 'zone.change.destination_replacement')
+TRENZALORE_CLOCKTOWER_CAPABILITY = 'activation.clocktower.time_counter_mana_and_wheel'
+TRENZALORE_CLOCKTOWER_CAPS = ('activation.clocktower.time_counter_mana_and_wheel', 'library.shuffle.fixed_controller', 'mana.activated.fixed_output', 'permanent.exile.effect')
+UGINS_MASTERY_CAPABILITY = 'trigger.manifest.colorless_creature_cast_and_power6_turn_face_up'
+UGINS_MASTERY_CAPS = ('keyword_action.manifest.card', 'permanent.face_up.effect', 'state_query.permanent.face_down_creature', 'trigger.event.face_down_entry', 'trigger.event.normalized_public_action', 'trigger.event.turn_face_up_actor', 'trigger.manifest.colorless_creature_cast_and_power6_turn_face_up', 'trigger.placement.apnap')
+UKKIMA_CAPABILITY = 'trigger.ltb.source_power_damage_and_life_gain'
+UKKIMA_CAPS = ('damage.result.replacement_order', 'trigger.event.normalized_public_action', 'trigger.ltb.source_power_damage_and_life_gain', 'trigger.placement.apnap')
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.p2_b46 import (

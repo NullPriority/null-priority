@@ -1,0 +1,130 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "named-card-hand-discard-cabal-therapy",
+      "card_name": "Cabal Therapy",
+      "face_name": "Cabal Therapy",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Choose a nonland card name. Target player reveals their hand and discards all cards with that name."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "cabal-therapy-named-nonland-hand-discard-v1",
+          "effects": [
+            {
+              "op": "cabal_therapy_named_nonland_hand_discard",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "named-nonland-card-choice",
+            "targeted-hand-reveal",
+            "discard-all-matching-name",
+            "atomic-resolution",
+            "cr-115-1a",
+            "cr-201-4",
+            "cr-608-2b",
+            "cr-701-8",
+            "cr-701-16"
+          ],
+          "capability_deps": [
+            "spell.choose_nonland_name_target_reveal_discard_all"
+          ],
+          "lowerable": true,
+          "reason": "Wired via CabalTherapyChoiceHandler: target player is chosen on cast, a nonland card name is chosen as it resolves, and target player reveals their hand and discards all cards with that name atomically with no priority window in between."
+        },
+        {
+          "match": {
+            "startswith": "Flashback—Sacrifice a creature."
+          },
+          "node_index": 1,
+          "kind": "keyword_ability",
+          "active_zone": "all",
+          "event": "cast.cost",
+          "cost": {
+            "kind": "flashback",
+            "sacrifice": {
+              "card_type": "creature",
+              "count": 1,
+              "zone": "battlefield"
+            }
+          },
+          "template_id": "cabal-therapy-flashback-sacrifice-creature-v1",
+          "effects": [
+            {
+              "op": "cabal_therapy_flashback_sacrifice_creature",
+              "version": 1,
+              "sacrifice_type": "creature",
+              "sacrifice_count": 1,
+              "exile_on_leave_stack": true
+            }
+          ],
+          "mechanics": [
+            "flashback",
+            "sacrifice-creature-cost",
+            "exile-on-leave-stack",
+            "cr-601-2b",
+            "cr-601-2f",
+            "cr-701-17a",
+            "cr-702-34a"
+          ],
+          "capability_deps": [
+            "casting.flashback.sacrifice_creature_cost"
+          ],
+          "lowerable": true,
+          "reason": "Wired via CabalTherapyFlashbackChoiceHandler: alternative cost allowing casting from the controller's graveyard by sacrificing a creature; exiles the card instead of putting it anywhere else whenever it leaves the stack."
+        }
+      ]
+    },
+    {
+      "handler_id": "self-discard-strip-last-rites",
+      "card_name": "Last Rites",
+      "face_name": "Last Rites",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Discard any number of cards. Target player reveals their hand, then you choose a nonland card from it for each card discarded this way. That player discards those cards."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "last-rites-self-discard-strip-nonland-v1",
+          "effects": [
+            {
+              "op": "last_rites_self_discard_strip_nonland",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "self-discard-any-number",
+            "targeted-hand-reveal",
+            "choose-nonland-discard-count",
+            "cr-115-1a",
+            "cr-608-2b",
+            "cr-701-8",
+            "cr-701-16"
+          ],
+          "capability_deps": [
+            "spell.discard_any_target_reveal_discard_nonland_each"
+          ],
+          "lowerable": true,
+          "reason": "Wired via LastRitesChoiceHandler: controller discards any number of cards from their hand (0..hand size), target player reveals their hand (excluding self-discards if targeting self), and controller chooses one nonland card per discarded card (up to available nonland count) for target player to discard."
+        }
+      ]
+    }
+  ]
+}

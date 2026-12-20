@@ -339,7 +339,7 @@ def _candidate_color_masks(candidates):
 
 
 def _native_convoke_inputs_match(candidates):
-    return (_quorune_rules_native is not None and bool(candidates)
+    return (bool(candidates)
             and _quorune_rules_native.CONVOKE_MANA_KEYS == MANA_VECTOR_KEYS
             and _quorune_rules_native.CONVOKE_PAYMENT_SYMBOLS == CONVOKE_PAYMENT_SYMBOLS
             and all(type(candidate) is ConvokeCandidate for candidate in candidates))

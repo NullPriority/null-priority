@@ -7,6 +7,12 @@ from dataclasses import dataclass
 from typing import Any
 
 from ..errors import GameRuleError
+from .p2_common import PERMANENT_TYPES
+from .rdup_2_common import (
+    active_named_battlefield_sources,
+    split_host_type_parts,
+    validate_effect_operation_and_actor,
+)
 
 UNBOUND_NAME = "Unbound Flourishing"
 UNBOUND_DOUBLE_LINE = (
@@ -27,7 +33,6 @@ COPY_X_HANDLER_ID = "semantic_choice.unbound_flourishing_retarget"
 DOUBLE_MARKER_FIELD = "unbound_flourishing_double_version"
 COPY_MARKER_FIELD = "unbound_flourishing_copy_version"
 
-PERMANENT_TYPES = frozenset({"artifact", "battle", "creature", "enchantment", "land", "planeswalker"})
 SPELL_NONPERMANENT_TYPES = frozenset({"instant", "sorcery"})
 
 DEPENDENCIES = (
@@ -138,20 +143,12 @@ def activation_cost_contains_x(ability: Any) -> bool:
     return bool(getattr(ability, "has_x_cost", False))
 
 
-def _type_tokens(host: Any, type_line: str) -> set[str]:
-    if hasattr(host, "_type_parts"):
-        types, _, _ = host._type_parts(type_line)
-        return {str(t).casefold() for t in types}
-    left = type_line.replace("\u2014", "—").split("—", 1)[0]
-    return {tok.casefold() for tok in left.split()}
-
-
 def is_permanent_spell_type(host: Any, type_line: str) -> bool:
-    return bool(_type_tokens(host, type_line) & PERMANENT_TYPES)
+    return bool(split_host_type_parts(host, type_line)[0] & PERMANENT_TYPES)
 
 
 def is_instant_or_sorcery_type(host: Any, type_line: str) -> bool:
-    return bool(_type_tokens(host, type_line) & SPELL_NONPERMANENT_TYPES)
+    return bool(split_host_type_parts(host, type_line)[0] & SPELL_NONPERMANENT_TYPES)
 
 
 def doubled_x_value(current_x: int | None, *, copies: int = 1) -> int:
@@ -167,24 +164,7 @@ def doubled_x_value(current_x: int | None, *, copies: int = 1) -> int:
 
 def active_unbound_flourishing_sources(host: Any, seat: str) -> list[Any]:
     """Return active Unbound Flourishing permanents controlled by `seat`."""
-    sources: list[Any] = []
-    cards = getattr(getattr(host, "state", None), "cards", {})
-    for card in cards.values():
-        if getattr(card, "zone", None) != "battlefield":
-            continue
-        if getattr(card, "phased_out", False):
-            continue
-        if getattr(card, "controller", None) != seat:
-            continue
-        name = ""
-        if hasattr(host, "_effective_card_data"):
-            data = host._effective_card_data(card)
-            name = str(data.get("name") or "") if isinstance(data, Mapping) else ""
-        if not name:
-            name = str(getattr(card, "name", "") or "")
-        if name == UNBOUND_NAME:
-            sources.append(card)
-    return sources
+    return active_named_battlefield_sources(host, seat, UNBOUND_NAME)
 
 
 def unbound_flourishing_spell_event_kind(
@@ -352,11 +332,14 @@ def apply_unbound_flourishing_double_x_effect(
         HANDLERS.update(UNBOUND_FLOURISHING_EFFECT_HANDLERS)
     """
     del reason
-    if operation != DOUBLE_X_OPERATION:
-        raise GameRuleError(f"Unsupported Unbound Flourishing operation {operation!r}")
-    declared_controller = effect.get("controller")
-    if declared_controller is not None and declared_controller != actor:
-        raise GameRuleError("Unbound Flourishing double-X controller does not match actor")
+    validate_effect_operation_and_actor(
+        effect,
+        actor=actor,
+        operation=operation,
+        expected_operation=DOUBLE_X_OPERATION,
+        operation_error=f"Unsupported Unbound Flourishing operation {operation!r}",
+        controller_error="Unbound Flourishing double-X controller does not match actor",
+    )
     target_item_id = effect.get("target_item_id")
     if not isinstance(target_item_id, str) or not target_item_id:
         raise GameRuleError("Unbound Flourishing double-X requires target_item_id")
@@ -388,11 +371,14 @@ def apply_unbound_flourishing_copy_x_effect(
     from ..model import StackItem
 
     del reason
-    if operation != COPY_X_OPERATION:
-        raise GameRuleError(f"Unsupported Unbound Flourishing operation {operation!r}")
-    declared_controller = effect.get("controller")
-    if declared_controller is not None and declared_controller != actor:
-        raise GameRuleError("Unbound Flourishing copy-X controller does not match actor")
+    validate_effect_operation_and_actor(
+        effect,
+        actor=actor,
+        operation=operation,
+        expected_operation=COPY_X_OPERATION,
+        operation_error=f"Unsupported Unbound Flourishing operation {operation!r}",
+        controller_error="Unbound Flourishing copy-X controller does not match actor",
+    )
     copied_item_id = effect.get("copied_item_id")
     if not isinstance(copied_item_id, str) or not copied_item_id:
         raise GameRuleError("Unbound Flourishing copy-X requires copied_item_id")

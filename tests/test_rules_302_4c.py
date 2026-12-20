@@ -111,9 +111,6 @@ class LiveCharacteristicTests(unittest.TestCase):
         self.assertEqual("0", engine._effective_card_data(card)["loyalty"])
         snapshots = permanent_sba_snapshots(engine)
         actual = state_based_actions.evaluate_state_based_actions(permanents=snapshots, objects=[])
-        with patch.object(state_based_actions, "_quorune_rules_native", None):
-            reference = state_based_actions.evaluate_state_based_actions(permanents=snapshots, objects=[])
-        self.assertEqual(actual, reference)
         self.assertEqual((card.object_id,), actual.put_in_graveyard)
         card.counters["loyalty"] = 1
         self.assertNotIn(card.object_id, prepare_state_based_pass(engine)[0].put_in_graveyard)

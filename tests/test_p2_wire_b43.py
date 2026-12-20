@@ -7,22 +7,21 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_b43 import (
-    STICK_TOGETHER_CAPABILITY,
-    STICK_TOGETHER_CAPS,
-    STITCHER_GERALF_CAPABILITY,
-    STITCHER_GERALF_CAPS,
-    STOLEN_GOODS_CAPABILITY,
-    STOLEN_GOODS_CAPS,
-    STOLEN_STRATEGY_CAPABILITY,
-    STOLEN_STRATEGY_CAPS,
-    STONESHOCK_GIANT_CAPABILITY,
-    STONESHOCK_GIANT_CAPS,
-    STORM_OF_SOULS_CAPABILITY,
-    STORM_OF_SOULS_CAPS,
-    STRAGO_AND_RELM_CAPABILITY,
-    STRAGO_AND_RELM_CAPS,
-)
+# Constants migrated from retired quorune.compiler.p2_wire_b43 handlers to p2_wire_specs/sb_2.json.
+STICK_TOGETHER_CAPABILITY = 'spell.sacrifice.each_player_chooses_party_rest'
+STICK_TOGETHER_CAPS = ('spell.sacrifice.each_player_chooses_party_rest', 'trigger.placement.apnap', 'zone.change.destination_replacement')
+STITCHER_GERALF_CAPABILITY = 'activation.mill.each_player_three_exile_two_creatures_zombie_x'
+STITCHER_GERALF_CAPS = ('activation.mill.each_player_three_exile_two_creatures_zombie_x', 'card.exile.public_graveyard', 'token.creation.fixed_definition', 'zone.change.destination_replacement')
+STOLEN_GOODS_CAPABILITY = 'spell.exile.opponent_top_until_nonland_free_cast_eot'
+STOLEN_GOODS_CAPS = ('casting.permission.one_shot_exile_without_mana', 'spell.exile.opponent_top_until_nonland_free_cast_eot', 'zone.change.destination_replacement')
+STOLEN_STRATEGY_CAPABILITY = 'trigger.upkeep.exile_each_opponent_top_cast_any_color_eot'
+STOLEN_STRATEGY_CAPS = ('mana.spending.as_though', 'trigger.event.normalized_public_action', 'trigger.placement.apnap', 'trigger.upkeep.exile_each_opponent_top_cast_any_color_eot')
+STONESHOCK_GIANT_CAPABILITY = 'trigger.monstrous.opponents_nonflyers_cant_block_this_turn'
+STONESHOCK_GIANT_CAPS = ('combat.block.flying', 'permanent.designation.monstrous', 'trigger.event.normalized_public_action', 'trigger.monstrous.opponents_nonflyers_cant_block_this_turn', 'trigger.placement.apnap')
+STORM_OF_SOULS_CAPABILITY = 'spell.reanimate.all_creatures_1_1_spirit_flying_exile_self'
+STORM_OF_SOULS_CAPS = ('combat.block.flying', 'spell.reanimate.all_creatures_1_1_spirit_flying_exile_self', 'zone.change.destination_replacement', 'zone.change.self_graveyard_exile')
+STRAGO_AND_RELM_CAPABILITY = 'activation.exile.opponent_top_until_isc_free_cast_creature_haste_sac'
+STRAGO_AND_RELM_CAPS = ('activation.exile.opponent_top_until_isc_free_cast_creature_haste_sac', 'casting.permission.one_shot_exile_without_mana', 'combat.attack.haste', 'trigger.placement.apnap', 'zone.change.destination_replacement')
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.p2_b43 import (

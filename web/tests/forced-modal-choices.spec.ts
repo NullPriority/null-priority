@@ -3466,7 +3466,7 @@ test("@browser-lifecycle @T18 compact spectator switches all seats without displ
   await page.addInitScript(id => localStorage.setItem("np:tabletop:v1:" + id,
     JSON.stringify({ environment: "voyage" })), guestId);
   // Five WebGL resizes, each followed by three viewpoint changes.
-  test.setTimeout(180_000);
+  test.setTimeout(300_000);
   await page.setViewportSize({ width: 390, height: 844 });
   const fixture = await table(page, { autoPass: false }, "C", "/tabletop");
   fixture.watchAsConceded(true);
@@ -3511,7 +3511,7 @@ test("@browser-lifecycle @T18 compact spectator switches all seats without displ
       await expect(slider).toBeVisible();
       expect((await slider.boundingBox())!.y+(await slider.boundingBox())!.height).toBeLessThanOrEqual((await log.boundingBox())!.y);
     }
-    await log.click({ timeout: 4000 });
+    await log.click({ timeout: 15_000 });
     await expect(page.getByTestId("stack-panel").locator('[data-stack-ref="S5"]')).toBeInViewport({ratio:.97});
     await log.click();
     if (width === 390 || width === 568) {

@@ -42,42 +42,17 @@ from ..util import unique_preserving_order
 from .attachment_actions import artifact_attachment_is_legal
 from .copied_flip_faces import current_flipped_status
 from .library_scry import ScryArrangement, ScryError, commit_scry_arrangement
+from .p2_common import require_nonneg_int
+from .p2_host_helpers import (
+    active_seats as _active_seats,
+    find_card_by_ref as _find_card_by_ref,
+    require_active_seat as _require_active_seat,
+)
 
 
 # ---------------------------------------------------------------------------
 # Internal helpers (no card-name / oracle-ID / collector-number branching)
 # ---------------------------------------------------------------------------
-
-
-def _require_seat(host: Any, seat: str, *, label: str = "player") -> str:
-    if type(seat) is not str or not seat or seat not in host.state.players:
-        raise GameRuleError(f"Unknown {label} seat: {seat!r}")
-    return seat
-
-
-def _active_seats(host: Any) -> tuple[str, ...]:
-    active = getattr(host.state, "active_seats", None)
-    if callable(active):
-        return tuple(active())
-    return tuple(
-        seat for seat, player in host.state.players.items() if not getattr(player, "lost", False)
-    )
-
-
-def _require_active_seat(host: Any, seat: str, *, label: str = "actor") -> str:
-    _require_seat(host, seat, label=label)
-    if seat not in _active_seats(host):
-        raise GameRuleError(f"{label.capitalize()} seat {seat!r} is no longer active")
-    return seat
-
-
-def _find_card_by_ref(host: Any, ref: str) -> Any | None:
-    if type(ref) is not str or not ref:
-        return None
-    for card in host.state.cards.values():
-        if card.ref == ref:
-            return card
-    return None
 
 
 def _card_data(host: Any, card: Any) -> Mapping[str, Any]:
@@ -407,8 +382,7 @@ class SharedXModalChoice:
     def __post_init__(self) -> None:
         if type(self.actor) is not str or not self.actor:
             raise ValueError("actor must be a non-empty seat")
-        if type(self.declared_x) is not int or self.declared_x < 0:
-            raise ValueError("declared_x must be a non-negative integer")
+        require_nonneg_int(self.declared_x, "declared_x")
         if len(set(self.chosen_modes)) != len(self.chosen_modes):
             raise ValueError("chosen_modes must be distinct (CR 700.2)")
         target_keys = tuple(mode_id for mode_id, _ in self.mode_targets)
@@ -1282,8 +1256,7 @@ class AttachedGraveyardReanimateRequest:
             raise ValueError("actor must be a non-empty seat")
         if type(self.creature_ref) is not str or not self.creature_ref:
             raise ValueError("creature_ref must be a non-empty card ref")
-        if type(self.max_attachments) is not int or self.max_attachments < 0:
-            raise ValueError("max_attachments must be a non-negative integer")
+        require_nonneg_int(self.max_attachments, "max_attachments")
 
 
 @dataclass(frozen=True, slots=True)

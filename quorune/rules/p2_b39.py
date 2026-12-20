@@ -20,6 +20,8 @@ import hashlib
 import json
 from typing import Any
 
+from .p2_common import non_empty_str, require_nonneg_int
+
 FAMILY_ID = "p2-b39"
 
 FAMILY_CARDS = (
@@ -231,12 +233,9 @@ class ParapetThrasherTurnState:
     def __post_init__(self) -> None:
         if self.schema_version != 1:
             raise ValueError("ParapetThrasherTurnState requires schema_version=1")
-        if type(self.source_ref) is not str or not self.source_ref:
-            raise ValueError("source_ref must be a non-empty string")
-        if type(self.controller) is not str or not self.controller:
-            raise ValueError("controller must be a non-empty string")
-        if isinstance(self.turn_number, bool) or not isinstance(self.turn_number, int) or self.turn_number < 0:
-            raise ValueError("turn_number must be a non-negative integer")
+        non_empty_str(self.source_ref, "source_ref", strip=False)
+        non_empty_str(self.controller, "controller", strip=False)
+        require_nonneg_int(self.turn_number, "turn_number")
         if len(set(self.chosen_modes)) != len(self.chosen_modes):
             raise ValueError("chosen_modes cannot contain duplicates")
         for mode in self.chosen_modes:

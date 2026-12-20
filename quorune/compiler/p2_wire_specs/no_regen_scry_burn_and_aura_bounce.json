@@ -1,0 +1,91 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "no-regen-scry-burn-rage-of-purphoros",
+      "card_name": "Rage of Purphoros",
+      "face_name": "Rage of Purphoros",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Rage of Purphoros deals 4 damage to target creature. It can't be regenerated this turn. Scry 1."
+          },
+          "node_index": 0,
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "rage-of-purphoros-creature-burn-no-regen-scry-v1",
+          "effects": [
+            {
+              "op": "rage_of_purphoros_creature_burn_no_regen_scry",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "target-creature-damage",
+            "regeneration-prohibition",
+            "duration-this-turn",
+            "scry-1",
+            "cr-115-1a",
+            "cr-120-3",
+            "cr-608-2b-illegal-targets",
+            "cr-701-19-regenerate",
+            "cr-701-22-scry"
+          ],
+          "capability_deps": [
+            "spell.target_creature_damage_no_regeneration_scry_1"
+          ],
+          "lowerable": true,
+          "reason": "Wired via RageOfPurphorosChoiceHandler: deals 4 damage to target creature, prohibits regeneration on the targeted creature for the rest of the turn (even if damage is prevented or redirected), and scries 1 last unless the spell fizzles."
+        }
+      ]
+    },
+    {
+      "handler_id": "aura-bounce-hubris",
+      "card_name": "Hubris",
+      "face_name": "Hubris",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Return target creature and all Auras attached to it to their owners' hands."
+          },
+          "node_index": 0,
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "hubris-bounce-creature-and-auras-v1",
+          "effects": [
+            {
+              "op": "hubris_bounce_creature_and_auras",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "target-creature-bounce",
+            "attached-auras-bounce",
+            "return-to-owners-hand",
+            "cr-111-7-token",
+            "cr-115-1a",
+            "cr-303-4-aura",
+            "cr-400-7-new-object",
+            "cr-608-2b-illegal-targets",
+            "cr-701-3-attach"
+          ],
+          "capability_deps": [
+            "spell.return_target_creature_and_attached_auras_to_owners_hands"
+          ],
+          "lowerable": true,
+          "reason": "Wired via HubrisChoiceHandler: returns target creature and all non-phased-out Auras attached to it to their owners' hands without targeting the Auras; tokens cease to exist and non-Aura attachments stay on the battlefield."
+        }
+      ]
+    }
+  ]
+}

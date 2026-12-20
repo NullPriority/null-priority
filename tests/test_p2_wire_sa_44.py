@@ -10,7 +10,12 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_sa_44 import WIRED_CAPABILITIES
+# Constants migrated from retired quorune.compiler.p2_wire_sa_44 to p2_wire_specs/sa_43_56.json.
+import json as _sa_json
+from pathlib import Path as _sa_Path
+
+_SA_SPEC_HANDLERS = {h["handler_id"]: h for h in _sa_json.loads((_sa_Path(__file__).resolve().parent.parent / "quorune" / "compiler" / "p2_wire_specs" / "sa_43_56.json").read_text(encoding="utf-8"))["handlers"]}
+WIRED_CAPABILITIES = ('p2.sa_44.lux_artillery_sunburst_and_end_step_damage', 'p2.sa_44.moxite_refinery_remove_x_modal_counters', 'p2.sa_44.planetary_annihilation_keep_six_lands_and_damage', 'p2.sa_44.solar_array_mana_next_artifact_sunburst', 'p2.sa_44.soul_of_windgrace_etb_or_attack_land_return', 'p2.sa_44.tekuthal_proliferate_twice_and_indestructible')
 from quorune.errors import GameRuleError
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
@@ -200,7 +205,7 @@ class P2WireSa44CatalogTests(unittest.TestCase):
         cls.reg_without_caps = _registry_without_caps()
 
     def test_p2_wire_sa_44_handlers_discovered(self) -> None:
-        handlers = [h for h in discover_p2_face_handlers(refresh=True) if h.source == "p2_wire_sa_44"]
+        handlers = [h for h in discover_p2_face_handlers(refresh=True) if h.source.startswith("p2_wire_specs.sa_43_56:sa-44-")]
         claimed = {name for h in handlers for name in h.face_names}
         self.assertEqual(claimed, set(ALL_SIX_CARDS))
 

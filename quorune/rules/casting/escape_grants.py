@@ -28,7 +28,7 @@ def _escape_scope_matches(host, card, descriptor):
     from ...object_predicate import ObjectQuerySpec
 
     physical = host.state.cards.get(card.object_id)
-    if physical is None or native is None:
+    if physical is None:
         return False
     types, _, _ = host._type_parts(str(read_characteristic_field(host, physical, "type_line") or ""))
     query = ObjectQuerySpec(zones=("graveyard",), types_all=(descriptor["required_card_type"],))
@@ -72,6 +72,10 @@ def _available_escape_grants(host, seat, card):
 
 
 def compiled_granted_escape_permission(host, seat, card) -> bool:
+    from ...semantic_runtime.draw_library_02_runtime import locker_escape_grants_for_card
+
+    if locker_escape_grants_for_card(host.state, seat, card):
+        return True
     return graveyard_printed_cast_price(host, seat, card) is not None and bool(_available_escape_grants(host, seat, card))
 
 
@@ -86,11 +90,14 @@ def _grant_use(source, key, card, *, seat, face, mana_cost, printed_id):
 def granted_escape_base_options(host, seat, card, printed):
     if card.zone != "graveyard":
         return []
+    from ...semantic_runtime.draw_library_02_runtime import locker_escape_base_options
+
+    locker_options = locker_escape_base_options(host, seat, card)
     price = graveyard_printed_cast_price(host, seat, card)
     if price is None:
-        return []
+        return locker_options
     face, mana_cost = price
-    options = []
+    options = list(locker_options)
     for source, key, spec in _available_escape_grants(host, seat, card):
         for base in printed:
             if base.get("kind") not in _PRINTED_PRICE_KINDS:

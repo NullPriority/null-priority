@@ -629,9 +629,8 @@ def snapshot_activation_models(abilities, *, retain=False):
 def read_compiled_activated_ability(value: Mapping[str, Any]) -> ActivatedAbility:
     """Reuse immutable ordinary descriptors during one verified read scope."""
     decode = ActivatedAbility.from_dict
-    native = native_rules.native
     if (
-        native is None or type(value) is not dict
+        type(value) is not dict
         or len(value) != len(ACTIVATED_ABILITY_DESCRIPTOR_FIELDS)
         or value.get("choices") != [] or value.get("activation_conditions") != []
         or any(value.get(field) is not None for field in (

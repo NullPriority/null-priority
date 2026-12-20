@@ -8,12 +8,11 @@ Lowers:
    while leaving unmodeled untap-step restriction honestly explicit in metadata.
 3. ``Scotty, Miracle Worker`` (CR 702.196a/b) — lowers its main-phase graveyard
    Beam me up grant and self-exclusion ``can't be beamed up`` continuous effect.
-4. ``Rose Noble`` (CR 702.124n) — lowers its Doctor / ``doctor's companion`` cast
-   trigger using ``PartnerReferenceSpec``.
-5. ``An Unearthly Child`` (CR 702.124n) — lowers its Saga chapter reveal clause
-   using ``PartnerReferenceSpec`` for ``doctor's companion``.
-6. ``Akroma, Vision of Ixidor`` (CR 702.124n) — annotates its combat trigger's
+4. ``Akroma, Vision of Ixidor`` (CR 702.124n) — annotates its combat trigger's
    unqualified ``partner`` ability reference using ``PartnerReferenceSpec(kind=None)``.
+
+``Rose Noble`` and ``An Unearthly Child`` are declaratively wired in
+``quorune/compiler/p2_wire_specs/kw.json``.
 """
 
 from __future__ import annotations
@@ -31,7 +30,6 @@ from ..rules.casting.beam_me_up import (
     compile_beam_me_up,
     compile_cant_be_beamed_up_clause,
 )
-from ..commander_pairing import CommanderPairingKind
 from ..rules.akroma_vision_of_ixidor import (
     AKROMA_COMBAT_PUMP_CAPABILITY_ID,
     AKROMA_COMBAT_PUMP_TEMPLATE_ID,
@@ -40,9 +38,7 @@ from ..rules.akroma_vision_of_ixidor import (
 )
 from ..rules.partner_references import (
     AKROMA_IXIDOR_NAME,
-    AN_UNEARTHLY_CHILD_NAME,
     PARTNER_REFERENCE_TEMPLATE_ID,
-    ROSE_NOBLE_NAME,
     PartnerReferenceSpec,
 )
 from .dependency_gate import explicit_capabilities_gate
@@ -63,7 +59,6 @@ BEAM_ME_UP_CARDS = (
     "Transporter Malfunction",
 )
 
-DOCTORS_COMPANION_CAP = "format.commander.pairing.doctors_companion"
 PARTNER_CAP = "format.commander.pairing.partner"
 
 
@@ -427,189 +422,6 @@ def _compile_scotty_faces(
     return tuple(updated)
 
 
-def _compile_rose_noble_faces(
-    faces: Sequence[OracleFaceIR],
-    *,
-    material_line_for: Any,
-    capability_registry: Any,
-    capability_profile: str,
-) -> tuple[OracleFaceIR, ...]:
-    gate = explicit_capabilities_gate(
-        (DOCTORS_COMPANION_CAP,),
-        capability_registry=capability_registry,
-        capability_profile=capability_profile,
-    )
-    closure = gate.closure
-    ref_spec = PartnerReferenceSpec(kind=CommanderPairingKind.DOCTORS_COMPANION)
-    updated: list[OracleFaceIR] = []
-    for face in faces:
-        if face.face_name != ROSE_NOBLE_NAME:
-            updated.append(face)
-            continue
-        residuals = list(face.residuals)
-        lowered_texts: set[str] = set()
-        new_nodes: list[OracleNode] = []
-        changed = False
-        for node in face.nodes:
-            mat = material_line_for(node.text).casefold()
-            if "doctor spell or creature spell with doctor's companion" not in mat:
-                new_nodes.append(node)
-                continue
-            changed = True
-            lowered_texts.add(node.text)
-            residual_ids: tuple[str, ...] = ()
-            if gate.blockers:
-                residual_ids = (
-                    append_residual(
-                        residuals,
-                        kind="dependency_contract",
-                        text=node.text,
-                        span=node.span,
-                        reason="Rose Noble requires trusted doctor's companion capability.",
-                        blockers=gate.blockers,
-                    ),
-                )
-            new_nodes.append(
-                OracleNode(
-                    node_id=node.node_id,
-                    kind="triggered_ability",
-                    text=node.text,
-                    span=node.span,
-                    active_zone="battlefield",
-                    event="spell.cast",
-                    lowerable=True,
-                    exact=not residual_ids,
-                    template_id=PARTNER_REFERENCE_TEMPLATE_ID,
-                    mechanics=("cr-603-handling-triggered-abilities", "partner-reference"),
-                    effects=({"op": "draw", "player": "$controller", "count": 1, "private": True},),
-                    event_condition={
-                        "op": "doctor_or_creature_with_partner_reference",
-                        "caster": "controller",
-                        "subtype": "Doctor",
-                        "creature_only_for_partner": True,
-                        "partner_reference": ref_spec.to_dict(),
-                    },
-                    residual_ids=residual_ids,
-                    runtime_coverage=("partner_ability_reference",),
-                    capability_dependencies=gate.capabilities,
-                    capability_closure=closure.reachable if closure is not None else (),
-                    capability_profile=closure.profile if closure is not None else None,
-                    capability_fingerprint=closure.fingerprint if closure is not None else None,
-                )
-            )
-        if not changed:
-            updated.append(face)
-            continue
-        remaining = [
-            r
-            for r in residuals
-            if not (r.text in lowered_texts and r.kind != "dependency_contract")
-        ]
-        updated.append(
-            OracleFaceIR(
-                face_id=face.face_id,
-                face_name=face.face_name,
-                oracle_text=face.oracle_text,
-                nodes=tuple(new_nodes),
-                residuals=tuple(remaining),
-            )
-        )
-    return tuple(updated)
-
-
-def _compile_unearthly_child_faces(
-    faces: Sequence[OracleFaceIR],
-    *,
-    material_line_for: Any,
-    capability_registry: Any,
-    capability_profile: str,
-) -> tuple[OracleFaceIR, ...]:
-    gate = explicit_capabilities_gate(
-        (DOCTORS_COMPANION_CAP,),
-        capability_registry=capability_registry,
-        capability_profile=capability_profile,
-    )
-    closure = gate.closure
-    ref_spec = PartnerReferenceSpec(kind=CommanderPairingKind.DOCTORS_COMPANION)
-    updated: list[OracleFaceIR] = []
-    for face in faces:
-        if face.face_name != AN_UNEARTHLY_CHILD_NAME:
-            updated.append(face)
-            continue
-        residuals = list(face.residuals)
-        lowered_texts: set[str] = set()
-        new_nodes: list[OracleNode] = []
-        changed = False
-        for node in face.nodes:
-            mat = material_line_for(node.text).casefold()
-            if "a card with doctor's companion, or a vehicle card" not in mat:
-                new_nodes.append(node)
-                continue
-            changed = True
-            lowered_texts.add(node.text)
-            residual_ids: tuple[str, ...] = ()
-            if gate.blockers:
-                residual_ids = (
-                    append_residual(
-                        residuals,
-                        kind="dependency_contract",
-                        text=node.text,
-                        span=node.span,
-                        reason="An Unearthly Child requires trusted doctor's companion capability.",
-                        blockers=gate.blockers,
-                    ),
-                )
-            new_nodes.append(
-                OracleNode(
-                    node_id=node.node_id,
-                    kind="triggered_ability",
-                    text=node.text,
-                    span=node.span,
-                    active_zone="battlefield",
-                    event="saga.chapter",
-                    lowerable=True,
-                    exact=not residual_ids,
-                    template_id=PARTNER_REFERENCE_TEMPLATE_ID,
-                    mechanics=("cr-714-saga-cards", "partner-reference"),
-                    effects=(
-                        {
-                            "op": "reveal_until_match_to_hand_rest_bottom_random",
-                            "chapters": [1, 2, 3],
-                            "match_any": [
-                                {"subtype": "Doctor"},
-                                {"partner_reference": ref_spec.to_dict()},
-                                {"subtype": "Vehicle"},
-                            ],
-                        },
-                    ),
-                    residual_ids=residual_ids,
-                    runtime_coverage=("partner_ability_reference",),
-                    capability_dependencies=gate.capabilities,
-                    capability_closure=closure.reachable if closure is not None else (),
-                    capability_profile=closure.profile if closure is not None else None,
-                    capability_fingerprint=closure.fingerprint if closure is not None else None,
-                )
-            )
-        if not changed:
-            updated.append(face)
-            continue
-        remaining = [
-            r
-            for r in residuals
-            if not (r.text in lowered_texts and r.kind != "dependency_contract")
-        ]
-        updated.append(
-            OracleFaceIR(
-                face_id=face.face_id,
-                face_name=face.face_name,
-                oracle_text=face.oracle_text,
-                nodes=tuple(new_nodes),
-                residuals=tuple(remaining),
-            )
-        )
-    return tuple(updated)
-
-
 def _compile_akroma_faces(
     faces: Sequence[OracleFaceIR],
     *,
@@ -724,16 +536,6 @@ P2_FACE_HANDLERS = (
         face_names=frozenset({SCOTTY_NAME}),
         compile_fn=_compile_scotty_faces,
         required_capabilities=(BEAM_ME_UP_CAPABILITY_ID,),
-    ),
-    P2FaceHandler(
-        face_names=frozenset({ROSE_NOBLE_NAME}),
-        compile_fn=_compile_rose_noble_faces,
-        required_capabilities=(DOCTORS_COMPANION_CAP,),
-    ),
-    P2FaceHandler(
-        face_names=frozenset({AN_UNEARTHLY_CHILD_NAME}),
-        compile_fn=_compile_unearthly_child_faces,
-        required_capabilities=(DOCTORS_COMPANION_CAP,),
     ),
     P2FaceHandler(
         face_names=frozenset({AKROMA_IXIDOR_NAME}),

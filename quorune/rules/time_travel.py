@@ -183,6 +183,10 @@ def execute_time_travel(host, intent):
     placed = placement.state_plan.transitions
     commit_counter_changes(host, CounterStatePlan((*removed, *placed)))
     finish_counter_placement_commit(host, placement, placed, reason="Time travel")
-    triggers = suspend_last_counter_trigger_items(host, removed)
+    from ..semantic_runtime.tokens_counters_07_runtime import exile_time_counter_removed_trigger_items
+    triggers = (
+        *suspend_last_counter_trigger_items(host, removed),
+        *exile_time_counter_removed_trigger_items(host, removed, removing_player=intent.actor),
+    )
     if triggers:
         enqueue_trigger_batch(host, triggers)

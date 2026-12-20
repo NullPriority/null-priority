@@ -11,15 +11,14 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_aura_flicker import (
-    FLICKERFORM_TEMPLATE_ID,
-    MIMIC_VAT_ACTIVATE_TEMPLATE_ID,
-    MIMIC_VAT_IMPRINT_TEMPLATE_ID,
-    RITE_RESTRICTION_TEMPLATE_ID,
-    RITE_UPKEEP_TEMPLATE_ID,
-    SHIFTING_SHADOW_TEMPLATE_ID,
-    SONGBIRDS_BLESSING_TEMPLATE_ID,
-)
+# Constants migrated from retired quorune.compiler.p2_wire_aura_flicker to p2_wire_specs/sb_1.json.
+FLICKERFORM_TEMPLATE_ID = "flickerform-exile-auras-return-v1"
+SHIFTING_SHADOW_TEMPLATE_ID = "shifting-shadow-grant-haste-upkeep-v1"
+SONGBIRDS_BLESSING_TEMPLATE_ID = "songbirds-blessing-attack-reveal-aura-v1"
+RITE_RESTRICTION_TEMPLATE_ID = "rite-raging-storm-attack-restriction-v1"
+RITE_UPKEEP_TEMPLATE_ID = "rite-raging-storm-each-upkeep-token-v1"
+MIMIC_VAT_IMPRINT_TEMPLATE_ID = "mimic-vat-imprint-death-swap-v1"
+MIMIC_VAT_ACTIVATE_TEMPLATE_ID = "mimic-vat-token-copy-delayed-exile-v1"
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.p2_aura_flicker import (

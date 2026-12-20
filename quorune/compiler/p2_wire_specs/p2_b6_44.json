@@ -1,0 +1,112 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b6-44-talon-of-pain",
+      "card_name": "Talon of Pain",
+      "face_name": "Talon of Pain",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever a source you control other than this artifact deals damage to an opponent, put a charge counter on this artifact."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "damage.dealt",
+          "template_id": "p2-b6-44-talon-of-pain-trigger-v1",
+          "effects": [
+            {
+              "op": "p2_b6_44_talon_of_pain_trigger",
+              "p2_b6_44_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-44",
+            "cr-120-3",
+            "cr-122-1",
+            "cr-603-2"
+          ],
+          "capability_deps": [
+            "trigger.talon_of_pain.damage_to_opponent_charge_counter"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via TalonOfPainTriggerChoiceHandler and TalonOfPainTriggerIntent: whenever another source you control deals damage to an opponent, puts a charge counter on Talon of Pain."
+        },
+        {
+          "match": {
+            "exact_material": "{X}, {T}, Remove X charge counters from this artifact: It deals X damage to any target."
+          },
+          "node_index": 1,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": "activate",
+          "template_id": "p2-b6-44-talon-of-pain-activate-v1",
+          "effects": [
+            {
+              "op": "p2_b6_44_talon_of_pain_activate",
+              "p2_b6_44_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-44",
+            "cr-107-3",
+            "cr-118-1",
+            "cr-120-3",
+            "cr-602-2",
+            "cr-608-2b"
+          ],
+          "capability_deps": [
+            "activated.talon_of_pain.pay_x_remove_charge_deal_damage"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via TalonOfPainXChoiceHandler, TalonOfPainTargetChoiceHandler, and TalonOfPainDamageIntent: pays {X}, taps, removes X charge counters, and deals X damage to any target."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b6-44-coalborn-entity",
+      "card_name": "Coalborn Entity",
+      "face_name": "Coalborn Entity",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "{2}{R}: This creature deals 1 damage to target creature token, player, or planeswalker."
+          },
+          "node_index": 0,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": "activate",
+          "template_id": "p2-b6-44-coalborn-entity-v1",
+          "effects": [
+            {
+              "op": "p2_b6_44_coalborn_entity",
+              "p2_b6_44_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-44",
+            "cr-111-1",
+            "cr-120-3",
+            "cr-602-2",
+            "cr-608-2b"
+          ],
+          "capability_deps": [
+            "activated.coalborn_entity.damage_token_player_or_planeswalker"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via CoalbornEntityChoiceHandler and CoalbornEntityDamageIntent: non-tap {2}{R} activated ability dealing 1 damage to target creature token, player, or planeswalker."
+        }
+      ]
+    }
+  ]
+}

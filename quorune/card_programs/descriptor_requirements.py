@@ -666,6 +666,9 @@ def _delayed_cast_payload_dependencies(value):
     if _m_event_spell_copy_model.SAME_TURN_CAST_KEYWORD_FIELD in value:
         _m_event_spell_copy_model.validate_same_turn_cast_keyword_effect(value)
         return _m_event_spell_copy_model.SAME_TURN_CAST_KEYWORD_REQUIRED
+    if _m_event_spell_copy_model.SAME_TURN_CAST_COUNTER_FIELD in value:
+        _m_event_spell_copy_model.validate_same_turn_cast_counter_effect(value)
+        return _m_event_spell_copy_model.SAME_TURN_CAST_COUNTER_REQUIRED
     return ()
 
 

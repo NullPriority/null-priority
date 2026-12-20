@@ -1,0 +1,168 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b2-25-wayta-trainer-prodigy",
+      "card_name": "Wayta, Trainer Prodigy",
+      "face_name": "Wayta, Trainer Prodigy",
+      "expected_node_count": 3,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "{2}{G}, {T}: Target creature you control fights another target creature. This ability costs {2} less to activate if it targets two creatures you control."
+          },
+          "node_index": 1,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": "activate",
+          "preserve_fields": [
+            "cost"
+          ],
+          "template_id": "p2-b2-25-wayta-fight-v1",
+          "effects": [
+            {
+              "op": "p2_b2_25_wayta_fight",
+              "p2_b2_25_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b2-25",
+            "cr-601-2f-total-cost",
+            "cr-602-activated-abilities",
+            "cr-701-14-fight"
+          ],
+          "capability_deps": [
+            "activation.tap_untap_cost.wayta_fight",
+            "damage.amount.positive",
+            "damage.result.creature_mark",
+            "target.revalidate_resolution"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via WaytaFightHandler and wayta_fight_effective_mana_cost; awaiting trust promotion of activation.tap_untap_cost.wayta_fight."
+        },
+        {
+          "match": {
+            "exact_material": "If a creature you control being dealt damage causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time."
+          },
+          "node_index": 2,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "characteristics.evaluate",
+          "handlers": [
+            {
+              "handler_id": "ability.static.p2-b2-25.damage-trigger-multiplier.v1",
+              "schema_version": 1,
+              "event": "characteristics.evaluate"
+            }
+          ],
+          "template_id": "p2-b2-25-wayta-damage-trigger-multiplier-v1",
+          "effects": [],
+          "mechanics": [
+            "p2-b2-25",
+            "cr-603-2d-additional-triggers"
+          ],
+          "capability_deps": [
+            "trigger.multiplier.controlled_creature_damaged",
+            "trigger.participation.typed_source_event",
+            "trigger.event.normalized_received_damage"
+          ],
+          "lowerable": true,
+          "runtime_coverage": [
+            "current_ability_fragment_required"
+          ],
+          "reason": "Stage B runtime wired via WaytaDamageTriggerMultiplierStaticHandler and wayta_damage_trigger_participations; awaiting trust promotion of trigger.multiplier.controlled_creature_damaged."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b2-25-sergeant-john-benton",
+      "card_name": "Sergeant John Benton",
+      "face_name": "Sergeant John Benton",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "contains": "Whenever Sergeant John Benton deals combat damage to a player"
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "damage.dealt.self",
+          "preserve_fields": [
+            "event_condition"
+          ],
+          "template_id": "p2-b2-25-sergeant-john-benton-draw-v1",
+          "effects": [
+            {
+              "op": "p2_b2_25_sergeant_john_benton_draw",
+              "p2_b2_25_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b2-25",
+            "cr-101-4-apnap",
+            "cr-603-handling-triggered-abilities"
+          ],
+          "capability_deps": [
+            "trigger.combat_damage.shared_card_draw",
+            "zone.draw.library_to_hand",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via SergeantJohnBentonDrawHandler; awaiting trust promotion of trigger.combat_damage.shared_card_draw."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b2-25-sontaran-general",
+      "card_name": "Sontaran General",
+      "face_name": "Sontaran General",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "contains": "Whenever this creature and at least two other creatures attack"
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.attacks",
+          "preserve_fields": [
+            "event_condition"
+          ],
+          "template_id": "p2-b2-25-sontaran-general-battalion-v1",
+          "effects": [
+            {
+              "op": "p2_b2_25_sontaran_general_battalion",
+              "p2_b2_25_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b2-25",
+            "cr-508-1a-declare-attackers",
+            "cr-608-2b-targeting",
+            "cr-701-15-goad"
+          ],
+          "capability_deps": [
+            "trigger.battalion.per_opponent_goad_cant_block",
+            "combat.goad.fixed_instruction",
+            "combat.declaration.temporary_blocker_predicate",
+            "target.revalidate_resolution",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via SontaranGeneralBattalionChoiceHandler; awaiting trust promotion of trigger.battalion.per_opponent_goad_cant_block."
+        }
+      ]
+    }
+  ]
+}

@@ -5,11 +5,15 @@ from __future__ import annotations
 from collections.abc import Mapping
 import re
 
-from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..errors import GameRuleError
-from ..replacement.immutable import FrozenMap, thaw_value
 from ..zone_trigger_events import ZoneTransitionKind
 from .effect_shape_walkers import nested_effects
+from .rdup_2_common import (
+    clean_effect,
+    normalize_clause,
+    validate_resolving_trigger,
+    validate_trigger_program,
+)
 
 
 OPERATION = "sycorax_villainous_choice"
@@ -36,8 +40,7 @@ def instruction(player: str = "$controller") -> dict:
 
 
 def matches_clause(text: str) -> bool:
-    normalized = " ".join(text.replace("’", "'").split())
-    normalized = re.sub(r"^[A-Z][A-Za-z' ]{0,40} [—-] ", "", normalized)
+    normalized = normalize_clause(text, strip_prefix=True)
     return re.fullmatch(
         r"when this creature enters, each opponent faces a villainous choice [—-] "
         r"that opponent discards all the cards in their hand, then draws that many cards minus one, "
@@ -53,49 +56,22 @@ def program_dependencies(program) -> tuple[str, ...]:
         for effect in nested_effects((program.effects, program.handlers))
     ):
         return ()
-    if (
-        (program.event, program.active_zone) != (EVENT, "battlefield")
-        or FrozenMap(program.event_condition or {}) != FrozenMap(EVENT_CONDITION)
-        or program.target_schema is not None
-        or program.cost_schema is not None
-        or program.handlers
-        or program.trigger_limit is not None
-        or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
-        or len(program.effects) != 1
-        or type(program.effects[0].get("schema_version")) is not int
-        or thaw_value(FrozenMap(program.effects[0])) != instruction()
-    ):
-        raise ValueError("Sycorax Commander requires its exact ETB villainous choice trigger")
-    return DEPENDENCIES
-
-
-def _validate_resolving_trigger(host, effect: Mapping, *, actor: str):
-    from ..continuous_effect_state import ResolutionEffectSource
-
-    source_meta = ResolutionEffectSource.from_effect(effect)
-    item = next((entry for entry in host.state.stack if entry.ref == source_meta.stack_ref), None)
-    program = host.semantics.get(item.semantic_key) if item is not None else None
-    if (
-        item is None
-        or item.kind not in {"triggered_ability", "triggered_ability_copy"}
-        or item.controller != actor
-        or actor not in host.active_seats
-        or item.context.get("currently_resolving") is not True
-        or item.context.get("event") != EVENT
-        or program is None
-        or not host.semantic_program_is_current_trusted(program)
-        or not program_dependencies(program)
-        or not set(DEPENDENCIES).issubset(program.capability_dependencies)
-    ):
-        raise ValueError("Sycorax Commander lost its trusted resolving ETB trigger")
-    return item
+    return validate_trigger_program(
+        program,
+        event=EVENT,
+        event_condition=EVENT_CONDITION,
+        expected_effects=(instruction(),),
+        dependencies=DEPENDENCIES,
+        error="Sycorax Commander requires its exact ETB villainous choice trigger",
+        check_schema_version_index=0,
+    )
 
 
 def apply_branch(host, effect: Mapping, *, actor: str, operation: str, reason: str):
     from ..zone_transitions import ZoneTransitionOwner
 
     del operation
-    clean = {k: v for k, v in effect.items() if k not in ("_runtime_source", "reason", "_replacement_selections")}
+    clean = clean_effect(effect)
     if (
         set(clean) != {"op", APPLY_FIELD, "branch", "opponent"}
         or clean.get("op") != "move"
@@ -106,7 +82,15 @@ def apply_branch(host, effect: Mapping, *, actor: str, operation: str, reason: s
     ):
         raise GameRuleError("Sycorax Commander branch instruction is malformed")
     try:
-        item = _validate_resolving_trigger(host, effect, actor=actor)
+        item = validate_resolving_trigger(
+            host,
+            effect,
+            actor=actor,
+            event=EVENT,
+            program_dependencies=program_dependencies,
+            dependencies=DEPENDENCIES,
+            error="Sycorax Commander lost its trusted resolving ETB trigger",
+        )
     except (TypeError, ValueError, KeyError) as exc:
         raise GameRuleError(str(exc)) from exc
 

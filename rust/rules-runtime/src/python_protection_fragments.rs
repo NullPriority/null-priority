@@ -448,15 +448,10 @@ fn source_to_dict<'py>(value: &Value<'py>) -> PyResult<Value<'py>> {
     let py = value.py();
     let class = attr(py, MODEL, "ProtectionSourcePredicateSpec")?;
     if value.get_type().as_any().is(&class) {
-        let generated = call(
-            py,
-            MODEL,
-            "_generated_wire",
-            ("wire_protection_source_predicate_spec", value),
-            None,
-        )?;
-        if !generated.is_none() {
-            return Ok(generated);
+        if let Some(generated) =
+            crate::generated_wire::python::wire_protection_source_predicate_spec(value)
+        {
+            return Ok(generated.into_bound(py));
         }
     }
     let result = PyDict::new(py);

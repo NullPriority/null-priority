@@ -1,0 +1,85 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b6-29-bill-ferny-bree-swindler",
+      "card_name": "Bill Ferny, Bree Swindler",
+      "face_name": "Bill Ferny, Bree Swindler",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever Bill Ferny becomes blocked, choose one —\n• Create a Treasure token.\n• Target opponent gains control of target Horse you control. If they do, remove Bill Ferny from combat and create three Treasure tokens."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "becomes_blocked",
+          "template_id": "p2-b6-29-bill-ferny-bree-swindler-v1",
+          "effects": [
+            {
+              "op": "p2_b6_29_bill_ferny",
+              "p2_b6_29_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-29",
+            "cr-111-10a",
+            "cr-506-4",
+            "cr-509-1h",
+            "cr-603-2",
+            "cr-613-1b",
+            "cr-700-2"
+          ],
+          "capability_deps": [
+            "triggered.bill_ferny.becomes_blocked_treasure_or_donate_horse"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via BillFernyChoiceHandler, BillFernyOpponentChoiceHandler, BillFernyHorseChoiceHandler, and BillFernyIntent: modal trigger when Bill Ferny becomes blocked (triggers once regardless of blocker count) to either create a Treasure token or have target opponent gain control of target Horse you control, and if they do, remove Bill Ferny from combat (leaving it tapped if tapped) and create three Treasure tokens."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b6-29-fairgrounds-trumpeter",
+      "card_name": "Fairgrounds Trumpeter",
+      "face_name": "Fairgrounds Trumpeter",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "At the beginning of each end step, if a +1/+1 counter was put on a permanent under your control this turn, put a +1/+1 counter on this creature."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "begin_end_step",
+          "template_id": "p2-b6-29-fairgrounds-trumpeter-v1",
+          "effects": [
+            {
+              "op": "p2_b6_29_fairgrounds_trumpeter",
+              "p2_b6_29_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-29",
+            "cr-122-1",
+            "cr-400-7",
+            "cr-603-2",
+            "cr-603-4"
+          ],
+          "capability_deps": [
+            "triggered.fairgrounds_trumpeter.end_step_plus_one_counter"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via FairgroundsTrumpeterChoiceHandler and FairgroundsTrumpeterIntent: intervening-if end-step trigger checking whether a +1/+1 counter was placed on any permanent under the controller's control earlier that turn (CR 400.7 history persisted on PlayerState.stats regardless of whether that permanent is still controlled or still has the counter) and putting a +1/+1 counter on Fairgrounds Trumpeter."
+        }
+      ]
+    }
+  ]
+}

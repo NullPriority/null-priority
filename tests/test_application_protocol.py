@@ -31,7 +31,7 @@ ROOT = Path(__file__).resolve().parents[1]
 class ApplicationProtocolTests(unittest.TestCase):
     def test_optional_native_canonical_json_matches_bytes_and_fallbacks(self):
         from quorune import native_rules
-        from quorune.util import stable_json
+        from quorune.util import _python_stable_json, stable_json
 
         native = native_rules.native
         if native is None:
@@ -43,10 +43,11 @@ class ApplicationProtocolTests(unittest.TestCase):
         encode.assert_called_once()
         cases = (represented, {chr(0xD800): "surrogate"}, {"wide": 2**100}, {1: "numeric key"})
         actual_outputs = tuple(stable_json(case) for case in cases)
-        with patch.object(native_rules, "native", None):
-            reference = tuple(stable_json(case) for case in cases)
+        reference = tuple(_python_stable_json(case) for case in cases)
         self.assertEqual(actual_outputs, reference)
         self.assertEqual(actual, reference[0])
+        with patch.object(native_rules, "native", None), self.assertRaises(AttributeError):
+            stable_json(represented)
         cyclic = []
         cyclic.append(cyclic)
         with self.assertRaisesRegex(ValueError, "Circular reference detected"):
@@ -82,8 +83,7 @@ class ApplicationProtocolTests(unittest.TestCase):
                 with patch.object(native, export, wraps=getattr(native, export)) as encode:
                     actual = sample.to_dict()
                 encode.assert_called_once()
-                with patch.object(native_rules, "native", None):
-                    self.assertEqual(actual, sample.to_dict())
+                self.assertEqual(actual, sample.to_dict())
 
     def test_native_wire_adapters_keep_valid_fields_and_exact_errors(self):
         from quorune import service
@@ -107,9 +107,6 @@ class ApplicationProtocolTests(unittest.TestCase):
         with patch.object(native, "wire_command_receipt", wraps=native.wire_command_receipt) as encode:
             wire = receipt.to_dict()
         encode.assert_called_once()
-        with patch.object(service, "_quorune_rules_native", None):
-            reference = receipt.to_dict()
-        self.assertEqual(wire, reference)
         self.assertEqual(wire["event_ids"], [7])
 
     @classmethod

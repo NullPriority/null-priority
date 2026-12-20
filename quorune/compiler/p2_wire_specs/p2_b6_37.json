@@ -1,0 +1,85 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b6-37-axgard-artisan",
+      "card_name": "Axgard Artisan",
+      "face_name": "Axgard Artisan",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever one or more +1/+1 counters are put on this creature for the first time each turn, create a Treasure token."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "counter.added",
+          "template_id": "p2-b6-37-axgard-artisan-v1",
+          "effects": [
+            {
+              "op": "p2_b6_37_axgard_artisan",
+              "p2_b6_37_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-37",
+            "cr-111-10a",
+            "cr-122-1",
+            "cr-400-7",
+            "cr-603-2"
+          ],
+          "capability_deps": [
+            "trigger.axgard_artisan.first_plus_one_counter_create_treasure"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via AxgardArtisanChoiceHandler and AxgardArtisanCreateTreasureIntent: tracks the first time each turn that one or more +1/+1 counters are put on this object instance (CR 400.7) and creates a Treasure token."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b6-37-oracle-of-tragedy",
+      "card_name": "Oracle of Tragedy",
+      "face_name": "Oracle of Tragedy",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "When this creature enters or dies, choose one —\n• Draw a card, then discard a card.\n• Shuffle up to four target cards with mana value 3 or greater from your graveyard into your library."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "zone.change",
+          "template_id": "p2-b6-37-oracle-of-tragedy-v1",
+          "effects": [
+            {
+              "op": "p2_b6_37_oracle_of_tragedy",
+              "p2_b6_37_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-37",
+            "cr-121-1",
+            "cr-603-6a",
+            "cr-603-6c",
+            "cr-700-2",
+            "cr-701-8",
+            "cr-701-20"
+          ],
+          "capability_deps": [
+            "trigger.oracle_of_tragedy.etb_or_dies_loot_or_shuffle_mv3"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via OracleOfTragedyChoiceHandler and companion discard/shuffle choice handlers: on entering or dying, chooses either draw a card then discard a card, or shuffle up to four target cards with mana value 3 or greater from your graveyard into your library."
+        }
+      ]
+    }
+  ]
+}

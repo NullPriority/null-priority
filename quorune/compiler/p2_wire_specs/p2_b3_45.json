@@ -1,0 +1,119 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b3-45-denry-klin-editor-in-chief",
+      "card_name": "Denry Klin, Editor in Chief",
+      "face_name": "Denry Klin, Editor in Chief",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Denry Klin enters with your choice of a +1/+1, first strike, or vigilance counter on it."
+          },
+          "node_index": 0,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "continuous",
+          "template_id": "p2-b3-45-denry-klin-enters-with-v1",
+          "effects": [
+            {
+              "op": "p2_b3_45_denry_klin_enters_with",
+              "p2_b3_45_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-45",
+            "cr-122-1",
+            "cr-122-1b",
+            "cr-614-1c"
+          ],
+          "capability_deps": [
+            "replacement.denry_klin.enters_with_counter_choice"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via DenryKlinEntersWithChoiceHandler and DenryKlinEntersWithIntent: controller chooses one of +1/+1, first strike, or vigilance counter for Denry Klin to enter with."
+        },
+        {
+          "match": {
+            "exact_material": "Whenever a nontoken creature you control enters, if Denry Klin has counters on it, put the same number of each kind of counter on that creature."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "permanent.enter",
+          "event_condition": {
+            "op": "and",
+            "conditions": [
+              {
+                "field": "controller",
+                "op": "eq",
+                "value": "$controller"
+              }
+            ]
+          },
+          "template_id": "p2-b3-45-denry-klin-etb-trigger-v1",
+          "effects": [
+            {
+              "op": "p2_b3_45_denry_klin_etb_trigger",
+              "p2_b3_45_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-45",
+            "cr-122-1",
+            "cr-603-2",
+            "cr-603-4"
+          ],
+          "capability_deps": [
+            "trigger.denry_klin.nontoken_etb_copy_counters"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via DenryKlinEtbTriggerChoiceHandler and DenryKlinEtbTriggerIntent: whenever a nontoken creature controlled by Denry Klin's controller enters, if Denry Klin has counters on it, puts the same number of each kind of counter on that creature."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b3-45-exotic-pets",
+      "card_name": "Exotic Pets",
+      "face_name": "Exotic Pets",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Create two 1/1 blue Fish creature tokens with \"This token can't be blocked.\" Then for each kind of counter among creatures you control, put a counter of that kind on either of those tokens."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b3-45-exotic-pets-v1",
+          "effects": [
+            {
+              "op": "p2_b3_45_exotic_pets",
+              "p2_b3_45_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-45",
+            "cr-111-2",
+            "cr-122-1",
+            "cr-509-1b"
+          ],
+          "capability_deps": [
+            "spell.exotic_pets.fish_tokens_and_counters"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ExoticPetsChoiceHandler and ExoticPetsIntent: creates two 1/1 blue Fish creature tokens that can't be blocked, then for each distinct kind of counter among creatures you control, prompts you to put a counter of that kind on either of those tokens."
+        }
+      ]
+    }
+  ]
+}

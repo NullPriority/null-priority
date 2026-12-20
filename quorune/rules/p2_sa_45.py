@@ -38,11 +38,11 @@ from typing import Any
 
 from ..errors import GameRuleError
 from .p2_common import (
-    PERMANENT_TYPES,
     is_land as _is_land_type_line,
     normalize_tokens as _normalize_tokens,
     split_type_line as _split_type_line,
 )
+from .p2_common import is_permanent_type_line as _is_permanent_type_line
 
 FAMILY_ID = "p2-sa-45"
 SCHEMA_VERSION = 1
@@ -76,11 +76,6 @@ OUTLAW_CREATURE_TYPES: frozenset[str] = frozenset(
 INSTANT_SPEED_TYPES: frozenset[str] = frozenset({"instant"})
 
 
-
-
-def _is_permanent_type_line(type_line: str) -> bool:
-    primary, _ = _split_type_line(type_line)
-    return bool(primary & PERMANENT_TYPES)
 
 
 # ---------------------------------------------------------------------------

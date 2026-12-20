@@ -686,8 +686,6 @@ class OrderedHybridManaPlannerTests(unittest.TestCase):
         from quorune.triggered_mana import FixedManaMode, TriggeredManaOutput
 
         native = mana._quorune_rules_native
-        if native is None:
-            self.skipTest("Native rules extension is not installed")
         consume = mana.ManaMode({"G": 2}, side_effects=({"op": "sacrifice_source"},))
         preserve = mana.ManaMode({"G": 2}, side_effects=({"op": "pay_life", "amount": 2},))
         provider = mana.ManaSource("provider", "provider", "Provider", (consume, preserve))
@@ -705,9 +703,6 @@ class OrderedHybridManaPlannerTests(unittest.TestCase):
         with patch.object(native, "select_mana_sources", wraps=native.select_mana_sources) as search:
             actual = mana._select_payment_sources(grouped, **options)
         search.assert_called_once()
-        with patch.object(mana, "_quorune_rules_native", None):
-            reference = mana._select_payment_sources(grouped, **options)
-        self.assertEqual(actual, reference)
         self.assertEqual(actual, [(provider, preserve), (snow_source, snow_mode)])
 
     def test_single_unit_sources_keep_native_minimum_and_tie_breaks(self):

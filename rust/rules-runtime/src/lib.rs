@@ -338,6 +338,7 @@ mod python_destruction_intents;
 mod python_destruction_sets;
 #[cfg(feature = "python")]
 mod python_destruction_shapes;
+pub mod python_effective_card_cache;
 #[cfg(feature = "python")]
 mod python_entry_characteristic_plans;
 #[cfg(feature = "python")]
@@ -438,6 +439,8 @@ mod python_receiver_union_queries;
 mod python_recruit_rules;
 #[cfg(feature = "python")]
 mod python_recursion;
+#[cfg(feature = "python")]
+mod python_regex_prefilter;
 #[cfg(feature = "python")]
 mod python_relative_exile_protection;
 #[cfg(feature = "python")]
@@ -690,6 +693,7 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     planar_vote::register(module)?;
     c8_turn_results::register(module)?;
     python_resolution_choice_wires::register(module)?;
+    python_regex_prefilter::register(module)?;
     c9_reveal_partition::register(module)?;
     c10_turn_history::register(module)?;
     python_c10_port_a::register(module)?;
@@ -877,6 +881,30 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     )?)?;
     module.add_function(wrap_pyfunction!(
         priority::python::commit_priority_pass,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        priority::python::priority_cast_candidate_objects,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        priority::python::is_unmodified_plain_land_cast_skip,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        priority::python::assemble_priority_action_catalog,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        priority::python::clone_priority_catalog_value,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        priority::python::offer_uses_concealed_source,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        priority::python::filter_concealed_offers,
         module
     )?)?;
     module.add_function(wrap_pyfunction!(
@@ -1279,6 +1307,22 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add("OBJECT_QUERY_ABI", 7)?;
     module.add("OBSERVER_INTEREST_ABI", 1)?;
     module.add("PROJECTION_DELTA_ABI", 1)?;
+    module.add(
+        "PROJECTION_PACKET_ABI",
+        python_projection_delta::PROJECTION_PACKET_ABI,
+    )?;
+    module.add_function(wrap_pyfunction!(
+        python_projection_delta::begin_projection_packet,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        python_projection_delta::collect_activity_cards,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        python_projection_delta::finalize_projection_packet,
+        module
+    )?)?;
     module.add("CAPABILITY_CLOSURE_ABI", 1)?;
     module.add_class::<capability_closure::CapabilityGraph>()?;
     module.add_class::<capability_closure::CapabilitySourceManifest>()?;
@@ -1351,6 +1395,14 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     )?)?;
     module.add_function(wrap_pyfunction!(
         python_read_copy::same_ordered_objects,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        python_read_copy::read_characteristic_in_frame,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        python_read_copy::read_active_characteristic_frame,
         module
     )?)?;
     module.add_function(wrap_pyfunction!(python::evaluate_state_based, module)?)?;
@@ -1441,6 +1493,26 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
         experience_wards::python::experience_ward_generic_price,
         module
     )?)?;
+    module.add(
+        "EFFECTIVE_CARD_CACHE_ABI",
+        python_effective_card_cache::EFFECTIVE_CARD_CACHE_ABI,
+    )?;
+    module.add_function(wrap_pyfunction!(
+        python_effective_card_cache::effective_card_cache_lookup,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        python_effective_card_cache::effective_card_cache_store,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        python_effective_card_cache::effective_card_cache_invalidate,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        python_effective_card_cache::effective_card_cache_stats,
+        module
+    )?)?;
     Ok(())
 }
 
@@ -1454,7 +1526,9 @@ mod python {
     use crate::object_query::{self, ObjectFacts, StaticQuery};
     use crate::observer_interest::ObserverInterest;
     use crate::ordered_mana::{self, FundingMode, OrderedStep};
-    use crate::state_based::{ObjectSnapshot, PermanentSnapshot, evaluate};
+    use crate::state_based::{
+        InfluenceScope, ObjectSnapshot, PermanentSnapshot, evaluate_with_influence,
+    };
     use pyo3::prelude::*;
     use pyo3::types::{PyDict, PyInt, PyString, PyTuple, PyType};
 
@@ -1714,9 +1788,11 @@ mod python {
     }
 
     #[pyfunction]
+    #[pyo3(signature = (permanents, objects, influence = None))]
     pub fn evaluate_state_based(
         permanents: Vec<PermanentSnapshot>,
         objects: Vec<ObjectRow>,
+        influence: Option<(Vec<String>, Vec<usize>)>,
     ) -> Option<Batch> {
         let objects = objects.into_iter().map(
             |(id, zone, is_token, is_spell_copy, is_card_copy, retained_prepare_spell)| {
@@ -1730,7 +1806,8 @@ mod python {
                 }
             },
         );
-        let batch = evaluate(&permanents, objects)?;
+        let scope = influence.map(|(seats, radii)| InfluenceScope { seats, radii });
+        let batch = evaluate_with_influence(&permanents, objects, scope.as_ref())?;
         Some((
             batch.put_in_graveyard,
             batch.destroy,

@@ -1,0 +1,85 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b4-49-capricious-efreet",
+      "card_name": "Capricious Efreet",
+      "face_name": "Capricious Efreet",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "At the beginning of your upkeep, choose target nonland permanent you control and up to two target nonland permanents you don't control. Destroy one of them at random."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "step.upkeep",
+          "template_id": "p2-b4-49-capricious-efreet-upkeep-v1",
+          "effects": [
+            {
+              "op": "p2_b4_49_capricious_efreet_upkeep",
+              "p2_b4_49_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-49",
+            "cr-603-2",
+            "cr-608-2b",
+            "cr-701-7",
+            "cr-702-12"
+          ],
+          "capability_deps": [
+            "trigger.upkeep.capricious_efreet_random_destroy"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via CapriciousEfreetUpkeepChoiceHandler and CapriciousEfreetUpkeepIntent: at the beginning of controller's upkeep, targets one nonland permanent controller controls (respecting shroud) and up to two distinct nonland permanents controller doesn't control (respecting hexproof/shroud), revalidates legality on resolution (CR 608.2b), selects one deterministically from a seeded hash, and destroys it (respecting indestructible) via ZoneTransitionOwner.move_card."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b4-49-cruel-ultimatum",
+      "card_name": "Cruel Ultimatum",
+      "face_name": "Cruel Ultimatum",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Target opponent sacrifices a creature of their choice, discards three cards, then loses 5 life. You return a creature card from your graveyard to your hand, draw three cards, then gain 5 life."
+          },
+          "node_index": 0,
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "spell.resolve",
+          "template_id": "p2-b4-49-cruel-ultimatum-v1",
+          "effects": [
+            {
+              "op": "p2_b4_49_cruel_ultimatum",
+              "p2_b4_49_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-49",
+            "cr-118-12",
+            "cr-119-3",
+            "cr-121-1",
+            "cr-608-2c",
+            "cr-701-9",
+            "cr-701-17"
+          ],
+          "capability_deps": [
+            "spell.cruel_ultimatum_sequence"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via CruelUltimatumChoiceHandler and CruelUltimatumIntent: executes the exact six-step CR 608.2c sequence — target opponent sacrifices a creature (ignoring indestructible), discards three cards, loses 5 life; then controller returns a creature card from their graveyard to their hand (non-targeting), draws three cards, and gains 5 life."
+        }
+      ]
+    }
+  ]
+}

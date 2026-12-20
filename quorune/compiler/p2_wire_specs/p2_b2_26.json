@@ -1,0 +1,136 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b2-26-the-beast-deathless-prince",
+      "card_name": "The Beast, Deathless Prince",
+      "face_name": "The Beast, Deathless Prince",
+      "expected_node_count": 3,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever a creature deals combat damage to its owner, untap The Beast and draw a card."
+          },
+          "node_index": 2,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "damage.dealt",
+          "event_condition": {
+            "all": [
+              {
+                "field": "combat",
+                "op": "eq",
+                "value": true
+              },
+              {
+                "field": "target_kind",
+                "op": "eq",
+                "value": "player"
+              },
+              {
+                "field": "source_types",
+                "op": "contains_any",
+                "value": [
+                  "creature"
+                ]
+              },
+              {
+                "field": "target",
+                "op": "eq",
+                "value": "$context.source_owner"
+              }
+            ]
+          },
+          "template_id": "p2-b2-26-the-beast-combat-damage-owner-v1",
+          "effects": [
+            {
+              "op": "p2_b2_26_beast_untap_source",
+              "p2_b2_26_version": 1
+            },
+            {
+              "op": "draw",
+              "player": "$controller",
+              "count": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b2-26",
+            "cr-121-1-drawing-a-card",
+            "cr-122-1d-stun-counter",
+            "cr-603-handling-triggered-abilities",
+            "cr-701-26-tap-untap"
+          ],
+          "capability_deps": [
+            "trigger.combat_damage_to_owner.untap_source_and_draw",
+            "permanent.untap.effect",
+            "zone.draw.library_to_hand",
+            "trigger.event.normalized_damage",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via BeastUntapSourceHandler and native draw op; awaiting trust promotion of trigger.combat_damage_to_owner.untap_source_and_draw."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b2-26-the-dalek-emperor",
+      "card_name": "The Dalek Emperor",
+      "face_name": "The Dalek Emperor",
+      "expected_node_count": 3,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "At the beginning of combat on your turn, each opponent faces a villainous choice — That player sacrifices a creature of their choice, or you create a 3/3 black Dalek artifact creature token with menace."
+          },
+          "node_index": 2,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "step.begin",
+          "event_condition": {
+            "all": [
+              {
+                "field": "player",
+                "op": "eq",
+                "value": "$source.controller"
+              },
+              {
+                "field": "step",
+                "op": "eq",
+                "value": "beginning_combat"
+              }
+            ]
+          },
+          "template_id": "p2-b2-26-the-dalek-emperor-combat-villainous-choice-v1",
+          "effects": [
+            {
+              "op": "p2_b2_26_dalek_emperor_choice",
+              "p2_b2_26_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b2-26",
+            "cr-111-tokens",
+            "cr-507-1-beginning-of-combat",
+            "cr-603-handling-triggered-abilities",
+            "cr-701-21-sacrifice",
+            "cr-701-55-villainous-choice"
+          ],
+          "capability_deps": [
+            "trigger.beginning_combat.villainous_choice_sacrifice_or_dalek_token",
+            "choice.affected_player.fixed_sacrifice",
+            "token.creation.fixed_definition",
+            "zone.change.destination_replacement",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via DalekEmperorVillainousChoiceHandler and DalekEmperorSacrificeChoiceHandler; awaiting trust promotion of trigger.beginning_combat.villainous_choice_sacrifice_or_dalek_token."
+        }
+      ]
+    }
+  ]
+}

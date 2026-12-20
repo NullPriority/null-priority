@@ -11,14 +11,13 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_equip_token import (
-    ASSAULT_SUIT_DEPENDENCIES,
-    BLUE_MAGES_CANE_DEPENDENCIES,
-    CONFORMER_SHURIKEN_DEPENDENCIES,
-    DANCERS_CHAKRAMS_DEPENDENCIES,
-    PLANISPHERE_DEPENDENCIES,
-    PSYCHIC_PAPER_DEPENDENCIES,
-)
+# Constants migrated from retired quorune.compiler.p2_wire_equip_token to p2_wire_specs/sb_3.json.
+ASSAULT_SUIT_DEPENDENCIES = ('attachment.action.fixed_source', 'attachment.equip.fixed_mana', 'p2.equip_token.assault_suit')
+BLUE_MAGES_CANE_DEPENDENCIES = ('attachment.action.fixed_source', 'attachment.equip.fixed_mana', 'p2.equip_token.blue_mages_cane', 'token.creation.fixed_definition', 'trigger.keyword.job_select')
+CONFORMER_SHURIKEN_DEPENDENCIES = ('attachment.action.fixed_source', 'attachment.equip.fixed_mana', 'p2.equip_token.conformer_shuriken')
+DANCERS_CHAKRAMS_DEPENDENCIES = ('attachment.action.fixed_source', 'attachment.equip.fixed_mana', 'p2.equip_token.dancers_chakrams', 'token.creation.fixed_definition', 'trigger.keyword.job_select')
+PLANISPHERE_DEPENDENCIES = ('attachment.action.fixed_source', 'attachment.equip.fixed_mana', 'p2.equip_token.astrologians_planisphere', 'token.creation.fixed_definition', 'trigger.keyword.job_select')
+PSYCHIC_PAPER_DEPENDENCIES = ('attachment.action.fixed_source', 'attachment.equip.fixed_mana', 'p2.equip_token.psychic_paper')
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.p2_equip_token import (

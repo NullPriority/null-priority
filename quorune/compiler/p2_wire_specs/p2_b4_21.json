@@ -1,0 +1,82 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b4-21-pyromancers-goggles",
+      "card_name": "Pyromancer's Goggles",
+      "face_name": "Pyromancer's Goggles",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "{T}: Add {R}. When that mana is spent to cast a red instant or sorcery spell, copy that spell and you may choose new targets for the copy."
+          },
+          "node_index": 0,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": "activate",
+          "template_id": "p2-b4-21-pyromancers-goggles-v1",
+          "effects": [
+            {
+              "op": "p2_b4_21_pyromancers_goggles_mana",
+              "p2_b4_21_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-21",
+            "cr-400-7",
+            "cr-603-7",
+            "cr-605-1a",
+            "cr-707-10"
+          ],
+          "capability_deps": [
+            "activated.pyromancers_goggles.add_r_delayed_copy_red_instant_or_sorcery"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via PyromancersGogglesManaChoiceHandler, PyromancersGogglesCopyChoiceHandler, and p2_b4_21_runtime: taps Pyromancer's Goggles to add {R} and records a delayed-trigger rider on PlayerState.stats; when that mana is spent to cast a red instant or sorcery spell, queues a copy trigger allowing the controller to choose new targets."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b4-21-reconstruct-history",
+      "card_name": "Reconstruct History",
+      "face_name": "Reconstruct History",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Return up to one target artifact card, up to one target enchantment card, up to one target instant card, up to one target sorcery card, and up to one target planeswalker card from your graveyard to your hand.\nExile Reconstruct History."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b4-21-reconstruct-history-v1",
+          "effects": [
+            {
+              "op": "p2_b4_21_reconstruct_history",
+              "p2_b4_21_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-21",
+            "cr-115-3",
+            "cr-608-2b",
+            "cr-701-10"
+          ],
+          "capability_deps": [
+            "spell.reconstruct_history.return_typed_graveyard_cards_exile_self"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ReconstructHistoryChoiceHandler and ReconstructHistoryIntent: returns up to one target artifact, enchantment, instant, sorcery, and planeswalker card from the controller's graveyard to their hand, then exiles Reconstruct History via ZoneTransitionOwner."
+        }
+      ]
+    }
+  ]
+}

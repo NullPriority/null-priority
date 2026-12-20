@@ -45,6 +45,10 @@ from .p2_common import (
     normalize_tokens as _normalize_tokens,
     split_type_line as _split_type_line,
 )
+from .p2_common import (
+    is_artifact_or_enchantment_type_line as _is_artifact_or_enchantment,
+    is_permanent_type_line as _is_permanent_type_line,
+)
 
 FAMILY_ID = "p2-sa-49"
 SCHEMA_VERSION = 1
@@ -69,11 +73,6 @@ CAPABILITY_SELVALAS_STAMPEDE = "spell.councils_dilemma_wild_reveal_creatures_fre
 CAPABILITY_SHIKO_NARSET_FLURRY = "trigger.flurry_copy_targeting_spell_or_draw_card"
 
 REUNION_MAX_TOTAL_POWER = 10
-
-
-def _is_permanent_type_line(type_line: str) -> bool:
-    primary, _ = _split_type_line(type_line)
-    return bool(primary & PERMANENT_TYPES)
 
 
 # ---------------------------------------------------------------------------
@@ -209,11 +208,6 @@ def resolve_neriv_attack_trigger(
 class ProtectorExileResult:
     exiled_target_ids: tuple[str, ...]
     controllers: tuple[str, ...]
-
-
-def _is_artifact_or_enchantment(type_line: str) -> bool:
-    primary, _ = _split_type_line(type_line)
-    return "artifact" in primary or "enchantment" in primary
 
 
 def resolve_protector_exile_trigger(

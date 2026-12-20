@@ -7,20 +7,23 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_sa_51 import (
-    AETHERFLUX_ACTIVATE_CAPABILITY,
-    AETHERFLUX_ACTIVATE_CAPS,
-    AETHERFLUX_CAST_ENERGY_CAPABILITY,
-    AETHERFLUX_CAST_ENERGY_CAPS,
-    TRANSFORMING_FLOURISH_CAPABILITY,
-    TRANSFORMING_FLOURISH_CAPS,
-    VELOMACHUS_CAPABILITY,
-    VELOMACHUS_CAPS,
-    VORACIOUS_BIBLIOPHILE_CAPABILITY,
-    VORACIOUS_BIBLIOPHILE_CAPS,
-    WELCOME_THE_DEAD_CAPABILITY,
-    WELCOME_THE_DEAD_CAPS,
-)
+# Constants migrated from retired quorune.compiler.p2_wire_sa_51 to p2_wire_specs/sa_43_56.json.
+import json as _sa_json
+from pathlib import Path as _sa_Path
+
+_SA_SPEC_HANDLERS = {h["handler_id"]: h for h in _sa_json.loads((_sa_Path(__file__).resolve().parent.parent / "quorune" / "compiler" / "p2_wire_specs" / "sa_43_56.json").read_text(encoding="utf-8"))["handlers"]}
+AETHERFLUX_ACTIVATE_CAPABILITY = 'activation.tap_pay_fifty_energy.draw_seven_free_cast_hand'
+AETHERFLUX_ACTIVATE_CAPS: tuple[str, ...] = tuple(_SA_SPEC_HANDLERS["sa-51-aetherflux-conduit"]["nodes"][1]["capability_deps"])
+AETHERFLUX_CAST_ENERGY_CAPABILITY = 'trigger.spell_cast.gain_energy_equal_mana_spent'
+AETHERFLUX_CAST_ENERGY_CAPS: tuple[str, ...] = tuple(_SA_SPEC_HANDLERS["sa-51-aetherflux-conduit"]["nodes"][0]["capability_deps"])
+TRANSFORMING_FLOURISH_CAPABILITY = 'spell.destroy_opponent_permanent.controller_exile_until_nonland_free_cast'
+TRANSFORMING_FLOURISH_CAPS: tuple[str, ...] = tuple(_SA_SPEC_HANDLERS["sa-51-transforming-flourish"]["nodes"][0]["capability_deps"])
+VELOMACHUS_CAPABILITY = 'trigger.attack.look_seven_free_cast_instant_or_sorcery_mv_le_power'
+VELOMACHUS_CAPS: tuple[str, ...] = tuple(_SA_SPEC_HANDLERS["sa-51-velomachus-lorehold"]["nodes"][0]["capability_deps"])
+VORACIOUS_BIBLIOPHILE_CAPABILITY = 'trigger.spell_cast.targets_count_draw'
+VORACIOUS_BIBLIOPHILE_CAPS: tuple[str, ...] = tuple(_SA_SPEC_HANDLERS["sa-51-voracious-bibliophile"]["nodes"][0]["capability_deps"])
+WELCOME_THE_DEAD_CAPABILITY = 'spell.draw_discard_lose_life.zombie_druid_tokens_from_hand_or_library_gy'
+WELCOME_THE_DEAD_CAPS: tuple[str, ...] = tuple(_SA_SPEC_HANDLERS["sa-51-welcome-the-dead"]["nodes"][0]["capability_deps"])
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.p2_sa_51 import (
@@ -150,7 +153,7 @@ class P2WireSA51CompilerTests(unittest.TestCase):
         claimed = {
             name
             for handler in handlers
-            if handler.source == "p2_wire_sa_51"
+            if handler.source.startswith("p2_wire_specs.sa_43_56:sa-51-")
             for name in handler.face_names
         }
         self.assertEqual(claimed, set(FAMILY_CARDS))

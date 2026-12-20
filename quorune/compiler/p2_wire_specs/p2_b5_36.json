@@ -1,0 +1,114 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b5-36-requiting-hex",
+      "card_name": "Requiting Hex",
+      "face_name": "Requiting Hex",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "As an additional cost to cast this spell, you may blight 1."
+          },
+          "node_index": 0,
+          "kind": "additional_cost",
+          "active_zone": "stack",
+          "event": "cast",
+          "template_id": "p2-b5-36-requiting-hex-additional-cost-v1",
+          "effects": [
+            {
+              "op": "p2_b5_36_requiting_hex_additional_cost",
+              "p2_b5_36_version": 1,
+              "player": "$controller",
+              "amount": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b5-36",
+            "cr-118-8",
+            "cr-122-1",
+            "cr-701-68"
+          ],
+          "capability_deps": [
+            "casting.additional_cost.optional_blight"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via RequitingHexAdditionalCostChoiceHandler and RequitingHexAdditionalCostIntent: as an optional additional cost to cast Requiting Hex, the controller may blight 1 (put a -1/-1 counter on a creature they control)."
+        },
+        {
+          "match": {
+            "exact_material": "Destroy target creature with mana value 2 or less. If this spell's additional cost was paid, you gain 2 life."
+          },
+          "node_index": 1,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b5-36-requiting-hex-v1",
+          "effects": [
+            {
+              "op": "p2_b5_36_requiting_hex",
+              "p2_b5_36_version": 1,
+              "player": "$controller",
+              "max_mana_value": 2,
+              "life_gain": 2
+            }
+          ],
+          "mechanics": [
+            "p2-b5-36",
+            "cr-115-1",
+            "cr-118-8",
+            "cr-608-2",
+            "cr-701-7"
+          ],
+          "capability_deps": [
+            "spell.requiting_hex.destroy_mv_le_2_conditional_gain_life"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via RequitingHexChoiceHandler and RequitingHexIntent: destroys target creature with mana value 2 or less; if the optional blight 1 additional cost was paid, the controller gains 2 life."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b5-36-magical-hack",
+      "card_name": "Magical Hack",
+      "face_name": "Magical Hack",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Change the text of target spell or permanent by replacing all instances of one basic land type with another."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b5-36-magical-hack-v1",
+          "effects": [
+            {
+              "op": "p2_b5_36_magical_hack",
+              "p2_b5_36_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-36",
+            "cr-115-1",
+            "cr-608-2",
+            "cr-612-2",
+            "cr-613-1c"
+          ],
+          "capability_deps": [
+            "spell.magical_hack.change_basic_land_type_text"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via MagicalHackChoiceHandler, MagicalHackFromTypeChoiceHandler, MagicalHackApplyChoiceHandler, and MagicalHackIntent: records an indefinite Layer 3 text-change effect replacing all instances of one basic land type with another on target spell or permanent."
+        }
+      ]
+    }
+  ]
+}

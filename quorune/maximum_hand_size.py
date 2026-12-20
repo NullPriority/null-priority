@@ -38,7 +38,7 @@ from .static_player_restriction_model import StaticPlayerRestrictionSpec
 from .temporary_cast_rule_model import ResolvedCastRestriction, ResolvedNextTurnSorceryTiming
 from .toughness_assignment_rule import ResolvedToughnessAssignmentRule
 from .turn_match_outcome_model import ResolvedTurnMatchOutcomeProtection
-from quorune.native_rules import translated_wire as _generated_decode
+import _quorune_rules_native as _native_codecs
 
 
 
@@ -102,13 +102,10 @@ class FixedHandSizeAdjustmentSpec:
 
     @classmethod
     def from_dict(cls,value):
-        if cls is FixedHandSizeAdjustmentSpec:
-            native = _generated_decode("decode_fixed_hand_size_adjustment_spec", value)
-            if native is not None:
-                return cls(**native)
-        if not isinstance(value,Mapping) or set(value)!={'schema_version','player_scope','amount'}:
+        fields = _native_codecs.decode_fixed_hand_size_adjustment_spec(value)
+        if fields is None:
             raise MaximumHandSizeError('Hand-size adjustment fields are incomplete or unknown')
-        return cls(value['player_scope'],value['amount'],value['schema_version'])
+        return cls(**fields)
 
 
 @dataclass(frozen=True, slots=True)
@@ -407,6 +404,8 @@ def _current_hand_size_rules(host: MaximumHandSizeHost, seat: str):
         # original relative order inside that tie, including copied grants.
         for created, spec in sorted(local_rules, key=lambda row: row[0]):
             rows.append((max(source.zone_timestamp, created), spec))
+    from .semantic_runtime.static_control_01_runtime import nerd_rage_no_max_hand_size_rules
+    rows.extend(nerd_rage_no_max_hand_size_rules(host, seat))
     return tuple(rows)
 
 

@@ -1,0 +1,87 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b6-52-moonlight-hunt",
+      "card_name": "Moonlight Hunt",
+      "face_name": "Moonlight Hunt",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Choose target creature you don't control. Each creature you control that's a Wolf or a Werewolf deals damage equal to its power to that creature."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b6-52-moonlight-hunt-v1",
+          "effects": [
+            {
+              "op": "p2_b6_52_moonlight_hunt",
+              "p2_b6_52_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-52",
+            "cr-115-1",
+            "cr-120-3",
+            "cr-205-3m",
+            "cr-608-2"
+          ],
+          "capability_deps": [
+            "spell.moonlight_hunt.wolves_werewolves_deal_power_damage_to_target"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via MoonlightHuntChoiceHandler and MoonlightHuntIntent: targets a creature you don't control and has each creature you control that's a Wolf or a Werewolf deal damage equal to its power to that creature."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b6-52-pirated-copy",
+      "card_name": "Pirated Copy",
+      "face_name": "Pirated Copy",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "You may have this creature enter as a copy of any creature on the battlefield, except it's a Pirate in addition to its other types and it has \"Whenever this creature or another creature with the same name deals combat damage to a player, you draw a card.\""
+          },
+          "node_index": 0,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "continuous",
+          "template_id": "p2-b6-52-pirated-copy-clone-v1",
+          "effects": [
+            {
+              "op": "p2_b6_52_pirated_copy_clone",
+              "p2_b6_52_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-52",
+            "cr-121-1",
+            "cr-400-7",
+            "cr-603-2",
+            "cr-614-1c",
+            "cr-614-12",
+            "cr-707-2",
+            "cr-707-9a",
+            "cr-707-9b"
+          ],
+          "capability_deps": [
+            "replacement.pirated_copy.copy_as_pirate_with_same_name_draw_trigger"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via PiratedCopyCloneChoiceHandler, PiratedCopyCloneIntent, PiratedCopyDrawChoiceHandler, and PiratedCopyDrawIntent: optionally enters as a copy of any creature on the battlefield (non-targeting, CR 707.2) except it is a Pirate in addition to its other types and gains a combat damage to a player draw trigger shared with creatures of the same name (CR 707.9a, CR 707.9b, CR 400.7-aware riders on PlayerState.stats)."
+        }
+      ]
+    }
+  ]
+}

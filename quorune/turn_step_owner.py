@@ -1271,10 +1271,12 @@ class TurnStepOwner:
         from .delayed_triggers import expire_same_turn_entry_draws
         from .semantic_runtime.turn_graveyard_loss import expire_turn_opponent_graveyard_losses
         from .semantic_runtime.graveyard_adventure import expire_graveyard_adventure_permissions
+        from .semantic_runtime.tokens_counters_09_runtime import expire_nuka_nuke_rad_triggers
 
         expire_same_turn_entry_draws(self.state)
         expire_turn_opponent_graveyard_losses(self.state)
         expire_graveyard_adventure_permissions(self.state, active_player=active)
+        expire_nuka_nuke_rad_triggers(self._host, active_player=active)
         expire_controlled_combat_token_triggers(self._host, include_current_turn=True)
         expire_same_turn_spell_cast_triggers(self._host, include_current_turn=True)
         expire_target_death_return_triggers(self._host, include_current_turn=True)

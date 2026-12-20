@@ -58,6 +58,11 @@ from ..stack_target_change_model import (
     matches_single_announced_stack_target,
 )
 from .counter_spelljack import counter_spelljack_target_schema
+from .p2_common import primary_types
+from .p2_host_helpers import (
+    active_seats as _active_seats,
+    find_card_by_ref as _find_card_by_ref,
+)
 from .target_announcements import dispatch_target_announcements
 
 
@@ -224,22 +229,11 @@ def _extract_primary_types(host: Any, card: Any) -> frozenset[str]:
     type_parts = getattr(host, "_type_parts", None)
     if callable(type_parts):
         return frozenset(str(part).casefold() for part in type_parts(type_line)[0])
-    left = type_line.split("\u2014", 1)[0].split("-", 1)[0]
-    return frozenset(tok.strip().casefold() for tok in left.split() if tok.strip())
+    return primary_types(type_line)
 
 
 def _is_nonnegative_int(value: Any) -> bool:
     return type(value) is int and value >= 0
-
-
-def _active_seats(host: Any) -> set[str]:
-    active = getattr(host, "active_seats", None)
-    if active is not None:
-        return set(active)
-    return {
-        seat for seat, player in host.state.players.items()
-        if not getattr(player, "lost", False) and not getattr(player, "eliminated", False)
-    }
 
 
 def match_morph_flip_spec_by_text(
@@ -377,10 +371,7 @@ def collect_morph_flip_triggers(
     if isinstance(object_id, str) and object_id:
         card = host.state.cards.get(object_id)
     if card is None and isinstance(card_ref, str) and card_ref:
-        card = next(
-            (candidate for candidate in host.state.cards.values() if candidate.ref == card_ref),
-            None,
-        )
+        card = _find_card_by_ref(host, card_ref)
     if card is None:
         return ()
     if (

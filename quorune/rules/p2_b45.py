@@ -19,7 +19,13 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 import random
 from typing import Any
-from .p2_common import apnap_order, state_replay_hash
+from .p2_common import apnap_order, is_creature, is_instant_or_sorcery, split_type_line, state_replay_hash
+from .p2_manifest import (
+    can_turn_manifest_face_up,
+    manifest_public_view,
+    manifest_top_card_dict as manifest_top_card,
+    turn_permanent_face_up,
+)
 
 
 FAMILY_ID = "p2-b45"
@@ -35,23 +41,6 @@ FAMILY_CARDS = (
 )
 
 VALID_MANA_COLORS = ("W", "U", "B", "R", "G")
-
-
-def _normalize_types(type_line: str) -> set[str]:
-    left = type_line.split("—", 1)[0].split("-", 1)[0]
-    return {part.strip().casefold() for part in left.split() if part.strip()}
-
-
-def _is_instant_or_sorcery(card: Mapping[str, Any]) -> bool:
-    types = _normalize_types(str(card.get("type_line", "")))
-    return "instant" in types or "sorcery" in types
-
-
-def _is_creature_card(card: Mapping[str, Any]) -> bool:
-    if card.get("is_creature") is True:
-        return True
-    types = _normalize_types(str(card.get("type_line", "")))
-    return "creature" in types
 
 
 # ---------------------------------------------------------------------------
@@ -84,7 +73,7 @@ def is_legal_surge_target(
         return False, "not_in_graveyard"
     if card.get("owner") != caster_seat:
         return False, "not_owned_by_caster"
-    if not _is_instant_or_sorcery(card):
+    if not is_instant_or_sorcery(card):
         return False, "not_instant_or_sorcery"
     return True, None
 
@@ -256,7 +245,7 @@ def can_equip_sword_of_hours(
         return False, "not_on_battlefield"
     if target_creature.get("controller") != controller_seat:
         return False, "not_controlled_by_player"
-    if not _is_creature_card(target_creature):
+    if not is_creature(target_creature):
         return False, "not_a_creature"
     return True, None
 
@@ -450,139 +439,6 @@ def resolve_tempt_with_glory(
 # ---------------------------------------------------------------------------
 
 
-def manifest_top_card(
-    controller_seat: str,
-    top_card: Mapping[str, Any],
-    *,
-    entry_ordinal: int,
-) -> dict[str, Any]:
-    """Manifest ``top_card`` onto the battlefield face down as a 2/2 creature."""
-    return {
-        "id": top_card["id"],
-        "controller": controller_seat,
-        "owner": top_card.get("owner", controller_seat),
-        "zone": "battlefield",
-        "face_down": True,
-        "manifested": True,
-        "entry_ordinal": entry_ordinal,
-        "tapped": False,
-        "abilities_removed": False,
-        "attached_ids": [],
-        "actual_card": dict(top_card),
-        "characteristics": {
-            "name": "",
-            "mana_cost": "",
-            "mana_value": 0,
-            "type_line": "Creature",
-            "colors": [],
-            "power": 2,
-            "toughness": 2,
-            "abilities": [],
-        },
-    }
-
-
-def manifest_public_view(
-    permanent: Mapping[str, Any],
-    viewer_seat: str,
-) -> dict[str, Any]:
-    """Return a privacy-safe view of a face-down manifested permanent."""
-    if not permanent.get("face_down", False) or viewer_seat == permanent.get("controller"):
-        return dict(permanent)
-    redacted = {
-        "id": permanent["id"],
-        "controller": permanent["controller"],
-        "owner": permanent["owner"],
-        "zone": permanent["zone"],
-        "face_down": True,
-        "manifested": permanent.get("manifested", False),
-        "entry_ordinal": permanent.get("entry_ordinal"),
-        "tapped": permanent.get("tapped", False),
-        "attached_ids": list(permanent.get("attached_ids", ())),
-        "characteristics": dict(permanent["characteristics"]),
-    }
-    return redacted
-
-
-def can_turn_manifest_face_up(
-    permanent: Mapping[str, Any],
-    *,
-    payment_method: str = "mana_cost",
-    has_priority: bool = True,
-) -> tuple[bool, str | None]:
-    """Check whether a face-down manifested permanent can be turned face up.
-
-    Per rulings (2014-11-24):
-    - Special action: requires priority, does not use the stack.
-    - Manifested creature cards can be turned face up even after losing abilities.
-    - Morph cost works only if the face-up card has morph.
-    """
-    if not has_priority:
-        return False, "no_priority"
-    if not permanent.get("face_down", False):
-        return False, "already_face_up"
-    actual = permanent.get("actual_card", {})
-    if payment_method == "morph":
-        if not actual.get("morph_cost"):
-            return False, "no_morph_ability"
-        return True, None
-    if payment_method == "mana_cost":
-        if not permanent.get("manifested", False):
-            return False, "not_manifested"
-        if not _is_creature_card(actual):
-            return False, "not_a_creature_card"
-        return True, None
-    return False, "unknown_payment_method"
-
-
-def turn_permanent_face_up(
-    permanent: Mapping[str, Any],
-    *,
-    shaman_controller: str,
-) -> dict[str, Any]:
-    """Attempt to turn ``permanent`` face up and report Temur War Shaman trigger.
-
-    Per rulings (2014-11-24):
-    - Instant/sorcery cards are revealed and stay face down; no trigger fires.
-    - Tapped state and attachments are preserved; ETB triggers do not fire.
-    - Double-faced cards turn face up on their front face.
-    """
-    actual = permanent.get("actual_card", {})
-    if _is_instant_or_sorcery(actual):
-        return {
-            "permanent": dict(permanent),
-            "turned_face_up": False,
-            "revealed_to_all": True,
-            "reason": "instant_or_sorcery_stays_face_down",
-            "triggers_etb": False,
-            "triggers_shaman": False,
-        }
-    updated = dict(permanent)
-    updated["face_down"] = False
-    updated["tapped"] = bool(permanent.get("tapped", False))
-    updated["attached_ids"] = list(permanent.get("attached_ids", ()))
-    updated["characteristics"] = {
-        "name": actual.get("name", ""),
-        "mana_cost": actual.get("mana_cost", ""),
-        "mana_value": int(actual.get("mana_value", 0)),
-        "type_line": actual.get("type_line", ""),
-        "colors": list(actual.get("colors", ())),
-        "power": int(actual.get("power", 0)) if _is_creature_card(actual) else None,
-        "toughness": int(actual.get("toughness", 0)) if _is_creature_card(actual) else None,
-    }
-    is_creature = _is_creature_card(actual)
-    triggers_shaman = is_creature and updated.get("controller") == shaman_controller
-    return {
-        "permanent": updated,
-        "turned_face_up": True,
-        "revealed_to_all": True,
-        "reason": None,
-        "uses_stack": False,
-        "triggers_etb": False,
-        "triggers_shaman": triggers_shaman,
-    }
-
-
 def resolve_shaman_fight_trigger(
     fighter: Mapping[str, Any],
     target: Mapping[str, Any],
@@ -597,11 +453,11 @@ def resolve_shaman_fight_trigger(
         raise ValueError("target creature must not be controlled by Shaman's controller")
     fighter_valid = (
         str(fighter.get("zone", "battlefield")).strip().casefold() == "battlefield"
-        and _is_creature_card(fighter.get("characteristics", fighter))
+        and is_creature(fighter.get("characteristics", fighter))
     )
     target_valid = (
         str(target.get("zone", "battlefield")).strip().casefold() == "battlefield"
-        and _is_creature_card(target.get("characteristics", target))
+        and is_creature(target.get("characteristics", target))
     )
     if not fighter_valid or not target_valid:
         return {"fought": False, "reason": "creature_left_battlefield_or_not_creature"}
@@ -634,7 +490,7 @@ def is_legal_royal_guard_target(
         return False, "not_on_battlefield"
     if permanent.get("controller") != controller_seat:
         return False, "not_controlled_by_player"
-    types = _normalize_types(str(permanent.get("type_line", "")))
+    types = split_type_line(str(permanent.get("type_line", "")))[0]
     if "legendary" not in types and not permanent.get("is_legendary", False):
         return False, "not_legendary"
     return True, None
@@ -701,7 +557,7 @@ def trigger_thancred_noncreature_cast(
     """Return True if casting ``spell`` triggers Thancred Waters's last ability."""
     if caster_seat != thancred_controller:
         return False
-    return not _is_creature_card(spell)
+    return not is_creature(spell)
 
 
 def resolve_thancred_noncreature_trigger(

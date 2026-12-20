@@ -1,5 +1,6 @@
 from __future__ import annotations
-from quorune.native_rules import native as _native, translated_wire as _generated_wire
+from quorune.native_rules import native as _native
+import _quorune_rules_native as _native_codecs
 
 from ..entry_copy import copiable_oracle_id
 from ..team import TeamLedger
@@ -132,17 +133,7 @@ class ContinuousEffectCollectionMetrics:
     effects_produced: int = 0
 
     def to_dict(self) -> dict[str, int]:
-        if type(self) is ContinuousEffectCollectionMetrics:
-            native = _generated_wire("wire_continuous_effect_collection_metrics", self)
-            if native is not None:
-                return native
-        return {
-            "collection_calls": self.collection_calls,
-            "battlefield_objects_inspected": self.battlefield_objects_inspected,
-            "card_program_lookups": self.card_program_lookups,
-            "descriptors_inspected": self.descriptors_inspected,
-            "effects_produced": self.effects_produced,
-        }
+        return _native_codecs.wire_continuous_effect_collection_metrics(self)
 
 
 @dataclass(slots=True)
@@ -786,8 +777,6 @@ def _applicable_static_programs(
 ) -> tuple["SemanticProgram", ...]:
     if type(semantic_keys) in (tuple, list) and not semantic_keys:
         return ()
-    if _native is None:
-        raise RuntimeError("Build the native rules extension to select static programs")
     return _native.select_applicable_static_programs(
         semantics, source, semantic_keys, copiable_oracle_id,
         bool(getattr(semantics, "runtime_handler_compatibility_enabled", True)),
@@ -1348,6 +1337,12 @@ def _continuous_component_source_context(
     resolved_quantity = experience_characteristics_mod.experience_static_quantity(
         state, source, descriptor, resolved_quantity,
     )
+    if descriptor.get("handler_id") == "p2.b2.05.knowledge-is-power-anthem.v1":
+        from ..semantic_runtime.draw_library_04_runtime import knowledge_is_power_static_quantity
+
+        resolved_quantity = knowledge_is_power_static_quantity(
+            state, source, descriptor, resolved_quantity,
+        )
     return ContinuousEffectSourceContext(
         cipher_encoded_object=_cipher_encoded_object(state, source, descriptor),
         enchanted_player=current_attached_player_seat(source,state.players, cards=state.cards),

@@ -15,7 +15,7 @@ from ..external_entry_counter_model import (
     EXTERNAL_SUBTYPE_ONLY_ENTRY_COUNTER_VERSION,
 )
 from ..rules.source_references import SourceReferenceSpec
-from .creature_subtypes import canonical_creature_subtype
+from ..creature_subtypes import canonical_creature_subtype
 
 
 _BASE = (EXTERNAL_ENTRY_COUNTER_CAPABILITY, "counter.placement.quantity_replacement")

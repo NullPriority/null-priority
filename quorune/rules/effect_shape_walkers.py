@@ -27,13 +27,9 @@ _DECODED_SHAPES: ContextVar[dict[_ShapeKey, _EffectShape] | None] = ContextVar(
     "decoded_effect_shapes", default=None,
 )
 _STOCK_MAPPING = Mapping
-_STOCK_SHAPE = _EffectShape
-_STOCK_SHAPE_INIT = _EffectShape.__init__
-_STOCK_SHAPE_INIT_CODE = _STOCK_SHAPE_INIT.__code__
-_STOCK_ID = id
 _STOCK_SCALAR_TYPES = _SCALAR_TYPES
-_NATIVE_READ_SHAPE = getattr(_native, "read_decoded_effect_shape", None)
-_NATIVE_CONTAINS_SHAPE = getattr(_native, "contains_effect_shape", None)
+_NATIVE_READ_SHAPE = _native.read_decoded_effect_shape
+_NATIVE_CONTAINS_SHAPE = _native.contains_effect_shape
 _abc_get_cache_token = get_cache_token
 _POLICY_TOKEN = -1
 _POLICY_RESULT = False
@@ -72,70 +68,25 @@ def decoded_effect_shapes():
 
 
 def _read_shape(value: Any, shapes: dict[_ShapeKey, _EffectShape]):
-    native = _NATIVE_READ_SHAPE
-    if (native is not None and type(shapes) is dict and Mapping is _STOCK_MAPPING
-            and id is _STOCK_ID and _SCALAR_TYPES is _STOCK_SCALAR_TYPES
-            and _EffectShape is _STOCK_SHAPE
-            and _EffectShape.__init__ is _STOCK_SHAPE_INIT
-            and _EffectShape.__init__.__code__ is _STOCK_SHAPE_INIT_CODE
-            and ((_abc_get_cache_token() == _POLICY_TOKEN and _POLICY_RESULT)
-                 or _uses_builtin_mapping_policy())):
-        shape = native(value, shapes)
-        if shape is not None:
-            return shape
-    return _read_shape_python(value, shapes)
-
-
-def _read_shape_python(value: Any, shapes: dict[_ShapeKey, _EffectShape]) -> _EffectShape:
-    # Validators build fresh tuples around the same decoded containers.
-    # Their ordered child identities retain both order and multiplicity.
-    vtype = type(value)
-    key = tuple(map(id, value)) if vtype is tuple else id(value)
-    existing = shapes.get(key)
-    if existing is not None:
-        return existing
-    if _uses_builtin_mapping_policy():
-        if vtype is dict:
-            mapping = True
-        elif vtype is list or vtype is tuple:
-            mapping = False
-        elif value is None or vtype in _STOCK_SCALAR_TYPES:
-            return _EMPTY_SHAPE
-        else:
-            mapping = isinstance(value, (dict, Mapping))
-            if not mapping and not isinstance(value, (list, tuple)):
-                return _EMPTY_SHAPE
-    else:
-        mapping = isinstance(value, (dict, Mapping))
-        if not mapping and not isinstance(value, (list, tuple)):
-            return _EMPTY_SHAPE
-    effects = []
-    keys = set()
-    if mapping:
-        keys.update(value)
-        operation = value.get("op")
-        if (type(operation) is str and operation) or (isinstance(operation, str) and operation):
-            effects.append(value)
-        children = value.values()
-    else:
-        children = value
-    for child in children:
-        if child is None or type(child) in _SCALAR_TYPES:
-            continue
-        shape = _read_shape_python(child, shapes)
-        effects.extend(shape.effects)
-        keys.update(shape.keys)
-    # Retain the source and its children so their IDs stay valid in this scope.
-    result = _EffectShape(value, tuple(effects), frozenset(keys))
-    shapes[key] = result
-    return result
+    shape = _NATIVE_READ_SHAPE(value, shapes)
+    if shape is not None:
+        return shape
+    if value is None or type(value) in _STOCK_SCALAR_TYPES:
+        return _EMPTY_SHAPE
+    raise TypeError(
+        f"Unsupported decoded effect shape for native reader: {type(value).__name__}"
+    )
 
 
 def nested_effects(value: Any):
     shapes = _DECODED_SHAPES.get()
     if shapes is not None:
-        yield from _read_shape(value, shapes).effects
-        return
+        shape = _NATIVE_READ_SHAPE(value, shapes)
+        if shape is not None:
+            yield from shape.effects
+            return
+        if value is None or type(value) in _STOCK_SCALAR_TYPES:
+            return
     if _uses_builtin_mapping_policy():
         yield from _nested_effects_builtin(value)
     else:
@@ -189,7 +140,7 @@ def nested_effect_operations(value: Any) -> set[str]:
 
 
 def contains_aftermath_kind(value: Any, kind: str) -> bool:
-    if _NATIVE_CONTAINS_SHAPE is not None and type(kind) is str and _uses_builtin_mapping_policy():
+    if type(kind) is str and _uses_builtin_mapping_policy():
         found = _NATIVE_CONTAINS_SHAPE(value, kind, True)
         if found is not None:
             return found
@@ -240,8 +191,10 @@ def _contains_aftermath_kind_builtin(value: Any, kind: str) -> bool:
 def contains_nested_key(value: Any, key: str) -> bool:
     shapes = _DECODED_SHAPES.get()
     if shapes is not None:
-        return key in _read_shape(value, shapes).keys
-    if _NATIVE_CONTAINS_SHAPE is not None and type(key) is str and _uses_builtin_mapping_policy():
+        shape = _NATIVE_READ_SHAPE(value, shapes)
+        if shape is not None:
+            return key in shape.keys
+    if type(key) is str and _uses_builtin_mapping_policy():
         found = _NATIVE_CONTAINS_SHAPE(value, key, False)
         if found is not None:
             return found

@@ -28,7 +28,10 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
-from .p2_common import normalize_tokens as _normalize_tokens
+from .p2_common import (
+    normalize_tokens as _normalize_tokens,
+    split_type_line as _split_type_line,
+)
 
 FAMILY_CARDS: tuple[str, ...] = (
     "Eriette of the Charmed Apple",
@@ -54,22 +57,12 @@ _ATTACHABLE_SUBTYPES = frozenset({"aura", "equipment"})
 _VALID_TEMPEST_VOTES = frozenset({"past", "present"})
 
 
-def _subtypes_from_type_line(type_line: str) -> frozenset[str]:
-    if "—" in type_line:
-        right = type_line.split("—", 1)[1]
-    elif "-" in type_line:
-        right = type_line.split("-", 1)[1]
-    else:
-        return frozenset()
-    return _normalize_tokens(right.split())
-
-
 def _is_aura_or_equipment(card: Mapping[str, Any]) -> bool:
     subtypes_raw = card.get("subtypes")
     if isinstance(subtypes_raw, (list, tuple, set, frozenset)):
         subtypes = _normalize_tokens(subtypes_raw)
     else:
-        subtypes = _subtypes_from_type_line(str(card.get("type_line") or ""))
+        _, subtypes = _split_type_line(str(card.get("type_line") or ""))
     return bool(subtypes & _ATTACHABLE_SUBTYPES)
 
 

@@ -191,6 +191,10 @@ def _compiled_payment_mechanics(
                 "schema_version": compiled_convoke[0].schema_version,
             }
         )
+    else:
+        from ...semantic_runtime.draw_library_03_runtime import peri_brown_grants_convoke
+        if peri_brown_grants_convoke(host, seat, record, schema=schema):
+            mechanics.append({"kind": "convoke", "schema_version": 1})
     for kind in ("delve", "improvise"):
         specs = compiled_by_kind[kind]
         if specs:
@@ -402,11 +406,10 @@ def _cast_schema_and_mechanics(
         with_mutate_cost_schema,
         with_fixed_public_alternative_costs,
     ):
-        schema = augment(
-            host,
-            card,
-            schema,
-            suppress_source_costs=suppress_source_costs,
+        schema = (
+            augment(host, card, schema, suppress_source_costs=suppress_source_costs, seat=seat)
+            if augment is with_replicate_cost_schema
+            else augment(host, card, schema, suppress_source_costs=suppress_source_costs)
         )
         if schema is None:
             return None

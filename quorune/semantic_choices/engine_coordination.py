@@ -342,6 +342,8 @@ class SemanticChoiceCoordinationMixin:
         inspected_library_refs = set(scoped_target_library_inspection_refs(self, actor, choice_effect))
         for refs in scoped_opponent_shuffle_library(self, stack_item, actor, choice_effect).values():
             inspected_library_refs.update(refs)
+        from ..semantic_runtime.combat_triggers_13_runtime import scoped_lonis_revealed_refs
+        inspected_library_refs.update(scoped_lonis_revealed_refs(self, stack_item, actor, choice_effect))
 
         from .public_library_piles import scoped_searched_pile_refs
 
@@ -423,6 +425,20 @@ class SemanticChoiceCoordinationMixin:
                 effective = read_library_choice_facts(self, card, _LIBRARY_CHOICE_FIELDS)
             else:
                 effective = self._effective_card_data(card)
+                if (
+                    choice_effect.get("op") == "surveil"
+                    and card.zone == "battlefield"
+                    and card.controller == actor
+                    and not card.phased_out
+                ):
+                    from ..semantic_runtime.draw_library_06_runtime import surveil_grant_keywords_for_card
+
+                    extra_surveil = surveil_grant_keywords_for_card(self, card, effective)
+                    if extra_surveil:
+                        effective = {
+                            **dict(effective),
+                            "keywords": [*list(effective.get("keywords") or ()), *extra_surveil],
+                        }
             types, subtypes, supertypes = self._type_parts(
                 str(effective.get("type_line") or "")
             )
@@ -983,6 +999,12 @@ class SemanticChoiceCoordinationMixin:
                 raise SemanticChoiceError(str(exc)) from exc
         if effect.get("op") == SPHINX_MILL_OFFER:
             return sphinx_cast_options(self, item=stack_item, actor=actor, effect=effect)
+        from ..semantic_runtime.mana_casting_02_runtime import (
+            PERCEPTION_BOBBLEHEAD_OP,
+            perception_bobblehead_cast_options,
+        )
+        if effect.get("op") == PERCEPTION_BOBBLEHEAD_OP:
+            return perception_bobblehead_cast_options(self, item=stack_item, actor=actor, effect=effect)
         if effect.get("op") == FIRST_REVEAL and "revealed" in effect:
             return first_reveal_options(self, item=stack_item, actor=actor, effect=effect)
         if effect.get("op") == ULTIMATUM_SEARCH and effect.get("stage") == "cast":
@@ -995,6 +1017,16 @@ class SemanticChoiceCoordinationMixin:
         if effect.get('op') == BUDGETED_RESOLVING_CAST:
             from ..rules.budgeted_resolving_cast import options
             return options(self,item=stack_item,actor=actor,effect=effect)
+        from ..semantic_runtime.tokens_counters_04_runtime import (
+            COUNTERPOINT_OP,
+            VAULT_112_CH3_OP,
+            counterpoint_cast_options,
+            vault112_play_options,
+        )
+        if effect.get("op") == VAULT_112_CH3_OP and effect.get("stage") == "play":
+            return vault112_play_options(self, item=stack_item, actor=actor, effect=effect)
+        if effect.get("op") == COUNTERPOINT_OP and effect.get("stage") == "cast":
+            return counterpoint_cast_options(self, item=stack_item, actor=actor, effect=effect)
         from ..drawing.captured_hand import CAPTURED_DRAW_CAST_FIELD
         from ..bounded_hand_cast_model import BOUNDED_HAND_CAST_FIELD
         from ..rules.ripple import uses_revealed_library_cast
@@ -1242,6 +1274,7 @@ class SemanticChoiceCoordinationMixin:
         self, actor: str, choice_effect: Mapping[str, Any], stack_item: StackItem | None,
     ) -> Mapping[str, Sequence[str]]:
         from ..discover_casting import resolving_exile_library_refs
+        from ..semantic_runtime.combat_triggers_13_runtime import scoped_lonis_revealed_library
 
         return {
             actor: [
@@ -1251,6 +1284,7 @@ class SemanticChoiceCoordinationMixin:
             **resolving_exile_library_refs(self, actor=actor, effect=choice_effect),
             **scoped_target_library_inspection_libraries(self, actor, choice_effect),
             **scoped_opponent_shuffle_library(self, stack_item, actor, choice_effect),
+            **scoped_lonis_revealed_library(self, stack_item, actor, choice_effect),
         }
 
     def _semantic_choice_query(

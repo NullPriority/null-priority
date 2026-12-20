@@ -302,7 +302,7 @@ class GameFrame:
     def _digest(state: GameState) -> bytes:
         # The opening is mutable for play, but dealing must start from
         # exactly the generated position, including private library order.
-        return sha256(dumps(state.to_dict(), sort_keys=True).encode()).digest()
+        return sha256(dumps(state.to_dict(copy_journal_context=False), sort_keys=True).encode()).digest()
 
     @classmethod
     def begin(

@@ -1,0 +1,81 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "ally-forced-attack-reckless-cohort",
+      "card_name": "Reckless Cohort",
+      "face_name": "Reckless Cohort",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "This creature attacks each combat if able unless you control another Ally."
+          },
+          "node_index": 0,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "declare_attackers",
+          "template_id": "ally-forced-attack-reckless-cohort-v1",
+          "effects": [
+            {
+              "op": "ally_forced_attack_requirement",
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "ally-forced-attack",
+            "cr-205-3m",
+            "cr-302-6",
+            "cr-508-1d",
+            "cr-604-1"
+          ],
+          "capability_deps": [
+            "combat.attack_requirement.unless_control_another_ally"
+          ],
+          "lowerable": true,
+          "reason": "Runtime wired via AllyForcedAttackIntent: checks as attacking creatures are declared whether controller controls another Ally; otherwise must attack if able without forcing unpaid attack costs (CR 508.1d)."
+        }
+      ]
+    },
+    {
+      "handler_id": "player-board-ping-chandras-fury",
+      "card_name": "Chandra's Fury",
+      "face_name": "Chandra's Fury",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Chandra's Fury deals 4 damage to target player or planeswalker and 1 damage to each creature that player or that planeswalker's controller controls."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "player-or-planeswalker-board-ping-v1",
+          "effects": [
+            {
+              "op": "chandras_fury_damage_and_sweep",
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "player-or-planeswalker-board-ping",
+            "cr-115-1a",
+            "cr-120-3a",
+            "cr-120-3c",
+            "cr-608-2b"
+          ],
+          "capability_deps": [
+            "spell.chandras_fury.player_or_planeswalker_and_controller_creatures"
+          ],
+          "lowerable": true,
+          "reason": "Runtime wired via ChandrasFuryTargetChoiceHandler and ChandrasFuryIntent: deals 4 damage to target player or planeswalker and 1 damage to each creature controlled by that player or planeswalker's controller; fizzles completely if target becomes illegal (CR 608.2b)."
+        }
+      ]
+    }
+  ]
+}

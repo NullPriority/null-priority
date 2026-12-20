@@ -1,0 +1,87 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b7-35-demonfire",
+      "card_name": "Demonfire",
+      "face_name": "Demonfire",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Demonfire deals X damage to any target. If a creature dealt damage this way would die this turn, exile it instead.\nHellbent — If you have no cards in hand, this spell can't be countered and the damage can't be prevented."
+          },
+          "node_index": 0,
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b7-35-demonfire-v1",
+          "effects": [
+            {
+              "op": "p2_b7_35_demonfire",
+              "p2_b7_35_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-35",
+            "cr-107-3",
+            "cr-115-1a",
+            "cr-120-3",
+            "cr-207-2c",
+            "cr-400-7",
+            "cr-614-1a",
+            "cr-615-12"
+          ],
+          "capability_deps": [
+            "spell.demonfire.x_damage_exile_on_die_hellbent"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via DemonfireChoiceHandler: deal X damage to any target; if a creature dealt damage this way would die this turn, exile it instead; with hellbent (no cards in hand), the spell can't be countered and the damage can't be prevented."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b7-35-rubblebelt-raiders",
+      "card_name": "Rubblebelt Raiders",
+      "face_name": "Rubblebelt Raiders",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever this creature attacks, put a +1/+1 counter on it for each attacking creature you control."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "attacks",
+          "template_id": "p2-b7-35-rubblebelt-raiders-v1",
+          "effects": [
+            {
+              "op": "p2_b7_35_rubblebelt_raiders",
+              "p2_b7_35_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-35",
+            "cr-122-1a",
+            "cr-400-7",
+            "cr-508-1",
+            "cr-603-2",
+            "cr-608-2"
+          ],
+          "capability_deps": [
+            "trigger.attacks.rubblebelt_raiders_counters_per_attacker"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via RubblebeltRaidersChoiceHandler: whenever this creature attacks, put a +1/+1 counter on it for each attacking creature you control."
+        }
+      ]
+    }
+  ]
+}

@@ -912,30 +912,36 @@ def _complete_stack_resolution(
         if permanent_gift_promise.recipient is not None:
             card.annotations[GIFT_CARD_PROMISE_FIELD] = permanent_gift_promise.to_dict()
     with (resolving_spell_control(host.state, item) if final_destination == "battlefield" else nullcontext()):
-        host.move_card(
-            card.object_id,
-            final_destination,
-            controller=item.controller,
-            **({"putting_player": item.controller} if final_destination == "battlefield" else {}),
-            **({"position": library_position} if library_position is not None and final_destination == "library" else {}),
-            enter_face=item.chosen_face if final_destination == 'battlefield' else None,
-            tapped=(
-                True
-                if isinstance(
-                    item.context.get("fixed_cast_lifecycle"), dict
-                )
-                and item.context["fixed_cast_lifecycle"].get("kind")
-                == "sneak"
-                else None
-            ),
-            **{**aura_resolution_move_kwargs(item),
-                **({'aura_target_ref': item.context['copied_entry_aura_target']}
-                    if 'copied_entry_aura_target' in item.context else {})},
-            prepared_replacement=prepared_replacement,
-            reason="spell resolved",
-            log=False,
-            semantic_events=True,
+        from .semantic_runtime.draw_library_reverse_river_runtime import try_exile_spell_for_river_songs_diary
+        imprinted = (
+            final_destination == "graveyard"
+            and try_exile_spell_for_river_songs_diary(host, item=item, card=card)
         )
+        if not imprinted:
+            host.move_card(
+                card.object_id,
+                final_destination,
+                controller=item.controller,
+                **({"putting_player": item.controller} if final_destination == "battlefield" else {}),
+                **({"position": library_position} if library_position is not None and final_destination == "library" else {}),
+                enter_face=item.chosen_face if final_destination == 'battlefield' else None,
+                tapped=(
+                    True
+                    if isinstance(
+                        item.context.get("fixed_cast_lifecycle"), dict
+                    )
+                    and item.context["fixed_cast_lifecycle"].get("kind")
+                    == "sneak"
+                    else None
+                ),
+                **{**aura_resolution_move_kwargs(item),
+                    **({'aura_target_ref': item.context['copied_entry_aura_target']}
+                        if 'copied_entry_aura_target' in item.context else {})},
+                prepared_replacement=prepared_replacement,
+                reason="spell resolved",
+                log=False,
+                semantic_events=True,
+            )
     if final_destination == "battlefield":
         _finish_refused_permanent_entry(host, card, resolved_logical_object_id)
     complete_fixed_cast_lifecycle_resolution(

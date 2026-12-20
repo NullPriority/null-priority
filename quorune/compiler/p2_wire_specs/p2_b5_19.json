@@ -1,0 +1,113 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b5-19-atlantis-attacks",
+      "card_name": "Atlantis Attacks",
+      "face_name": "Atlantis Attacks",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Teamwork 4"
+          },
+          "node_index": 0,
+          "kind": "keyword_ability",
+          "active_zone": "stack",
+          "event": "cast",
+          "template_id": "p2-b5-19-atlantis-attacks-teamwork-v1",
+          "effects": [
+            {
+              "op": "p2_b5_19_atlantis_attacks_teamwork",
+              "p2_b5_19_version": 1,
+              "player": "$controller",
+              "threshold": 4
+            }
+          ],
+          "mechanics": [
+            "p2-b5-19",
+            "cr-118-8",
+            "cr-601-2b",
+            "cr-601-2h"
+          ],
+          "capability_deps": [
+            "keyword.teamwork.additional_tap_cost_total_power"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via TeamworkDeclaration from quorune/rules/casting/additional_tap_costs.py and AtlantisAttacksTeamworkChoiceHandler: optional additional cost allowing the caster to tap any number of untapped creatures they control with total power 4 or more."
+        },
+        {
+          "match": {
+            "exact_material": "Choose one. If this spell was cast using teamwork, choose both instead.\n• Target player creates a 6/5 blue Leviathan creature token with hexproof.\n• Return one or two target nonland permanents to their owners' hands."
+          },
+          "node_index": 1,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b5-19-atlantis-attacks-modal-v1",
+          "effects": [
+            {
+              "op": "p2_b5_19_atlantis_attacks",
+              "p2_b5_19_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-19",
+            "cr-608-2c",
+            "cr-700-2",
+            "cr-700-2c",
+            "cr-111-1",
+            "cr-702-11"
+          ],
+          "capability_deps": [
+            "spell.atlantis_attacks.teamwork_modal_leviathan_or_bounce"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via AtlantisAttacksChoiceHandler and AtlantisAttacksIntent: chooses one mode normally, or both modes in printed order when cast using teamwork 4. Mode 1 has target player create a 6/5 blue Leviathan creature token with hexproof. Mode 2 returns one or two target nonland permanents to their owners' hands."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b5-19-aunt-may",
+      "card_name": "Aunt May",
+      "face_name": "Aunt May",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever another creature you control enters, you gain 1 life. If it's a Spider, put a +1/+1 counter on it."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "zone_change.enters_battlefield",
+          "template_id": "p2-b5-19-aunt-may-etb-v1",
+          "effects": [
+            {
+              "op": "p2_b5_19_aunt_may_etb",
+              "p2_b5_19_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-19",
+            "cr-603-2",
+            "cr-603-6a",
+            "cr-119-3",
+            "cr-122-1a"
+          ],
+          "capability_deps": [
+            "trigger.etb.aunt_may_gain_life_spider_counter"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via AuntMayEtbChoiceHandler and AuntMayEtbIntent: whenever another creature controlled by Aunt May's controller enters the battlefield, that controller gains 1 life; if the entering creature has the Spider subtype, puts a +1/+1 counter on it."
+        }
+      ]
+    }
+  ]
+}

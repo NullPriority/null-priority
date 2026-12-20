@@ -1,0 +1,110 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b5-18-unstable-experiment",
+      "card_name": "Unstable Experiment",
+      "face_name": "Unstable Experiment",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Target player draws a card, then up to one target creature you control connives."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b5-18-unstable-experiment-v1",
+          "effects": [
+            {
+              "op": "p2_b5_18_unstable_experiment",
+              "p2_b5_18_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-18",
+            "cr-121-1",
+            "cr-608-2c",
+            "cr-701-50a",
+            "cr-701-50b"
+          ],
+          "capability_deps": [
+            "spell.unstable_experiment.target_draw_optional_connive",
+            "hand.connive.fixed_count"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via UnstableExperimentChoiceHandler and UnstableExperimentIntent reusing quorune.connive: target player draws a card, then up to one target creature controlled by the spell's controller connives (draw a card, discard a card, put a +1/+1 counter on that creature if a nonland card was discarded)."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b5-18-we-say-thee-nay",
+      "card_name": "We Say Thee Nay!",
+      "face_name": "We Say Thee Nay!",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Teamwork 2"
+          },
+          "node_index": 0,
+          "kind": "static_ability",
+          "active_zone": "stack",
+          "event": "cast",
+          "template_id": "p2-b5-18-we-say-thee-nay-teamwork-v1",
+          "effects": [
+            {
+              "op": "p2_b5_18_we_say_thee_nay_teamwork",
+              "p2_b5_18_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-18",
+            "cr-601-2f",
+            "cr-601-2h"
+          ],
+          "capability_deps": [
+            "cast.teamwork.tap_creatures_total_power_2"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via WeSayTheeNayTeamworkChoiceHandler and WeSayTheeNayTeamworkIntent reusing TeamworkDeclaration from additional_tap_costs: optional additional cost to tap any number of untapped creatures you control with total power 2 or more."
+        },
+        {
+          "match": {
+            "exact_material": "Counter target spell unless its controller pays {2}. Counter that spell unless its controller pays {4} instead if this spell was cast using teamwork."
+          },
+          "node_index": 1,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b5-18-we-say-thee-nay-v1",
+          "effects": [
+            {
+              "op": "p2_b5_18_we_say_thee_nay",
+              "p2_b5_18_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-18",
+            "cr-115-1",
+            "cr-608-2",
+            "cr-701-5a"
+          ],
+          "capability_deps": [
+            "spell.we_say_thee_nay.counter_unless_pay_2_or_4_teamwork"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via WeSayTheeNayChoiceHandler, WeSayTheeNayIntent, WeSayTheeNayTaxChoiceHandler, and WeSayTheeNayTaxIntent: counters target spell unless its controller pays {2}, or {4} instead if this spell was cast using teamwork."
+        }
+      ]
+    }
+  ]
+}

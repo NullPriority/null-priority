@@ -7,24 +7,108 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_sa_66 import (
-    JOLTED_AWAKE_CAPS,
-    JOLTED_AWAKE_DEPS,
-    KOZILEKS_RETURN_CAPS,
-    KOZILEKS_RETURN_DEPS,
-    LOCALIZED_DESTRUCTION_CAPS,
-    LOCALIZED_DESTRUCTION_DEPS,
-    MARCH_FROM_VELIS_VEL_CAPS,
-    MARCH_FROM_VELIS_VEL_DEPS,
-    MUTATED_CULTIST_CAPS,
-    MUTATED_CULTIST_DEPS,
-    OMO_ALL_CAPS,
-    OMO_CREATURE_STATIC_CAPS,
-    OMO_CREATURE_STATIC_DEPS,
-    OMO_LAND_STATIC_CAPS,
-    OMO_LAND_STATIC_DEPS,
-    OMO_TRIGGER_CAPS,
-    OMO_TRIGGER_DEPS,
+JOLTED_AWAKE_CAPS: tuple[str, ...] = (
+    'cost.energy.fixed_resolution_payment',
+    'spell.energy.jolted_awake_get_two_pay_mv_reanimate',
+    'zone.reanimate.fixed_target',
+)
+JOLTED_AWAKE_DEPS: tuple[str, ...] = (
+    'cost.energy.fixed_resolution_payment',
+    'zone.reanimate.fixed_target',
+)
+KOZILEKS_RETURN_CAPS: tuple[str, ...] = (
+    'cost.exile.owned_graveyard_resolution',
+    'damage.amount.positive',
+    'damage.batch.fixed_set',
+    'damage.result.multitype_permanent',
+    'damage.source.stack_current_or_lki',
+    'trigger.event.normalized_spell_cast',
+    'trigger.graveyard.eldrazi_mv7_exile_deal_5_each_creature',
+    'trigger.placement.apnap',
+)
+KOZILEKS_RETURN_DEPS: tuple[str, ...] = (
+    'cost.exile.owned_graveyard_resolution',
+    'damage.amount.positive',
+    'damage.batch.fixed_set',
+    'damage.result.multitype_permanent',
+    'damage.source.stack_current_or_lki',
+    'trigger.event.normalized_spell_cast',
+    'trigger.placement.apnap',
+)
+LOCALIZED_DESTRUCTION_CAPS: tuple[str, ...] = (
+    'cost.energy.fixed_resolution_payment',
+    'permanent.indestructible.ordinary',
+    'spell.energy.localized_destruction_pay_power_indestructible',
+)
+LOCALIZED_DESTRUCTION_DEPS: tuple[str, ...] = (
+    'cost.energy.fixed_resolution_payment',
+    'permanent.indestructible.ordinary',
+)
+MARCH_FROM_VELIS_VEL_CAPS: tuple[str, ...] = (
+    'combat.attack.haste',
+    'continuous.characteristics.all_nonbasic_land_types',
+    'continuous.resolution.temporary_creature_copy_set',
+    'spell.copy.nonbasic_land_type_becomes_creature_copy_haste',
+)
+MARCH_FROM_VELIS_VEL_DEPS: tuple[str, ...] = (
+    'combat.attack.haste',
+    'continuous.characteristics.all_nonbasic_land_types',
+    'continuous.resolution.temporary_creature_copy_set',
+)
+MUTATED_CULTIST_CAPS: tuple[str, ...] = (
+    'casting.cost.next_eligible_spell_reduction',
+    'trigger.cast.remove_all_counters_reduce_next_spell_cost',
+    'trigger.event.normalized_spell_cast',
+    'trigger.placement.apnap',
+)
+MUTATED_CULTIST_DEPS: tuple[str, ...] = (
+    'casting.cost.next_eligible_spell_reduction',
+    'trigger.event.normalized_spell_cast',
+    'trigger.placement.apnap',
+)
+OMO_ALL_CAPS: tuple[str, ...] = (
+    'continuous.basic_land_type.add_all_lands',
+    'continuous.characteristics.all_nonbasic_land_types',
+    'continuous.characteristics.changeling',
+    'continuous.characteristics.cross_zone_all_creature_types',
+    'counter.producer.fixed_effect',
+    'static.everything_counter.lands_are_every_land_type',
+    'static.everything_counter.nonland_creatures_are_every_creature_type',
+    'trigger.etb_or_attack.everything_counter_land_and_creature',
+    'trigger.event.normalized_self_attack',
+    'trigger.event.normalized_zone_change',
+    'trigger.placement.apnap',
+)
+OMO_CREATURE_STATIC_CAPS: tuple[str, ...] = (
+    'continuous.characteristics.changeling',
+    'continuous.characteristics.cross_zone_all_creature_types',
+    'static.everything_counter.nonland_creatures_are_every_creature_type',
+)
+OMO_CREATURE_STATIC_DEPS: tuple[str, ...] = (
+    'continuous.characteristics.changeling',
+    'continuous.characteristics.cross_zone_all_creature_types',
+)
+OMO_LAND_STATIC_CAPS: tuple[str, ...] = (
+    'continuous.basic_land_type.add_all_lands',
+    'continuous.characteristics.all_nonbasic_land_types',
+    'static.everything_counter.lands_are_every_land_type',
+)
+OMO_LAND_STATIC_DEPS: tuple[str, ...] = (
+    'continuous.basic_land_type.add_all_lands',
+    'continuous.characteristics.all_nonbasic_land_types',
+)
+OMO_TRIGGER_CAPS: tuple[str, ...] = (
+    'counter.producer.fixed_effect',
+    'trigger.etb_or_attack.everything_counter_land_and_creature',
+    'trigger.event.normalized_self_attack',
+    'trigger.event.normalized_zone_change',
+    'trigger.placement.apnap',
+)
+OMO_TRIGGER_DEPS: tuple[str, ...] = (
+    'counter.producer.fixed_effect',
+    'trigger.event.normalized_self_attack',
+    'trigger.event.normalized_zone_change',
+    'trigger.placement.apnap',
 )
 from quorune.errors import GameRuleError
 from quorune.oracle_ir import compile_oracle_card, generated_programs

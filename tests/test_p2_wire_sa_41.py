@@ -7,19 +7,41 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_sa_41 import (
-    CREAM_OF_THE_CROP_CAPABILITY,
-    CREAM_OF_THE_CROP_CAPS,
-    EVENTIDES_SHADOW_CAPABILITY,
-    EVENTIDES_SHADOW_CAPS,
-    FERRAFOR_ETB_CAPABILITY,
-    FERRAFOR_ETB_CAPS,
-    HAUNTING_VOYAGE_CAPABILITY,
-    HAUNTING_VOYAGE_CAPS,
-    HOARDERS_GREED_CAPABILITY,
-    HOARDERS_GREED_CAPS,
-    INCREMENTAL_BLIGHT_CAPABILITY,
-    INCREMENTAL_BLIGHT_CAPS,
+# Migrated to quorune/compiler/p2_wire_specs/sa_29_42.json:
+CREAM_OF_THE_CROP_CAPABILITY = 'trigger.creature_enter.look_top_power_one_top_rest_bottom'
+CREAM_OF_THE_CROP_CAPS: tuple[str, ...] = (
+    'trigger.creature_enter.look_top_power_one_top_rest_bottom',
+    'trigger.event.normalized_public_action',
+    'trigger.placement.apnap',
+)
+EVENTIDES_SHADOW_CAPABILITY = 'spell.remove_any_counters_battlefield_draw_lose_life'
+EVENTIDES_SHADOW_CAPS: tuple[str, ...] = (
+    'counter.producer.all_kind_doubling',
+    'life.change.effect',
+    'spell.remove_any_counters_battlefield_draw_lose_life',
+)
+FERRAFOR_ETB_CAPABILITY = 'trigger.etb_self.create_saprolings_target_player_creature_counters'
+FERRAFOR_ETB_CAPS: tuple[str, ...] = (
+    'counter.producer.all_kind_doubling',
+    'trigger.etb_self.create_saprolings_target_player_creature_counters',
+    'trigger.event.normalized_public_action',
+    'trigger.placement.apnap',
+)
+HAUNTING_VOYAGE_CAPABILITY = 'spell.choose_creature_type_return_two_or_all_if_foretold'
+HAUNTING_VOYAGE_CAPS: tuple[str, ...] = (
+    'choice.creature_type.own_graveyard_creature_return',
+    'spell.choose_creature_type_return_two_or_all_if_foretold',
+)
+HOARDERS_GREED_CAPABILITY = 'spell.lose_life_draw_clash_repeat_on_win'
+HOARDERS_GREED_CAPS: tuple[str, ...] = (
+    'life.change.effect',
+    'spell.lose_life_draw_clash_repeat_on_win',
+    'trigger.attack.marvo_clash_and_win_free_cast',
+)
+INCREMENTAL_BLIGHT_CAPABILITY = 'spell.three_distinct_creatures_one_two_three_minus_counters'
+INCREMENTAL_BLIGHT_CAPS: tuple[str, ...] = (
+    'counter.producer.announced_three_target_allocation',
+    'spell.three_distinct_creatures_one_two_three_minus_counters',
 )
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry

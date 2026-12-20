@@ -1,0 +1,84 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b5-06-common-goal",
+      "card_name": "Common Goal",
+      "face_name": "Common Goal",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "One or two target creatures you control each deal damage equal to their power to target creature an opponent controls."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b5-06-common-goal-v1",
+          "effects": [
+            {
+              "op": "p2_b5_06_common_goal",
+              "p2_b5_06_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-06",
+            "cr-120-3",
+            "cr-120-8",
+            "cr-608-2b"
+          ],
+          "capability_deps": [
+            "spell.common_goal.one_or_two_creatures_bite_opponent_creature"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via CommonGoalChoiceHandler, CommonGoalTargetChoiceHandler, and CommonGoalIntent: controller selects one or two creatures they control and a creature an opponent controls; each still-legal source creature with positive power deals damage equal to its effective power to the target creature."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b5-06-dathon-and-picard-at-el-adrel",
+      "card_name": "Dathon and Picard at El-Adrel",
+      "face_name": "Dathon and Picard at El-Adrel",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Choose one —\n• Temba, His Arms Wide — Target creature gets +3/+3 and gains trample until end of turn.\n• Shaka, When the Walls Fell — Each opponent sacrifices a nontoken artifact or enchantment of their choice."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b5-06-dathon-and-picard-v1",
+          "effects": [
+            {
+              "op": "p2_b5_06_dathon_and_picard",
+              "p2_b5_06_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-06",
+            "cr-101-4",
+            "cr-400-7",
+            "cr-608-2",
+            "cr-613-4c",
+            "cr-700-2",
+            "cr-701-17"
+          ],
+          "capability_deps": [
+            "spell.dathon_and_picard.modal_pump_trample_or_each_opp_sac"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via DathonModeChoiceHandler, DathonTembaChoiceHandler, DathonShakaChoiceHandler, DathonTembaIntent, and DathonShakaIntent: mode 1 grants target creature +3/+3 and trample until end of turn via CR 400.7-keyed riders on PlayerState.stats; mode 2 has each living opponent in APNAP order sacrifice a nontoken artifact or enchantment of their choice."
+        }
+      ]
+    }
+  ]
+}

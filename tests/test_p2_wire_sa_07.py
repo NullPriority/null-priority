@@ -7,16 +7,15 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_sa_07 import (
-    AREX_CAPABILITY,
-    AREX_CAPS,
-    CHEKOV_CAPABILITY,
-    CHEKOV_CAPS,
-    PLANET_KILLER_CAPABILITY,
-    PLANET_KILLER_CAPS,
-    UHURA_CAPABILITY,
-    UHURA_CAPS,
-)
+# Inlined from declarative spec p2_wire_specs/sa_01_14.json
+AREX_CAPABILITY = 'trigger.etb.draw_three_optional_put_up_to_three_lands_tapped'
+AREX_CAPS = ('quantity_expression.distinct_public_names', 'trigger.etb.draw_three_optional_put_up_to_three_lands_tapped', 'trigger.event.normalized_zone_change', 'trigger.placement.apnap')
+CHEKOV_CAPABILITY = 'replacement.draw.optional_choose_land_or_nonland_reveal_bottom_random'
+CHEKOV_CAPS = ('replacement.draw.opponent_multidraw_split', 'replacement.draw.optional_choose_land_or_nonland_reveal_bottom_random', 'zone.draw.replacement.controller_library_choice')
+PLANET_KILLER_CAPABILITY = 'trigger.combat_damage.player_self_plus_one_counters_per_land_controlled'
+PLANET_KILLER_CAPS = ('counter.producer.fixed_effect', 'trigger.combat_damage.player_self_plus_one_counters_per_land_controlled', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
+UHURA_CAPABILITY = 'activated.exile.opponent_top_distinct_lands_free_instant_sorcery_cast_bottom_random'
+UHURA_CAPS = ('activated.exile.opponent_top_distinct_lands_free_instant_sorcery_cast_bottom_random', 'activation.mana_cost.static_generic', 'casting.alternative_cost.conditional_zero_mana', 'quantity_expression.distinct_public_names')
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.p2_sa_07 import (
@@ -87,7 +86,7 @@ def _registry_with_fragment_caps() -> CapabilityRegistry:
                 "supported_profiles": ["traditional", "commander_duel", "commander_review"],
                 "dependencies": list(deps),
                 "implementation_components": [
-                    "quorune.compiler.p2_wire_sa_07",
+                    "quorune/compiler/p2_wire_specs/sa_01_14.json",
                     "quorune.rules.p2_sa_07",
                 ],
                 "applicability": {
@@ -112,7 +111,7 @@ def _registry_with_fragment_caps() -> CapabilityRegistry:
                 "replay_tests": ["test_p2_wire_sa_07_all_wired_cards_exact_with_caps"],
                 "blockers": [],
                 "dependency_fail_closed_status": "passed",
-                "dependency_fail_closed_rationale": "Verified by explicit_capabilities_gate in p2_wire_sa_07.",
+                "dependency_fail_closed_rationale": "Verified by explicit_capabilities_gate in p2_wire_specs/sa_01_14.json.",
                 "implementation_mutation_status": "killed",
                 "implementation_mutation_rationale": "Verified by fail-closed tests without capability.",
             }
@@ -147,7 +146,7 @@ class P2WireSA07CompilerTests(unittest.TestCase):
         claimed = {
             name
             for handler in handlers
-            if handler.source == "p2_wire_sa_07"
+            if handler.source.startswith("p2_wire_specs.sa_01_14:sa-07-")
             for name in handler.face_names
         }
         self.assertEqual(claimed, set(WIRED_FAMILY_CARDS))

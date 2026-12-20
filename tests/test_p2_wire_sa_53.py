@@ -10,24 +10,27 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_sa_53 import (
-    PIA_NAALAR_CAPABILITY,
-    PIA_NAALAR_DEPENDENCIES,
-    PIA_NAALAR_NAME,
-    PROPHET_CAPABILITY,
-    PROPHET_DEPENDENCIES,
-    PROPHET_NAME,
-    RAMPAGING_CAPABILITY,
-    RAMPAGING_DEPENDENCIES,
-    RAMPAGING_NAME,
-    RHET_TOMB_CAPABILITY,
-    RHET_TOMB_DEPENDENCIES,
-    RHET_TOMB_NAME,
-    ROT_HULK_CAPABILITY,
-    ROT_HULK_DEPENDENCIES,
-    ROT_HULK_NAME,
-    WIRED_CAPABILITIES,
-)
+# Constants migrated from retired quorune.compiler.p2_wire_sa_53 to p2_wire_specs/sa_43_56.json.
+import json as _sa_json
+from pathlib import Path as _sa_Path
+
+_SA_SPEC_HANDLERS = {h["handler_id"]: h for h in _sa_json.loads((_sa_Path(__file__).resolve().parent.parent / "quorune" / "compiler" / "p2_wire_specs" / "sa_43_56.json").read_text(encoding="utf-8"))["handlers"]}
+PIA_NAALAR_CAPABILITY = 'p2.sa_53.pia_nalaar_energy_combat_vehicle'
+PIA_NAALAR_DEPENDENCIES: tuple[str, ...] = tuple(_SA_SPEC_HANDLERS["sa-53-pia-nalaar-chief-mechanic"]["nodes"][0]["capability_deps"])
+PIA_NAALAR_NAME = 'Pia Nalaar, Chief Mechanic'
+PROPHET_CAPABILITY = 'p2.sa_53.prophet_of_the_scarab_etb_zombie_draw'
+PROPHET_DEPENDENCIES: tuple[str, ...] = tuple(_SA_SPEC_HANDLERS["sa-53-prophet-of-the-scarab"]["nodes"][0]["capability_deps"])
+PROPHET_NAME = 'Prophet of the Scarab'
+RAMPAGING_CAPABILITY = 'p2.sa_53.rampaging_aetherhood_upkeep_energy_counters'
+RAMPAGING_DEPENDENCIES: tuple[str, ...] = tuple(_SA_SPEC_HANDLERS["sa-53-rampaging-aetherhood"]["nodes"][0]["capability_deps"])
+RAMPAGING_NAME = 'Rampaging Aetherhood'
+RHET_TOMB_CAPABILITY = 'p2.sa_53.rhet_tomb_mystic_hand_creature_cycling'
+RHET_TOMB_DEPENDENCIES: tuple[str, ...] = tuple(_SA_SPEC_HANDLERS["sa-53-rhet-tomb-mystic"]["nodes"][0]["capability_deps"])
+RHET_TOMB_NAME = 'Rhet-Tomb Mystic'
+ROT_HULK_CAPABILITY = 'p2.sa_53.rot_hulk_etb_reanimate_zombies'
+ROT_HULK_DEPENDENCIES: tuple[str, ...] = tuple(_SA_SPEC_HANDLERS["sa-53-rot-hulk"]["nodes"][0]["capability_deps"])
+ROT_HULK_NAME = 'Rot Hulk'
+WIRED_CAPABILITIES = ('p2.sa_53.pia_nalaar_energy_combat_vehicle', 'p2.sa_53.prophet_of_the_scarab_etb_zombie_draw', 'p2.sa_53.rampaging_aetherhood_upkeep_energy_counters', 'p2.sa_53.rhet_tomb_mystic_hand_creature_cycling', 'p2.sa_53.rot_hulk_etb_reanimate_zombies')
 from quorune.errors import GameRuleError
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
@@ -174,7 +177,7 @@ class P2WireSa53CatalogTests(unittest.TestCase):
         self.default_reg = load_default_capability_registry()
 
     def test_p2_wire_sa_53_handlers_discovered(self) -> None:
-        handlers = [h for h in discover_p2_face_handlers() if h.source == "p2_wire_sa_53"]
+        handlers = [h for h in discover_p2_face_handlers() if h.source.startswith("p2_wire_specs.sa_43_56:sa-53-")]
         covered = set().union(*(h.face_names for h in handlers))
         self.assertEqual(len(handlers), 5)
         self.assertEqual(

@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any, Mapping, Protocol, Sequence
-from quorune.native_rules import translated_wire as _generated_decode
+import _quorune_rules_native as _native_codecs
 
 
 
@@ -57,7 +57,7 @@ class CombatCastWindow:
 
         caster = state.players.get(actor)
         active = state.players.get(state.active_player)
-        return native is not None and native.combat_cast_window(
+        return native.combat_cast_window(
             self.turn.value, state.phase, actor == state.active_player,
             caster is not None and caster.in_game, active is not None and active.in_game,
         )
@@ -143,13 +143,10 @@ class ManaSurchargeFlashSpec:
 
     @classmethod
     def from_dict(cls,value):
-        if cls is ManaSurchargeFlashSpec:
-            native = _generated_decode("decode_mana_surcharge_flash_spec", value)
-            if native is not None:
-                return cls(**native)
-        if not isinstance(value,Mapping) or set(value)!={'schema_version','generic'}:
+        fields = _native_codecs.decode_mana_surcharge_flash_spec(value)
+        if fields is None:
             raise CastTimingPermissionError('Mana-surcharge timing fields are closed')
-        return cls(**value)
+        return cls(**fields)
 
 
 @dataclass(frozen=True, slots=True)

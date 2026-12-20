@@ -1,0 +1,80 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b6-11-whirlwind-denial",
+      "card_name": "Whirlwind Denial",
+      "face_name": "Whirlwind Denial",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "For each spell and ability your opponents control, counter it unless its controller pays {4}."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b6-11-whirlwind-denial-v1",
+          "effects": [
+            {
+              "op": "p2_b6_11_whirlwind_denial",
+              "p2_b6_11_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-11",
+            "cr-101-4",
+            "cr-608-2",
+            "cr-701-5"
+          ],
+          "capability_deps": [
+            "spell.whirlwind_denial.counter_each_opponent_stack_item_unless_pay_4"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via WhirlwindDenialChoiceHandler and WhirlwindDenialItemIntent: iterates each opponent-controlled spell and ability on the stack in APNAP order and counters it unless its controller pays {4}."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b6-11-flame-spill",
+      "card_name": "Flame Spill",
+      "face_name": "Flame Spill",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Flame Spill deals 4 damage to target creature. Excess damage is dealt to that creature's controller instead."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b6-11-flame-spill-v1",
+          "effects": [
+            {
+              "op": "p2_b6_11_flame_spill",
+              "p2_b6_11_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-11",
+            "cr-120-4a",
+            "cr-608-2"
+          ],
+          "capability_deps": [
+            "spell.flame_spill.deal_4_damage_excess_to_controller"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via FlameSpillChoiceHandler and FlameSpillIntent: deals 4 damage to target creature and deals any excess damage to that creature's controller instead."
+        }
+      ]
+    }
+  ]
+}

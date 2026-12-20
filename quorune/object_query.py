@@ -829,7 +829,7 @@ def query_objects(
         rows = tuple(row for row in rows if spec.admits(row))
         spec = spec.query
 
-    if (_quorune_rules_native is not None and type(rows) in (list, tuple) and len(rows) >= 8
+    if (type(rows) in (list, tuple) and len(rows) >= 8
             and standard_object_matchers_active()):
         result = _query_objects_native(rows, spec)
         if result is None:
@@ -857,7 +857,7 @@ def count_characteristic_matches(
     rows: Iterable[ObjectQueryResult], specs: tuple[ObjectQuerySpec, ...],
 ) -> int:
     """Count each row once if any closed characteristic query admits it."""
-    if _quorune_rules_native is not None and standard_object_matchers_active():
+    if standard_object_matchers_active():
         try:
             plans = _characteristic_count_plans(specs)
         except TypeError:

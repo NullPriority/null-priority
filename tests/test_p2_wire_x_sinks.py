@@ -10,29 +10,45 @@ from typing import Any
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_x_sinks import (
-    AVENGE_DEPENDENCIES,
-    AVENGE_DISCOUNT_TEMPLATE_ID,
-    AVENGE_NAME,
-    GETH_DEPENDENCIES,
-    GETH_NAME,
-    GETH_TEMPLATE_ID,
-    HEROES_PODIUM_ACTIVATE_TEMPLATE_ID,
-    HEROES_PODIUM_DEPENDENCIES,
-    HEROES_PODIUM_NAME,
-    HEROES_PODIUM_STATIC_TEMPLATE_ID,
-    HYDRA_BROODMASTER_ACTIVATE_TEMPLATE_ID,
-    HYDRA_BROODMASTER_DEPENDENCIES,
-    HYDRA_BROODMASTER_NAME,
-    HYDRA_BROODMASTER_TRIGGER_TEMPLATE_ID,
-    KILLER_SERVICE_DEPENDENCIES,
-    KILLER_SERVICE_END_STEP_TEMPLATE_ID,
-    KILLER_SERVICE_NAME,
-    URIANGER_AUGURELT_DEPENDENCIES,
-    URIANGER_AUGURELT_NAME,
-    URIANGER_DRAW_ARCANUM_TEMPLATE_ID,
-    URIANGER_PLAY_ARCANUM_TEMPLATE_ID,
+from quorune.rules.p2_x_sinks import (
+    AVENGE_CAPABILITY as _AVENGE_CAP,
+    GETH_CAPABILITY as _GETH_CAP,
+    HEROES_PODIUM_CAPABILITY as _HEROES_PODIUM_CAP,
+    HYDRA_BROODMASTER_CAPABILITY as _HYDRA_CAP,
+    KILLER_SERVICE_CAPABILITY as _KILLER_CAP,
+    URIANGER_AUGURELT_CAPABILITY as _URIANGER_CAP,
 )
+
+GETH_NAME = "Geth, Lord of the Vault"
+HEROES_PODIUM_NAME = "Heroes' Podium"
+HYDRA_BROODMASTER_NAME = "Hydra Broodmaster"
+KILLER_SERVICE_NAME = "Killer Service"
+URIANGER_AUGURELT_NAME = "Urianger Augurelt"
+AVENGE_NAME = "Avenge"
+
+GETH_TEMPLATE_ID = "geth-reanimate-and-mill-v1"
+HEROES_PODIUM_STATIC_TEMPLATE_ID = "heroes-podium-legendary-anthem-v1"
+HEROES_PODIUM_ACTIVATE_TEMPLATE_ID = "heroes-podium-look-reveal-legend-v1"
+HYDRA_BROODMASTER_ACTIVATE_TEMPLATE_ID = "hydra-broodmaster-monstrosity-x-v1"
+HYDRA_BROODMASTER_TRIGGER_TEMPLATE_ID = "hydra-broodmaster-monstrous-tokens-v1"
+KILLER_SERVICE_END_STEP_TEMPLATE_ID = "killer-service-end-step-sacrifice-rhino-v1"
+URIANGER_DRAW_ARCANUM_TEMPLATE_ID = "urianger-draw-arcanum-exile-face-down-v1"
+URIANGER_PLAY_ARCANUM_TEMPLATE_ID = "urianger-play-arcanum-discount-v1"
+AVENGE_DISCOUNT_TEMPLATE_ID = "avenge-attacked-last-turn-discount-v1"
+
+GETH_DEPENDENCIES: tuple[str, ...] = (_GETH_CAP, "activation.mana_cost.announced_x")
+HEROES_PODIUM_DEPENDENCIES: tuple[str, ...] = (
+    _HEROES_PODIUM_CAP,
+    "activation.mana_cost.announced_x",
+    "continuous.power_toughness.fixed_anthem",
+)
+HYDRA_BROODMASTER_DEPENDENCIES: tuple[str, ...] = (
+    _HYDRA_CAP,
+    "keyword_action.monstrosity.fixed",
+)
+KILLER_SERVICE_DEPENDENCIES: tuple[str, ...] = (_KILLER_CAP,)
+URIANGER_AUGURELT_DEPENDENCIES: tuple[str, ...] = (_URIANGER_CAP, "life.change.effect")
+AVENGE_DEPENDENCIES: tuple[str, ...] = (_AVENGE_CAP, "life.change.effect")
 from quorune.errors import GameRuleError
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry

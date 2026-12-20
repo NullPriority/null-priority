@@ -1,0 +1,116 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b3-52-zurzoth-chaos-rider",
+      "card_name": "Zurzoth, Chaos Rider",
+      "face_name": "Zurzoth, Chaos Rider",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever an opponent draws their first card each turn, if it's not their turn, you create a 1/1 red Devil creature token with \"When this token dies, it deals 1 damage to any target.\""
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "card.draw",
+          "template_id": "p2-b3-52-zurzoth-draw-devil-v1",
+          "effects": [
+            {
+              "op": "p2_b3_52_zurzoth_draw_devil",
+              "p2_b3_52_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-52",
+            "cr-111-2",
+            "cr-121-1",
+            "cr-603-2",
+            "cr-603-4"
+          ],
+          "capability_deps": [
+            "trigger.zurzoth.opponent_first_off_turn_draw_devil"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ZurzothDrawDevilChoiceHandler and ZurzothDrawDevilIntent: whenever an opponent draws their first card each turn on another player's turn, creates a 1/1 red Devil creature token with a death trigger dealing 1 damage to any target."
+        },
+        {
+          "match": {
+            "exact_material": "Whenever one or more Devils you control attack one or more players, you and those players each draw a card, then discard a card at random."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.attacks",
+          "template_id": "p2-b3-52-zurzoth-devil-attack-v1",
+          "effects": [
+            {
+              "op": "p2_b3_52_zurzoth_devil_attack",
+              "p2_b3_52_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-52",
+            "cr-121-1",
+            "cr-508-3a",
+            "cr-603-2",
+            "cr-701-8a"
+          ],
+          "capability_deps": [
+            "trigger.zurzoth.devils_attack_players_draw_discard_random"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ZurzothDevilAttackChoiceHandler and ZurzothDevilAttackIntent: whenever one or more Devils you control attack one or more players (excluding planeswalkers), you and each attacked player in APNAP order draw a card then discard a card at random."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b3-52-crooked-scales",
+      "card_name": "Crooked Scales",
+      "face_name": "Crooked Scales",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "{4}, {T}: Flip a coin. If you win the flip, destroy target creature an opponent controls. If you lose the flip, destroy target creature you control unless you pay {3} and repeat this process."
+          },
+          "node_index": 0,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": "activate",
+          "cost": {
+            "mana": "{4}",
+            "tap_source": true
+          },
+          "template_id": "p2-b3-52-crooked-scales-flip-v1",
+          "effects": [
+            {
+              "op": "p2_b3_52_crooked_scales_flip",
+              "p2_b3_52_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-52",
+            "cr-602-2",
+            "cr-608-2b",
+            "cr-701-7a",
+            "cr-705-1"
+          ],
+          "capability_deps": [
+            "activation.crooked_scales.coin_flip_destroy_or_pay_repeat"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via CrookedScalesFlipChoiceHandler and CrookedScalesFlipIntent: requires both target creature an opponent controls and target creature you control on activation; flips a coin, destroying the opponent's creature on win or prompting to pay {3} and repeat with the same targets or destroy your creature on loss."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,96 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b7-06-aegar-the-freezing-flame",
+      "card_name": "Aegar, the Freezing Flame",
+      "face_name": "Aegar, the Freezing Flame",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever a creature or planeswalker an opponent controls is dealt excess damage, if a Giant, Wizard, or spell you controlled dealt damage to it this turn, draw a card."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "damage.excess_dealt",
+          "event_condition": {
+            "recipient_controller": "$opponent",
+            "recipient_type_any": [
+              "creature",
+              "planeswalker"
+            ]
+          },
+          "template_id": "p2-b7-06-aegar-the-freezing-flame-v1",
+          "effects": [
+            {
+              "op": "p2_b7_06_aegar_the_freezing_flame",
+              "p2_b7_06_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-06",
+            "cr-120-3",
+            "cr-120-4a",
+            "cr-121-1",
+            "cr-603-2",
+            "cr-603-4"
+          ],
+          "capability_deps": [
+            "trigger.aegar_the_freezing_flame.excess_damage_draw"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via AegarTheFreezingFlameChoiceHandler: whenever a creature or planeswalker an opponent controls is dealt excess damage, if a Giant, Wizard, or spell you controlled dealt damage to it this turn, draw a card."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b7-06-arcane-investigator",
+      "card_name": "Arcane Investigator",
+      "face_name": "Arcane Investigator",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Search the Room — {5}{U}: Roll a d20.\n1—9 | Draw a card.\n10—20 | Look at the top three cards of your library. Put one of them into your hand and the rest on the bottom of your library in any order."
+          },
+          "node_index": 0,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": "activate",
+          "cost": {
+            "mana": "{5}{U}"
+          },
+          "template_id": "p2-b7-06-arcane-investigator-v1",
+          "effects": [
+            {
+              "op": "p2_b7_06_arcane_investigator",
+              "p2_b7_06_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-06",
+            "cr-121-1",
+            "cr-401-4",
+            "cr-602-2",
+            "cr-701-16",
+            "cr-706-1",
+            "cr-706-2"
+          ],
+          "capability_deps": [
+            "activated.arcane_investigator.search_the_room_d20_draw_or_look_three"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ArcaneInvestigatorChoiceHandler: Search the Room — {5}{U}: roll a d20; on 1-9 draw a card, on 10-20 look at the top three cards of your library, put one into your hand, and put the rest on the bottom in any order."
+        }
+      ]
+    }
+  ]
+}

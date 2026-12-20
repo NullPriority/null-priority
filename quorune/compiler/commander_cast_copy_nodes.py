@@ -146,13 +146,18 @@ def _fixed_source_target_copy_node(*, source_name, node_id, line, material_line,
         source_cast_copy_condition, source_cast_copy_effect, source_cast_copy_program_dependencies,
     )
 
+    text = material_line.strip()
+    head = text[:79]
+    if ("\u017f" not in head and "\u212a" not in head
+            and head.lower() != "whenever a player casts a spell that targets only a single creature other than "):
+        return None
     names = tuple(dict.fromkeys((source_name, source_name.split(",", 1)[0], "this creature", "this permanent")))
     for reference in names:
         target = re.escape(reference)
         if re.fullmatch(
             rf"Whenever a player casts a spell that targets only a single creature other than {target}, "
             rf"you may copy that spell\. The copy targets {target}\.",
-            material_line.strip(), re.I,
+            text, re.I,
         ):
             return _cast_copy_trigger_node(
                 node_id=node_id, line=line, span=span, condition=source_cast_copy_condition(),
@@ -174,6 +179,13 @@ def _creature_set_spell_copy_node(*, source_name, node_id, line, material_line, 
         cast_creature_set_copy_effect, cast_creature_set_copy_program_dependencies,
     )
 
+    text = material_line.strip()
+    head = text[:72]
+    if "\u017f" not in head and "\u212a" not in head:
+        low = head.lower()
+        if (not low.startswith("whenever you cast an instant or sorcery spell that targets only ")
+                and not low.startswith("whenever a player casts an instant or sorcery spell that targets only ")):
+            return None
     names = "|".join(re.escape(name) for name in dict.fromkeys((
         source_name, source_name.split(",", 1)[0], "this creature", "this permanent",
     )))
@@ -182,14 +194,14 @@ def _creature_set_spell_copy_node(*, source_name, node_id, line, material_line, 
         rf"Whenever you cast an instant or sorcery spell that targets only (?:{names}), "
         rf"copy {copy_result} you control that the spell could target\. "
         r"Each copy targets a different one of those creatures\.",
-        material_line.strip(), re.I,
+        text, re.I,
     ):
         scope = ABILITY_CONTROLLER
     elif re.fullmatch(
         rf"Whenever a player casts an instant or sorcery spell that targets only (?:{names}), "
         rf"that player copies {copy_result} they control that the spell could target\. "
         r"Each copy targets a different one of those creatures\.",
-        material_line.strip(), re.I,
+        text, re.I,
     ):
         scope = OBSERVED_CASTER
     else:

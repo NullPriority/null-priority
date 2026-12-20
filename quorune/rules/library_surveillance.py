@@ -359,6 +359,8 @@ def commit_surveil_arrangement(
         changed_objects=[identity.object_id for identity in arrangement.looked],
         changed_players=[player],
     )
+    from ..semantic_runtime.combat_triggers_12_runtime import is_first_surveil_this_turn
+
     host._dispatch_semantic_event(
         "player.surveilled",
         {
@@ -366,6 +368,7 @@ def commit_surveil_arrangement(
             "count": requested_count,
             "looked_count": len(arrangement.looked),
             "graveyard_count": len(cards),
+            "first_this_turn": is_first_surveil_this_turn(host, player),
         },
     )
     return SurveilResult(

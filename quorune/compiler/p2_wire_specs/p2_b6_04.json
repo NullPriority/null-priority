@@ -1,0 +1,82 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b6-04-dragons-fire",
+      "card_name": "Dragon's Fire",
+      "face_name": "Dragon's Fire",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "As an additional cost to cast this spell, you may reveal a Dragon card from your hand or choose a Dragon you control.\nDragon's Fire deals 3 damage to target creature or planeswalker. If you revealed a Dragon card or chose a Dragon as you cast this spell, Dragon's Fire deals damage equal to the power of that card or creature instead."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b6-04-dragons-fire-v1",
+          "effects": [
+            {
+              "op": "p2_b6_04_dragons_fire",
+              "p2_b6_04_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-04",
+            "cr-118-8",
+            "cr-120-3",
+            "cr-608-2b",
+            "cr-608-2h"
+          ],
+          "capability_deps": [
+            "spell.dragons_fire.optional_dragon_reveal_or_choose_damage"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via DragonsFireDragonChoiceHandler, DragonsFireTargetChoiceHandler, and DragonsFireIntent: optionally reveals a Dragon card from hand or chooses a Dragon you control as an additional cost, then deals 3 damage to target creature or planeswalker (or damage equal to that Dragon card's or creature's power, using current power on resolution or last known power if it left the battlefield)."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b6-04-pigment-storm",
+      "card_name": "Pigment Storm",
+      "face_name": "Pigment Storm",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Pigment Storm deals 5 damage to target creature. Excess damage is dealt to that creature's controller instead."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b6-04-pigment-storm-v1",
+          "effects": [
+            {
+              "op": "p2_b6_04_pigment_storm",
+              "p2_b6_04_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-04",
+            "cr-120-4a",
+            "cr-608-2b",
+            "cr-614-15"
+          ],
+          "capability_deps": [
+            "spell.pigment_storm.damage_excess_to_controller"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via PigmentStormChoiceHandler and PigmentStormIntent: deals 5 damage to target creature, replacing excess damage beyond lethal (accounting for toughness and already marked damage) with damage to that creature's controller instead; fizzles with no damage to any player if the target becomes illegal."
+        }
+      ]
+    }
+  ]
+}

@@ -76,8 +76,6 @@ class LiveDescriptionTests(TestCase):
 
         order = ("2", "6", "3", "7", "0", "4", "1", "5")
         self.assertEqual(selected(), order)
-        with patch.object(object_query, "_quorune_rules_native", None):
-            self.assertEqual(selected(), order)
         checkpoint = cards[2].to_dict()
         cards[2].zone = "exile"
         cards[2].zone_change_counter += 1

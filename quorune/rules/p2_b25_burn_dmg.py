@@ -15,10 +15,11 @@ No locked engine/compiler/registry files are modified by this module.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import random
 from typing import Any
 from .p2_common import state_replay_hash
+from .p2_impulse_exile import check_exile_play_timing, exile_top_cards
 
 
 FAMILY_ID = "p2-b25-burn-dmg"
@@ -138,20 +139,11 @@ def theater_upkeep_exile(
     library: Sequence[Mapping[str, Any]],
 ) -> tuple[tuple[dict[str, Any], ...], TheaterOfHorrorsState, dict[str, Any] | None]:
     """At the beginning of your upkeep, exile the top card of your library."""
-    if not library:
+    remaining, exiled = exile_top_cards(library, 1, zone="exile", exiled_with=state.source_ref)
+    if not exiled:
         return (), state, None
-    top = dict(library[0])
-    top["zone"] = "exile"
-    top["exiled_with"] = state.source_ref
-    remaining = tuple(dict(c) for c in library[1:])
-    new_state = TheaterOfHorrorsState(
-        source_ref=state.source_ref,
-        controller=state.controller,
-        exiled_cards=state.exiled_cards + (top,),
-        opponent_lost_life_this_turn=state.opponent_lost_life_this_turn,
-        active_turn_owner=state.active_turn_owner,
-    )
-    return remaining, new_state, top
+    top = exiled[0]
+    return remaining, replace(state, exiled_cards=state.exiled_cards + (top,)), top
 
 
 def theater_record_life_loss(
@@ -211,6 +203,12 @@ def theater_record_player_left(
     return state
 
 
+_THEATER_TIMING_REASONS = {
+    "not_main_phase": "land_requires_main_phase",
+    "stack_not_empty": "land_requires_empty_stack",
+}
+
+
 def can_play_from_theater(
     state: TheaterOfHorrorsState,
     card_id: str,
@@ -229,18 +227,16 @@ def can_play_from_theater(
     card = next((c for c in state.exiled_cards if c.get("id") == card_id), None)
     if card is None:
         return False, "not_in_exile"
-    if _has_type(card, "land"):
-        if not is_main_phase:
-            return False, "land_requires_main_phase"
-        if not stack_empty:
-            return False, "land_requires_empty_stack"
-        if land_plays_remaining <= 0:
-            return False, "no_land_plays_remaining"
-        return True, None
-    is_instant = _has_type(card, "instant")
-    if not is_instant and not has_flash:
-        if not is_main_phase or not stack_empty:
-            return False, "illegal_timing"
+    ok, reason = check_exile_play_timing(
+        is_land_card=_has_type(card, "land"),
+        is_instant_speed=_has_type(card, "instant") or has_flash,
+        is_active_player=True,
+        is_main_phase=is_main_phase,
+        stack_empty=stack_empty,
+        land_plays_remaining=land_plays_remaining,
+    )
+    if not ok:
+        return False, _THEATER_TIMING_REASONS.get(reason or "", reason)
     return True, None
 
 
@@ -268,14 +264,7 @@ def play_from_theater(
         return state, False, reason, None
     played = next(c for c in state.exiled_cards if c.get("id") == card_id)
     remaining = tuple(c for c in state.exiled_cards if c.get("id") != card_id)
-    new_state = TheaterOfHorrorsState(
-        source_ref=state.source_ref,
-        controller=state.controller,
-        exiled_cards=remaining,
-        opponent_lost_life_this_turn=state.opponent_lost_life_this_turn,
-        active_turn_owner=state.active_turn_owner,
-    )
-    return new_state, True, None, dict(played)
+    return replace(state, exiled_cards=remaining), True, None, dict(played)
 
 
 def resolve_theater_activated_damage(

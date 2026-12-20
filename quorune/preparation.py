@@ -64,17 +64,18 @@ def is_closed_activated_preparation_program(program):
 
 def compiled_prepare_spell(host, card: CardInstance, *, record=None) -> PrepareSpellSpec | None:
     """Read copiable alternatives independently from current ability presence."""
+    if card.face_down:return None
+    values=card.annotations.get('copy_overrides',{})
+    if values.get('is_prepare_spell') is True:return None
+    if PREPARE_SPELL_FIELD in values:return PrepareSpellSpec.from_dict(values[PREPARE_SPELL_FIELD])
+    if values:return None
+    if record is None:record=host.card_record(card)
+    if record is None or record.layout!='prepare' or len(record.faces)!=2:return None
     from .entry_copy import copiable_oracle_id
     from .card_programs.admission import (
         program_has_complete_card_program_admission, program_has_declared_complete_source_admission,
     )
     from .semantic_runtime.preparation import PreparationEntryHandler
-    values=card.annotations.get('copy_overrides',{})
-    if card.face_down or values.get('is_prepare_spell') is True:return None
-    if PREPARE_SPELL_FIELD in values:return PrepareSpellSpec.from_dict(values[PREPARE_SPELL_FIELD])
-    if values:return None
-    if record is None:record=host.card_record(card)
-    if record is None or record.layout!='prepare' or len(record.faces)!=2:return None
     specs=[];handler=PreparationEntryHandler()
     for program in host.semantics.runtime_handler_programs_for_oracle(copiable_oracle_id(card),active_zone='all',event='zone.change'):
         if not host.semantic_program_is_current_trusted(program) or not program_has_complete_card_program_admission(program):continue

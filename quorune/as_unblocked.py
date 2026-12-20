@@ -5,8 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from quorune.native_rules import translated_wire as _generated_wire
-from quorune.native_rules import translated_wire as _generated_decode
+import _quorune_rules_native as _native_codecs
 
 
 AS_UNBLOCKED_CAPABILITY = 'combat.damage.assignment.as_unblocked'
@@ -24,21 +23,14 @@ class AsUnblockedAssignmentPermission:
             raise ValueError('Unsupported as-unblocked assignment permission version')
 
     def to_dict(self):
-        if type(self) is AsUnblockedAssignmentPermission:
-            native = _generated_wire("wire_as_unblocked_assignment_permission", self)
-            if native is not None:
-                return native
-        return {'schema_version': self.schema_version}
+        return _native_codecs.wire_as_unblocked_assignment_permission(self)
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]):
-        if cls is AsUnblockedAssignmentPermission:
-            native = _generated_decode("decode_as_unblocked_assignment_permission", value)
-            if native is not None:
-                return cls(**native)
-        if not isinstance(value, Mapping) or set(value) != {'schema_version'}:
+        fields = _native_codecs.decode_as_unblocked_assignment_permission(value)
+        if fields is None:
             raise ValueError('As-unblocked assignment permissions have a closed schema')
-        return cls(**dict(value))
+        return cls(**fields)
 
 
 def can_assign_as_unblocked(fragments):

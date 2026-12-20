@@ -4,7 +4,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-from ..compiler.creature_subtypes import canonical_creature_subtype
+from ..creature_subtypes import canonical_creature_subtype
 from ..replacement.immutable import FrozenMap
 from .committed_quantity_followups import fixed_quantity_effect, quantity_followup_from_count
 from .destruction_result_model import DESTRUCTION_RESULT_CAPABILITY

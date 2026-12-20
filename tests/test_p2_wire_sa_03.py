@@ -7,18 +7,17 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_sa_03 import (
-    COMMANDER_SPOCK_CAPABILITY,
-    COMMANDER_SPOCK_CAPS,
-    COMMAND_CHAIR_CAPABILITY,
-    COMMAND_CHAIR_CAPS,
-    CONCERTED_EFFORT_CAPABILITY,
-    CONCERTED_EFFORT_CAPS,
-    CONQUEST_MISSION_CAPABILITY,
-    CONQUEST_MISSION_CAPS,
-    ENSIGN_HARRY_KIM_CAPABILITY,
-    ENSIGN_HARRY_KIM_CAPS,
-)
+# Inlined from declarative spec p2_wire_specs/sa_01_14.json
+COMMANDER_SPOCK_CAPABILITY = 'trigger.enter_or_attack.reveal_top_free_cast_by_unique_lands'
+COMMANDER_SPOCK_CAPS = ('casting.permission.one_shot_exile_without_mana', 'trigger.enter_or_attack.reveal_top_free_cast_by_unique_lands', 'trigger.event.normalized_public_action', 'trigger.event.normalized_zone_change', 'trigger.placement.apnap', 'zone.draw.library_to_hand')
+COMMAND_CHAIR_CAPABILITY = 'mana.activated.any_color_greatest_commander_mv'
+COMMAND_CHAIR_CAPS = ('mana.activated.any_color_greatest_commander_mv', 'mana.activated.fixed_output')
+CONCERTED_EFFORT_CAPABILITY = 'trigger.upkeep.share_keywords_until_eot'
+CONCERTED_EFFORT_CAPS = ('combat.block.landwalk.basic_type', 'continuous.ability.fixed_query_keyword_grant', 'trigger.placement.apnap', 'trigger.upkeep.share_keywords_until_eot')
+CONQUEST_MISSION_CAPABILITY = 'trigger.nontoken_artifact_etb.quest_counter_borg_tokens'
+CONQUEST_MISSION_CAPS = ('token.creation.fixed_definition', 'trigger.event.normalized_zone_change', 'trigger.nontoken_artifact_etb.quest_counter_borg_tokens', 'trigger.placement.apnap')
+ENSIGN_HARRY_KIM_CAPABILITY = 'trigger.other_creature_etb.intervening_if_greater_power_counter'
+ENSIGN_HARRY_KIM_CAPS = ('trigger.event.normalized_zone_change', 'trigger.other_creature_etb.intervening_if_greater_power_counter', 'trigger.placement.apnap')
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.p2_sa_03 import (
@@ -93,7 +92,7 @@ def _registry_with_fragment_caps() -> CapabilityRegistry:
                 "supported_profiles": ["traditional", "commander_duel", "commander_review"],
                 "dependencies": list(deps),
                 "implementation_components": [
-                    "quorune.compiler.p2_wire_sa_03",
+                    "quorune/compiler/p2_wire_specs/sa_01_14.json",
                     "quorune.rules.p2_sa_03",
                 ],
                 "applicability": {
@@ -118,7 +117,7 @@ def _registry_with_fragment_caps() -> CapabilityRegistry:
                 "replay_tests": ["test_p2_wire_sa_03_all_cards_exact_with_caps"],
                 "blockers": [],
                 "dependency_fail_closed_status": "passed",
-                "dependency_fail_closed_rationale": "Verified by explicit_capabilities_gate in p2_wire_sa_03.",
+                "dependency_fail_closed_rationale": "Verified by explicit_capabilities_gate in p2_wire_specs/sa_01_14.json.",
                 "implementation_mutation_status": "killed",
                 "implementation_mutation_rationale": "Verified by fail-closed tests without capability.",
             }
@@ -145,7 +144,7 @@ class TestP2WireSa03Compiler(unittest.TestCase):
 
     def test_p2_wire_sa_03_handlers_discovered_without_already_exact(self) -> None:
         handlers = discover_p2_face_handlers(refresh=True)
-        claimed = {name for h in handlers if h.source == "p2_wire_sa_03" for name in h.face_names}
+        claimed = {name for h in handlers if h.source.startswith("p2_wire_specs.sa_01_14:sa-03-") for name in h.face_names}
         self.assertEqual(claimed, set(RESIDUAL_CARDS))
         for card_name in ALREADY_EXACT_CARDS:
             self.assertNotIn(card_name, claimed)

@@ -26,6 +26,8 @@ from .cast_grant_riders import (
     CastGrantRiderBinding,
     cast_grant_rider_replacements,
 )
+from .p2_common import normalize_tokens, primary_types
+from .rdup_1_common import GatedNodeSpec, compile_gated_faces
 
 CAPABILITY = "trigger.attack.graveyard_cast_artifact_instant_sorcery_exile_rider"
 SOURCE_NAME = "Bilbo, Thief in the Night"
@@ -64,28 +66,15 @@ COMMIT_HOOK_SPEC = {
 }
 
 
-def _normalize_types(raw_types: Iterable[str]) -> frozenset[str]:
-    return frozenset(
-        token.strip().casefold()
-        for token in raw_types
-        if isinstance(token, str) and token.strip()
-    )
-
-
-def _extract_primary_types(type_line: str) -> frozenset[str]:
-    left = type_line.split("—", 1)[0].split("-", 1)[0]
-    return _normalize_types(left.split())
-
-
 def is_bilbo_castable_type(card_types: Iterable[str]) -> bool:
     """Return True if card types allow casting via Bilbo (artifact, instant, or sorcery)."""
-    normalized = _normalize_types(card_types)
+    normalized = normalize_tokens(card_types)
     return "land" not in normalized and bool(normalized & BILBO_CAST_TYPES)
 
 
 def is_bilbo_exile_type(card_types: Iterable[str]) -> bool:
     """Return True if a spell cast via Bilbo must be exiled instead of going to graveyard."""
-    normalized = _normalize_types(card_types)
+    normalized = normalize_tokens(card_types)
     return bool(normalized & BILBO_EXILE_TYPES)
 
 
@@ -111,7 +100,7 @@ class BilboGraveyardCastPermission:
         ):
             if type(value) is not str or not value:
                 raise ValueError(f"BilboGraveyardCastPermission requires non-empty {label}")
-        normalized = tuple(sorted(_normalize_types(self.card_types)))
+        normalized = tuple(sorted(normalize_tokens(self.card_types)))
         if not normalized or not is_bilbo_castable_type(normalized):
             raise ValueError(
                 f"Bilbo graveyard cast requires artifact, instant, or sorcery types, got {self.card_types!r}"
@@ -194,7 +183,7 @@ def eligible_bilbo_graveyard_cards(host: Any, controller: str) -> tuple[Any, ...
         if card.zone != "graveyard" or card.owner != controller:
             continue
         data = host._effective_card_data(card)
-        types = _extract_primary_types(str(data.get("type_line") or ""))
+        types = primary_types(str(data.get("type_line") or ""))
         if is_bilbo_castable_type(types):
             eligible.append(card)
     return tuple(sorted(eligible, key=lambda c: (c.zone_timestamp, c.object_id)))
@@ -236,7 +225,7 @@ def mark_bilbo_graveyard_cast(
     permission = BilboGraveyardCastPermission.from_dict(raw)
     if permission.controller != proposal.seat or permission.card_ref != card.ref:
         raise ValueError("Bilbo graveyard cast marker does not match the committed spell")
-    proposal_types = _extract_primary_types(str(getattr(proposal, "type_line", "") or ""))
+    proposal_types = primary_types(str(getattr(proposal, "type_line", "") or ""))
     effective_types = proposal_types or frozenset(permission.card_types)
     if not is_bilbo_castable_type(effective_types):
         raise ValueError("Bilbo graveyard cast committed spell is not an artifact, instant, or sorcery")
@@ -269,76 +258,36 @@ def compile_bilbo_faces(
     capability_profile: str,
 ) -> tuple[Any, ...]:
     """Lower Bilbo, Thief in the Night's attack-trigger node under strict capability gating."""
-    from ..compiler.dependency_gate import explicit_capabilities_gate
-    from ..compiler.ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
-
-    updated = []
-    for face in faces:
-        nodes = list(face.nodes)
-        if face.face_name != SOURCE_NAME or len(nodes) != 2:
-            updated.append(face)
-            continue
-        trigger_line = " ".join(material_line_for(nodes[1].text).split())
-        if trigger_line.casefold() != BILBO_TRIGGER_TEXT.casefold():
-            updated.append(face)
-            continue
-        if nodes[0].residual_ids:
-            updated.append(face)
-            continue
-
-        residuals: list[Any] = []
-        gate = explicit_capabilities_gate(
-            DEPENDENCIES,
-            capability_registry=capability_registry,
-            capability_profile=capability_profile,
-        )
-        closure = gate.closure
-        span = SourceSpan(nodes[1].span.start, nodes[1].span.end, nodes[1].span.line)
-        text = face.oracle_text[span.start:span.end]
-        blocked = (
-            append_residual(
-                residuals,
-                kind="dependency_contract",
-                text=text,
-                span=span,
-                reason=(
+    return compile_gated_faces(
+        faces,
+        face_name=SOURCE_NAME,
+        expected_node_count=2,
+        require_clean_node_indices=(0,),
+        dependencies=DEPENDENCIES,
+        node_specs=(
+            GatedNodeSpec(
+                index=1,
+                match_text=BILBO_TRIGGER_TEXT,
+                kind="triggered_ability",
+                active_zone="battlefield",
+                event="creature.attacks",
+                event_condition=event_condition(),
+                # Dedicated attack-trigger / commit hook; op is not a generic SemanticProgram op.
+                lowerable=False,
+                template_id=BILBO_TEMPLATE_ID,
+                effects=(effect_spec(),),
+                mechanics=(
+                    "bilbo-attack-graveyard-cast",
+                    "cr-603-handling-triggered-abilities",
+                    "cr-614-replacement-effects",
+                ),
+                blocked_reason=(
                     "Bilbo, Thief in the Night requires attack-triggered graveyard cast permission "
                     "for artifacts, instants, and sorceries with an instant/sorcery exile rider."
                 ),
-                blockers=gate.blockers,
             ),
-        ) if gate.blockers else ()
-        trigger_node = OracleNode(
-            node_id=nodes[1].node_id,
-            kind="triggered_ability",
-            text=text,
-            span=span,
-            active_zone="battlefield",
-            event="creature.attacks",
-            event_condition=event_condition(),
-            # Dedicated attack-trigger / commit hook; op is not a generic SemanticProgram op.
-            lowerable=False,
-            exact=not blocked,
-            template_id=BILBO_TEMPLATE_ID,
-            effects=(effect_spec(),),
-            mechanics=(
-                "bilbo-attack-graveyard-cast",
-                "cr-603-handling-triggered-abilities",
-                "cr-614-replacement-effects",
-            ),
-            residual_ids=blocked,
-            capability_dependencies=gate.capabilities,
-            capability_closure=closure.reachable if closure else (),
-            capability_profile=closure.profile if closure else None,
-            capability_fingerprint=closure.fingerprint if closure else None,
-        )
-        updated.append(
-            OracleFaceIR(
-                face_id=face.face_id,
-                face_name=face.face_name,
-                oracle_text=face.oracle_text,
-                nodes=(nodes[0], trigger_node),
-                residuals=tuple(residuals),
-            )
-        )
-    return tuple(updated)
+        ),
+        material_line_for=material_line_for,
+        capability_registry=capability_registry,
+        capability_profile=capability_profile,
+    )

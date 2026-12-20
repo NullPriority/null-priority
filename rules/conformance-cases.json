@@ -79907,13 +79907,13 @@
         "quorune.rules.activation.commit.commit_activation",
         "quorune.drawing.coordinator.begin_draw_sequence",
         "quorune.rules.cycling_grants",
-        "quorune.compiler.p2_wire_kw2_cycling_kicker.P2_FACE_HANDLERS",
-        "quorune.compiler.p2_wire_sa_53.P2_FACE_HANDLERS",
+        "quorune/compiler/p2_wire_specs/kw.json",
+        "quorune/compiler/p2_wire_specs/sa_43_56.json",
         "rust/rules-runtime/src/python_activation_price_compiler.rs"
       ],
       "notes": [
-        "Scoped to printed Commander-legal Cycling cards' keyword mechanism (ordinary fixed mana, one colored hybrid symbol, Pay 2 life, Sacrifice a land via Edge of Autumn, reviewed variable {X} prices, and static cycling grantors/alt-costs: New Perspectives, Gavi, Nest Warden, Jo Grant, and Rhet-Tomb Mystic via existing p2_wire_sa_53).",
-        "kw2-cycling-kicker added Rust ActivationPriceCompiler::fixed_sacrifice_cycling_price for Edge of Autumn ('Cycling—Sacrifice a land.'), wired the sacrifice-a-land CostChoice into OrdinaryCyclingAbilitySpec / activation_mana_option_runtime_dependencies / cycling_nodes.py using already-trusted 3-profile capability activation.selected_zone_change.fixed, and added quorune.rules.cycling_grants + p2_wire_kw2_cycling_kicker.py without duplicating Rhet-Tomb Mystic.",
+        "Scoped to printed Commander-legal Cycling cards' keyword mechanism (ordinary fixed mana, one colored hybrid symbol, Pay 2 life, Sacrifice a land via Edge of Autumn, reviewed variable {X} prices, and static cycling grantors/alt-costs: New Perspectives, Gavi, Nest Warden, Jo Grant, and Rhet-Tomb Mystic via quorune/compiler/p2_wire_specs/sa_43_56.json).",
+        "kw2-cycling-kicker added Rust ActivationPriceCompiler::fixed_sacrifice_cycling_price for Edge of Autumn ('Cycling—Sacrifice a land.'), wired the sacrifice-a-land CostChoice into OrdinaryCyclingAbilitySpec / activation_mana_option_runtime_dependencies / cycling_nodes.py using already-trusted 3-profile capability activation.selected_zone_change.fixed, and added quorune.rules.cycling_grants + quorune/compiler/p2_wire_specs/kw.json without duplicating Rhet-Tomb Mystic.",
         "Unrelated non-cycling body text (e.g., Edge of Autumn's sorcery land-search line) and unprinted hypothetical cycling costs remain explicitly outside this keyword scope."
       ],
       "required_scenarios": [
@@ -80624,7 +80624,7 @@
         "quorune.sacrifice_union_model.type_or_subtype_sacrifice",
         "quorune.compiler.nonmana_kicker.compile_nonmana_kicker",
         "quorune.rules.kicker_variants",
-        "quorune.compiler.p2_wire_kw2_cycling_kicker.P2_FACE_HANDLERS"
+        "quorune/compiler/p2_wire_specs/kw.json"
       ],
       "notes": [
         "Scoped to printed Commander-legal non-sticker Kicker/Multikicker cards' keyword mechanism (single fixed mana, paired and/or, positive-generic-X, fixed nonmana including sacrifice unions, variable Kicker {X}/{X}{2} via Kangee, Aerie Keeper, Verdeloth the Ancient, and Emblazoned Golem with colored-unique X restriction, and hybrid Multikicker {W/U} via Zethi, Arcane Blademaster).",
@@ -82160,7 +82160,7 @@
         "quorune.compiler.p2_wire_kw2_msc.P2_FACE_HANDLERS"
       ],
       "notes": [
-        "Scoped honestly to all 33/33 printed Commander-legal non-sticker Storm keyword lines (already exact) plus Storm grants: Ral, Crackling Wit emblem grant (exact), Crackling Spellslinger (already wired in p2_wire_sa_71.py), Prismari, the Inspiration and Storm, Force of Nature (wired in p2_wire_kw2_msc.py + quorune.rules.kw2_msc_helpers).",
+        "Scoped honestly to all 33/33 printed Commander-legal non-sticker Storm keyword lines (already exact) plus Storm grants: Ral, Crackling Wit emblem grant (exact), Crackling Spellslinger (already wired in quorune/compiler/p2_wire_specs/sa_71_80.json), Prismari, the Inspiration and Storm, Force of Nature (wired in p2_wire_kw2_msc.py + quorune.rules.kw2_msc_helpers).",
         "Staged capability pending Hub wiring: trigger.keyword.storm.granted in cap-fragments/KW2_suspend_goad_msc_capabilities.json. Hub wave test execution pending for tests.test_rules_kw2_suspend_goad_msc; update tests/test_rules_kw_goad_mssc.py:361 once wired.",
         "Unrelated non-Storm body residuals remain on 5/33 Storm cards (Aeve, Progenitor Ooze, Ignite Memories, Mordor on the March, Fiery Encore, Galvanic Relay). Unprinted, copied, text-changed, un-set, and sticker cards are excluded."
       ],
@@ -82668,10 +82668,10 @@
         "quorune.compiler.keyword_nodes.sunburst_keyword_node",
         "quorune.semantic_runtime.sunburst.SunburstEntryCounterHandler",
         "quorune.semantic_runtime.zone_replacements.capture_zone_change_replacement_snapshot",
-        "quorune.compiler.p2_wire_sa_44.P2_FACE_HANDLERS"
+        "quorune/compiler/p2_wire_specs/sa_43_56.json"
       ],
       "notes": [
-        "Scoped honestly to all 16/16 printed Commander-legal non-sticker Sunburst keyword lines (already exact) plus both Sunburst-granting cards (Lux Artillery and Solar Array, both already exact in worktree via p2_wire_sa_44.py).",
+        "Scoped honestly to all 16/16 printed Commander-legal non-sticker Sunburst keyword lines (already exact) plus both Sunburst-granting cards (Lux Artillery and Solar Array, both already exact in worktree via quorune/compiler/p2_wire_specs/sa_43_56.json).",
         "No new KW2 capability or duplicate P2 handler needed for Sunburst. Unrelated body residual remains on Infused Arrows ({T}, Remove X charge counters), and 4 nonkeyword Converge-style cards (Unified Front, Wildgrowth Archaic, Sweep the Skies, Magmablood Archaic) remain outside the Sunburst keyword grammar. Unprinted, un-set, and sticker cards are excluded."
       ],
       "required_scenarios": [
@@ -85528,7 +85528,7 @@
         "quorune.compiler.p2_wire_kw2_suspend.P2_FACE_HANDLERS"
       ],
       "notes": [
-        "Scoped honestly to all 70/70 printed Commander-legal non-sticker Suspend cards' keyword mechanism (65 fixed Suspend N + 5 variable 'Suspend X—{X}<mana>. X can't be 0.' cards: Benalish Commander, Roiling Horror, Fungal Behemoth, Aeon Chronicler, Detritivore) plus all 20 listed external exile-card time-counter manipulators and Suspend grantors (Kang Prime exact via p2_wire_sa_23.py, Doom's Time Platform exact via p2_wire_sa_20.py, remaining 18 lowered via p2_wire_kw2_suspend.py + quorune.rules.suspend_external).",
+        "Scoped honestly to all 70/70 printed Commander-legal non-sticker Suspend cards' keyword mechanism (65 fixed Suspend N + 5 variable 'Suspend X—{X}<mana>. X can't be 0.' cards: Benalish Commander, Roiling Horror, Fungal Behemoth, Aeon Chronicler, Detritivore) plus all 20 listed external exile-card time-counter manipulators and Suspend grantors (Kang Prime exact via quorune/compiler/p2_wire_specs/sa_15_28.json, Doom's Time Platform exact via quorune/compiler/p2_wire_specs/sa_15_28.json, remaining 18 lowered via p2_wire_kw2_suspend.py + quorune.rules.suspend_external).",
         "Staged capabilities pending Hub wiring in cap-fragments/KW2_suspend_goad_msc_capabilities.json: casting.suspend.variable_x, counter.time.external_suspend_manipulation, casting.suspend.external_grant. Hub wave test execution pending for tests.test_rules_kw2_suspend_goad_msc; update tests/test_rules_kw_kcs.py::test_kw_kcs_702_62a_variable_suspend_x_cards_fail_closed once capabilities are wired.",
         "Unrelated card-body residuals remain on 29/70 Suspend cards (PT CDAs, time-counter-removed triggers, non-keyword clauses). Bare 'Suspend X—{X}{U}' without 'X can't be 0.' and land Suspend faces continue to fail closed per tests/test_suspend_rules.py:209. Unprinted, un-set, and sticker cards are excluded."
       ],

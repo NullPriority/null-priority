@@ -74,18 +74,27 @@ def scope_entry_designation_faces(
             for descriptor in node.handlers
             if descriptor.get("handler_id") in ENTRY_DESIGNATION_HANDLER_IDS
         )
-        source = (
-            rf"(?:{SourceReferenceSpec(face.face_name).regex_pattern}|"
-            r"this (?:artifact|card|creature|enchantment|land|permanent))"
-        )
-        linked_type_addition = any(
-            re.fullmatch(
-                rf"{source} is the chosen type in addition to its other types\.",
-                node.text,
-                re.IGNORECASE,
+        type_addition_suffix = " is the chosen type in addition to its other types."
+        type_addition_candidates = [
+            node.text for node in face.nodes
+            if "\u017f" in node.text[-51:] or "\u212a" in node.text[-51:]
+            or node.text.lower().endswith(type_addition_suffix)
+        ]
+        if type_addition_candidates:
+            source = (
+                rf"(?:{SourceReferenceSpec(face.face_name).regex_pattern}|"
+                r"this (?:artifact|card|creature|enchantment|land|permanent))"
             )
-            for node in face.nodes
-        )
+            linked_type_addition = any(
+                re.fullmatch(
+                    rf"{source} is the chosen type in addition to its other types\.",
+                    text,
+                    re.IGNORECASE,
+                )
+                for text in type_addition_candidates
+            )
+        else:
+            linked_type_addition = False
         owns_self_type = any(descriptor.get("handler_id") == SELF_CHOSEN_SUBTYPE_ENTRY_HANDLER_ID
                              for node in face.nodes for descriptor in node.handlers)
         blocked = duplicates | (

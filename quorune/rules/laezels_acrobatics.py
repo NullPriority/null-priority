@@ -6,6 +6,7 @@ from collections.abc import Mapping
 
 from ..errors import GameRuleError
 from ..replacement.immutable import thaw_value
+from .rdup_6_common import controlled_battlefield_creatures, resolve_die_roll_receipt
 
 
 CAPABILITY = "zone.exile_return.mass_self_nontoken_d20_table"
@@ -29,21 +30,6 @@ def effect_spec() -> dict[str, object]:
 
 def return_effect_spec(cohort: list[list[str]]) -> dict[str, object]:
     return {"op": "move_if_in_zone", RETURN_FIELD: 1, "cohort": cohort}
-
-
-def _nontoken_controlled_creatures(host, controller: str) -> list:
-    result = []
-    for oid in sorted(host.state.players[controller].zones["battlefield"]):
-        card = host.state.cards.get(oid)
-        if card is None or card.zone != "battlefield" or card.phased_out:
-            continue
-        if getattr(card, "is_token", False) or card.controller != controller:
-            continue
-        effective = host._effective_card_data(card)
-        types = host._type_parts(str(effective.get("type_line") or ""))[0]
-        if "creature" in types:
-            result.append(card)
-    return result
 
 
 def _exile_cohort(host, cards: list, *, reason: str) -> list[list[str]]:
@@ -87,30 +73,6 @@ def _return_cohort_to_owners(host, cohort: list[list[str]], *, reason: str) -> l
     ]
 
 
-def _resolve_roll(host, item, *, instruction_pointer: int) -> int:
-    saved = item.context.get(OUTCOME_CONTEXT)
-    if saved is not None:
-        if (
-            not isinstance(saved, Mapping)
-            or saved.get("stack_ref") != item.ref
-            or saved.get("instruction_pointer") != instruction_pointer
-            or type(saved.get("result")) is not int
-        ):
-            raise GameRuleError("Lae'zel's Acrobatics roll receipt is stale or malformed")
-        return saved["result"]
-    from .night_shift_dice import roll_adjusted_game_die
-
-    rolled = roll_adjusted_game_die(host, item, sides=SIDES, instruction_pointer=instruction_pointer)
-    result = rolled.single_result
-    item.context[OUTCOME_CONTEXT] = {
-        "schema_version": 1,
-        "stack_ref": item.ref,
-        "instruction_pointer": instruction_pointer,
-        "result": result,
-    }
-    return result
-
-
 def bind_laezels_acrobatics(host, item, raw_effect: Mapping[str, object], *, instruction_pointer: int):
     data = thaw_value(raw_effect)
     if data != effect_spec():
@@ -121,9 +83,20 @@ def bind_laezels_acrobatics(host, item, raw_effect: Mapping[str, object], *, ins
     if controller not in host.active_seats:
         return None
     # Step 1: exile all nontoken creatures you control.
-    cohort = _exile_cohort(host, _nontoken_controlled_creatures(host, controller), reason="Lae'zel's Acrobatics")
+    cohort = _exile_cohort(
+        host,
+        controlled_battlefield_creatures(host, controller, include_tokens=False),
+        reason="Lae'zel's Acrobatics",
+    )
     # Step 2: roll a d20 (records deterministic receipt on item.context).
-    roll = _resolve_roll(host, item, instruction_pointer=instruction_pointer)
+    roll = resolve_die_roll_receipt(
+        host,
+        item,
+        instruction_pointer=instruction_pointer,
+        outcome_context=OUTCOME_CONTEXT,
+        sides=SIDES,
+        error_message="Lae'zel's Acrobatics roll receipt is stale or malformed",
+    )
     # Step 3: on 10-20, return those cards under owners' control, then exile them again.
     if 10 <= roll <= 20 and cohort:
         returned = _return_cohort_to_owners(host, cohort, reason="Lae'zel's Acrobatics (10-20 return)")

@@ -1,12 +1,11 @@
 """P2 face-handler wiring for the ``sa-29`` Commander precon family.
 
-Covers the 5 residual cards in ``quorune/rules/p2_sa_29.py``:
-- The Spear of Bashenga (preserves ``front:n2`` and ``front:n4`` exact; wires ``front:n1`` and ``front:n3``)
-- Tri-Sentinel, Act of Vengeance (preserves ``front:n1`` and ``front:n3`` exact; wires ``front:n2``)
+Retains only the 2 non-declarative modal span-collapse handlers:
 - Typhoid Mary, Fractured (wires modal attack trigger spanning ``front:n1..n4``)
-- Ultimate Nullification (wires ``front:n1``)
 - Vision, Synthezoid Avenger (preserves ``front:n1`` exact; wires modal cast trigger spanning ``front:n2..n4``)
 
+The Spear of Bashenga, Tri-Sentinel, Act of Vengeance, and Ultimate Nullification
+are declaratively wired in ``quorune/compiler/p2_wire_specs/sa_29_42.json``.
 ``Villainous Hideout`` is already ``exact`` and is intentionally left untouched.
 """
 
@@ -16,41 +15,21 @@ from collections.abc import Sequence
 from typing import Any
 
 from ..rules.p2_sa_29 import (
-    CAPABILITY_SPEAR_OF_BASHENGA,
-    CAPABILITY_TRI_SENTINEL,
     CAPABILITY_TYPHOID_MARY,
-    CAPABILITY_ULTIMATE_NULLIFICATION,
     CAPABILITY_VISION_SYNTHEZOID_AVENGER,
 )
 from .dependency_gate import explicit_capabilities_gate
 from .ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
 from .p2_face_registry import P2FaceHandler
-from .p2_wire_helpers import NodeWireSpec, build_face_handler, normalize_line
+from .p2_wire_helpers import normalize_line
 
 _MARKER_FIELD = "p2_sa_29_version"
 
-SPEAR_DEPS: tuple[str, ...] = (
-    "monarch.become_controller",
-    "permanent.destroy.effect",
-    "trigger.event.normalized_public_action",
-    "trigger.placement.apnap",
-)
-TRI_SENTINEL_DEPS: tuple[str, ...] = (
-    "damage.amount.positive",
-    "trigger.event.normalized_public_action",
-    "trigger.placement.apnap",
-)
 TYPHOID_MARY_DEPS: tuple[str, ...] = (
     "choice.modal.fixed_one",
     "life.change.effect",
     "trigger.event.normalized_public_action",
     "trigger.placement.apnap",
-)
-ULTIMATE_NULLIFICATION_DEPS: tuple[str, ...] = (
-    "card.exile.public_graveyard",
-    "casting.additional_cost.announced_creature_sacrifice",
-    "permanent.exile.effect",
-    "zone.change.destination_replacement",
 )
 VISION_DEPS: tuple[str, ...] = (
     "choice.modal.fixed_one",
@@ -60,12 +39,7 @@ VISION_DEPS: tuple[str, ...] = (
     "trigger.placement.apnap",
 )
 
-SPEAR_CAPS: tuple[str, ...] = tuple(sorted({CAPABILITY_SPEAR_OF_BASHENGA, *SPEAR_DEPS}))
-TRI_SENTINEL_CAPS: tuple[str, ...] = tuple(sorted({CAPABILITY_TRI_SENTINEL, *TRI_SENTINEL_DEPS}))
 TYPHOID_MARY_CAPS: tuple[str, ...] = tuple(sorted({CAPABILITY_TYPHOID_MARY, *TYPHOID_MARY_DEPS}))
-ULTIMATE_NULLIFICATION_CAPS: tuple[str, ...] = tuple(
-    sorted({CAPABILITY_ULTIMATE_NULLIFICATION, *ULTIMATE_NULLIFICATION_DEPS})
-)
 VISION_CAPS: tuple[str, ...] = tuple(sorted({CAPABILITY_VISION_SYNTHEZOID_AVENGER, *VISION_DEPS}))
 
 _TYPHOID_MARY_HEADER_TEXT = (
@@ -142,67 +116,6 @@ def _make_wired_node(
     )
 
 
-_SPEAR_HANDLER = build_face_handler(
-    "The Spear of Bashenga",
-    (
-        NodeWireSpec(
-            kind="triggered_ability",
-            active_zone="battlefield",
-            event="permanent.enters_battlefield",
-            template_id="p2-sa-29-spear-of-bashenga-etb-v1",
-            effects=({"op": "p2_sa_29_spear_of_bashenga_etb", _MARKER_FIELD: 1},),
-            capability_deps=SPEAR_CAPS,
-            mechanics=("p2-sa-29-monarch-etb", "cr-603-4-intervening-if", "cr-724-the-monarch"),
-            reason="The Spear of Bashenga ETB requires intervening-if monarch grant.",
-            exact_text="When The Spear of Bashenga enters, if there is no monarch, you become the monarch.",
-            node_index=0,
-        ),
-        NodeWireSpec(
-            kind="triggered_ability",
-            active_zone="battlefield",
-            event="creature.attacks",
-            template_id="p2-sa-29-spear-of-bashenga-attack-v1",
-            effects=({"op": "p2_sa_29_spear_of_bashenga_attack", _MARKER_FIELD: 1},),
-            capability_deps=SPEAR_CAPS,
-            mechanics=("p2-sa-29-equipped-attacks-monarch", "cr-301-5-equipment", "cr-701-7-destroy"),
-            reason="The Spear of Bashenga attack trigger requires monarch defender binding and tapped nonland target destruction.",
-            exact_text=(
-                "Whenever equipped creature attacks the monarch, destroy target tapped nonland permanent that player controls."
-            ),
-            node_index=2,
-        ),
-    ),
-    source="p2_wire_sa_29",
-    expected_node_count=4,
-    require_siblings_exact=True,
-    required_capabilities=SPEAR_CAPS,
-)
-
-_TRI_SENTINEL_HANDLER = build_face_handler(
-    "Tri-Sentinel, Act of Vengeance",
-    (
-        NodeWireSpec(
-            kind="triggered_ability",
-            active_zone="battlefield",
-            event="permanent.enters_battlefield",
-            template_id="p2-sa-29-tri-sentinel-etb-v1",
-            effects=({"op": "p2_sa_29_tri_sentinel_etb", _MARKER_FIELD: 1},),
-            capability_deps=TRI_SENTINEL_CAPS,
-            mechanics=("p2-sa-29-each-opponent-up-to-one-damage", "cr-120-3-damage", "cr-608-2b-partial-resolution"),
-            reason="Tri-Sentinel ETB requires per-opponent up-to-one creature targeting with 3 damage.",
-            exact_text=(
-                "When Tri-Sentinel enters, for each opponent, Tri-Sentinel deals 3 damage to up to one target creature that player controls."
-            ),
-            node_index=1,
-        ),
-    ),
-    source="p2_wire_sa_29",
-    expected_node_count=3,
-    require_siblings_exact=True,
-    required_capabilities=TRI_SENTINEL_CAPS,
-)
-
-
 def compile_typhoid_mary_faces(
     faces: Sequence[OracleFaceIR],
     *,
@@ -248,31 +161,6 @@ def compile_typhoid_mary_faces(
             )
         )
     return tuple(updated)
-
-
-_ULTIMATE_NULLIFICATION_HANDLER = build_face_handler(
-    "Ultimate Nullification",
-    (
-        NodeWireSpec(
-            kind="spell_ability",
-            active_zone="stack",
-            event=None,
-            template_id="p2-sa-29-ultimate-nullification-v1",
-            effects=({"op": "p2_sa_29_ultimate_nullification", _MARKER_FIELD: 1},),
-            capability_deps=ULTIMATE_NULLIFICATION_CAPS,
-            mechanics=("p2-sa-29-sacrifice-legendary-exile-board-gy-bottom", "cr-118-8-additional-cost", "cr-608-2n-self-destination"),
-            reason="Ultimate Nullification requires legendary creature sacrifice additional cost, board+graveyard exile, and owner library bottom.",
-            exact_text=(
-                "As an additional cost to cast this spell, sacrifice a legendary creature.\n"
-                "Exile all creatures and graveyards. Put Ultimate Nullification on the bottom of its owner's library."
-            ),
-            node_index=0,
-        ),
-    ),
-    source="p2_wire_sa_29",
-    expected_node_count=1,
-    required_capabilities=ULTIMATE_NULLIFICATION_CAPS,
-)
 
 
 def compile_vision_faces(
@@ -323,20 +211,13 @@ def compile_vision_faces(
     return tuple(updated)
 
 
-compile_spear_of_bashenga_faces = _SPEAR_HANDLER.compile_fn
-compile_tri_sentinel_faces = _TRI_SENTINEL_HANDLER.compile_fn
-compile_ultimate_nullification_faces = _ULTIMATE_NULLIFICATION_HANDLER.compile_fn
-
 P2_FACE_HANDLERS: tuple[P2FaceHandler, ...] = (
-    _SPEAR_HANDLER,
-    _TRI_SENTINEL_HANDLER,
     P2FaceHandler(
         frozenset({"Typhoid Mary, Fractured"}),
         compile_typhoid_mary_faces,
         source="p2_wire_sa_29",
         required_capabilities=TYPHOID_MARY_CAPS,
     ),
-    _ULTIMATE_NULLIFICATION_HANDLER,
     P2FaceHandler(
         frozenset({"Vision, Synthezoid Avenger"}),
         compile_vision_faces,
@@ -347,19 +228,10 @@ P2_FACE_HANDLERS: tuple[P2FaceHandler, ...] = (
 
 __all__ = [
     "P2_FACE_HANDLERS",
-    "SPEAR_CAPS",
-    "SPEAR_DEPS",
-    "TRI_SENTINEL_CAPS",
-    "TRI_SENTINEL_DEPS",
     "TYPHOID_MARY_CAPS",
     "TYPHOID_MARY_DEPS",
-    "ULTIMATE_NULLIFICATION_CAPS",
-    "ULTIMATE_NULLIFICATION_DEPS",
     "VISION_CAPS",
     "VISION_DEPS",
-    "compile_spear_of_bashenga_faces",
-    "compile_tri_sentinel_faces",
     "compile_typhoid_mary_faces",
-    "compile_ultimate_nullification_faces",
     "compile_vision_faces",
 ]

@@ -37,43 +37,58 @@ _FROZEN_STATE_HOOKS = (
 
 _ENUM_DEEPCOPY = Enum.__deepcopy__
 _ENUM_DEEPCOPY_CODE = _ENUM_DEEPCOPY.__code__
+_NON_FROZEN_BUILTINS = frozenset({
+    object, dict, list, tuple, set, frozenset, str, bytes, bytearray, int, float, bool, type(None),
+})
+_FORBIDDEN_FROZEN_DUNDERS = (
+    "__getattribute__", "__getattr__", "__new__", "__reduce__", "__reduce_ex__",
+    "__deepcopy__", "__getnewargs__", "__getnewargs_ex__", "__dict__",
+)
+_ENUM_GETATTR_ALLOWED = (object.__getattribute__, int.__getattribute__)
+_DEEPCOPY_GLOBALS = _STANDARD_DEEPCOPY.__globals__
+
+
+def _inherited_attr(mro, name):
+    for base in mro:
+        ns = vars(base)
+        if name in ns:
+            return ns[name]
+    return None
 
 
 def _stock_frozen_copy_fields(model):
     kind = type(model)
     if kind is not type and kind is not EnumType:
         return None
-    if (_STANDARD_DEEPCOPY.__globals__.get("_deepcopy_dispatch") is not _DISPATCH
-            or _STANDARD_DEEPCOPY.__globals__.get("dispatch_table") is not dispatch_table
+    if model in _NON_FROZEN_BUILTINS:
+        return None
+    if (_DEEPCOPY_GLOBALS.get("_deepcopy_dispatch") is not _DISPATCH
+            or _DEEPCOPY_GLOBALS.get("dispatch_table") is not dispatch_table
             or model in _DISPATCH or model in dispatch_table):
         return None
     if kind is EnumType:
-        def inherited(name):
-            return next((vars(base)[name] for base in model.__mro__ if name in vars(base)), None)
-
-        attributes = inherited("__dict__")
+        mro = model.__mro__
+        attributes = _inherited_attr(mro, "__dict__")
         # Stock Enum deepcopy returns the member itself. The native copier
         # checks the member's dictionary for an instance-level override.
-        if (inherited("__deepcopy__") is _ENUM_DEEPCOPY
+        if (_inherited_attr(mro, "__deepcopy__") is _ENUM_DEEPCOPY
                 and _ENUM_DEEPCOPY.__code__ is _ENUM_DEEPCOPY_CODE
                 and type(attributes) is GetSetDescriptorType and attributes.__name__ == "__dict__"
-                and attributes.__objclass__ in model.__mro__
-                and inherited("__getattribute__") in (object.__getattribute__, int.__getattribute__)
-                and inherited("__getattr__") is None):
+                and attributes.__objclass__ in mro
+                and _inherited_attr(mro, "__getattribute__") in _ENUM_GETATTR_ALLOWED
+                and _inherited_attr(mro, "__getattr__") is None):
             return True
         return None
     if model.__bases__ != (object,):
         return None
     namespace = vars(model)
-    if any(name in namespace for name in (
-        "__getattribute__", "__getattr__", "__new__", "__reduce__", "__reduce_ex__",
-        "__deepcopy__", "__getnewargs__", "__getnewargs_ex__", "__dict__",
-    )):
-        return None
+    for name in _FORBIDDEN_FROZEN_DUNDERS:
+        if name in namespace:
+            return None
     for name, (hook, code) in zip(("__getstate__", "__setstate__"), _FROZEN_STATE_HOOKS):
         if namespace.get(name) is not hook or hook.__code__ is not code:
             return None
-    names = tuple(item.name for item in fields(model))
+    names = tuple([item.name for item in fields(model)])
     for name in names:
         slot = namespace.get(name)
         if type(slot) is not MemberDescriptorType or slot.__objclass__ is not model or slot.__name__ != name:
@@ -128,8 +143,6 @@ def copy_transaction_state(
     state: _TransactionState, memo: dict[int, Any], state_type: type, card_type: type,
     journal_types: tuple[Any, ...] | None = None,
 ) -> _TransactionState:
-    if _native is None:
-        raise RuntimeError("Build the native rules extension to copy transaction snapshots")
     options = {}
     if (deepcopy is _STANDARD_DEEPCOPY and deepcopy.__code__ is _STANDARD_DEEPCOPY_CODE
             and getattr(_native, "EMPTY_TRANSACTION_CARD_FIELDS_ABI", None) == 1):

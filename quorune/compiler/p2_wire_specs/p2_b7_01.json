@@ -1,0 +1,84 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b7-01-tainted-indulgence",
+      "card_name": "Tainted Indulgence",
+      "face_name": "Tainted Indulgence",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Draw two cards. Then discard a card unless there are five or more mana values among cards in your graveyard."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b7-01-tainted-indulgence-v1",
+          "effects": [
+            {
+              "op": "p2_b7_01_tainted_indulgence",
+              "p2_b7_01_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-01",
+            "cr-121-1",
+            "cr-202-3",
+            "cr-608-2",
+            "cr-701-8"
+          ],
+          "capability_deps": [
+            "spell.tainted_indulgence.draw_two_conditional_discard"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via TaintedIndulgenceChoiceHandler and TaintedIndulgenceDiscardChoiceHandler: draws two cards, then discards a card unless there are five or more distinct mana values among cards in your graveyard."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b7-01-take-to-the-streets",
+      "card_name": "Take to the Streets",
+      "face_name": "Take to the Streets",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Creatures you control get +2/+2 until end of turn. Citizens you control get an additional +1/+1 and gain vigilance until end of turn."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b7-01-take-to-the-streets-v1",
+          "effects": [
+            {
+              "op": "p2_b7_01_take_to_the_streets",
+              "p2_b7_01_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-01",
+            "cr-608-2",
+            "cr-611-2c",
+            "cr-613-1f",
+            "cr-613-4c",
+            "cr-702-20"
+          ],
+          "capability_deps": [
+            "spell.take_to_the_streets.team_pump_citizen_bonus_vigilance"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via TakeToTheStreetsChoiceHandler: creatures you control get +2/+2 until end of turn, and Citizens you control get an additional +1/+1 (+3/+3 total) and gain vigilance until end of turn."
+        }
+      ]
+    }
+  ]
+}

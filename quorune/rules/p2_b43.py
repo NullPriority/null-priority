@@ -15,9 +15,16 @@ No locked engine/compiler/registry files are modified by this module.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
-from .p2_common import apnap_order, state_replay_hash
+from .p2_common import apnap_order, is_creature, is_land, state_replay_hash
+from .p2_impulse_exile import (
+    check_cast_window_access,
+    exile_top_cards,
+    exile_until,
+    expire_window,
+    validate_free_cast_costs,
+)
 
 
 FAMILY_ID = "p2-b43"
@@ -66,18 +73,6 @@ def _normalized_types(card: Mapping[str, Any]) -> set[str]:
         for token in type_line.replace("—", " ").replace("-", " ").split():
             types.add(token.casefold())
     return types
-
-
-def _is_creature_card(card: Mapping[str, Any]) -> bool:
-    if "is_creature" in card:
-        return bool(card["is_creature"])
-    return "creature" in _normalized_types(card)
-
-
-def _is_land_card(card: Mapping[str, Any]) -> bool:
-    if "is_land" in card:
-        return bool(card["is_land"])
-    return "land" in _normalized_types(card)
 
 
 # ---------------------------------------------------------------------------
@@ -233,7 +228,7 @@ def resolve_stitcher_geralf(
         if cid not in milled_to_graveyard:
             raise ValueError(f"Card {cid!r} was not put into a graveyard by this mill")
         seat, card = milled_to_graveyard[cid]
-        if not _is_creature_card(card):
+        if not is_creature(card):
             raise ValueError(f"Card {cid!r} is not a creature card")
         new_graveyards[seat] = [c for c in new_graveyards[seat] if str(c["id"]) != cid]
         exiled_by_ability.append(card)
@@ -316,26 +311,16 @@ def resolve_stolen_goods(
     - If there are no nonland cards left, all cards are exiled and no castable card exists.
     - Each land card exiled this way remains exiled.
     """
-    remaining = [dict(c) for c in opponent_library]
-    exiled_lands: list[dict[str, Any]] = []
-    castable: dict[str, Any] | None = None
-
-    while remaining:
-        top = remaining.pop(0)
-        if _is_land_card(top):
-            exiled_lands.append(top)
-        else:
-            castable = top
-            break
+    remaining, exiled_lands, castable = exile_until(opponent_library, lambda c: not is_land(c))
 
     window = StolenGoodsWindow(
         source_ref=source_ref,
         caster_seat=caster_seat,
         target_opponent=target_opponent,
-        exiled_lands=tuple(exiled_lands),
+        exiled_lands=exiled_lands,
         castable_card=castable,
     )
-    return tuple(remaining), window
+    return remaining, window
 
 
 def cast_from_stolen_goods_window(
@@ -364,39 +349,22 @@ def cast_from_stolen_goods_window(
         return window, False, "already_cast"
     if not timing_ok:
         return window, False, "illegal_timing"
-    if alternative_cost_chosen:
-        return window, False, "alternative_cost_forbidden"
-    if has_x_cost and (x_value is None or x_value != 0):
-        return window, False, "x_must_be_zero"
-    if not mandatory_additional_costs_paid:
-        return window, False, "mandatory_additional_cost_unpaid"
+    ok, reason = validate_free_cast_costs(
+        alternative_cost_chosen=alternative_cost_chosen,
+        has_x_cost=has_x_cost,
+        x_value=x_value,
+        mandatory_additional_costs_paid=mandatory_additional_costs_paid,
+    )
+    if not ok:
+        return window, False, reason
 
     _ = optional_additional_costs_paid  # Allowed under free-cast rules.
-    updated = StolenGoodsWindow(
-        source_ref=window.source_ref,
-        caster_seat=window.caster_seat,
-        target_opponent=window.target_opponent,
-        exiled_lands=window.exiled_lands,
-        castable_card=window.castable_card,
-        cast_used=True,
-        expired=window.expired,
-        expires_at=window.expires_at,
-    )
-    return updated, True, None
+    return replace(window, cast_used=True), True, None
 
 
 def expire_stolen_goods_window(window: StolenGoodsWindow) -> StolenGoodsWindow:
     """Expire the Stolen Goods cast window at end of turn; exiled cards remain exiled."""
-    return StolenGoodsWindow(
-        source_ref=window.source_ref,
-        caster_seat=window.caster_seat,
-        target_opponent=window.target_opponent,
-        exiled_lands=window.exiled_lands,
-        castable_card=window.castable_card,
-        cast_used=window.cast_used,
-        expired=True,
-        expires_at=window.expires_at,
-    )
+    return expire_window(window)
 
 
 # ---------------------------------------------------------------------------
@@ -434,8 +402,8 @@ def resolve_stolen_strategy_upkeep(
         return {s: tuple(dict(c) for c in libraries.get(s, ())) for s in seats}, None
 
     order = apnap_order(seats, active_seat)
-    new_libs: dict[str, list[dict[str, Any]]] = {
-        seat: [dict(c) for c in libraries.get(seat, ())] for seat in seats
+    new_libs: dict[str, tuple[dict[str, Any], ...]] = {
+        seat: tuple(dict(c) for c in libraries.get(seat, ())) for seat in seats
     }
     exiled_by_opp: dict[str, dict[str, Any]] = {}
     available: list[str] = []
@@ -443,10 +411,11 @@ def resolve_stolen_strategy_upkeep(
     for seat in order:
         if seat == controller_seat:
             continue
-        lib = new_libs[seat]
-        if not lib:
+        remaining, exiled = exile_top_cards(new_libs[seat], 1)
+        if not exiled:
             continue
-        top = lib.pop(0)
+        new_libs[seat] = remaining
+        top = exiled[0]
         exiled_by_opp[seat] = top
         available.append(str(top["id"]))
 
@@ -457,7 +426,7 @@ def resolve_stolen_strategy_upkeep(
         exiled_by_opponent=exiled_by_opp,
         available_card_ids=tuple(available),
     )
-    return {s: tuple(new_libs[s]) for s in seats}, window
+    return new_libs, window
 
 
 def cast_from_stolen_strategy_window(
@@ -476,49 +445,30 @@ def cast_from_stolen_strategy_window(
     - Casting removes the card from the window (leaves exile, cannot cast twice).
     - Uncast cards expire at end of turn and remain exiled.
     """
-    if window.expired:
-        return window, False, "window_expired"
     cid = str(card_id)
-    if cid not in window.available_card_ids:
-        return window, False, "not_in_exile_window"
-
-    card = next(
-        (c for c in window.exiled_by_opponent.values() if str(c["id"]) == cid),
-        None,
+    card = (
+        next((c for c in window.exiled_by_opponent.values() if str(c["id"]) == cid), None)
+        if cid in window.available_card_ids
+        else None
     )
-    if card is None:
-        return window, False, "not_in_exile_window"
-    if _is_land_card(card):
-        return window, False, "cannot_cast_land"
-    if not timing_ok:
-        return window, False, "illegal_timing"
+    ok, reason = check_cast_window_access(
+        expired=window.expired,
+        in_window=card is not None,
+        is_land_card=card is not None and is_land(card),
+        timing_ok=timing_ok,
+    )
+    if not ok:
+        return window, False, reason
     if mana_paid_total < mana_value_required:
         return window, False, "insufficient_mana"
 
     remaining = tuple(x for x in window.available_card_ids if x != cid)
-    updated = StolenStrategyTurnWindow(
-        source_ref=window.source_ref,
-        controller_seat=window.controller_seat,
-        turn_number=window.turn_number,
-        exiled_by_opponent=window.exiled_by_opponent,
-        available_card_ids=remaining,
-        mana_as_any_color=window.mana_as_any_color,
-        expired=window.expired,
-    )
-    return updated, True, None
+    return replace(window, available_card_ids=remaining), True, None
 
 
 def expire_stolen_strategy_window(window: StolenStrategyTurnWindow) -> StolenStrategyTurnWindow:
     """Expire the Stolen Strategy cast window at end of turn; uncast cards remain exiled."""
-    return StolenStrategyTurnWindow(
-        source_ref=window.source_ref,
-        controller_seat=window.controller_seat,
-        turn_number=window.turn_number,
-        exiled_by_opponent=window.exiled_by_opponent,
-        available_card_ids=window.available_card_ids,
-        mana_as_any_color=window.mana_as_any_color,
-        expired=True,
-    )
+    return expire_window(window)
 
 
 # ---------------------------------------------------------------------------
@@ -640,7 +590,7 @@ def resolve_storm_of_souls(
 
     for raw_card in graveyard:
         card = dict(raw_card)
-        if not _is_creature_card(card):
+        if not is_creature(card):
             remaining_gy.append(card)
             continue
 
@@ -710,7 +660,7 @@ def can_activate_strago_and_relm(
 def is_strago_relm_hit(card: Mapping[str, Any]) -> bool:
     """Return True if ``card`` is an instant, sorcery, or creature card."""
     types = _normalized_types(card)
-    return bool(types & {"instant", "sorcery", "creature"}) or _is_creature_card(card)
+    return bool(types & {"instant", "sorcery", "creature"}) or is_creature(card)
 
 
 def resolve_strago_and_relm(
@@ -737,16 +687,7 @@ def resolve_strago_and_relm(
     - If a creature spell is cast this way, it gains haste and
       ``"At the beginning of the end step, sacrifice this creature."``
     """
-    remaining = [dict(c) for c in opponent_library]
-    exiled_skipped: list[dict[str, Any]] = []
-    hit_card: dict[str, Any] | None = None
-
-    while remaining:
-        top = remaining.pop(0)
-        if is_strago_relm_hit(top):
-            hit_card = top
-            break
-        exiled_skipped.append(top)
+    remaining, exiled_skipped, hit_card = exile_until(opponent_library, is_strago_relm_hit)
 
     cast_succeeded = False
     cast_error: str | None = None
@@ -754,17 +695,19 @@ def resolve_strago_and_relm(
     remains_in_exile = hit_card is not None
 
     if hit_card is not None and cast_now:
-        if alternative_cost_chosen:
-            cast_error = "alternative_cost_forbidden"
-        elif has_x_cost and (x_value is None or x_value != 0):
-            cast_error = "x_must_be_zero"
-        elif not mandatory_additional_costs_paid:
-            cast_error = "mandatory_additional_cost_unpaid"
+        ok, err = validate_free_cast_costs(
+            alternative_cost_chosen=alternative_cost_chosen,
+            has_x_cost=has_x_cost,
+            x_value=x_value,
+            mandatory_additional_costs_paid=mandatory_additional_costs_paid,
+        )
+        if not ok:
+            cast_error = err
         else:
             _ = optional_additional_costs_paid
             cast_succeeded = True
             remains_in_exile = False
-            if _is_creature_card(hit_card):
+            if is_creature(hit_card):
                 creature_grant = {
                     "card_id": str(hit_card["id"]),
                     "controller": caster_seat,
@@ -778,8 +721,8 @@ def resolve_strago_and_relm(
         "source_ref": source_ref,
         "caster_seat": caster_seat,
         "target_opponent": target_opponent,
-        "remaining_library": tuple(remaining),
-        "exiled_skipped": tuple(exiled_skipped),
+        "remaining_library": remaining,
+        "exiled_skipped": exiled_skipped,
         "hit_card": hit_card,
         "timing_restrictions_ignored": True,
         "cast_attempted": cast_now,

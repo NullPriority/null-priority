@@ -1683,8 +1683,6 @@ def _execute_single_intent(sink: SemanticIntentSink, intent: object) -> tuple[st
 
 
 def _prepare_intent_routes() -> dict[type, int]:
-    if _quorune_rules_native is None:
-        return {}
     try:
         source = "\n".join(getsource(_execute_single_intent).splitlines())
     except (OSError, TypeError):

@@ -7,17 +7,41 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_sa_33 import (
-    ERIETTE_CAPABILITY,
-    ERIETTE_CAPS,
-    EXPANSION_ALGORITHM_CAPABILITY,
-    EXPANSION_ALGORITHM_CAPS,
-    FATEFUL_TEMPEST_CAPABILITY,
-    FATEFUL_TEMPEST_CAPS,
-    FORUM_FILIBUSTER_CAPABILITY,
-    FORUM_FILIBUSTER_CAPS,
-    FURYGALE_FLOCKING_CAPABILITY,
-    FURYGALE_FLOCKING_CAPS,
+# Migrated to quorune/compiler/p2_wire_specs/sa_29_42.json:
+ERIETTE_CAPABILITY = 'static.aura_enchanted_cant_attack_controller_or_planeswalkers'
+ERIETTE_CAPS: tuple[str, ...] = (
+    'attachment.aura.public_state_restriction',
+    'attachment.aura.simple_object',
+    'combat.declaration.bound_static_rules',
+    'static.aura_enchanted_cant_attack_controller_or_planeswalkers',
+)
+EXPANSION_ALGORITHM_CAPABILITY = 'spell.proliferate_x_times'
+EXPANSION_ALGORITHM_CAPS: tuple[str, ...] = (
+    'counter.producer.proliferate',
+    'quantity_expression.declared_effect_amount',
+    'spell.proliferate_x_times',
+)
+FATEFUL_TEMPEST_CAPABILITY = 'spell.councils_dilemma_past_mill_burn_present_impulse'
+FATEFUL_TEMPEST_CAPS: tuple[str, ...] = (
+    'choice.public.planar_vote',
+    'spell.councils_dilemma_past_mill_burn_present_impulse',
+    'zone.impulse_access.declared_count',
+    'zone.impulse_access.next_end_step',
+)
+FORUM_FILIBUSTER_CAPABILITY = 'trigger.upkeep.create_inkling_reflexive_return_aura_or_equipment'
+FORUM_FILIBUSTER_CAPS: tuple[str, ...] = (
+    'attachment.action.controlled_aura_or_equipment',
+    'attachment.action.optional_entry_aura_reattachment',
+    'trigger.effect.fixed_event',
+    'trigger.placement.apnap',
+    'trigger.upkeep.create_inkling_reflexive_return_aura_or_equipment',
+)
+FURYGALE_FLOCKING_CAPABILITY = 'spell.per_opponent_create_two_elementals_flying_attack_if_able_haste'
+FURYGALE_FLOCKING_CAPS: tuple[str, ...] = (
+    'combat.block.flying',
+    'combat.declaration.opponent_forced_attack_token_end_step',
+    'combat.requirement.resolved_attack_this_turn',
+    'spell.per_opponent_create_two_elementals_flying_attack_if_able_haste',
 )
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry

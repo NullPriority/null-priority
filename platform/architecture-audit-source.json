@@ -255,7 +255,8 @@
         "quorune/service.py",
         "quorune/session.py"
       ],
-      "status": "dedicated_modules"
+      "status": "dedicated_modules",
+      "context": {}
     },
     {
       "context": {
@@ -339,6 +340,116 @@
         "responsibility": "Own physical identity, logical incarnations, zone membership, destination replacement, LKI, attachment cleanup, and normalized zone events.",
         "upstream_dependencies": [
           "replacement_and_prevention"
+        ],
+        "prohibited_runtime_oracle_text_symbols": [
+          {
+            "file": "quorune/compiled_kicker.py",
+            "symbol": "_matches_printed_kicker"
+          },
+          {
+            "file": "quorune/designated_construction.py",
+            "symbol": "_front_paragraphs"
+          },
+          {
+            "file": "quorune/designated_construction.py",
+            "symbol": "printed_identity"
+          },
+          {
+            "file": "quorune/engine.py",
+            "symbol": "CommanderEngine._land_play_faces.playable"
+          },
+          {
+            "file": "quorune/object_query.py",
+            "symbol": "object_query_result"
+          },
+          {
+            "file": "quorune/paid_entry_copy_model.py",
+            "symbol": "printed_paid_entry_instances"
+          },
+          {
+            "file": "quorune/paid_entry_copy_model.py",
+            "symbol": "printed_paid_entry_spec"
+          },
+          {
+            "file": "quorune/paid_entry_copy_model.py",
+            "symbol": "printed_squad_exile_graveyard_spec"
+          },
+          {
+            "file": "quorune/rules/descendants_fury.py",
+            "symbol": "_card_has_changeling"
+          },
+          {
+            "file": "quorune/rules/epic.py",
+            "symbol": "_strip_epic_lines"
+          },
+          {
+            "file": "quorune/rules/epic.py",
+            "symbol": "create_epic_snapshot"
+          },
+          {
+            "file": "quorune/rules/lazav_dimir_mastermind.py",
+            "symbol": "build_lazav_copy_overrides"
+          },
+          {
+            "file": "quorune/rules/p2_b28_reanim_gy.py",
+            "symbol": "extract_activated_abilities"
+          },
+          {
+            "file": "quorune/rules/p2_b38.py",
+            "symbol": "_normalize_copiable_characteristics"
+          },
+          {
+            "file": "quorune/rules/p2_b38.py",
+            "symbol": "resolve_new_blood"
+          },
+          {
+            "file": "quorune/rules/p2_planar_mana.py",
+            "symbol": "_card_has_extra_ignore_one"
+          },
+          {
+            "file": "quorune/rules/p2_sa_17.py",
+            "symbol": "_has_space_sculptor"
+          },
+          {
+            "file": "quorune/rules/p2_sa_35.py",
+            "symbol": "resolve_restore_relic_spell"
+          },
+          {
+            "file": "quorune/rules/p2_selected_sac.py",
+            "symbol": "analyze_card_clauses"
+          },
+          {
+            "file": "quorune/rules/p2_siege_designations.py",
+            "symbol": "SiegeCardSpec.matches_oracle_text"
+          },
+          {
+            "file": "quorune/rules/p2_siege_designations.py",
+            "symbol": "match_siege_card"
+          },
+          {
+            "file": "quorune/rules/p2_siege_designations.py",
+            "symbol": "parse_siege_oracle_lines"
+          },
+          {
+            "file": "quorune/rules/stickers.py",
+            "symbol": "parse_sticker_sheet_text"
+          },
+          {
+            "file": "quorune/rules/stickers.py",
+            "symbol": "sticker_sheet_spec"
+          },
+          {
+            "file": "quorune/rules/suspend_external.py",
+            "symbol": "face_of_boe_suspend_cast_eligible"
+          },
+          {
+            "file": "quorune/rules/variant_setup.py",
+            "symbol": "prepare_draft"
+          },
+          {
+            "file": "quorune/station.py",
+            "symbol": "_uses_greater_station"
+          }
         ]
       },
       "id": "zones_and_object_identity",
@@ -390,7 +501,27 @@
         "quorune/compiler/mutate_nodes.py",
         "quorune/fixed_mana_model.py"
       ],
-      "status": "typed_proposal_query_and_commit_subsystems_with_engine_facades"
+      "status": "typed_proposal_query_and_commit_subsystems_with_engine_facades",
+      "context": {
+        "prohibited_runtime_oracle_text_symbols": [
+          {
+            "file": "quorune/rules/casting/base_cost_options.py",
+            "symbol": "_has_before_attackers_cast_restriction"
+          },
+          {
+            "file": "quorune/rules/casting/beam_me_up.py",
+            "symbol": "_oracle_text_for_card"
+          },
+          {
+            "file": "quorune/rules/casting/beam_me_up.py",
+            "symbol": "compiled_beam_me_up_spec"
+          },
+          {
+            "file": "quorune/rules/casting/overload_costs.py",
+            "symbol": "overload_stack_rules_text"
+          }
+        ]
+      }
     },
     {
       "id": "semantic_effect_execution",
@@ -406,7 +537,215 @@
         "quorune/tap_state.py",
         "quorune/engine.py"
       ],
-      "status": "incremental_typed_handler_registry_with_legacy_engine_fallback"
+      "status": "incremental_typed_handler_registry_with_legacy_engine_fallback",
+      "context": {
+        "prohibited_runtime_oracle_text_symbols": [
+          {
+            "file": "quorune/semantic_runtime/bounce_exile_vivien_zndrsplt_runtime.py",
+            "symbol": "_copy_token_characteristics"
+          },
+          {
+            "file": "quorune/semantic_runtime/combat_triggers_01_runtime.py",
+            "symbol": "_snapshot_copiable_values"
+          },
+          {
+            "file": "quorune/semantic_runtime/combat_triggers_10_runtime.py",
+            "symbol": "_card_data"
+          },
+          {
+            "file": "quorune/semantic_runtime/combat_triggers_10_runtime.py",
+            "symbol": "_card_keywords_lower"
+          },
+          {
+            "file": "quorune/semantic_runtime/combat_triggers_12_runtime.py",
+            "symbol": "nacatl_exact_one_blocker_requirement"
+          },
+          {
+            "file": "quorune/semantic_runtime/combat_triggers_13_runtime.py",
+            "symbol": "_execute_nascent_metamorph"
+          },
+          {
+            "file": "quorune/semantic_runtime/combat_triggers_hexgold_chandra_runtime.py",
+            "symbol": "creature_has_toxic"
+          },
+          {
+            "file": "quorune/semantic_runtime/combat_triggers_revival_ruxa_runtime.py",
+            "symbol": "card_has_no_abilities"
+          },
+          {
+            "file": "quorune/semantic_runtime/damage_removal_04_runtime.py",
+            "symbol": "_build_copiable_profile"
+          },
+          {
+            "file": "quorune/semantic_runtime/damage_removal_09_runtime.py",
+            "symbol": "_card_has_indestructible"
+          },
+          {
+            "file": "quorune/semantic_runtime/damage_removal_channeled_crystalline_runtime.py",
+            "symbol": "_execute_crystalline_resonance_copy"
+          },
+          {
+            "file": "quorune/semantic_runtime/damage_removal_goblin_runtime.py",
+            "symbol": "_create_land_mine_token"
+          },
+          {
+            "file": "quorune/semantic_runtime/damage_removal_valiant_vrondiss_runtime.py",
+            "symbol": "_execute_vrondiss_enrage"
+          },
+          {
+            "file": "quorune/semantic_runtime/draw_library_06_runtime.py",
+            "symbol": "surveil_grant_keywords_for_card"
+          },
+          {
+            "file": "quorune/semantic_runtime/draw_library_anoint_compleat_runtime.py",
+            "symbol": "_creature_has_toxic"
+          },
+          {
+            "file": "quorune/semantic_runtime/draw_library_zurzoth_crooked_runtime.py",
+            "symbol": "_create_devil_token"
+          },
+          {
+            "file": "quorune/semantic_runtime/mana_casting_08_runtime.py",
+            "symbol": "card_has_foretell"
+          },
+          {
+            "file": "quorune/semantic_runtime/mana_casting_experimental_pollywog_runtime.py",
+            "symbol": "card_has_mutate"
+          },
+          {
+            "file": "quorune/semantic_runtime/mana_casting_rise_saint_runtime.py",
+            "symbol": "_execute_saint_traft_tap_token"
+          },
+          {
+            "file": "quorune/semantic_runtime/mana_casting_rise_saint_runtime.py",
+            "symbol": "spell_has_convoke_p2_b3_23"
+          },
+          {
+            "file": "quorune/semantic_runtime/modal_spells_road_runic_runtime.py",
+            "symbol": "_card_has_flashback"
+          },
+          {
+            "file": "quorune/semantic_runtime/nonhuman_protection_and_split_bounce_regrow_discard.py",
+            "symbol": "_effective_oracle_text"
+          },
+          {
+            "file": "quorune/semantic_runtime/nonhuman_protection_and_split_bounce_regrow_discard.py",
+            "symbol": "_has_human_subtype"
+          },
+          {
+            "file": "quorune/semantic_runtime/reanimate_graveyard_ghouls_hour_runtime.py",
+            "symbol": "_hour_of_eternity_copy_characteristics"
+          },
+          {
+            "file": "quorune/semantic_runtime/static_control_03_runtime.py",
+            "symbol": "extract_activated_abilities"
+          },
+          {
+            "file": "quorune/semantic_runtime/static_control_11_runtime.py",
+            "symbol": "snapshot_creature_characteristics"
+          },
+          {
+            "file": "quorune/semantic_runtime/static_control_dominion_first_runtime.py",
+            "symbol": "_snapshot_copiable_characteristics"
+          },
+          {
+            "file": "quorune/semantic_runtime/static_control_nemesis_pollen_runtime.py",
+            "symbol": "_build_copiable_profile"
+          },
+          {
+            "file": "quorune/semantic_runtime/static_control_nemesis_pollen_runtime.py",
+            "symbol": "_execute_nemesis_trap_resolve"
+          },
+          {
+            "file": "quorune/semantic_runtime/static_control_prismatic_rayami_runtime.py",
+            "symbol": "_card_keywords"
+          },
+          {
+            "file": "quorune/semantic_runtime/static_control_progenitor_read_runtime.py",
+            "symbol": "_append_granted_upkeep_text"
+          },
+          {
+            "file": "quorune/semantic_runtime/static_control_progenitor_read_runtime.py",
+            "symbol": "_create_mimic_token_copy"
+          },
+          {
+            "file": "quorune/semantic_runtime/static_control_progenitor_read_runtime.py",
+            "symbol": "_execute_progenitor_mimic_clone"
+          },
+          {
+            "file": "quorune/semantic_runtime/static_control_progenitor_read_runtime.py",
+            "symbol": "_extract_copiable_profile"
+          },
+          {
+            "file": "quorune/semantic_runtime/static_control_wall_gyrus_runtime.py",
+            "symbol": "_execute_gyrus_attack_reanimate"
+          },
+          {
+            "file": "quorune/semantic_runtime/static_control_wall_gyrus_runtime.py",
+            "symbol": "_extract_copiable_profile"
+          },
+          {
+            "file": "quorune/semantic_runtime/tokens_counters_03_runtime.py",
+            "symbol": "_card_oracle_text"
+          },
+          {
+            "file": "quorune/semantic_runtime/tokens_counters_05_runtime.py",
+            "symbol": "_create_token"
+          },
+          {
+            "file": "quorune/semantic_runtime/tokens_counters_05_runtime.py",
+            "symbol": "ensure_tezzeret_discount_program"
+          },
+          {
+            "file": "quorune/semantic_runtime/tokens_counters_06_runtime.py",
+            "symbol": "ensure_eleventh_hour_cost_program"
+          },
+          {
+            "file": "quorune/semantic_runtime/tokens_counters_13_runtime.py",
+            "symbol": "_snapshot_copiable_values"
+          },
+          {
+            "file": "quorune/semantic_runtime/tokens_counters_17_runtime.py",
+            "symbol": "_snapshot_copiable_values"
+          },
+          {
+            "file": "quorune/semantic_runtime/tokens_counters_denry_exotic_runtime.py",
+            "symbol": "_create_fish_tokens"
+          },
+          {
+            "file": "quorune/semantic_runtime/tokens_counters_giant_heir_runtime.py",
+            "symbol": "_create_token"
+          },
+          {
+            "file": "quorune/semantic_runtime/tokens_counters_gylwain_retether_runtime.py",
+            "symbol": "_card_oracle_text"
+          },
+          {
+            "file": "quorune/semantic_runtime/tokens_counters_gylwain_retether_runtime.py",
+            "symbol": "aura_enchant_clause"
+          },
+          {
+            "file": "quorune/semantic_runtime/tokens_counters_gylwain_retether_runtime.py",
+            "symbol": "retether_legal_creatures_for_aura"
+          },
+          {
+            "file": "quorune/semantic_runtime/tokens_counters_netherborn_selective_runtime.py",
+            "symbol": "card_selective_adaptation_keywords"
+          },
+          {
+            "file": "quorune/semantic_runtime/tokens_counters_tempt_widespread_runtime.py",
+            "symbol": "_build_token_copy_profile"
+          },
+          {
+            "file": "quorune/semantic_runtime/tokens_counters_tempt_widespread_runtime.py",
+            "symbol": "_create_token_copy"
+          },
+          {
+            "file": "quorune/semantic_runtime/upkeep_top_spell_cast_and_guildmage_spell_copy.py",
+            "symbol": "_card_oracle_text"
+          }
+        ]
+      }
     },
     {
       "context": {
@@ -504,6 +843,24 @@
         "upstream_dependencies": [
           "zones_and_object_identity",
           "damage_results_life_and_counters"
+        ],
+        "prohibited_runtime_oracle_text_symbols": [
+          {
+            "file": "quorune/rules/p2_morph_flip_triggers.py",
+            "symbol": "match_morph_flip_spec_by_text"
+          },
+          {
+            "file": "quorune/rules/p2_morph_flip_triggers.py",
+            "symbol": "match_morph_flip_spec_for_card"
+          },
+          {
+            "file": "quorune/rules/p2_morph_flip_triggers.py",
+            "symbol": "project_morph_face_down_privacy"
+          },
+          {
+            "file": "quorune/rules/p2_sa_35.py",
+            "symbol": "resolve_muddle_cast_trigger"
+          }
         ]
       },
       "id": "trigger_processing",
@@ -538,7 +895,27 @@
         "quorune/face_down_copy.py",
         "quorune/token_creation_identity.py"
       ],
-      "status": "focused_mutation_owner_with_engine_orchestration"
+      "status": "focused_mutation_owner_with_engine_orchestration",
+      "context": {
+        "prohibited_runtime_oracle_text_symbols": [
+          {
+            "file": "quorune/fixed_token_production.py",
+            "symbol": "treasure_token_identity"
+          },
+          {
+            "file": "quorune/rules/p2_b36.py",
+            "symbol": "build_lazotep_zombie_copy_token"
+          },
+          {
+            "file": "quorune/rules/p2_sa_38.py",
+            "symbol": "hero_build_copy_token_spec"
+          },
+          {
+            "file": "quorune/rules/p2_trample_menace.py",
+            "symbol": "build_anikthea_token_copy"
+          }
+        ]
+      }
     },
     {
       "id": "replacement_and_prevention",
@@ -552,7 +929,8 @@
         "quorune/semantic_runtime/self_entry_counters.py",
         "quorune/engine.py"
       ],
-      "status": "split_immutable_model_typed_operations_and_incremental_engine_integration"
+      "status": "split_immutable_model_typed_operations_and_incremental_engine_integration",
+      "context": {}
     },
     {
       "id": "counter_placement",
@@ -565,7 +943,8 @@
         "quorune/entry_counter_coordination.py",
         "quorune/turn_counter_coordination.py"
       ],
-      "status": "typed_precommit_owner_with_resumable_producer_coordinators"
+      "status": "typed_precommit_owner_with_resumable_producer_coordinators",
+      "context": {}
     },
     {
       "id": "damage_results_life_and_counters",
@@ -579,7 +958,15 @@
         "quorune/counter_state.py",
         "quorune/life_state.py"
       ],
-      "status": "typed_delegated_result_owners_with_damage_coordinator"
+      "status": "typed_delegated_result_owners_with_damage_coordinator",
+      "context": {
+        "prohibited_runtime_oracle_text_symbols": [
+          {
+            "file": "quorune/damage_prevention_scope.py",
+            "symbol": "AbsorbLimit.effective_instances"
+          }
+        ]
+      }
     },
     {
       "id": "continuous_effects",
@@ -592,7 +979,8 @@
         "quorune/copiable_static_instance.py",
         "quorune/engine.py"
       ],
-      "status": "partial_dedicated_module_with_engine_integration"
+      "status": "partial_dedicated_module_with_engine_integration",
+      "context": {}
     },
     {
       "id": "state_based_actions",
@@ -609,7 +997,8 @@
         "quorune/legend_rule_model.py",
         "quorune/rules/legend_rule.py"
       ],
-      "status": "dedicated_evaluator_with_engine_mutation"
+      "status": "dedicated_evaluator_with_engine_mutation",
+      "context": {}
     },
     {
       "id": "combat",
@@ -630,7 +1019,15 @@
         "quorune/rules/source_block_pairs.py",
         "quorune/source_block_pair_model.py"
       ],
-      "status": "split_domain_helpers_with_engine_orchestration"
+      "status": "split_domain_helpers_with_engine_orchestration",
+      "context": {
+        "prohibited_runtime_oracle_text_symbols": [
+          {
+            "file": "quorune/rules/p2_combat_decl.py",
+            "symbol": "make_copy_without_blitz"
+          }
+        ]
+      }
     },
     {
       "id": "commander_variant",
@@ -639,7 +1036,19 @@
         "quorune/commander.py",
         "quorune/engine.py"
       ],
-      "status": "physical_identity_and_initial_state_extracted_with_engine_orchestration"
+      "status": "physical_identity_and_initial_state_extracted_with_engine_orchestration",
+      "context": {
+        "prohibited_runtime_oracle_text_symbols": [
+          {
+            "file": "quorune/commander.py",
+            "symbol": "_draft_placements"
+          },
+          {
+            "file": "quorune/deck.py",
+            "symbol": "DeckEntry.printed_record"
+          }
+        ]
+      }
     },
     {
       "id": "projection_and_protocol",
@@ -648,7 +1057,8 @@
         "quorune/projection.py",
         "quorune/protocol.py"
       ],
-      "status": "dedicated_modules"
+      "status": "dedicated_modules",
+      "context": {}
     },
     {
       "id": "record_and_replay",
@@ -657,7 +1067,8 @@
         "quorune/record.py",
         "quorune/record_trust.py"
       ],
-      "status": "dedicated_module"
+      "status": "dedicated_module",
+      "context": {}
     },
     {
       "id": "oracle_compiler",
@@ -667,7 +1078,27 @@
         "quorune/compiler/counter_maximum_templates.py",
         "quorune/compiler/program_generation.py"
       ],
-      "status": "generated_program_stage_extracted_from_interleaved_ir_compiler"
+      "status": "generated_program_stage_extracted_from_interleaved_ir_compiler",
+      "context": {
+        "prohibited_runtime_oracle_text_symbols": [
+          {
+            "file": "quorune/rules/invasion_of_gobakhan.py",
+            "symbol": "compile_invasion_of_gobakhan_faces"
+          },
+          {
+            "file": "quorune/rules/p2_sa_39.py",
+            "symbol": "_compile_residual_node_face"
+          },
+          {
+            "file": "quorune/rules/rdup_1_common.py",
+            "symbol": "compile_gated_faces"
+          },
+          {
+            "file": "quorune/rules/thousand_moons_smithy.py",
+            "symbol": "compile_barracks_back_face"
+          }
+        ]
+      }
     },
     {
       "id": "card_program_v2",
@@ -678,7 +1109,8 @@
         "quorune/record.py",
         "quorune/record_trust.py"
       ],
-      "status": "canonical_schema_adapters_registry_cli_and_replay_pinning"
+      "status": "canonical_schema_adapters_registry_cli_and_replay_pinning",
+      "context": {}
     },
     {
       "id": "card_overrides",
@@ -686,7 +1118,8 @@
       "owners": [
         "quorune/card_overrides"
       ],
-      "status": "isolated_reviewed_loop_shortcuts_and_game_record_v3_compatibility"
+      "status": "isolated_reviewed_loop_shortcuts_and_game_record_v3_compatibility",
+      "context": {}
     }
   ],
   "thresholds": {

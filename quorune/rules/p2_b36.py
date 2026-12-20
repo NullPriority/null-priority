@@ -202,11 +202,6 @@ def _is_nonland_permanent(card: Mapping[str, Any]) -> bool:
     return bool(types & NONLAND_PERMANENT_TYPES) and "land" not in types
 
 
-def _is_nonland_permanent_card(card: Mapping[str, Any]) -> bool:
-    types, _, _ = _card_type_parts(card)
-    return bool(types & NONLAND_PERMANENT_TYPES) and "land" not in types
-
-
 # ---------------------------------------------------------------------------
 # Kefka, Dancing Mad ({5}{B}{R}, 6/6 Legendary Creature — Human Wizard)
 # ---------------------------------------------------------------------------
@@ -811,7 +806,7 @@ def validate_loamcrafter_reflexive_targets(
             raise GameRuleError(f"Duplicate target id: {tid}")
         if tid not in by_id:
             raise GameRuleError(f"Target {tid} is not in {trigger.controller_seat}'s graveyard")
-        if not _is_nonland_permanent_card(by_id[tid]):
+        if not _is_nonland_permanent(by_id[tid]):
             raise GameRuleError(
                 f"Target {tid} ({by_id[tid].get('type_line')!r}) is not a nonland permanent card"
             )
@@ -843,7 +838,7 @@ def resolve_loamcrafter_reflexive_trigger(
     returned: list[str] = []
     for card in new_gy:
         cid = _card_id(card)
-        if cid in target_set and _is_nonland_permanent_card(card):
+        if cid in target_set and _is_nonland_permanent(card):
             new_hand.append(card)
             returned.append(cid)
         else:

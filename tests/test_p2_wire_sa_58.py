@@ -7,19 +7,89 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_sa_58 import (
-    ARTHUR_ATTACK_CAPS,
-    ARTHUR_ATTACK_DEPS,
-    BELLO_STATIC_CAPS,
-    BELLO_STATIC_DEPS,
-    URSINE_COMBAT_CAPS,
-    URSINE_COMBAT_DEPS,
-    WINTER_DELIRIUM_CAPS,
-    WINTER_DELIRIUM_DEPS,
-    WRENN_ULTIMATE_CAPS,
-    WRENN_ULTIMATE_DEPS,
-    ZIMONE_LANDFALL_CAPS,
-    ZIMONE_LANDFALL_DEPS,
+ARTHUR_ATTACK_CAPS: tuple[str, ...] = (
+    'combat.attack.haste',
+    'trigger.attack.with_another_look_six_creature_attacking_bounce_eoc',
+    'trigger.event.normalized_public_action',
+    'trigger.placement.apnap',
+    'zone.change.destination_replacement',
+)
+ARTHUR_ATTACK_DEPS: tuple[str, ...] = (
+    'combat.attack.haste',
+    'trigger.event.normalized_public_action',
+    'trigger.placement.apnap',
+    'zone.change.destination_replacement',
+)
+BELLO_STATIC_CAPS: tuple[str, ...] = (
+    'combat.attack.haste',
+    'continuous.ability.fixed_query_keyword_grant',
+    'continuous.power_toughness.fixed_anthem',
+    'permanent.indestructible.ordinary',
+    'static.your_turn_non_equip_artifact_non_aura_enchantment_mv4_elemental_4_4',
+    'trigger.placement.apnap',
+)
+BELLO_STATIC_DEPS: tuple[str, ...] = (
+    'combat.attack.haste',
+    'continuous.ability.fixed_query_keyword_grant',
+    'continuous.power_toughness.fixed_anthem',
+    'permanent.indestructible.ordinary',
+    'trigger.placement.apnap',
+)
+URSINE_COMBAT_CAPS: tuple[str, ...] = (
+    'activation.library_mill.fixed_cost',
+    'permanent.indestructible.ordinary',
+    'trigger.combat_begin.mill_random_opponent_must_attack_indestructible_type_pump',
+    'trigger.event.normalized_public_action',
+    'trigger.placement.apnap',
+)
+URSINE_COMBAT_DEPS: tuple[str, ...] = (
+    'activation.library_mill.fixed_cost',
+    'permanent.indestructible.ordinary',
+    'trigger.event.normalized_public_action',
+    'trigger.placement.apnap',
+)
+WINTER_DELIRIUM_CAPS: tuple[str, ...] = (
+    'card.exile.public_graveyard',
+    'counter.rule.finality',
+    'trigger.end_step.delirium_exile_four_types_reanimate_finality',
+    'trigger.event.normalized_public_action',
+    'trigger.placement.apnap',
+    'zone.change.destination_replacement',
+)
+WINTER_DELIRIUM_DEPS: tuple[str, ...] = (
+    'card.exile.public_graveyard',
+    'counter.rule.finality',
+    'trigger.event.normalized_public_action',
+    'trigger.placement.apnap',
+    'zone.change.destination_replacement',
+)
+WRENN_ULTIMATE_CAPS: tuple[str, ...] = (
+    'activated.loyalty.return_all_permanents_graveyard_no_max_hand_emblem',
+    'activation.loyalty.committed_usage',
+    'object.emblem.compiled_abilities',
+    'spell.return_all_graveyard.exile_self_no_max_hand_size',
+    'zone.change.destination_replacement',
+)
+WRENN_ULTIMATE_DEPS: tuple[str, ...] = (
+    'activation.loyalty.committed_usage',
+    'object.emblem.compiled_abilities',
+    'spell.return_all_graveyard.exile_self_no_max_hand_size',
+    'zone.change.destination_replacement',
+)
+ZIMONE_LANDFALL_CAPS: tuple[str, ...] = (
+    'keyword_action.manifest_dread',
+    'permanent.face_up.effect',
+    'trigger.event.normalized_zone_change',
+    'trigger.event.turn_face_up_actor',
+    'trigger.landfall.first_manifest_dread_else_turn_face_up',
+    'trigger.placement.apnap',
+)
+ZIMONE_LANDFALL_DEPS: tuple[str, ...] = (
+    'keyword_action.manifest_dread',
+    'permanent.face_up.effect',
+    'trigger.event.normalized_zone_change',
+    'trigger.event.turn_face_up_actor',
+    'trigger.placement.apnap',
 )
 from quorune.errors import GameRuleError
 from quorune.oracle_ir import compile_oracle_card, generated_programs

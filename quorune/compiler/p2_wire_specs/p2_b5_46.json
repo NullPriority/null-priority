@@ -1,0 +1,90 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b5-46-rokus-mastery",
+      "card_name": "Roku's Mastery",
+      "face_name": "Roku's Mastery",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Roku's Mastery deals X damage to target creature. If X is 4 or more, scry 2."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b5-46-rokus-mastery-v1",
+          "effects": [
+            {
+              "op": "p2_b5_46_rokus_mastery",
+              "p2_b5_46_version": 1,
+              "player": "$controller",
+              "scry_threshold": 4,
+              "scry_amount": 2
+            }
+          ],
+          "mechanics": [
+            "p2-b5-46",
+            "cr-107-3a",
+            "cr-115-1",
+            "cr-120-3",
+            "cr-608-2",
+            "cr-701-18"
+          ],
+          "capability_deps": [
+            "spell.rokus_mastery.x_damage_target_creature_conditional_scry_2"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via RokusMasteryChoiceHandler and RokusMasteryIntent: deals X damage to target creature; if X is 4 or more, the controller scries 2."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b5-46-stand-united",
+      "card_name": "Stand United",
+      "face_name": "Stand United",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Target creature gets +2/+2 until end of turn. If it's an Ally, scry 2."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b5-46-stand-united-v1",
+          "effects": [
+            {
+              "op": "p2_b5_46_stand_united",
+              "p2_b5_46_version": 1,
+              "player": "$controller",
+              "power_delta": 2,
+              "toughness_delta": 2,
+              "subtype": "ally",
+              "scry_amount": 2
+            }
+          ],
+          "mechanics": [
+            "p2-b5-46",
+            "cr-115-1",
+            "cr-608-2",
+            "cr-613-4c",
+            "cr-701-18"
+          ],
+          "capability_deps": [
+            "spell.stand_united.pump_creature_ally_conditional_scry_2"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via StandUnitedChoiceHandler and StandUnitedIntent: gives target creature +2/+2 until end of turn (Layer 7c); if it is an Ally, the controller scries 2."
+        }
+      ]
+    }
+  ]
+}

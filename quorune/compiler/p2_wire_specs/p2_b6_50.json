@@ -1,0 +1,84 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b6-50-wizard-mentor",
+      "card_name": "Wizard Mentor",
+      "face_name": "Wizard Mentor",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "{T}: Return this creature and target creature you control to their owner's hand."
+          },
+          "node_index": 0,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": "activate",
+          "template_id": "p2-b6-50-wizard-mentor-v1",
+          "effects": [
+            {
+              "op": "p2_b6_50_wizard_mentor",
+              "p2_b6_50_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-50",
+            "cr-115-1",
+            "cr-400-3",
+            "cr-602-2",
+            "cr-608-2b"
+          ],
+          "capability_deps": [
+            "activated.wizard_mentor.bounce_self_and_target_creature"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via WizardMentorChoiceHandler and WizardMentorIntent: tap activated ability targeting a creature you control and returning this creature and that target to their owner's hand (deduplicating when targeting itself and checking target legality at resolution)."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b6-50-dread-slaver",
+      "card_name": "Dread Slaver",
+      "face_name": "Dread Slaver",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever a creature dealt damage by this creature this turn dies, return it to the battlefield under your control. That creature is a black Zombie in addition to its other colors and types."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "dies",
+          "template_id": "p2-b6-50-dread-slaver-v1",
+          "effects": [
+            {
+              "op": "p2_b6_50_dread_slaver",
+              "p2_b6_50_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-50",
+            "cr-400-7",
+            "cr-603-2",
+            "cr-608-2",
+            "cr-613-1d",
+            "cr-613-1e"
+          ],
+          "capability_deps": [
+            "trigger.dies.dread_slaver_reanimate_black_zombie"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via DreadSlaverChoiceHandler and DreadSlaverIntent: when a creature dealt damage by this creature this turn dies, returns it from its graveyard to the battlefield under your control as a black Zombie in addition to its other colors and types."
+        }
+      ]
+    }
+  ]
+}

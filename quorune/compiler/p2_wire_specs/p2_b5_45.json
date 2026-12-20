@@ -1,0 +1,86 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b5-45-combustion-man",
+      "card_name": "Combustion Man",
+      "face_name": "Combustion Man",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever Combustion Man attacks, destroy target permanent unless its controller has Combustion Man deal damage to them equal to his power."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "attacks",
+          "template_id": "p2-b5-45-combustion-man-v1",
+          "effects": [
+            {
+              "op": "p2_b5_45_combustion_man",
+              "p2_b5_45_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-45",
+            "cr-115-1",
+            "cr-120-3",
+            "cr-508-1m",
+            "cr-603-2",
+            "cr-608-2",
+            "cr-701-7"
+          ],
+          "capability_deps": [
+            "trigger.attacks.combustion_man_punisher_destroy_or_damage"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via CombustionManChoiceHandler, CombustionManDecideChoiceHandler, and CombustionManIntent: when Combustion Man attacks, choose target permanent; its controller may choose to have Combustion Man deal damage to them equal to his power (LKI fallback if off battlefield), otherwise destroy that permanent."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b5-45-joo-dee-one-of-many",
+      "card_name": "Joo Dee, One of Many",
+      "face_name": "Joo Dee, One of Many",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "{B}, {T}: Surveil 1. Create a token that's a copy of this creature, then sacrifice an artifact or creature. Activate only as a sorcery."
+          },
+          "node_index": 0,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": "activate",
+          "template_id": "p2-b5-45-joo-dee-one-of-many-v1",
+          "effects": [
+            {
+              "op": "p2_b5_45_joo_dee_one_of_many",
+              "p2_b5_45_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-45",
+            "cr-307-5",
+            "cr-602-2",
+            "cr-701-17",
+            "cr-701-42",
+            "cr-707-2"
+          ],
+          "capability_deps": [
+            "activated.joo_dee_one_of_many.surveil_copy_sacrifice"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via JooDeeOneOfManyChoiceHandler, JooDeeSacrificeChoiceHandler, JooDeeSurveilCopyIntent, and JooDeeSacrificeIntent: sorcery-speed activated ability that surveils 1, creates a token copy of Joo Dee, One of Many, and then sacrifices an artifact or creature controlled by the activator."
+        }
+      ]
+    }
+  ]
+}

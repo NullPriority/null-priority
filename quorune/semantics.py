@@ -1,10 +1,11 @@
 from __future__ import annotations
 
-from copy import deepcopy
+from copy import deepcopy, _keep_alive as _deepcopy_keep_alive
 from operator import attrgetter
 import json
 import hashlib
 import marshal
+from weakref import WeakKeyDictionary
 from dataclasses import dataclass, field, fields
 from pathlib import Path
 from types import MemberDescriptorType, MethodType
@@ -481,6 +482,18 @@ class SemanticProgram:
             value["capability_closure"] = self.capability_closure
         return value
 
+    def __deepcopy__(self, memo: dict[int, Any]) -> "SemanticProgram":
+        cls = type(self)
+        copied = object.__new__(cls)
+        memo[id(self)] = copied
+        if cls is SemanticProgram:
+            for name in _PROGRAM_CANONICAL_FIELDS:
+                setattr(copied, name, _deepcopy_json_value(getattr(self, name), memo))
+            return copied
+        for item in fields(cls):
+            setattr(copied, item.name, deepcopy(getattr(self, item.name), memo))
+        return copied
+
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> "SemanticProgram":
         if data.get("trigger_limit") is not None and not isinstance(data["trigger_limit"], Mapping):
@@ -925,7 +938,7 @@ class SemanticRegistry:
     def indexed_program_identity(self, program: SemanticProgram) -> object | None:
         """Identify a current registry member without rebuilding its Oracle group."""
         read = self.programs_for_oracle
-        if (type(self) is SemanticRegistry and _native is not None
+        if (type(self) is SemanticRegistry
                 and _native.select_oracle_programs is _STOCK_NATIVE_ORACLE_SELECTOR
                 and type(read) is MethodType and read.__func__ is _STANDARD_ORACLE_READ
                 and read.__func__.__code__ is _STANDARD_ORACLE_READ_CODE
@@ -941,8 +954,6 @@ class SemanticRegistry:
         active_zone: str | None = None,
         event: str | None = None,
     ) -> list[SemanticProgram]:
-        if _native is None:
-            raise RuntimeError("Build the native rules extension to read Oracle programs")
         select = _native.select_oracle_programs
         read = self._oracle_candidates
         if select is _STOCK_NATIVE_ORACLE_SELECTOR and _uses_stock_candidate_reader(self, read):
@@ -962,8 +973,6 @@ class SemanticRegistry:
         if (type(program_read) is MethodType and program_read.__self__ is self
                 and program_read.__func__ is _STANDARD_ORACLE_READ
                 and program_read.__func__.__code__ is _STANDARD_ORACLE_READ_CODE):
-            if _native is None:
-                raise RuntimeError("Build the native rules extension to read runtime handlers")
             read = self._oracle_candidates
             if _uses_stock_candidate_reader(self, read):
                 current = _SELECT_SCOPED_ORACLE_PROGRAMS(
@@ -1140,6 +1149,28 @@ class SemanticRegistry:
             )
         }
 
+    def __deepcopy__(self, memo: dict[int, Any]) -> "SemanticRegistry":
+        cls = type(self)
+        if cls is not SemanticRegistry:
+            copied = object.__new__(cls)
+            memo[id(self)] = copied
+            copied.__dict__.update(deepcopy(self.__dict__, memo))
+            return copied
+        copied = object.__new__(cls)
+        memo[id(self)] = copied
+        copied.path = deepcopy(self.path, memo)
+        copied._programs = _deepcopy_program_map(self._programs, memo)
+        copied._event_program_cache = None
+        copied._handler_program_cache = None
+        copied._oracle_lookup_identity = object()
+        copied._card_program_cache = None
+        copied._record_snapshot = deepcopy(self._record_snapshot, memo)
+        copied._empty_card_programs = deepcopy(self._empty_card_programs, memo)
+        copied._runtime_handler_compatibility = deepcopy(self._runtime_handler_compatibility, memo)
+        copied._runtime_handler_compatibility_enabled = self._runtime_handler_compatibility_enabled
+        copied.loaded_packs = _deepcopy_json_value(self.loaded_packs, memo)
+        return copied
+
 
 _STANDARD_ORACLE_READ = SemanticRegistry.programs_for_oracle
 _STANDARD_ORACLE_READ_CODE = _STANDARD_ORACLE_READ.__code__
@@ -1169,8 +1200,154 @@ _STOCK_FINGERPRINT_READERS = tuple(
 )
 
 
-def canonical_registry_program_bytes(registry, schema_version):
-    """Encode stock declarations without building a wire dictionary for each program."""
+_JSON_ATOM_TYPES = (str, int, float, bool, bytes, type(None))
+
+
+def _deepcopy_json_value(value: Any, memo: dict[int, Any]) -> Any:
+    kind = type(value)
+    if kind in _JSON_ATOM_TYPES:
+        return value
+    obj_id = id(value)
+    existing = memo.get(obj_id)
+    if existing is not None:
+        return existing
+    if kind is dict:
+        out: dict[Any, Any] = {}
+        memo[obj_id] = out
+        _deepcopy_keep_alive(value, memo)
+        for k, v in value.items():
+            out[k if type(k) in _JSON_ATOM_TYPES else _deepcopy_json_value(k, memo)] = (
+                v if type(v) in _JSON_ATOM_TYPES else _deepcopy_json_value(v, memo)
+            )
+        return out
+    if kind is list:
+        out_list: list[Any] = []
+        memo[obj_id] = out_list
+        _deepcopy_keep_alive(value, memo)
+        append = out_list.append
+        for item in value:
+            append(item if type(item) in _JSON_ATOM_TYPES else _deepcopy_json_value(item, memo))
+        return out_list
+    if kind is tuple:
+        if not value:
+            return value
+        copied = tuple(
+            item if type(item) in _JSON_ATOM_TYPES else _deepcopy_json_value(item, memo)
+            for item in value
+        )
+        memo[obj_id] = copied
+        _deepcopy_keep_alive(value, memo)
+        return copied
+    return deepcopy(value, memo)
+
+
+def _deepcopy_program_map(programs: Any, memo: dict[int, Any]) -> Any:
+    if type(programs) is not dict:
+        return deepcopy(programs, memo)
+    obj_id = id(programs)
+    existing = memo.get(obj_id)
+    if existing is not None:
+        return existing
+    out: dict[Any, Any] = {}
+    memo[obj_id] = out
+    _deepcopy_keep_alive(programs, memo)
+    for key, program in programs.items():
+        if type(key) is str and type(program) is SemanticProgram:
+            copied = memo.get(id(program))
+            if copied is None:
+                copied = program.__deepcopy__(memo)
+            out[key] = copied
+        else:
+            out[deepcopy(key, memo)] = deepcopy(program, memo)
+    return out
+
+
+_CANONICAL_PROGRAM_MAP_CACHE: WeakKeyDictionary[SemanticRegistry, tuple[int, Any, bytes, str]] = WeakKeyDictionary()
+_STOCK_SNAPSHOT_PROOF_CAPTURE = getattr(_NATIVE_SEMANTIC_SNAPSHOT_PROOF, "capture", None)
+_STOCK_SNAPSHOT_PROOF_MATCHES = getattr(_NATIVE_SEMANTIC_SNAPSHOT_PROOF, "matches", None)
+_ONLY_STR_TYPES = frozenset((str,))
+_PROGRAM_VALUE_TYPES = frozenset((SemanticProgram,))
+_PROGRAM_OR_NONE_TYPES = frozenset((SemanticProgram, type(None)))
+_SNAPSHOT_PROOF_CHUNK_SIZE = 512
+
+
+def _stock_semantic_snapshot_proof_type():
+    proof_type = _NATIVE_SEMANTIC_SNAPSHOT_PROOF
+    if (proof_type is None
+            or getattr(_native, "SemanticSnapshotProof", None) is not proof_type
+            or proof_type.capture is not _STOCK_SNAPSHOT_PROOF_CAPTURE
+            or proof_type.matches is not _STOCK_SNAPSHOT_PROOF_MATCHES):
+        return None
+    return proof_type
+
+
+def _canonical_program_map_rows(programs: Any) -> tuple[list[str], tuple[tuple[Any, ...] | None, ...], bool] | None:
+    if type(programs) is not dict:
+        return None
+    keys = list(programs)
+    if keys and set(map(type, keys)) != _ONLY_STR_TYPES:
+        return None
+    values = tuple(programs.values())
+    if not values:
+        return keys, (), False
+    value_types = set(map(type, values))
+    if value_types == _PROGRAM_VALUE_TYPES:
+        return keys, tuple(map(_PROGRAM_CANONICAL_VALUES, values)), False
+    if value_types <= _PROGRAM_OR_NONE_TYPES:
+        read_values = _PROGRAM_CANONICAL_VALUES
+        return keys, tuple(None if program is None else read_values(program) for program in values), True
+    return None
+
+
+def _capture_program_map_proof(proof_type, rows: tuple[tuple[Any, ...] | None, ...]):
+    proof = proof_type.capture((rows, ()))
+    if proof is not None:
+        return (proof,)
+    chunk_size = _SNAPSHOT_PROOF_CHUNK_SIZE
+    if len(rows) <= chunk_size:
+        return None
+    chunks = []
+    for start in range(0, len(rows), chunk_size):
+        chunk = proof_type.capture((rows[start:start + chunk_size], ()))
+        if chunk is None:
+            return None
+        chunks.append(chunk)
+    return tuple(chunks)
+
+
+def _matches_program_map_proof(proofs: tuple[Any, ...], rows: tuple[tuple[Any, ...] | None, ...]) -> bool:
+    if len(proofs) == 1:
+        return bool(proofs[0].matches((rows, ())))
+    chunk_size = _SNAPSHOT_PROOF_CHUNK_SIZE
+    return all(
+        proof.matches((rows[idx * chunk_size:(idx + 1) * chunk_size], ()))
+        for idx, proof in enumerate(proofs)
+    )
+
+
+def _program_map_marshal_stamp(programs: Any) -> bytes | None:
+    if type(programs) is not dict:
+        return None
+    read_values = _PROGRAM_CANONICAL_VALUES
+    program_type = SemanticProgram
+    rows: list[tuple[str, tuple[Any, ...]] | tuple[str, None]] = []
+    append = rows.append
+    for key, program in programs.items():
+        if type(key) is not str:
+            return None
+        if program is None:
+            append((key, None))
+        elif type(program) is program_type:
+            append((key, read_values(program)))
+        else:
+            return None
+    try:
+        return marshal.dumps(rows, 4)
+    except (TypeError, ValueError):
+        return None
+
+
+def _canonical_registry_program_entry(registry, schema_version) -> tuple[bytes, str] | None:
     if (_NATIVE_SEMANTIC_PROGRAM_MAP is None or type(registry) is not SemanticRegistry
             or SemanticRegistry.__bases__ != (object,)
             or sorted is not _STOCK_REGISTRY_SORT or dict is not _PROGRAM_WIRE_DICT
@@ -1186,7 +1363,57 @@ def canonical_registry_program_bytes(registry, schema_version):
                    for owner, name, method, code in _STOCK_FINGERPRINT_READERS)
             or not _stock_snapshot_slots(SemanticProgram, _PROGRAM_CANONICAL_FIELDS)):
         return None
-    return _NATIVE_SEMANTIC_PROGRAM_MAP(
-        namespace.get("_programs"), SemanticProgram, _PROGRAM_CANONICAL_VALUES,
+    programs = namespace.get("_programs")
+    proof_type = _stock_semantic_snapshot_proof_type()
+    if proof_type is not None:
+        prepared = _canonical_program_map_rows(programs)
+        if prepared is not None:
+            keys, rows, has_none = prepared
+            cached = _CANONICAL_PROGRAM_MAP_CACHE.get(registry)
+            if (cached is not None and type(cached[0]) is type(schema_version) and cached[0] == schema_version
+                    and type(cached[1]) is tuple and len(cached[1]) == 3):
+                cached_keys, cached_has_none, cached_proofs = cached[1]
+                if (cached_has_none == has_none and cached_keys == keys
+                        and _matches_program_map_proof(cached_proofs, rows)):
+                    return cached[2], cached[3]
+            encoded = _NATIVE_SEMANTIC_PROGRAM_MAP(
+                programs, SemanticProgram, _PROGRAM_CANONICAL_VALUES,
+                _PROGRAM_CANONICAL_FIELDS, _PROGRAM_OPTIONAL_POSITIONS, schema_version,
+            )
+            if encoded is None:
+                _CANONICAL_PROGRAM_MAP_CACHE.pop(registry, None)
+                return None
+            digest = hashlib.sha256(encoded).hexdigest()
+            proofs = _capture_program_map_proof(proof_type, rows)
+            if proofs is not None:
+                _CANONICAL_PROGRAM_MAP_CACHE[registry] = (schema_version, (keys, has_none, proofs), encoded, digest)
+            return encoded, digest
+    stamp = _program_map_marshal_stamp(programs)
+    if stamp is not None:
+        cached = _CANONICAL_PROGRAM_MAP_CACHE.get(registry)
+        if (cached is not None and type(cached[0]) is type(schema_version) and cached[0] == schema_version
+                and type(cached[1]) is bytes and cached[1] == stamp):
+            return cached[2], cached[3]
+    encoded = _NATIVE_SEMANTIC_PROGRAM_MAP(
+        programs, SemanticProgram, _PROGRAM_CANONICAL_VALUES,
         _PROGRAM_CANONICAL_FIELDS, _PROGRAM_OPTIONAL_POSITIONS, schema_version,
     )
+    if encoded is None:
+        _CANONICAL_PROGRAM_MAP_CACHE.pop(registry, None)
+        return None
+    digest = hashlib.sha256(encoded).hexdigest()
+    if stamp is not None:
+        _CANONICAL_PROGRAM_MAP_CACHE[registry] = (schema_version, stamp, encoded, digest)
+    return encoded, digest
+
+
+def canonical_registry_program_bytes(registry, schema_version):
+    """Encode stock declarations without building a wire dictionary for each program."""
+    entry = _canonical_registry_program_entry(registry, schema_version)
+    return None if entry is None else entry[0]
+
+
+def canonical_registry_program_digest(registry, schema_version) -> str | None:
+    """Return the cached SHA-256 hex digest of stock canonical declarations."""
+    entry = _canonical_registry_program_entry(registry, schema_version)
+    return None if entry is None else entry[1]

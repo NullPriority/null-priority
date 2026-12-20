@@ -7,20 +7,18 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_sa_16 import (
-    FATESPINNER_CAPABILITY,
-    FATESPINNER_CAPS,
-    INNIAZ_CAPABILITY,
-    INNIAZ_CAPS,
-    MASTER_OF_PREDICAMENTS_CAPABILITY,
-    MASTER_OF_PREDICAMENTS_CAPS,
-    PLANESWALKERS_MISCHIEF_CAPABILITY,
-    PLANESWALKERS_MISCHIEF_CAPS,
-    PSYCHIC_BATTLE_CAPABILITY,
-    PSYCHIC_BATTLE_CAPS,
-    SHARED_FATE_CAPABILITY,
-    SHARED_FATE_CAPS,
-)
+FATESPINNER_CAPABILITY = 'trigger.upkeep.opponent_choose_skip_phase_or_step'
+FATESPINNER_CAPS: tuple[str, ...] = ('trigger.event.normalized_public_action', 'trigger.placement.apnap', 'trigger.upkeep.opponent_choose_skip_phase_or_step', 'turn.boundary.scheduled_skip', 'turn.step.static_skip')
+INNIAZ_CAPABILITY = 'trigger.attack_three_flyers.directional_nonland_control_rotation'
+INNIAZ_CAPS: tuple[str, ...] = ('activation.mana_cost.fixed_complex', 'combat.block.flying', 'continuous.control.directional_nonland_rotation', 'continuous.control.permanent_exchange', 'trigger.attack_three_flyers.directional_nonland_control_rotation', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
+MASTER_OF_PREDICAMENTS_CAPABILITY = 'trigger.combat_damage.secret_hand_mv_guess_free_cast'
+MASTER_OF_PREDICAMENTS_CAPS: tuple[str, ...] = ('casting.resolution.own_hand_after_source_combat_damage', 'combat.block.flying', 'trigger.combat_damage.secret_hand_mv_guess_free_cast', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
+PLANESWALKERS_MISCHIEF_CAPABILITY = 'activated.sorcery.random_opponent_hand_exile_free_cast_return'
+PLANESWALKERS_MISCHIEF_CAPS: tuple[str, ...] = ('activated.sorcery.random_opponent_hand_exile_free_cast_return', 'activation.permission.public_battlefield', 'hand.look.random_target_player', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
+PSYCHIC_BATTLE_CAPABILITY = 'trigger.targets_chosen.clash_greatest_mv_change_targets'
+PSYCHIC_BATTLE_CAPS: tuple[str, ...] = ('stack.retarget.mana_value_life_loss', 'trigger.event.normalized_public_action', 'trigger.placement.apnap', 'trigger.targets_chosen.clash_greatest_mv_change_targets')
+SHARED_FATE_CAPABILITY = 'replacement.draw.exile_opponent_top_face_down_linked_play'
+SHARED_FATE_CAPS: tuple[str, ...] = ('replacement.draw.exile_opponent_top_face_down_linked_play', 'zone.draw.replacement.linked_exile_turn_play', 'zone.exile.linked_library_face_down')
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.p2_sa_16 import (

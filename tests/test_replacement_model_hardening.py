@@ -69,9 +69,9 @@ class ReplacementImmutabilityTests(unittest.TestCase):
 
         raw = CustomMap({"wide": 1})
         calls.clear()
-        encoded = stable_json({"wide": 2**100}).encode("utf-8")
-        self.assertEqual(sha256(encoded).hexdigest(), immutable_fingerprint(raw))
-        self.assertEqual(["wide"], calls)
+        with self.assertRaises(immutable.ImmutableValueError):
+            immutable_fingerprint(raw)
+        self.assertEqual([], calls)
 
     def test_freeze_preserves_python_iteration_and_invalid_field_paths(self):
         fields = []

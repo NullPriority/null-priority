@@ -2,6 +2,9 @@ from __future__ import annotations
 
 """Lower one complete optional resolving cast and its destination rider."""
 
+import json as _json
+from pathlib import Path as _Path
+
 from . import regex_working_set as re
 
 from ..rules.graveyard_card_targets import targeted_graveyard_cast_instruction_schema
@@ -18,27 +21,14 @@ from ..targeted_graveyard_cast_model import (
     surveil_graveyard_cast_effects,
 )
 
-_INSTRUCTION = re.compile(
-    r"You may cast target instant or sorcery card from (?P<owner>a|an opponent['’]s) graveyard "
-    r"without paying its mana cost\."
-    r"(?P<rider> If that spell would be put into (?:a|their) graveyard, exile it instead\.)?",
-    re.IGNORECASE,
-)
-
-
-_SOURCE_POWER_INSTRUCTION = re.compile(
-    r"You may cast target instant or sorcery card with mana value less than or equal to (?P<source>.+?)['’]s power "
-    r"from your graveyard without paying its mana cost\. If that spell would be put into your graveyard, exile it instead\.",
-    re.IGNORECASE,
-)
-
-
-_SURVEIL_AND_CAST = re.compile(
-    r"surveil 2\. Then you may cast an instant or sorcery spell with mana value 2 or less "
-    r"from your graveyard without paying its mana cost\. "
-    r"If that spell would be put into your graveyard, exile it instead\.",
-    re.IGNORECASE,
-)
+_SPEC = _json.loads(
+    (_Path(__file__).resolve().parent / "specs" / "cdata_2.json").read_text(encoding="utf-8")
+)["targeted_graveyard_cast_templates"]
+_TEXTS = _SPEC["texts"]
+_INSTRUCTION = re.compile(_SPEC["regexes"]["instruction"], re.IGNORECASE)
+_SOURCE_POWER_INSTRUCTION = re.compile(_SPEC["regexes"]["source_power_instruction"], re.IGNORECASE)
+_SURVEIL_AND_CAST = re.compile(_SPEC["regexes"]["surveil_and_cast"], re.IGNORECASE)
+_FLASHBACK_GRANT = re.compile(_SPEC["regexes"]["flashback_grant"], re.IGNORECASE)
 
 
 def equipped_surveil_graveyard_cast_template(binding, body):
@@ -60,29 +50,19 @@ def relative_graveyard_cast_template(text, *, card_name):
 
 
 def source_entry_paid_graveyard_cast_template(text):
-    if " ".join(text.casefold().split()).replace("’", "'") == (
-        "for each opponent, you may cast up to one target instant or sorcery card from that player's "
-        "graveyard without paying its mana cost. if a spell cast this way would be put into a graveyard, "
-        "exile it instead."
-    ):
+    normalized = " ".join(text.casefold().split()).replace("\u2019", "'")
+    if normalized == _TEXTS["opponent_spell_set"]:
         from ..rules.opponent_graveyard_trigger_return import opponent_spell_target_schema
         from ..targeted_graveyard_cast_model import opponent_cast_effect
 
         return ("entry-opponent-graveyard-spell-set-v1", (opponent_cast_effect(),),
                 opponent_spell_target_schema(), (GRAVEYARD_CAST_MECHANIC, "cr-115-targets"))
-    if " ".join(text.casefold().split()).replace("\u2019", "'") == (
-        "exile target instant or sorcery card from an opponent's graveyard. you may cast it this turn, "
-        "and mana of any type can be spent to cast that spell. "
-        "if that spell would be put into a graveyard, exile it instead."
-    ):
+    if normalized == _TEXTS["opponent_exile_cast"]:
         from ..rules.opponents_graveyards_exile_cast import MECHANIC, TARGET_INSTRUCTION, TARGET_TEMPLATE
 
         return (TARGET_TEMPLATE, (thaw_value(TARGET_INSTRUCTION),),
                 targeted_graveyard_cast_instruction_schema("opponent"), (MECHANIC, "cr-115-targets"))
-    if " ".join(text.casefold().split()) != (
-        "you may cast target instant or sorcery card from a graveyard, and mana of any type can be "
-        "spent to cast that spell. if that spell would be put into a graveyard, exile it instead."
-    ):
+    if normalized != _TEXTS["any_paid_graveyard_cast"]:
         return None
     return ("source-entry-targeted-paid-graveyard-cast-v1", (any_type_paid_graveyard_cast_effect(),),
             targeted_graveyard_cast_instruction_schema("any"), (GRAVEYARD_CAST_MECHANIC, "cr-115-targets"))
@@ -124,14 +104,6 @@ def targeted_graveyard_cast_template(text):
     return _cast_result(relation, rider is not None)
 
 
-_FLASHBACK_GRANT = re.compile(
-    r"Target instant or sorcery card in your graveyard gains flashback until end of turn\. "
-    r"The flashback cost is equal to its mana cost\."
-    r"(?: \(You may cast that card from your graveyard for its flashback cost\. Then exile it\.\))?",
-    re.IGNORECASE,
-)
-
-
 def targeted_graveyard_flashback_template(text):
     if _FLASHBACK_GRANT.fullmatch(" ".join(text.split())) is None:
         return None
@@ -140,11 +112,7 @@ def targeted_graveyard_flashback_template(text):
 
 
 def graveyard_flashback_set_template(text):
-    expected = (
-        "each instant and sorcery card in your graveyard gains flashback until end of turn. "
-        "the flashback cost is equal to its mana cost."
-    )
-    if " ".join(text.casefold().split()) != expected:
+    if " ".join(text.casefold().split()) != _TEXTS["graveyard_flashback_set"]:
         return None
     return ("graveyard-spell-set-printed-price-flashback-v1",
             (thaw_value(GRAVEYARD_FLASHBACK_SET_INSTRUCTION),), None, (GRAVEYARD_FLASHBACK_SET_MECHANIC,))

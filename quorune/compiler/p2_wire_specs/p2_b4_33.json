@@ -1,0 +1,135 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b4-33-prismatic-strands",
+      "card_name": "Prismatic Strands",
+      "face_name": "Prismatic Strands",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Prevent all damage that sources of the color of your choice would deal this turn."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b4-33-prismatic-strands-prevent-color-v1",
+          "effects": [
+            {
+              "op": "p2_b4_33_prismatic_strands_prevent",
+              "p2_b4_33_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-33",
+            "cr-615-1",
+            "cr-615-7",
+            "cr-611-2a"
+          ],
+          "capability_deps": [
+            "spell.prismatic_strands.prevent_damage_by_chosen_color"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via PrismaticStrandsPreventChoiceHandler and PrismaticStrandsPreventIntent: chooses a color on resolution and installs a CR 615.1 damage prevention shield for sources of that color this turn on PlayerState.stats."
+        },
+        {
+          "match": {
+            "exact_material": "Flashback—Tap an untapped white creature you control."
+          },
+          "node_index": 1,
+          "kind": "keyword_ability",
+          "active_zone": "all",
+          "event": "cast.cost",
+          "template_id": "p2-b4-33-prismatic-strands-flashback-v1",
+          "effects": [
+            {
+              "op": "p2_b4_33_prismatic_strands_flashback",
+              "p2_b4_33_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-33",
+            "cr-702-34a",
+            "cr-701-21a"
+          ],
+          "capability_deps": [
+            "keyword.prismatic_strands.flashback_tap_white_creature"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via PrismaticStrandsFlashbackChoiceHandler and PrismaticStrandsFlashbackIntent: casts Prismatic Strands from graveyard by tapping an untapped white creature you control and records the CR 702.34a exile-on-leave-stack rider on PlayerState.stats."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b4-33-rayami-first-of-the-fallen",
+      "card_name": "Rayami, First of the Fallen",
+      "face_name": "Rayami, First of the Fallen",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "If a nontoken creature would die, exile that card with a blood counter on it instead."
+          },
+          "node_index": 0,
+          "kind": "replacement_effect",
+          "active_zone": "battlefield",
+          "event": "replace",
+          "template_id": "p2-b4-33-rayami-death-replacement-v1",
+          "effects": [
+            {
+              "op": "p2_b4_33_rayami_death_replacement",
+              "p2_b4_33_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-33",
+            "cr-614-1a",
+            "cr-614-6",
+            "cr-700-4"
+          ],
+          "capability_deps": [
+            "replacement.rayami.nontoken_death_exile_blood_counter"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via RayamiDeathReplacementChoiceHandler and RayamiDeathReplacementIntent: replaces dying nontoken creatures with exiling them with a blood counter via ZoneTransitionOwner."
+        },
+        {
+          "match": {
+            "exact_material": "As long as an exiled creature card with a blood counter on it has flying, Rayami has flying. The same is true for first strike, double strike, deathtouch, haste, hexproof, indestructible, lifelink, menace, protection, reach, trample, and vigilance."
+          },
+          "node_index": 1,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "continuous",
+          "template_id": "p2-b4-33-rayami-keyword-share-v1",
+          "effects": [
+            {
+              "op": "p2_b4_33_rayami_keyword_share",
+              "p2_b4_33_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-33",
+            "cr-604-2",
+            "cr-613-1f"
+          ],
+          "capability_deps": [
+            "static.rayami.exiled_blood_counter_keywords"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via RayamiKeywordShareChoiceHandler and RayamiKeywordShareIntent: grants Rayami each of the 13 tracked keyword abilities found on any exiled creature card with a blood counter."
+        }
+      ]
+    }
+  ]
+}

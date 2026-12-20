@@ -1,0 +1,111 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b7-07-bruenor-battlehammer",
+      "card_name": "Bruenor Battlehammer",
+      "face_name": "Bruenor Battlehammer",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Each creature you control gets +2/+0 for each Equipment attached to it."
+          },
+          "node_index": 0,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "static",
+          "template_id": "p2-b7-07-bruenor-equipment-bonus-v1",
+          "effects": [
+            {
+              "op": "p2_b7_07_bruenor_equipment_bonus",
+              "p2_b7_07_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-07",
+            "cr-301-5",
+            "cr-604-1",
+            "cr-613-4"
+          ],
+          "capability_deps": [
+            "static.bruenor_battlehammer.equipment_power_bonus"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via BruenorEquipmentBonusChoiceHandler: applies +2/+0 to each creature its controller controls for each Equipment attached to it (regardless of Equipment controller) and removes the bonus cleanly when Equipment detaches or Bruenor leaves the battlefield."
+        },
+        {
+          "match": {
+            "exact_material": "You may pay {0} rather than pay the equip cost of the first equip ability you activate each turn."
+          },
+          "node_index": 1,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "static",
+          "template_id": "p2-b7-07-bruenor-free-equip-v1",
+          "effects": [
+            {
+              "op": "p2_b7_07_bruenor_free_equip",
+              "p2_b7_07_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-07",
+            "cr-118-9",
+            "cr-602-2",
+            "cr-702-6"
+          ],
+          "capability_deps": [
+            "static.bruenor_battlehammer.first_equip_free"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via BruenorFreeEquipChoiceHandler: offers paying {0} as an alternative cost for the first equip ability its controller activates each turn, consuming that turn's first equip slot even if declined."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b7-07-choose-your-weapon",
+      "card_name": "Choose Your Weapon",
+      "face_name": "Choose Your Weapon",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Choose one \u2014\n\u2022 Two-Weapon Fighting \u2014 Double target creature's power and toughness until end of turn.\n\u2022 Archery \u2014 This spell deals 5 damage to target creature with flying."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b7-07-choose-your-weapon-v1",
+          "effects": [
+            {
+              "op": "p2_b7_07_choose_your_weapon",
+              "p2_b7_07_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-07",
+            "cr-115-1",
+            "cr-120-3",
+            "cr-608-2",
+            "cr-700-2",
+            "cr-701-9"
+          ],
+          "capability_deps": [
+            "spell.choose_your_weapon.modal_double_pt_or_damage_flying"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ChooseYourWeaponChoiceHandler: modal choice between Two-Weapon Fighting (double target creature's power and toughness until end of turn per CR 701.9b) and Archery (deal 5 damage to target creature with flying, checking flying again on resolution per CR 608.2b)."
+        }
+      ]
+    }
+  ]
+}

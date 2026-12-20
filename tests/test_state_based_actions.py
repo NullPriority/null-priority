@@ -67,9 +67,6 @@ class StateBasedActionPrimitiveTests(unittest.TestCase):
         with patch.object(native, "evaluate_state_based", wraps=native.evaluate_state_based) as classify:
             actual = evaluate_state_based_actions(permanents=permanents, objects=objects)
         classify.assert_called_once()
-        with patch.object(owner, "_quorune_rules_native", None):
-            reference = evaluate_state_based_actions(permanents=permanents, objects=objects)
-        self.assertEqual(actual, reference)
         self.assertEqual(actual.put_in_graveyard, ("zero",))
         self.assertEqual(actual.destroy, ("lethal",))
         self.assertEqual(actual.cease, ("departed-copy",))
@@ -699,12 +696,9 @@ class StateBasedActionPrimitiveTests(unittest.TestCase):
         ]
         objects.append(ObjectSnapshot("real-card", "hand"))
         expected = ("command", "exile", "graveyard", "hand", "library", "stack")
-        with patch.object(owner, "_quorune_rules_native", None):
-            reference = evaluate_state_based_actions(permanents=[], objects=objects)
-        self.assertEqual(expected, reference.cease)
         actual = owner._native_state_based_batch((), tuple(reversed(objects)))
         self.assertIsNotNone(actual)
-        self.assertEqual(actual, reference)
+        self.assertEqual(expected, actual.cease)
         after = [replace(row, zone="outside") if row.object_id in expected else row
                  for row in objects]
         self.assertEqual(evaluate_state_based_actions(permanents=[], objects=after).cease, ())

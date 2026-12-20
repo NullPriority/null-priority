@@ -12,23 +12,22 @@ from quorune.compiler.p2_face_registry import (
     discover_p2_face_handlers,
     reset_p2_face_registry_cache,
 )
-from quorune.compiler.p2_wire_b28_reanim_gy import (
-    CAP_CAULDRON_OF_SOULS,
-    CAP_DIABOLIC_SERVITUDE,
-    CAP_DREDGE_THE_MIRE,
-    CAP_EPOCHRASITE,
-    CAP_GENERAL_LEO_CRISTOPHE,
-    CAP_GRAVE_SIFTER,
-    CAP_HAVENGUL_LICH,
-    FACE_CAULDRON_OF_SOULS,
-    FACE_DIABOLIC_SERVITUDE,
-    FACE_DREDGE_THE_MIRE,
-    FACE_EPOCHRASITE,
-    FACE_GENERAL_LEO_CRISTOPHE,
-    FACE_GRAVE_SIFTER,
-    FACE_HAVENGUL_LICH,
-    P2_FACE_HANDLERS,
-)
+# Constants migrated from retired quorune.compiler.p2_wire_b28_reanim_gy to p2_wire_specs/sb_1.json.
+CAP_CAULDRON_OF_SOULS = "activation.grant_persist.any_number_target_creatures_eot"
+CAP_DIABOLIC_SERVITUDE = "enchantment.linked_reanimate_dies_exile_bounce_ltb_exile"
+CAP_DREDGE_THE_MIRE = "spell.reanimate.apnap_opponent_graveyard_choice_simultaneous"
+CAP_EPOCHRASITE = "permanent.nonhand_entry_counters_and_death_suspend"
+CAP_GENERAL_LEO_CRISTOPHE = "trigger.etb.reanimate_mv_le_3_then_counters_per_creature"
+CAP_GRAVE_SIFTER = "trigger.etb.each_player_creature_type_return_from_graveyard"
+CAP_HAVENGUL_LICH = "activation.graveyard_cast_creature_this_turn_delayed_copy_activated"
+FACE_CAULDRON_OF_SOULS = "Cauldron of Souls"
+FACE_DIABOLIC_SERVITUDE = "Diabolic Servitude"
+FACE_DREDGE_THE_MIRE = "Dredge the Mire"
+FACE_EPOCHRASITE = "Epochrasite"
+FACE_GENERAL_LEO_CRISTOPHE = "General Leo Cristophe"
+FACE_GRAVE_SIFTER = "Grave Sifter"
+FACE_HAVENGUL_LICH = "Havengul Lich"
+P2_FACE_HANDLERS = tuple(h for h in discover_p2_face_handlers() if h.source == "p2_wire_b28_reanim_gy")
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, DEFAULT_CAPABILITY_REGISTRY
 from quorune.rules.p2_b28_reanim_gy import (

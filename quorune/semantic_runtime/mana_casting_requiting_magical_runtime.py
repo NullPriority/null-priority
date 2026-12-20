@@ -1,0 +1,556 @@
+"""Stage B runtime handlers, intents, and stack binders for P2 Batch 5
+``p2-sb-216`` (``p2-b5-36``).
+
+Cards covered:
+1. Requiting Hex (``eda16b31-33db-4ad2-901a-80fbe6273733``)
+   - ``As an additional cost to cast this spell, you may blight 1. (You may put
+     a -1/-1 counter on a creature you control.)``
+   - ``Destroy target creature with mana value 2 or less. If this spell's
+     additional cost was paid, you gain 2 life.``
+
+2. Magical Hack (``cba229fa-9035-405b-b091-3798898a37ee``)
+   - ``Change the text of target spell or permanent by replacing all instances
+     of one basic land type with another. (For example, you may change
+     "swampwalk" to "plainswalk." This effect lasts indefinitely.)``
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from typing import Any, Mapping
+
+from ..characteristic_evaluation import type_parts
+from ..landwalk_vocabulary import BASIC_LAND_TYPES
+from .context import SemanticNodeError
+
+# ---------------------------------------------------------------------------
+# Identifiers & capability constants
+# ---------------------------------------------------------------------------
+
+REQUITING_HEX_ORACLE_ID = "eda16b31-33db-4ad2-901a-80fbe6273733"
+REQUITING_HEX_NAME = "Requiting Hex"
+REQUITING_HEX_ADDITIONAL_COST_CAPABILITY = "casting.additional_cost.optional_blight"
+REQUITING_HEX_CAPABILITY = "spell.requiting_hex.destroy_mv_le_2_conditional_gain_life"
+REQUITING_HEX_ADDITIONAL_COST_TEMPLATE_ID = "p2-b5-36-requiting-hex-additional-cost-v1"
+REQUITING_HEX_TEMPLATE_ID = "p2-b5-36-requiting-hex-v1"
+REQUITING_HEX_ADDITIONAL_COST_OP = "p2_b5_36_requiting_hex_additional_cost"
+REQUITING_HEX_OP = "p2_b5_36_requiting_hex"
+REQUITING_HEX_ADDITIONAL_COST_HANDLER_ID = "choice.p2_b5_36.requiting_hex_additional_cost.v1"
+REQUITING_HEX_HANDLER_ID = "choice.p2_b5_36.requiting_hex.v1"
+REQUITING_HEX_ADDITIONAL_COST_EVENT = "p2.b5_36.requiting_hex.additional_cost"
+REQUITING_HEX_EVENT = "p2.b5_36.requiting_hex.resolved"
+REQUITING_HEX_BLIGHT_AMOUNT = 1
+REQUITING_HEX_MAX_MV = 2
+REQUITING_HEX_LIFE_GAIN = 2
+REQUITING_HEX_STATS_KEY = "p2_b5_36_requiting_hex_additional_cost_paid"
+
+MAGICAL_HACK_ORACLE_ID = "cba229fa-9035-405b-b091-3798898a37ee"
+MAGICAL_HACK_NAME = "Magical Hack"
+MAGICAL_HACK_CAPABILITY = "spell.magical_hack.change_basic_land_type_text"
+MAGICAL_HACK_TEMPLATE_ID = "p2-b5-36-magical-hack-v1"
+MAGICAL_HACK_OP = "p2_b5_36_magical_hack"
+MAGICAL_HACK_FROM_TYPE_OP = "p2_b5_36_magical_hack_from_type"
+MAGICAL_HACK_APPLY_OP = "p2_b5_36_magical_hack_apply"
+MAGICAL_HACK_HANDLER_ID = "choice.p2_b5_36.magical_hack.v1"
+MAGICAL_HACK_FROM_TYPE_HANDLER_ID = "choice.p2_b5_36.magical_hack_from_type.v1"
+MAGICAL_HACK_APPLY_HANDLER_ID = "choice.p2_b5_36.magical_hack_apply.v1"
+MAGICAL_HACK_EVENT = "p2.b5_36.magical_hack.resolved"
+
+BASIC_LAND_TYPE_OPTIONS: tuple[str, ...] = (
+    "plains",
+    "island",
+    "swamp",
+    "mountain",
+    "forest",
+)
+
+_PLURAL_BY_LAND_TYPE: dict[str, str] = {
+    "plains": "plains",
+    "island": "islands",
+    "swamp": "swamps",
+    "mountain": "mountains",
+    "forest": "forests",
+}
+
+P2_B5_36_ORACLE_IDS: dict[str, str] = {
+    REQUITING_HEX_NAME: REQUITING_HEX_ORACLE_ID,
+    MAGICAL_HACK_NAME: MAGICAL_HACK_ORACLE_ID,
+}
+
+P2_B5_36_OPS: frozenset[str] = frozenset(
+    {
+        REQUITING_HEX_ADDITIONAL_COST_OP,
+        REQUITING_HEX_OP,
+        MAGICAL_HACK_OP,
+        MAGICAL_HACK_FROM_TYPE_OP,
+        MAGICAL_HACK_APPLY_OP,
+    }
+)
+
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+
+
+from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
+
+
+from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
+
+
+from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
+
+
+def _stack_item_by_ref_or_id(host_or_query: Any, identifier: str) -> Any | None:
+    if not identifier:
+        return None
+    state = _resolve_state(host_or_query)
+    for item in getattr(state, "stack", None) or ():
+        if getattr(item, "ref", None) == identifier or str(getattr(item, "stack_id", "")) == identifier:
+            return item
+    return None
+
+
+from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _card_controller
+
+
+from .semantic_runtime_helpers_01 import shared_card_owner_b8fc6491 as _card_owner
+
+
+from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
+
+
+from .semantic_runtime_helpers_01 import shared_resolve_card_db_d6935d21 as _resolve_card_db
+
+
+from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812 as _lookup_card_record
+
+
+from .semantic_runtime_helpers_03 import shared_card_type_line_53d94f30 as _card_type_line
+
+
+from .semantic_runtime_helpers_03 import shared_is_creature_a9791df8 as _is_creature
+
+
+def _card_mana_value(host_or_query: Any, card: Any) -> float:
+    mv = getattr(card, "mana_value", None)
+    if isinstance(mv, (int, float)) and not isinstance(mv, bool):
+        return float(mv)
+    annotations = getattr(card, "annotations", None)
+    if isinstance(annotations, Mapping):
+        ann_mv = annotations.get("mana_value")
+        if isinstance(ann_mv, (int, float)) and not isinstance(ann_mv, bool):
+            return float(ann_mv)
+    rec = _lookup_card_record(host_or_query, card)
+    if rec is not None:
+        rec_mv = getattr(rec, "mana_value", None)
+        if isinstance(rec_mv, (int, float)) and not isinstance(rec_mv, bool):
+            return float(rec_mv)
+    return 0.0
+
+
+from .semantic_runtime_helpers_03 import shared_card_has_indestructible_fad24fe8 as _card_has_indestructible
+
+
+from .semantic_runtime_helpers_03 import shared_log_event_69e6ee2a as _log_event
+
+
+from .semantic_runtime_helpers_03 import shared_destroy_permanent_14fb7c7d as _destroy_permanent
+
+
+def _apply_case(src: str, dst: str) -> str:
+    if src.isupper():
+        return dst.upper()
+    if src[0:1].isupper():
+        return dst[0:1].upper() + dst[1:]
+    return dst
+
+
+def apply_basic_land_type_text_change(text: str, from_type: str, to_type: str) -> str:
+    """Replace all instances of ``from_type`` with ``to_type`` in ``text`` (CR 612.2)."""
+    src = from_type.strip().lower()
+    dst = to_type.strip().lower()
+    if src not in BASIC_LAND_TYPES or dst not in BASIC_LAND_TYPES:
+        raise ValueError(f"Basic land type required: {from_type!r} -> {to_type!r}")
+    if src == dst or not text:
+        return text
+
+    src_plural = _PLURAL_BY_LAND_TYPE[src]
+    dst_plural = _PLURAL_BY_LAND_TYPE[dst]
+
+    # Replace landwalk forms first (e.g. "swampwalk" -> "plainswalk").
+    pattern_walk = re.compile(rf"\b({re.escape(src)})walk\b", re.IGNORECASE)
+    result = pattern_walk.sub(lambda m: _apply_case(m.group(1), dst) + "walk", text)
+
+    # Replace plural form when distinct (e.g. "Swamps" -> "Plains").
+    if src_plural != src:
+        pattern_plural = re.compile(rf"\b({re.escape(src_plural)})\b", re.IGNORECASE)
+        result = pattern_plural.sub(lambda m: _apply_case(m.group(1), dst_plural), result)
+
+    # Replace singular form (e.g. "Swamp" -> "Plains", "swamp" -> "plains").
+    pattern_singular = re.compile(rf"\b({re.escape(src)})\b", re.IGNORECASE)
+    result = pattern_singular.sub(lambda m: _apply_case(m.group(1), dst), result)
+    return result
+
+
+# ---------------------------------------------------------------------------
+# Public query helpers
+# ---------------------------------------------------------------------------
+
+def legal_blight_creatures(host_or_query: Any, seat: str) -> tuple[str, ...]:
+    """Return sorted refs of creatures on the battlefield controlled by ``seat``."""
+    state = _resolve_state(host_or_query)
+    cards = getattr(state, "cards", None) or {}
+    refs: list[str] = []
+    for card in cards.values():
+        if not _on_battlefield(card):
+            continue
+        if _card_controller(card) != seat:
+            continue
+        if _is_creature(host_or_query, card):
+            ref = str(getattr(card, "ref", "") or "")
+            if ref and ref not in refs:
+                refs.append(ref)
+    return tuple(sorted(refs))
+
+
+def legal_requiting_hex_targets(
+    host_or_query: Any,
+    *,
+    max_mana_value: int = REQUITING_HEX_MAX_MV,
+) -> tuple[str, ...]:
+    """Return sorted refs of creatures on the battlefield with MV <= ``max_mana_value``."""
+    state = _resolve_state(host_or_query)
+    cards = getattr(state, "cards", None) or {}
+    refs: list[str] = []
+    for card in cards.values():
+        if not _on_battlefield(card):
+            continue
+        if not _is_creature(host_or_query, card):
+            continue
+        if _card_mana_value(host_or_query, card) <= float(max_mana_value):
+            ref = str(getattr(card, "ref", "") or "")
+            if ref and ref not in refs:
+                refs.append(ref)
+    return tuple(sorted(refs))
+
+
+def requiting_hex_additional_cost_was_paid(
+    host_or_query: Any,
+    actor: str,
+    source_ref: str,
+) -> bool:
+    """Read whether Requiting Hex's optional blight 1 additional cost was paid."""
+    if not source_ref:
+        return False
+    state = _resolve_state(host_or_query)
+    players = getattr(state, "players", None) or {}
+    pstate = players.get(actor)
+    if pstate is None:
+        return False
+    stats = getattr(pstate, "stats", None)
+    if isinstance(stats, Mapping):
+        paid_map = stats.get(REQUITING_HEX_STATS_KEY)
+        if isinstance(paid_map, Mapping):
+            return bool(paid_map.get(source_ref, False))
+    return False
+
+
+def legal_magical_hack_targets(host_or_query: Any) -> tuple[str, ...]:
+    """Return sorted refs of spells on the stack and permanents on the battlefield."""
+    state = _resolve_state(host_or_query)
+    refs: set[str] = set()
+    for item in getattr(state, "stack", None) or ():
+        ref = str(getattr(item, "ref", "") or "")
+        if ref:
+            refs.add(ref)
+    cards = getattr(state, "cards", None) or {}
+    for card in cards.values():
+        if _on_battlefield(card):
+            ref = str(getattr(card, "ref", "") or "")
+            if ref:
+                refs.add(ref)
+    return tuple(sorted(refs))
+
+
+# ---------------------------------------------------------------------------
+# Intents
+# ---------------------------------------------------------------------------
+
+@dataclass(frozen=True, slots=True)
+class RequitingHexAdditionalCostIntent:
+    actor: str
+    source_ref: str
+    blight_ref: str
+    amount: int
+    turn_sequence: int
+
+
+@dataclass(frozen=True, slots=True)
+class RequitingHexIntent:
+    actor: str
+    source_ref: str
+    target_ref: str
+    additional_cost_paid: bool
+    life_gain: int
+    turn_sequence: int
+
+
+@dataclass(frozen=True, slots=True)
+class MagicalHackIntent:
+    actor: str
+    source_ref: str
+    target_ref: str
+    from_land_type: str
+    to_land_type: str
+    turn_sequence: int
+
+
+P2_B5_36_INTENT_TYPES = (
+    RequitingHexAdditionalCostIntent,
+    RequitingHexIntent,
+    MagicalHackIntent,
+)
+
+
+# ---------------------------------------------------------------------------
+# Stack effect binder
+# ---------------------------------------------------------------------------
+
+def bind_p2_b5_36_effect(
+    host: Any,
+    item: Any,
+    raw_effect: Mapping[str, Any],
+) -> dict[str, Any] | None:
+    op = str(raw_effect.get("op") or "")
+    if op not in P2_B5_36_OPS:
+        return None
+    if raw_effect.get("p2_b5_36_version") != 1:
+        raise SemanticNodeError(f"Unsupported p2_b5_36_version for {op}")
+
+    bound = dict(raw_effect)
+    controller = str(bound.get("_actor") or getattr(item, "controller", "") or "")
+    bound["_actor"] = controller
+
+    source_ref = str(bound.get("_source_ref") or "")
+    if not source_ref:
+        source_oid = str(
+            getattr(item, "source_object_id", "")
+            or getattr(item, "card_object_id", "")
+            or ""
+        )
+        if source_oid:
+            card = _card_by_object_id_or_ref(host, source_oid)
+            if card is not None:
+                source_ref = str(getattr(card, "ref", "") or "")
+    bound["_source_ref"] = source_ref
+
+    item_ctx = getattr(item, "context", None)
+    if isinstance(item_ctx, Mapping):
+        if op == REQUITING_HEX_ADDITIONAL_COST_OP:
+            if "blight_ref" not in bound and "blight_ref" in item_ctx:
+                bound["blight_ref"] = str(item_ctx.get("blight_ref") or "")
+        elif op == REQUITING_HEX_OP:
+            for key in ("target_ref", "additional_cost_paid"):
+                if key not in bound and key in item_ctx:
+                    bound[key] = item_ctx[key]
+        elif op in {MAGICAL_HACK_OP, MAGICAL_HACK_FROM_TYPE_OP, MAGICAL_HACK_APPLY_OP}:
+            for key in ("target_ref", "from_land_type", "to_land_type"):
+                if key not in bound and key in item_ctx:
+                    bound[key] = item_ctx[key]
+
+    return bound
+
+
+# ---------------------------------------------------------------------------
+# Intent executors
+# ---------------------------------------------------------------------------
+
+def _execute_requiting_hex_additional_cost(
+    sink: Any,
+    intent: RequitingHexAdditionalCostIntent,
+) -> tuple[str, dict[str, Any]]:
+    state = _resolve_state(sink)
+    actor = intent.actor
+    paid = False
+    blighted_ref = ""
+
+    if intent.blight_ref:
+        card = _card_by_object_id_or_ref(state, intent.blight_ref)
+        if card is not None and _on_battlefield(card) and _card_controller(card) == actor and _is_creature(sink, card):
+            counters = getattr(card, "counters", None)
+            if isinstance(counters, dict):
+                counters["-1/-1"] = int(counters.get("-1/-1", 0)) + intent.amount
+            else:
+                card.counters = {"-1/-1": intent.amount}
+            paid = True
+            blighted_ref = str(getattr(card, "ref", intent.blight_ref))
+
+    players = getattr(state, "players", None) or {}
+    pstate = players.get(actor)
+    if pstate is not None and intent.source_ref:
+        stats = getattr(pstate, "stats", None)
+        if not isinstance(stats, dict):
+            stats = {}
+            pstate.stats = stats
+        paid_map = stats.setdefault(REQUITING_HEX_STATS_KEY, {})
+        if isinstance(paid_map, dict):
+            paid_map[intent.source_ref] = paid
+
+    details = {
+        "source_ref": intent.source_ref,
+        "blighted_ref": blighted_ref,
+        "amount": intent.amount if paid else 0,
+        "additional_cost_paid": paid,
+        "turn_sequence": intent.turn_sequence,
+    }
+    summary = (
+        f"{REQUITING_HEX_NAME}: blighted {blighted_ref} (additional cost paid)"
+        if paid
+        else f"{REQUITING_HEX_NAME}: declined optional blight 1 additional cost"
+    )
+    _log_event(sink, actor, REQUITING_HEX_ADDITIONAL_COST_EVENT, summary, details)
+    return actor, details
+
+
+def _execute_requiting_hex(
+    sink: Any,
+    intent: RequitingHexIntent,
+) -> tuple[str, dict[str, Any]]:
+    state = _resolve_state(sink)
+    actor = intent.actor
+    destroyed = False
+    target_ref = intent.target_ref
+
+    if target_ref:
+        card = _card_by_object_id_or_ref(state, target_ref)
+        if card is not None and _on_battlefield(card) and _is_creature(sink, card):
+            if _card_mana_value(sink, card) <= float(REQUITING_HEX_MAX_MV):
+                destroyed = _destroy_permanent(sink, card)
+                target_ref = str(getattr(card, "ref", target_ref))
+
+    paid = intent.additional_cost_paid or requiting_hex_additional_cost_was_paid(
+        state, actor, intent.source_ref
+    )
+    life_gained = 0
+    if paid:
+        players = getattr(state, "players", None) or {}
+        pstate = players.get(actor)
+        if pstate is not None:
+            pstate.life = int(getattr(pstate, "life", 0)) + intent.life_gain
+            life_gained = intent.life_gain
+
+    details = {
+        "source_ref": intent.source_ref,
+        "target_ref": target_ref,
+        "destroyed": destroyed,
+        "additional_cost_paid": paid,
+        "life_gained": life_gained,
+        "turn_sequence": intent.turn_sequence,
+    }
+    summary = (
+        f"{REQUITING_HEX_NAME}: target={target_ref} destroyed={destroyed} "
+        f"additional_cost_paid={paid} life_gained={life_gained}"
+    )
+    _log_event(sink, actor, REQUITING_HEX_EVENT, summary, details)
+    return actor, details
+
+
+def _record_text_change_entry(target_mapping: dict[str, Any], entry: dict[str, Any]) -> None:
+    existing = target_mapping.get("text_changes")
+    if isinstance(existing, list):
+        existing.append(entry)
+    else:
+        target_mapping["text_changes"] = [entry]
+
+
+def _execute_magical_hack(
+    sink: Any,
+    intent: MagicalHackIntent,
+) -> tuple[str, dict[str, Any]]:
+    state = _resolve_state(sink)
+    actor = intent.actor
+    applied = False
+    target_kind = ""
+    target_ref = intent.target_ref
+    from_type = intent.from_land_type.strip().lower()
+    to_type = intent.to_land_type.strip().lower()
+
+    entry = {
+        "source_ref": intent.source_ref,
+        "from_land_type": from_type,
+        "to_land_type": to_type,
+        "duration": "indefinite",
+        "layer": 3,
+        "turn_sequence": intent.turn_sequence,
+    }
+
+    stack_item = _stack_item_by_ref_or_id(state, target_ref)
+    if stack_item is not None:
+        ctx = getattr(stack_item, "context", None)
+        if not isinstance(ctx, dict):
+            ctx = dict(ctx) if isinstance(ctx, Mapping) else {}
+            stack_item.context = ctx
+        _record_text_change_entry(ctx, dict(entry))
+        card_oid = str(
+            getattr(stack_item, "card_object_id", "")
+            or getattr(stack_item, "source_object_id", "")
+            or ""
+        )
+        if card_oid:
+            card = _card_by_object_id_or_ref(state, card_oid)
+            if card is not None:
+                ann = getattr(card, "annotations", None)
+                if not isinstance(ann, dict):
+                    ann = dict(ann) if isinstance(ann, Mapping) else {}
+                    card.annotations = ann
+                _record_text_change_entry(ann, dict(entry))
+        applied = True
+        target_kind = "spell"
+        target_ref = str(getattr(stack_item, "ref", target_ref))
+    else:
+        card = _card_by_object_id_or_ref(state, target_ref)
+        if card is not None and _on_battlefield(card):
+            ann = getattr(card, "annotations", None)
+            if not isinstance(ann, dict):
+                ann = dict(ann) if isinstance(ann, Mapping) else {}
+                card.annotations = ann
+            _record_text_change_entry(ann, dict(entry))
+            applied = True
+            target_kind = "permanent"
+            target_ref = str(getattr(card, "ref", target_ref))
+
+    details = {
+        "source_ref": intent.source_ref,
+        "target_ref": target_ref,
+        "target_kind": target_kind,
+        "from_land_type": from_type,
+        "to_land_type": to_type,
+        "duration": "indefinite",
+        "applied": applied,
+        "turn_sequence": intent.turn_sequence,
+    }
+    summary = (
+        f"{MAGICAL_HACK_NAME}: replaced '{from_type}' with '{to_type}' on {target_kind} {target_ref}"
+        if applied
+        else f"{MAGICAL_HACK_NAME}: target {target_ref} no longer legal"
+    )
+    _log_event(sink, actor, MAGICAL_HACK_EVENT, summary, details)
+    return actor, details
+
+
+def execute_p2_b5_36_intent(
+    sink: Any,
+    intent: Any,
+) -> tuple[str, dict[str, Any]]:
+    if isinstance(intent, RequitingHexAdditionalCostIntent):
+        return _execute_requiting_hex_additional_cost(sink, intent)
+    if isinstance(intent, RequitingHexIntent):
+        return _execute_requiting_hex(sink, intent)
+    if isinstance(intent, MagicalHackIntent):
+        return _execute_magical_hack(sink, intent)
+    raise TypeError(f"Unsupported p2_b5_36 intent type: {type(intent).__name__}")

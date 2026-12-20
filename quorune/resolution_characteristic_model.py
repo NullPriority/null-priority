@@ -20,7 +20,7 @@ from .source_tap_effect import SOURCE_TAP_MODIFIER_VERSION, split_source_tap_eff
 from .source_block_defender_model import SOURCE_BLOCK_DEFENDER_VERSION, SourceBlockDefenderSpec
 from .type_subtype_vocabulary import CARD_TYPE_SUBTYPES
 from .target_land_type_model import FIXED_TARGET_LAND_TYPE_VERSION, FixedTargetLandTypeSpec
-from quorune.native_rules import translated_wire as _generated_decode
+import _quorune_rules_native as _native_codecs
 
 
 
@@ -713,13 +713,10 @@ class FixedResolutionSubtypeSettingSpec:
 
     @classmethod
     def from_dict(cls, value):
-        if cls is FixedResolutionSubtypeSettingSpec:
-            native = _generated_decode("decode_fixed_resolution_subtype_setting_spec", value)
-            if native is not None:
-                return cls(**native)
-        if not isinstance(value, Mapping) or set(value) != {"subtype"}:
-            raise ValueError("The creature subtype setting is malformed")
-        return cls(value["subtype"])
+        fields = _native_codecs.decode_fixed_resolution_subtype_setting_spec(value)
+        if fields is None:
+            raise ValueError('The creature subtype setting is malformed')
+        return cls(**fields)
 
     def layer_operations(self):
         return ((Layer.TYPE, "4", (ContinuousOperation("set_creature_subtype", self.subtype),)),)
@@ -738,13 +735,10 @@ class TargetPlayerCreatureOverwriteSpec:
 
     @classmethod
     def from_dict(cls, value):
-        if cls is TargetPlayerCreatureOverwriteSpec:
-            native = _generated_decode("decode_target_player_creature_overwrite_spec", value)
-            if native is not None:
-                return cls(**native)
-        if not isinstance(value, Mapping) or set(value) != {"form"}:
-            raise ValueError("Player creature overwrite fields are closed")
-        return cls(value["form"])
+        fields = _native_codecs.decode_target_player_creature_overwrite_spec(value)
+        if fields is None:
+            raise ValueError('Player creature overwrite fields are closed')
+        return cls(**fields)
 
     def layer_operations(self):
         if self.form == "blue_frog":

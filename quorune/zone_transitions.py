@@ -721,11 +721,11 @@ class ZoneTransitionOwner:
         effect_face_down: bool,
     ) -> None:
         if type(effect_face_down) is not bool or effect_face_down and (
-            card.zone != "graveyard" or destination != "battlefield" or card.owner != controller
+            card.zone != "graveyard" or destination != "battlefield"
             or card.object_kind != "card" or manifest_entry or cloak_entry or enter_face is not None
             or entry_instruction is not None
         ):
-            raise ValueError("Effect-only face-down entry requires its owner's graveyard card")
+            raise ValueError("Effect-only face-down entry requires a graveyard card")
         validate_face_down_library_entry(card, destination, manifest_entry, cloak_entry)
 
     def _validate_private_move_options(
@@ -1072,7 +1072,9 @@ class ZoneTransitionOwner:
             )
             return card
         replacement = prepare_entry_replacement_for_move(self.host, card, destination, controller=controller,
-            entry_characteristics=entry_characteristics, tapped=tapped, entry_pay_life=entry_pay_life,
+            entry_characteristics=entry_characteristics,
+            tapped=False if effect_face_down and prepared_replacement is None else tapped,
+            entry_pay_life=entry_pay_life,
             transition_kind=transition_kind, replacement_selections=replacement_selections,
             prepared_replacement=prepared_replacement, library_face_down_entry=library_face_down_entry, cloaked=cloak_entry,
             discard_effect_origin=discard_effect_origin)
@@ -1328,7 +1330,9 @@ class ZoneTransitionOwner:
     ) -> None:
         card = plan.card
         self._enter_battlefield(
-            card, controller=controller, tapped=plan.prepared_replacement.entry_tapped,
+            card,
+            controller=controller,
+            tapped=bool(plan.prepared_replacement.entry_tapped or (plan.effect_face_down and tapped)),
             battle_protector=plan.prospective_battle_protector,
         )
         if plan.origin == "stack":
@@ -1513,6 +1517,9 @@ class ZoneTransitionOwner:
             destination=card.zone,
             destination_type_line=plan.destination_type_line,
         )
+        if not defer_control_sync and card.zone == "battlefield" and departure.origin != "battlefield":
+            from .semantic_runtime.modal_spells_death_displaced_runtime import apply_displaced_dinosaurs_entry_effect
+            apply_displaced_dinosaurs_entry_effect(self.host, card)
         if not defer_control_sync:
             from .control_effects import synchronize_control_effects
             synchronize_control_effects(self.host, reason="control duration source changed zones")
@@ -2033,7 +2040,12 @@ class ZoneTransitionOwner:
             for addition, recipients in groups.items():
                 component_stamps[addition.source, frozenset(recipients)] = self.next_timestamp()
         from .protection_attachment_exceptions import simultaneous_protection_attachment_entries
+        from .semantic_runtime.modal_spells_death_displaced_runtime import (
+            apply_displaced_dinosaurs_entry_effect,
+            capture_displaced_dinosaurs_sources,
+        )
 
+        displaced_sources = capture_displaced_dinosaurs_sources(self.host)
         entrants = (card.object_id for card, departure in snapshots
                     if departure.origin != "battlefield" and prepared[card.object_id].destination == "battlefield")
         with simultaneous_protection_attachment_entries(self.state, entrants):
@@ -2061,6 +2073,12 @@ class ZoneTransitionOwner:
                     _journal_discard_reveals=reveals,
                     **({"unviewed_library_exile": True} if private_top_exile is not None else {}),
                 )
+            if displaced_sources:
+                for card, departure in snapshots:
+                    if departure.origin != "battlefield" and card.zone == "battlefield":
+                        apply_displaced_dinosaurs_entry_effect(
+                            self.host, card, eligible_sources=displaced_sources
+                        )
             if equipment_entry_targets:
                 from .rules.graveyard_attached_return import commit_equipment_entry_attachments
 

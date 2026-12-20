@@ -23,6 +23,8 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
+from .p2_common import card_subtypes, card_types
+
 # Capability IDs
 CAP_AGILITY_BOBBLEHEAD = "activated.agility_bobblehead.haste_and_evasion_up_to_x_bobbleheads"
 CAP_ARADESH_ENLIST_TRIGGER = "trigger.attack.enlisted_creature_double_strike_and_power_draw"
@@ -60,9 +62,7 @@ ASSAULTRON_COUNTER_CHOICES: frozenset[str] = frozenset(
 
 def _has_type(obj: Mapping[str, Any], name: str) -> bool:
     needle = name.casefold()
-    types = {str(t).casefold() for t in obj.get("types", ())}
-    subtypes = {str(s).casefold() for s in obj.get("subtypes", ())}
-    return needle in types or needle in subtypes
+    return needle in card_types(obj) or needle in card_subtypes(obj)
 
 
 # ---------------------------------------------------------------------------

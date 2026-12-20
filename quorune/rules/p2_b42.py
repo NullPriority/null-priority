@@ -18,9 +18,17 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 from .p2_common import (
+    apnap_order,
+    has_subtype,
+    is_creature,
     non_empty_str,
     require_nonneg_int as _require_non_negative_int,
     state_replay_hash,
+)
+from .p2_shield_counters import (
+    _copy_positive_counters as _copy_counters,
+    apply_shield_damage_replacement,
+    apply_shield_destroy_replacement,
 )
 
 
@@ -42,46 +50,7 @@ FAMILY_CARDS = (
 # ---------------------------------------------------------------------------
 
 
-def seating_order_from(seats: Sequence[str], starting_seat: str) -> tuple[str, ...]:
-    """Return player seats in turn order starting with ``starting_seat``."""
-    if not seats:
-        raise ValueError("seats must be non-empty")
-    if starting_seat not in seats:
-        raise ValueError(f"starting_seat {starting_seat!r} is not in seats")
-    idx = seats.index(starting_seat)
-    return tuple(seats[idx:]) + tuple(seats[:idx])
-
-
-def _require_non_empty_str(value: Any, field: str) -> str:
-    return non_empty_str(value, field, strip=False)
-
-
-def _copy_counters(counters: Mapping[str, int] | None) -> dict[str, int]:
-    if not counters:
-        return {}
-    result: dict[str, int] = {}
-    for key, val in counters.items():
-        if type(val) is not int or val < 0:
-            raise ValueError(f"counter count for {key!r} must be a non-negative integer")
-        if val > 0:
-            result[str(key)] = val
-    return result
-
-
-def _is_creature(obj: Mapping[str, Any]) -> bool:
-    if "is_creature" in obj:
-        return bool(obj["is_creature"])
-    type_line = str(obj.get("type_line", "")).casefold()
-    return "creature" in type_line
-
-
-def _has_subtype(obj: Mapping[str, Any], subtype: str) -> bool:
-    want = subtype.casefold()
-    subtypes = obj.get("subtypes")
-    if subtypes is not None:
-        return any(str(s).casefold() == want for s in subtypes)
-    type_line = str(obj.get("type_line", "")).casefold()
-    return want in type_line.replace("—", " ").replace("-", " ").split()
+seating_order_from = apnap_order
 
 
 def _has_keyword(obj: Mapping[str, Any], keyword: str) -> bool:
@@ -108,7 +77,7 @@ def resolve_shared_trauma(
     ``X`` cards, where ``X`` is the total amount of mana paid by all players.
     Input mappings and library sequences are never mutated.
     """
-    _require_non_empty_str(source_ref, "source_ref")
+    non_empty_str(source_ref, "source_ref", strip=False)
     order = seating_order_from(seats, caster_seat)
 
     normalized_payments: dict[str, int] = {}
@@ -159,10 +128,10 @@ class ShieldBrokerControlEffect:
     def __post_init__(self) -> None:
         if self.schema_version != 1:
             raise ValueError("ShieldBrokerControlEffect requires schema_version=1")
-        _require_non_empty_str(self.source_ref, "source_ref")
-        _require_non_empty_str(self.controller, "controller")
-        _require_non_empty_str(self.target_ref, "target_ref")
-        _require_non_empty_str(self.previous_controller, "previous_controller")
+        non_empty_str(self.source_ref, "source_ref", strip=False)
+        non_empty_str(self.controller, "controller", strip=False)
+        non_empty_str(self.target_ref, "target_ref", strip=False)
+        non_empty_str(self.previous_controller, "previous_controller", strip=False)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -201,10 +170,10 @@ def is_legal_shield_broker_target(
     caster_seat: str,
 ) -> tuple[bool, str | None]:
     """Validate Shield Broker's target: noncommander creature you don't control."""
-    _require_non_empty_str(caster_seat, "caster_seat")
+    non_empty_str(caster_seat, "caster_seat", strip=False)
     if permanent.get("zone", "battlefield") != "battlefield":
         return False, "not_on_battlefield"
-    if not _is_creature(permanent):
+    if not is_creature(permanent):
         return False, "not_a_creature"
     if permanent.get("is_commander", False):
         return False, "is_commander"
@@ -227,10 +196,9 @@ def resolve_shield_broker_etb(
     legal, reason = is_legal_shield_broker_target(target, caster_seat)
     if not legal:
         raise ValueError(f"Illegal Shield Broker target: {reason}")
-    target_ref = _require_non_empty_str(target.get("id"), "target['id']")
-    previous_controller = _require_non_empty_str(
-        target.get("controller"), "target['controller']"
-    )
+    target_ref = non_empty_str(target.get("id"), "target['id']", strip=False)
+    previous_controller = non_empty_str(
+        target.get("controller"), "target['controller']", strip=False)
     counters = _copy_counters(target.get("counters"))
     counters["shield"] = counters.get("shield", 0) + 1
     effect = ShieldBrokerControlEffect(
@@ -271,69 +239,6 @@ def evaluate_shield_broker_control(
     }
 
 
-def apply_shield_damage_replacement(
-    counters: Mapping[str, int],
-    damage_amount: int,
-    *,
-    unpreventable: bool = False,
-) -> dict[str, Any]:
-    """Apply shield counter damage replacement (removes exactly 1 counter).
-
-    Per ruling (2022-04-29): if damage is unpreventable, the damage is still
-    dealt and one shield counter is still removed.
-    """
-    _require_non_negative_int(damage_amount, "damage_amount")
-    updated = _copy_counters(counters)
-    shield_count = updated.get("shield", 0)
-    if damage_amount == 0 or shield_count <= 0:
-        return {
-            "counters": updated,
-            "damage_dealt": damage_amount,
-            "damage_prevented": 0,
-            "shield_removed": False,
-        }
-    if shield_count == 1:
-        del updated["shield"]
-    else:
-        updated["shield"] = shield_count - 1
-    if unpreventable:
-        return {
-            "counters": updated,
-            "damage_dealt": damage_amount,
-            "damage_prevented": 0,
-            "shield_removed": True,
-        }
-    return {
-        "counters": updated,
-        "damage_dealt": 0,
-        "damage_prevented": damage_amount,
-        "shield_removed": True,
-    }
-
-
-def apply_shield_destroy_replacement(
-    counters: Mapping[str, int],
-) -> dict[str, Any]:
-    """Apply shield counter destroy replacement (not regeneration)."""
-    updated = _copy_counters(counters)
-    shield_count = updated.get("shield", 0)
-    if shield_count <= 0:
-        return {
-            "counters": updated,
-            "destroyed": True,
-            "shield_removed": False,
-        }
-    if shield_count == 1:
-        del updated["shield"]
-    else:
-        updated["shield"] = shield_count - 1
-    return {
-        "counters": updated,
-        "destroyed": False,
-        "shield_removed": True,
-    }
-
-
 def can_sacrifice_with_shield(counters: Mapping[str, int]) -> bool:
     """Shield counters never prevent a creature from being sacrificed."""
     _ = counters
@@ -358,7 +263,7 @@ def is_modified_creature(
     """
     if permanent.get("controller") != controller:
         return False
-    if not _is_creature(permanent):
+    if not is_creature(permanent):
         return False
     counters = permanent.get("counters", {})
     if any(int(v) > 0 for v in counters.values()):
@@ -384,8 +289,8 @@ def resolve_silkguard(
     control, and modified creatures you control (evaluated after placing the
     +1/+1 counters).
     """
-    _require_non_empty_str(source_ref, "source_ref")
-    _require_non_empty_str(caster_seat, "caster_seat")
+    non_empty_str(source_ref, "source_ref", strip=False)
+    non_empty_str(caster_seat, "caster_seat", strip=False)
     _require_non_negative_int(x_value, "x_value")
     if len(target_ids) > x_value:
         raise ValueError(f"Silkguard allows at most {x_value} targets, got {len(target_ids)}")
@@ -395,7 +300,7 @@ def resolve_silkguard(
     by_id: dict[str, dict[str, Any]] = {}
     ordered_ids: list[str] = []
     for perm in permanents:
-        pid = _require_non_empty_str(perm.get("id"), "permanent['id']")
+        pid = non_empty_str(perm.get("id"), "permanent['id']", strip=False)
         copied = dict(perm)
         copied["counters"] = _copy_counters(perm.get("counters"))
         by_id[pid] = copied
@@ -406,7 +311,7 @@ def resolve_silkguard(
         if tid not in by_id:
             raise ValueError(f"Unknown Silkguard target {tid!r}")
         perm = by_id[tid]
-        if perm.get("controller") != caster_seat or not _is_creature(perm):
+        if perm.get("controller") != caster_seat or not is_creature(perm):
             raise ValueError(f"Illegal Silkguard target {tid!r}: must be a creature you control")
         perm["counters"]["+1/+1"] = perm["counters"].get("+1/+1", 0) + 1
         countered_ids.append(tid)
@@ -416,8 +321,8 @@ def resolve_silkguard(
         perm = by_id[pid]
         if perm.get("controller") != caster_seat:
             continue
-        is_aura = _has_subtype(perm, "Aura")
-        is_equipment = _has_subtype(perm, "Equipment")
+        is_aura = has_subtype(perm, "Aura")
+        is_equipment = has_subtype(perm, "Equipment")
         if is_aura or is_equipment or is_modified_creature(perm, caster_seat):
             perm["hexproof_until_eot"] = True
             hexproof_ids.append(pid)
@@ -443,7 +348,7 @@ def grants_demonstrate(
     lecturer_controller: str,
 ) -> bool:
     """Return True if Silverquill Lecturer grants demonstrate to ``spell``."""
-    return caster_seat == lecturer_controller and _is_creature(spell)
+    return caster_seat == lecturer_controller and is_creature(spell)
 
 
 def resolve_demonstrate_trigger(
@@ -464,14 +369,14 @@ def resolve_demonstrate_trigger(
     - Stack resolution order (LIFO): opponent's copy -> controller's copy -> original.
     - Copies of permanent spells become tokens on ETB and are NOT "created".
     """
-    _require_non_empty_str(caster_seat, "caster_seat")
+    non_empty_str(caster_seat, "caster_seat", strip=False)
     if caster_seat not in seats:
         raise ValueError(f"caster_seat {caster_seat!r} is not in seats")
 
     original_entry = {
         "kind": "original",
         "controller": caster_seat,
-        "spell_id": _require_non_empty_str(spell.get("id"), "spell['id']"),
+        "spell_id": non_empty_str(spell.get("id"), "spell['id']", strip=False),
         "name": spell.get("name"),
         "x_value": spell.get("x_value"),
         "kicked": bool(spell.get("kicked", False)),
@@ -508,7 +413,7 @@ def resolve_demonstrate_trigger(
             "additional_costs": list(original_entry["additional_costs"]),
             "alternative_cost": original_entry["alternative_cost"],
             "targets": list(original_entry["targets"]),
-            "becomes_token_on_etb": _is_creature(spell) or bool(spell.get("is_permanent", False)),
+            "becomes_token_on_etb": is_creature(spell) or bool(spell.get("is_permanent", False)),
             "is_created_token": False,
         }
 
@@ -541,8 +446,8 @@ class CounterMove:
     count: int
 
     def __post_init__(self) -> None:
-        _require_non_empty_str(self.from_creature_id, "from_creature_id")
-        _require_non_empty_str(self.counter_type, "counter_type")
+        non_empty_str(self.from_creature_id, "from_creature_id", strip=False)
+        non_empty_str(self.counter_type, "counter_type", strip=False)
         if type(self.count) is not int or self.count <= 0:
             raise ValueError("count must be a positive integer")
 
@@ -562,20 +467,20 @@ def resolve_slippery_bogbonder_etb(
       control onto ``target_id``.
     - Cannot move counters from ``target_id`` onto itself.
     """
-    _require_non_empty_str(source_ref, "source_ref")
-    _require_non_empty_str(caster_seat, "caster_seat")
-    _require_non_empty_str(target_id, "target_id")
+    non_empty_str(source_ref, "source_ref", strip=False)
+    non_empty_str(caster_seat, "caster_seat", strip=False)
+    non_empty_str(target_id, "target_id", strip=False)
 
     by_id: dict[str, dict[str, Any]] = {}
     ordered_ids: list[str] = []
     for creature in creatures:
-        cid = _require_non_empty_str(creature.get("id"), "creature['id']")
+        cid = non_empty_str(creature.get("id"), "creature['id']", strip=False)
         copied = dict(creature)
         copied["counters"] = _copy_counters(creature.get("counters"))
         by_id[cid] = copied
         ordered_ids.append(cid)
 
-    if target_id not in by_id or not _is_creature(by_id[target_id]):
+    if target_id not in by_id or not is_creature(by_id[target_id]):
         raise ValueError(f"Illegal Slippery Bogbonder target {target_id!r}")
 
     # Step 1: Put a hexproof counter on target creature.
@@ -596,7 +501,7 @@ def resolve_slippery_bogbonder_etb(
         if move.from_creature_id == target_id:
             raise ValueError("Cannot move counters from the target creature onto itself")
         src = by_id.get(move.from_creature_id)
-        if src is None or not _is_creature(src):
+        if src is None or not is_creature(src):
             raise ValueError(f"Unknown source creature {move.from_creature_id!r}")
         if src.get("controller") != caster_seat:
             raise ValueError(
@@ -681,8 +586,8 @@ def resolve_soldier_military_program(
     - Controlling multiple commanders grants no extra bonus.
     - The commander doesn't have to be your commander.
     """
-    _require_non_empty_str(source_ref, "source_ref")
-    _require_non_empty_str(controller, "controller")
+    non_empty_str(source_ref, "source_ref", strip=False)
+    non_empty_str(controller, "controller", strip=False)
     if not chosen_modes:
         raise ValueError("Must choose at least one mode")
     if len(set(chosen_modes)) != len(chosen_modes):
@@ -708,7 +613,7 @@ def resolve_soldier_military_program(
             perm = by_id.get(tid)
             if perm is None:
                 raise ValueError(f"Unknown buff target {tid!r}")
-            if perm.get("controller") != controller or not _has_subtype(perm, "Soldier"):
+            if perm.get("controller") != controller or not has_subtype(perm, "Soldier"):
                 raise ValueError(f"Illegal buff target {tid!r}: must be a Soldier you control")
             buffed_ids.append(tid)
     elif buff_target_ids:
@@ -754,9 +659,9 @@ class GoadDirective:
     def __post_init__(self) -> None:
         if self.schema_version != 1:
             raise ValueError("GoadDirective requires schema_version=1")
-        _require_non_empty_str(self.goaded_by, "goaded_by")
-        _require_non_empty_str(self.creature_id, "creature_id")
-        _require_non_empty_str(self.until_next_turn_of, "until_next_turn_of")
+        non_empty_str(self.goaded_by, "goaded_by", strip=False)
+        non_empty_str(self.creature_id, "creature_id", strip=False)
+        non_empty_str(self.until_next_turn_of, "until_next_turn_of", strip=False)
 
 
 def can_use_overload(*, without_paying_mana_cost: bool = False) -> bool:
@@ -812,8 +717,8 @@ def resolve_spectacular_showdown(
     - Cannot overload when cast without paying its mana cost.
     - Only creatures that actually received a double strike counter are goaded.
     """
-    _require_non_empty_str(source_ref, "source_ref")
-    _require_non_empty_str(caster_seat, "caster_seat")
+    non_empty_str(source_ref, "source_ref", strip=False)
+    non_empty_str(caster_seat, "caster_seat", strip=False)
 
     if overloaded and not can_use_overload(without_paying_mana_cost=without_paying_mana_cost):
         raise ValueError("Cannot pay overload cost when casting without paying mana cost")
@@ -821,7 +726,7 @@ def resolve_spectacular_showdown(
     by_id: dict[str, dict[str, Any]] = {}
     ordered_ids: list[str] = []
     for creature in creatures:
-        cid = _require_non_empty_str(creature.get("id"), "creature['id']")
+        cid = non_empty_str(creature.get("id"), "creature['id']", strip=False)
         copied = dict(creature)
         copied["counters"] = _copy_counters(creature.get("counters"))
         by_id[cid] = copied
@@ -830,11 +735,11 @@ def resolve_spectacular_showdown(
     if overloaded:
         if target_id is not None:
             raise ValueError("Overloaded Spectacular Showdown must not have a target")
-        affected_ids = [cid for cid in ordered_ids if _is_creature(by_id[cid])]
+        affected_ids = [cid for cid in ordered_ids if is_creature(by_id[cid])]
     else:
         if target_id is None:
             raise ValueError("Non-overloaded Spectacular Showdown requires a target")
-        if target_id not in by_id or not _is_creature(by_id[target_id]):
+        if target_id not in by_id or not is_creature(by_id[target_id]):
             raise ValueError(f"Illegal Spectacular Showdown target {target_id!r}")
         target = by_id[target_id]
         if target.get("controller") != caster_seat and _has_keyword(target, "hexproof"):

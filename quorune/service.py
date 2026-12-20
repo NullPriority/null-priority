@@ -5,7 +5,6 @@ import hashlib
 import json
 import re
 import threading
-from contextlib import nullcontext
 from dataclasses import dataclass, replace
 from typing import Any, Iterator, Mapping, Protocol
 
@@ -44,7 +43,7 @@ class CommandEnvelope:
 
     @classmethod
     def from_mapping(cls, value: Mapping[str, Any]) -> "CommandEnvelope":
-        if _quorune_rules_native is not None and type(value) is dict:
+        if type(value) is dict:
             fields = _quorune_rules_native.validated_command_fields(value)
             if fields is not None:
                 return cls(*fields[:-1], choices=copy.deepcopy(fields[-1]))
@@ -145,7 +144,7 @@ class CommandReceipt:
     replayed: bool = False
 
     def to_dict(self) -> dict[str, Any]:
-        if _quorune_rules_native is not None and type(self) is CommandReceipt:
+        if type(self) is CommandReceipt:
             wire = _quorune_rules_native.wire_command_receipt(self)
             if wire is not None:
                 return wire
@@ -587,11 +586,7 @@ class GameService:
             # The projected form delegates flat payment and target fields. The
             # fixed-top spell continuation takes those fields in a cast object.
             choices = {"choice": choices.pop("choice"), "cast": choices}
-        program_reads = (
-            pinned_engine_program_reads(self.session.engine)
-            if _quorune_rules_native is not None else nullcontext()
-        )
-        with program_reads:
+        with pinned_engine_program_reads(self.session.engine):
             result = measure_game_work(
                 "Apply rules action", self.session.act, principal,
                 {

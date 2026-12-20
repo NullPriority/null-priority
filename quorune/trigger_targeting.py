@@ -8,6 +8,7 @@ from typing import Any, Mapping, Protocol
 from .entry_control_exchange_model import ENTRY_EXCHANGE_TARGET_FIELD
 from .errors import GameRuleError
 from .linked_ability_exile_model import LINKED_ABILITY_EXILE_ANNOTATION, LinkedAbilityExile
+from .rules.object_continuation import CAST_COST_PROVENANCE_FIELD
 from .mandatory_loop_model import LINKED_EXILE_LOOP_FAMILY, RECEIVED_DAMAGE_LOOP_FAMILY, LoopTrace
 from .public_history_query_model import PUBLIC_HISTORY_QUERY_CAPABILITY
 from .rules.linked_exile_return_shapes import linked_ability_exile_runtime_dependencies
@@ -167,7 +168,7 @@ def _loop_card_links(card, records, participants):
 
 def _linked_loop_position(state, item, schema, participants):
     """Compare a closed loop position separately from exact replay identity."""
-    payload = deepcopy(state.to_dict(include_ephemeral=False))
+    payload = deepcopy(state.to_dict(include_ephemeral=False, copy_journal_context=False))
     for field in ("mandatory_linked_loop", "revision", "event_sequence", "priority_epoch", "ref_counters",
                   "timestamp_sequence", "action_opportunities", "opportunity_sequence"):
         payload.pop(field)
@@ -177,6 +178,7 @@ def _linked_loop_position(state, item, schema, participants):
         data = payload["cards"][object_id]
         for field in ("zone_change_counter", "zone_timestamp", "acquired_control_timestamp"):
             data.pop(field, None)
+        data["annotations"].pop(CAST_COST_PROVENANCE_FIELD, None)
         if LINKED_ABILITY_EXILE_ANNOTATION in data["annotations"]:
             records = data["annotations"][LINKED_ABILITY_EXILE_ANNOTATION]
             data["annotations"][LINKED_ABILITY_EXILE_ANNOTATION] = _loop_card_links(card, records, participants)

@@ -7,21 +7,60 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_sa_36 import (
-    EXSANGUINATE_CAPABILITY,
-    EXSANGUINATE_CAPS,
-    RENEGADE_BULL_ATTACK_CAPABILITY,
-    RENEGADE_BULL_ATTACK_CAPS,
-    ROOTHA_COMBAT_TOKEN_CAPABILITY,
-    ROOTHA_COMBAT_TOKEN_CAPS,
-    RUN_THE_PLAY_CAPABILITY,
-    RUN_THE_PLAY_CAPS,
-    SPIRIT_OF_RESILIENCE_CAPABILITY,
-    SPIRIT_OF_RESILIENCE_CAPS,
-    STENSIAN_SANGUINIST_CAPABILITY,
-    STENSIAN_SANGUINIST_CAPS,
-    TANAZIR_QUANDRIX_ATTACK_CAPABILITY,
-    TANAZIR_QUANDRIX_ATTACK_CAPS,
+# Migrated to quorune/compiler/p2_wire_specs/sa_29_42.json:
+EXSANGUINATE_CAPABILITY = 'spell.each_opponent_loses_x_life_gain_life_lost'
+EXSANGUINATE_CAPS: tuple[str, ...] = (
+    'life.change.effect',
+    'quantity_expression.scalar_effect_amount',
+    'spell.each_opponent_loses_x_life_gain_life_lost',
+)
+RENEGADE_BULL_ATTACK_CAPABILITY = 'trigger.attack.exile_graveyard_instant_sorcery_copy_free_cast'
+RENEGADE_BULL_ATTACK_CAPS: tuple[str, ...] = (
+    'copy.card.retained_snapshot',
+    'target.revalidate_resolution',
+    'trigger.attack.exile_graveyard_instant_sorcery_copy_free_cast',
+    'trigger.event.normalized_public_action',
+    'trigger.placement.apnap',
+)
+ROOTHA_COMBAT_TOKEN_CAPABILITY = 'trigger.begin_combat.if_cast_instant_sorcery_create_x_elemental'
+ROOTHA_COMBAT_TOKEN_CAPS: tuple[str, ...] = (
+    'combat.attack.haste',
+    'combat.block.flying',
+    'quantity_expression.cast_spell_mana_value',
+    'trigger.begin_combat.if_cast_instant_sorcery_create_x_elemental',
+    'trigger.placement.apnap',
+)
+RUN_THE_PLAY_CAPABILITY = 'spell.up_to_x_targets_counter_flying_draw'
+RUN_THE_PLAY_CAPS: tuple[str, ...] = (
+    'combat.block.flying',
+    'counter.producer.fixed_effect',
+    'spell.up_to_x_targets_counter_flying_draw',
+    'target.revalidate_resolution',
+    'zone.draw.library_to_hand',
+)
+SPIRIT_OF_RESILIENCE_CAPABILITY = 'trigger.leave_graveyard.counter_optional_copy_artifact_or_creature'
+SPIRIT_OF_RESILIENCE_CAPS: tuple[str, ...] = (
+    'copy.card.retained_snapshot',
+    'counter.producer.fixed_effect',
+    'trigger.event.normalized_public_action',
+    'trigger.leave_graveyard.counter_optional_copy_artifact_or_creature',
+    'trigger.placement.apnap',
+)
+STENSIAN_SANGUINIST_CAPABILITY = 'trigger.attack.target_deathtouch_delayed_combat_damage_prepare'
+STENSIAN_SANGUINIST_CAPS: tuple[str, ...] = (
+    'card.preparation.source_result',
+    'combat.damage.assignment.deathtouch',
+    'target.revalidate_resolution',
+    'trigger.attack.target_deathtouch_delayed_combat_damage_prepare',
+    'trigger.event.normalized_damage',
+    'trigger.placement.apnap',
+)
+TANAZIR_QUANDRIX_ATTACK_CAPABILITY = 'trigger.attack.may_set_other_creatures_base_pt_to_source'
+TANAZIR_QUANDRIX_ATTACK_CAPS: tuple[str, ...] = (
+    'continuous.resolution.derived_base_power_toughness',
+    'trigger.attack.may_set_other_creatures_base_pt_to_source',
+    'trigger.event.normalized_public_action',
+    'trigger.placement.apnap',
 )
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry

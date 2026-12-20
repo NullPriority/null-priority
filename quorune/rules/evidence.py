@@ -396,6 +396,7 @@ class _PreparedRegistry:
     root: Path
     manifest: Any
     backing: _NormalizedRegistryBacking
+    verified_rows: Mapping[str, bytes] | None = None
 
 
 _SOURCE_MANIFEST_TYPE = getattr(_native, "CapabilitySourceManifest", None)
@@ -441,7 +442,20 @@ class _VerifiedRegistryBackingCache:
             manifest = _SOURCE_MANIFEST_TYPE(
                 list(sources.containing_directories.items()), list(sources.files.items()), list(sources.source_bytes.items()),
             )
-            prepared = _PreparedRegistry(path, source, sources.root, manifest, registry._normalized_backing())
+            verified_rows = None
+            registry_rows = registry._registry_rows()
+            if len(registry_rows) >= 64:
+                import marshal as _marshal
+                from types import MappingProxyType as _MappingProxyType
+
+                try:
+                    verified_rows = _MappingProxyType({
+                        cap_id: _marshal.dumps(row, 4)
+                        for cap_id, row in registry_rows.items()
+                    })
+                except (TypeError, ValueError):
+                    verified_rows = None
+            prepared = _PreparedRegistry(path, source, sources.root, manifest, registry._normalized_backing(), verified_rows)
             with self._lock:
                 self._entry = prepared
         return registry

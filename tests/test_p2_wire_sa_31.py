@@ -7,23 +7,58 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_sa_31 import (
-    ARMORED_SKYHUNTER_CAPABILITY,
-    ARMORED_SKYHUNTER_CAPS,
-    FRONTLINE_HEROISM_CAPABILITY,
-    FRONTLINE_HEROISM_CAPS,
-    GOBLIN_NEGOTIATION_CAPABILITY,
-    GOBLIN_NEGOTIATION_CAPS,
-    REDCAP_GUTTER_DWELLER_CAPABILITY,
-    REDCAP_GUTTER_DWELLER_CAPS,
-    RUNDVELT_HORDEMASTER_CAPABILITY,
-    RUNDVELT_HORDEMASTER_CAPS,
-    SAZACAPS_BREW_DISCARD_CAPABILITY,
-    SAZACAPS_BREW_DISCARD_CAPS,
-    SAZACAPS_BREW_EFFECT_CAPABILITY,
-    SAZACAPS_BREW_EFFECT_CAPS,
-    SAZACAPS_BREW_GIFT_CAPABILITY,
-    SAZACAPS_BREW_GIFT_CAPS,
+# Migrated to quorune/compiler/p2_wire_specs/sa_29_42.json:
+ARMORED_SKYHUNTER_CAPABILITY = 'trigger.attack.look_top_six_aura_or_equipment_bf_attach'
+ARMORED_SKYHUNTER_CAPS: tuple[str, ...] = (
+    'attachment.action.controlled_aura_or_equipment',
+    'attachment.action.entering_equipment_to_target',
+    'attachment.aura.simple_object',
+    'trigger.attack.look_top_six_aura_or_equipment_bf_attach',
+    'trigger.placement.apnap',
+)
+FRONTLINE_HEROISM_CAPABILITY = 'trigger.cast_spell_single_controlled_creature.create_soldier_haste_copy_spell'
+FRONTLINE_HEROISM_CAPS: tuple[str, ...] = (
+    'combat.attack.haste',
+    'stack.copy.cast_event_spell',
+    'stack.copy.permanent_spell.fixed_exception',
+    'trigger.cast_spell_single_controlled_creature.create_soldier_haste_copy_spell',
+    'trigger.placement.apnap',
+)
+GOBLIN_NEGOTIATION_CAPABILITY = 'spell.x_damage_target_creature.excess_damage_goblin_tokens'
+GOBLIN_NEGOTIATION_CAPS: tuple[str, ...] = (
+    'damage.combat.excess',
+    'damage.result.creature_mark',
+    'damage.result.deathtouch',
+    'spell.x_damage_target_creature.excess_damage_goblin_tokens',
+)
+REDCAP_GUTTER_DWELLER_CAPABILITY = 'trigger.upkeep.may_sacrifice_other_creature_counter_and_impulse_play'
+REDCAP_GUTTER_DWELLER_CAPS: tuple[str, ...] = (
+    'counter.producer.chosen_kind',
+    'trigger.placement.apnap',
+    'trigger.upkeep.may_sacrifice_other_creature_counter_and_impulse_play',
+    'zone.impulse_access.declared_count',
+)
+RUNDVELT_HORDEMASTER_CAPABILITY = 'trigger.goblin_dies.exile_top_goblin_creature_cast_next_turn'
+RUNDVELT_HORDEMASTER_CAPS: tuple[str, ...] = (
+    'trigger.event.normalized_public_action',
+    'trigger.goblin_dies.exile_top_goblin_creature_cast_next_turn',
+    'trigger.placement.apnap',
+    'zone.impulse_access.declared_count',
+)
+SAZACAPS_BREW_DISCARD_CAPABILITY = 'spell.additional_cost.discard_card'
+SAZACAPS_BREW_DISCARD_CAPS: tuple[str, ...] = (
+    'casting.additional_cost.fixed_discard_sacrifice',
+    'spell.additional_cost.discard_card',
+)
+SAZACAPS_BREW_EFFECT_CAPABILITY = 'spell.draw_two_and_gift_pump_two_zero'
+SAZACAPS_BREW_EFFECT_CAPS: tuple[str, ...] = (
+    'spell.draw_two_and_gift_pump_two_zero',
+    'trigger.event.given_gift',
+)
+SAZACAPS_BREW_GIFT_CAPABILITY = 'spell.additional_cost.gift_tapped_fish'
+SAZACAPS_BREW_GIFT_CAPS: tuple[str, ...] = (
+    'spell.additional_cost.gift_tapped_fish',
+    'trigger.event.given_gift',
 )
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry

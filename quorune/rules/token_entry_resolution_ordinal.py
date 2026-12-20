@@ -1,10 +1,7 @@
 """Choose the exact token-entry result using the original ability's resolution history."""
 
-from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..counter_placement_sets import controlled_counter_subjects
-from ..errors import GameRuleError
-from ..replacement.immutable import FrozenMap
-from .effect_shape_walkers import nested_effects
+from .rdup_4_common import bind_ordinal_effects, ordinal_program_dependencies
 
 
 FIELD = "token_entry_resolution_ordinal"
@@ -26,36 +23,18 @@ def instruction():
 
 
 def program_dependencies(program):
-    if not any(FIELD in effect for effect in nested_effects((program.effects, program.handlers))):
-        return ()
-    if ((program.event, program.active_zone) != ("permanent.enter", "battlefield")
-            or FrozenMap(program.event_condition or {}) != FrozenMap(CONDITION)
-            or not isinstance(program.ability_id, str) or not program.ability_id.startswith("trigger:")
-            or program.handlers or program.trigger_limit is not None
-            or program.target_schema is not None or program.cost_schema is not None
-            or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
-            or tuple(program.effects) != (instruction(),) or type(program.effects[0][FIELD]) is not int):
-        raise ValueError("Token-entry ordinal results require the original untargeted controlled token entry")
-    return DEPENDENCIES
+    return ordinal_program_dependencies(
+        program,
+        field=FIELD,
+        event="permanent.enter",
+        condition=CONDITION,
+        expected_instruction=instruction(),
+        dependencies=DEPENDENCIES,
+        error_message="Token-entry ordinal results require the original untargeted controlled token entry",
+    )
 
 
-def bind_token_entry_ordinal(host, item, effects, record_ordinal):
-    if not any(FIELD in effect for effect in nested_effects(effects)):
-        return None
-    program = host.semantics.get(item.semantic_key) if item.semantic_key else None
-    try:
-        required = program_dependencies(program) if program is not None else ()
-        if (not required or not set(required).issubset(program.capability_dependencies)
-                or not host.semantic_program_is_current_trusted(program)
-                or item.kind not in {"triggered_ability", "triggered_ability_copy"} or item.targets
-                or item.context.get("event") != "permanent.enter" or item.context.get("token") is not True
-                or item.context.get("to") != "battlefield" or tuple(effects) != tuple(program.effects)
-                or type(effects[0][FIELD]) is not int):
-            raise ValueError("Token-entry ordinal results lost their original ability or committed event")
-    except (TypeError, ValueError, KeyError) as exc:
-        raise GameRuleError(str(exc)) from exc
-
-    ordinal = record_ordinal(host, item)
+def _branch_effects(ordinal):
     if ordinal == 1:
         return [{"op": "life", "player": "$controller", "delta": 1}]
     if ordinal == 2:
@@ -66,3 +45,18 @@ def bind_token_entry_ordinal(host, item, effects, record_ordinal):
             "set": controlled_counter_subjects("creature").to_dict(),
         }]
     return []
+
+
+def bind_token_entry_ordinal(host, item, effects, record_ordinal):
+    return bind_ordinal_effects(
+        host,
+        item,
+        effects,
+        record_ordinal,
+        field=FIELD,
+        event="permanent.enter",
+        error_message="Token-entry ordinal results lost their original ability or committed event",
+        program_dependencies_fn=program_dependencies,
+        branch_effects_fn=_branch_effects,
+        require_token=True,
+    )

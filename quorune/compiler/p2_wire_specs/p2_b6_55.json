@@ -1,0 +1,85 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b6-55-cry-of-the-carnarium",
+      "card_name": "Cry of the Carnarium",
+      "face_name": "Cry of the Carnarium",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "All creatures get -2/-2 until end of turn. Exile all creature cards in all graveyards that were put there from the battlefield this turn. If a creature would die this turn, exile it instead."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b6-55-cry-of-the-carnarium-v1",
+          "effects": [
+            {
+              "op": "p2_b6_55_cry_of_the_carnarium",
+              "p2_b6_55_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-55",
+            "cr-400-7",
+            "cr-608-2",
+            "cr-613-4c",
+            "cr-614-1a",
+            "cr-700-4"
+          ],
+          "capability_deps": [
+            "spell.cry_of_the_carnarium.minus_two_exile_died_replacement"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via CryOfTheCarnariumHandler: applies -2/-2 until end of turn to all creatures on the battlefield, exiles all creature cards in all graveyards that were put there from the battlefield this turn, and registers a CR 614.1a turn-scoped replacement shield that exiles any creature that would die this turn instead."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b6-55-test-of-talents",
+      "card_name": "Test of Talents",
+      "face_name": "Test of Talents",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Counter target instant or sorcery spell. Search its controller's graveyard, hand, and library for any number of cards with the same name as that spell and exile them. That player shuffles, then draws a card for each card exiled from their hand this way."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b6-55-test-of-talents-v1",
+          "effects": [
+            {
+              "op": "p2_b6_55_test_of_talents",
+              "p2_b6_55_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-55",
+            "cr-121-1",
+            "cr-608-2",
+            "cr-701-5a",
+            "cr-701-19a",
+            "cr-701-20a"
+          ],
+          "capability_deps": [
+            "spell.test_of_talents.counter_search_exile_same_name_draw"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via TestOfTalentsTargetHandler and TestOfTalentsExileChoiceHandler: counters target instant or sorcery spell, searches its controller's graveyard, hand, and library for any number of cards with the same name and exiles them, shuffles that player's library, and has that player draw a card for each card exiled from their hand this way."
+        }
+      ]
+    }
+  ]
+}

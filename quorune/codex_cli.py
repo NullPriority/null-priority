@@ -482,7 +482,7 @@ class CodexCliArenaRunner:
                 and int(verified_commands) != command_count
             ):
                 return None
-            state = copy.deepcopy(session.state.to_dict())
+            state = copy.deepcopy(session.state.to_dict(copy_journal_context=False))
             state["capabilities"] = {}
             return state, command_count
         finally:

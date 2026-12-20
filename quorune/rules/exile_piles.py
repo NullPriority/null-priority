@@ -95,6 +95,85 @@ def _require_live_exile_card(card: Any, label: str = "card") -> None:
         raise ExilePileError(f"Exile pile operation requires a live physical card in exile ({label})")
 
 
+def _require_non_neg_int(value: Any, label: str, *, allow_none: bool = False) -> None:
+    if allow_none and value is None:
+        return
+    if type(value) is not int or value < 0:
+        suffix = "None or a non-negative integer" if allow_none else "a non-negative integer"
+        raise ExilePileError(f"{label} must be {suffix}")
+
+
+def _require_pos_int(value: Any, label: str) -> None:
+    if type(value) is not int or value < 1:
+        raise ExilePileError(f"{label} must be a positive integer")
+
+
+def _require_exile_pile_key(value: Any, label: str = "pile") -> None:
+    if not isinstance(value, ExilePileKey):
+        raise ExilePileError(f"{label} must be an ExilePileKey")
+
+
+def _require_mapping_keys(value: Any, expected: frozenset[str], message: str) -> Mapping[str, Any]:
+    if not isinstance(value, Mapping) or set(value) != expected:
+        raise ExilePileError(message)
+    return value
+
+
+def _require_schema_version(value: Any, expected: int, message: str) -> None:
+    if type(value) is not int or value != expected:
+        raise ExilePileError(message)
+
+
+def _decode_exile_identity(value: Any) -> ExiledObjectIdentity:
+    try:
+        return ExiledObjectIdentity.from_dict(value)
+    except (TypeError, ValueError) as exc:
+        raise ExilePileError(str(exc)) from exc
+
+
+def _require_same_physical_card(identity: ExiledObjectIdentity, card: Any, message: str) -> None:
+    if identity.object_id != card.object_id or identity.ref != card.ref:
+        raise ExilePileError(message)
+
+
+_EXILE_PILE_KEY_FIELDS = frozenset({
+    "source_object_id",
+    "source_logical_object_id",
+    "pile_id",
+    "provenance_kind",
+    "owner",
+    "instruction_id",
+})
+_EXILE_PILE_MEMBERSHIP_FIELDS = frozenset({
+    "schema_version",
+    "pile",
+    "exile_identity",
+    "zone_timestamp",
+    "pile_position",
+})
+_EXILE_PILE_RNG_STATE_FIELDS = frozenset({"schema_version", "version", "state", "gauss_next"})
+_EXILE_PILE_RANDOM_RECEIPT_FIELDS = frozenset({
+    "schema_version",
+    "pile",
+    "instruction_key",
+    "actor",
+    "count",
+    "selected",
+    "pre_rng_state_digest",
+    "post_rng_state_digest",
+    "pool_size",
+})
+_PENDING_REVEAL_FIELDS = frozenset({
+    "schema_version",
+    "exile_identity",
+    "zone_timestamp",
+    "payment_token",
+    "action_id",
+    "viewers",
+    "pile",
+})
+
+
 @dataclass(frozen=True, slots=True)
 class ExilePileKey:
     """Identity tag for one logical exile pile (CR 406.4 / CR 406.5)."""
@@ -129,16 +208,7 @@ class ExilePileKey:
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> ExilePileKey:
-        expected = {
-            "source_object_id",
-            "source_logical_object_id",
-            "pile_id",
-            "provenance_kind",
-            "owner",
-            "instruction_id",
-        }
-        if not isinstance(value, Mapping) or set(value) != expected:
-            raise ExilePileError("Exile pile key payload is malformed")
+        _require_mapping_keys(value, _EXILE_PILE_KEY_FIELDS, "Exile pile key payload is malformed")
         try:
             kind = ExileProvenanceKind(value["provenance_kind"])
         except (TypeError, ValueError) as exc:
@@ -163,16 +233,11 @@ class ExilePileMembership:
     pile_position: int | None = None
 
     def __post_init__(self) -> None:
-        if not isinstance(self.pile, ExilePileKey):
-            raise ExilePileError("pile must be an ExilePileKey")
+        _require_exile_pile_key(self.pile)
         if not isinstance(self.exile_identity, ExiledObjectIdentity):
             raise ExilePileError("exile_identity must be an ExiledObjectIdentity")
-        if type(self.zone_timestamp) is not int or self.zone_timestamp < 0:
-            raise ExilePileError("zone_timestamp must be a non-negative integer")
-        if self.pile_position is not None and (
-            type(self.pile_position) is not int or self.pile_position < 0
-        ):
-            raise ExilePileError("pile_position must be None or a non-negative integer")
+        _require_non_neg_int(self.zone_timestamp, "zone_timestamp")
+        _require_non_neg_int(self.pile_position, "pile_position", allow_none=True)
 
     def matches_card(self, card: Any) -> bool:
         return bool(
@@ -191,24 +256,17 @@ class ExilePileMembership:
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> ExilePileMembership:
-        expected = {
-            "schema_version",
-            "pile",
-            "exile_identity",
-            "zone_timestamp",
-            "pile_position",
-        }
-        if not isinstance(value, Mapping) or set(value) != expected:
-            raise ExilePileError("Exile pile membership payload is malformed")
-        if type(value["schema_version"]) is not int or value["schema_version"] != EXILE_PILE_SCHEMA_VERSION:
-            raise ExilePileError("Unsupported exile pile membership schema version")
-        try:
-            identity = ExiledObjectIdentity.from_dict(value["exile_identity"])
-        except (TypeError, ValueError) as exc:
-            raise ExilePileError(str(exc)) from exc
+        _require_mapping_keys(
+            value, _EXILE_PILE_MEMBERSHIP_FIELDS, "Exile pile membership payload is malformed"
+        )
+        _require_schema_version(
+            value["schema_version"],
+            EXILE_PILE_SCHEMA_VERSION,
+            "Unsupported exile pile membership schema version",
+        )
         return cls(
             pile=ExilePileKey.from_dict(value["pile"]),
-            exile_identity=identity,
+            exile_identity=_decode_exile_identity(value["exile_identity"]),
             zone_timestamp=value["zone_timestamp"],
             pile_position=value["pile_position"],
         )
@@ -282,12 +340,9 @@ class ExilePileChoiceRequest:
         _require_non_empty_str(self.chooser, "chooser", exact_strip=True)
         if self.selection_mode not in VALID_PILE_SELECTION_MODES:
             raise ExilePileError(f"Unsupported pile selection mode: {self.selection_mode!r}")
-        if type(self.count) is not int or self.count < 1:
-            raise ExilePileError("Choice count must be a positive integer")
-        if type(self.face_down_count) is not int or self.face_down_count < 0:
-            raise ExilePileError("face_down_count must be a non-negative integer")
-        if type(self.face_up_count) is not int or self.face_up_count < 0:
-            raise ExilePileError("face_up_count must be a non-negative integer")
+        _require_pos_int(self.count, "Choice count")
+        _require_non_neg_int(self.face_down_count, "face_down_count")
+        _require_non_neg_int(self.face_up_count, "face_up_count")
         _require_non_empty_str(self.prompt, "prompt")
 
     def public_context(self) -> dict[str, Any]:
@@ -313,8 +368,11 @@ class ExilePileRngState:
     gauss_next: float | None = None
 
     def __post_init__(self) -> None:
-        if type(self.schema_version) is not int or self.schema_version != EXILE_PILE_RNG_SCHEMA_VERSION:
-            raise ExilePileError("Unsupported exile pile RNG schema version")
+        _require_schema_version(
+            self.schema_version,
+            EXILE_PILE_RNG_SCHEMA_VERSION,
+            "Unsupported exile pile RNG schema version",
+        )
         if type(self.version) is not int or self.version != 3:
             raise ExilePileError("Exile pile RNG state version must be 3 (Mersenne Twister)")
         if (
@@ -368,9 +426,9 @@ class ExilePileRngState:
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> ExilePileRngState:
-        expected = {"schema_version", "version", "state", "gauss_next"}
-        if not isinstance(value, Mapping) or set(value) != expected:
-            raise ExilePileError("Exile pile RNG state payload is malformed")
+        _require_mapping_keys(
+            value, _EXILE_PILE_RNG_STATE_FIELDS, "Exile pile RNG state payload is malformed"
+        )
         raw_state = value["state"]
         if not isinstance(raw_state, (list, tuple)):
             raise ExilePileError("Exile pile RNG state array is malformed")
@@ -401,14 +459,15 @@ class ExilePileRandomReceipt:
     pool_size: int
 
     def __post_init__(self) -> None:
-        if type(self.schema_version) is not int or self.schema_version != EXILE_PILE_SCHEMA_VERSION:
-            raise ExilePileError("Unsupported random receipt schema version")
-        if not isinstance(self.pile, ExilePileKey):
-            raise ExilePileError("pile must be an ExilePileKey")
+        _require_schema_version(
+            self.schema_version,
+            EXILE_PILE_SCHEMA_VERSION,
+            "Unsupported random receipt schema version",
+        )
+        _require_exile_pile_key(self.pile)
         _require_non_empty_str(self.instruction_key, "instruction_key")
         _require_non_empty_str(self.actor, "actor", exact_strip=True)
-        if type(self.count) is not int or self.count < 1:
-            raise ExilePileError("count must be a positive integer")
+        _require_pos_int(self.count, "count")
         if type(self.pool_size) is not int or self.pool_size < self.count:
             raise ExilePileError("pool_size must be an integer >= count")
         if not isinstance(self.selected, tuple) or len(self.selected) != self.count:
@@ -447,26 +506,13 @@ class ExilePileRandomReceipt:
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> ExilePileRandomReceipt:
-        expected = {
-            "schema_version",
-            "pile",
-            "instruction_key",
-            "actor",
-            "count",
-            "selected",
-            "pre_rng_state_digest",
-            "post_rng_state_digest",
-            "pool_size",
-        }
-        if not isinstance(value, Mapping) or set(value) != expected:
-            raise ExilePileError("Exile pile random receipt payload is malformed")
+        _require_mapping_keys(
+            value, _EXILE_PILE_RANDOM_RECEIPT_FIELDS, "Exile pile random receipt payload is malformed"
+        )
         raw_selected = value["selected"]
         if not isinstance(raw_selected, (list, tuple)):
             raise ExilePileError("selected must be an array")
-        try:
-            selected = tuple(ExiledObjectIdentity.from_dict(item) for item in raw_selected)
-        except (TypeError, ValueError) as exc:
-            raise ExilePileError(str(exc)) from exc
+        selected = tuple(_decode_exile_identity(item) for item in raw_selected)
         return cls(
             schema_version=value["schema_version"],
             pile=ExilePileKey.from_dict(value["pile"]),
@@ -494,8 +540,7 @@ class PendingPostPaymentReveal:
     def __post_init__(self) -> None:
         if not isinstance(self.exile_identity, ExiledObjectIdentity):
             raise ExilePileError("exile_identity must be an ExiledObjectIdentity")
-        if type(self.zone_timestamp) is not int or self.zone_timestamp < 0:
-            raise ExilePileError("zone_timestamp must be a non-negative integer")
+        _require_non_neg_int(self.zone_timestamp, "zone_timestamp")
         _require_non_empty_str(self.payment_token, "payment_token", exact_strip=True)
         _require_non_empty_str(self.action_id, "action_id", exact_strip=True)
         _require_unique_seats(self.viewers, "viewers")
@@ -522,23 +567,15 @@ class PendingPostPaymentReveal:
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> PendingPostPaymentReveal:
-        expected = {
-            "schema_version",
-            "exile_identity",
-            "zone_timestamp",
-            "payment_token",
-            "action_id",
-            "viewers",
-            "pile",
-        }
-        if not isinstance(value, Mapping) or set(value) != expected:
-            raise ExilePileError("Pending post-payment reveal payload is malformed")
-        if type(value["schema_version"]) is not int or value["schema_version"] != EXILE_PILE_SCHEMA_VERSION:
-            raise ExilePileError("Unsupported pending post-payment reveal schema version")
-        try:
-            identity = ExiledObjectIdentity.from_dict(value["exile_identity"])
-        except (TypeError, ValueError) as exc:
-            raise ExilePileError(str(exc)) from exc
+        _require_mapping_keys(
+            value, _PENDING_REVEAL_FIELDS, "Pending post-payment reveal payload is malformed"
+        )
+        _require_schema_version(
+            value["schema_version"],
+            EXILE_PILE_SCHEMA_VERSION,
+            "Unsupported pending post-payment reveal schema version",
+        )
+        identity = _decode_exile_identity(value["exile_identity"])
         raw_viewers = value["viewers"]
         if not isinstance(raw_viewers, (list, tuple)):
             raise ExilePileError("viewers must be an array")
@@ -571,9 +608,36 @@ def _stored_memberships(card: Any) -> tuple[ExilePileMembership, ...]:
         raise ExilePileError("Exile pile tag annotation must be a list")
     memberships = tuple(ExilePileMembership.from_dict(entry) for entry in raw)
     for entry in memberships:
-        if entry.exile_identity.object_id != card.object_id or entry.exile_identity.ref != card.ref:
-            raise ExilePileError("Exile pile tag belongs to a different physical card")
+        _require_same_physical_card(
+            entry.exile_identity, card, "Exile pile tag belongs to a different physical card"
+        )
     return memberships
+
+
+def _write_memberships(card: Any, memberships: Sequence[ExilePileMembership]) -> None:
+    if memberships:
+        card.annotations[EXILE_PILE_TAG_ANNOTATION] = [m.to_dict() for m in memberships]
+    else:
+        card.annotations.pop(EXILE_PILE_TAG_ANNOTATION, None)
+
+
+def _stage_pile_membership(
+    card: Any, pile: ExilePileKey, pile_position: int | None
+) -> tuple[ExilePileMembership, list[dict[str, Any]] | None]:
+    membership = ExilePileMembership(
+        pile=pile,
+        exile_identity=_current_exile_identity(card),
+        zone_timestamp=card.zone_timestamp,
+        pile_position=pile_position,
+    )
+    retained = list(card_exile_pile_memberships(card))
+    for existing in retained:
+        if existing.pile == pile:
+            if existing.pile_position != pile_position:
+                raise ExilePileError("Card is already tagged in this pile with a different position")
+            return existing, None
+    retained.append(membership)
+    return membership, [m.to_dict() for m in retained]
 
 
 def card_exile_pile_memberships(card: Any) -> tuple[ExilePileMembership, ...]:
@@ -591,22 +655,10 @@ def tag_card_for_exile_pile(
 ) -> ExilePileMembership:
     """Attach an incarnation-scoped pile identity tag to one exiled card."""
     _require_live_exile_card(card)
-    if not isinstance(pile, ExilePileKey):
-        raise ExilePileError("pile must be an ExilePileKey")
-    membership = ExilePileMembership(
-        pile=pile,
-        exile_identity=_current_exile_identity(card),
-        zone_timestamp=card.zone_timestamp,
-        pile_position=pile_position,
-    )
-    retained = list(card_exile_pile_memberships(card))
-    for existing in retained:
-        if existing.pile == pile:
-            if existing.pile_position != pile_position:
-                raise ExilePileError("Card is already tagged in this pile with a different position")
-            return existing
-    retained.append(membership)
-    card.annotations[EXILE_PILE_TAG_ANNOTATION] = [m.to_dict() for m in retained]
+    _require_exile_pile_key(pile)
+    membership, payload = _stage_pile_membership(card, pile, pile_position)
+    if payload is not None:
+        card.annotations[EXILE_PILE_TAG_ANNOTATION] = payload
     return membership
 
 
@@ -620,47 +672,30 @@ def tag_exile_pile_batch(
     batch = tuple(cards)
     if not batch:
         return ()
-    if not isinstance(pile, ExilePileKey):
-        raise ExilePileError("pile must be an ExilePileKey")
+    _require_exile_pile_key(pile)
     if type(assign_positions) is not bool:
         raise ExilePileError("assign_positions must be a bool")
 
     seen_ids: set[str] = set()
-    staged: list[tuple[Any, list[dict[str, Any]], ExilePileMembership]] = []
+    staged: list[tuple[Any, list[dict[str, Any]] | None, ExilePileMembership]] = []
     for idx, card in enumerate(batch):
         _require_live_exile_card(card, label=f"index {idx}")
         if card.object_id in seen_ids:
             raise ExilePileError("Exile pile batch cannot repeat the same card")
         seen_ids.add(card.object_id)
         pos = idx if assign_positions else None
-        membership = ExilePileMembership(
-            pile=pile,
-            exile_identity=_current_exile_identity(card),
-            zone_timestamp=card.zone_timestamp,
-            pile_position=pos,
-        )
-        retained = list(card_exile_pile_memberships(card))
-        duplicate = False
-        for existing in retained:
-            if existing.pile == pile:
-                if existing.pile_position != pos:
-                    raise ExilePileError("Card is already tagged in this pile with a different position")
-                membership = existing
-                duplicate = True
-                break
-        if not duplicate:
-            retained.append(membership)
-        staged.append((card, [m.to_dict() for m in retained], membership))
+        membership, payload = _stage_pile_membership(card, pile, pos)
+        staged.append((card, payload, membership))
 
     for card, payload, _ in staged:
-        card.annotations[EXILE_PILE_TAG_ANNOTATION] = payload
+        if payload is not None:
+            card.annotations[EXILE_PILE_TAG_ANNOTATION] = payload
     return tuple(m for _, _, m in staged)
 
 
 def untag_card_from_exile_pile(card: Any, *, pile: ExilePileKey) -> bool:
     """Remove one pile membership tag from a card without altering other provenance tags."""
-    if not isinstance(pile, ExilePileKey):
-        raise ExilePileError("pile must be an ExilePileKey")
+    _require_exile_pile_key(pile)
     raw = card.annotations.get(EXILE_PILE_TAG_ANNOTATION)
     if raw is None:
         return False
@@ -668,10 +703,7 @@ def untag_card_from_exile_pile(card: Any, *, pile: ExilePileKey) -> bool:
     kept = [m for m in stored if not (m.pile == pile and m.matches_card(card))]
     removed = len(kept) != len(stored)
     if removed:
-        if kept:
-            card.annotations[EXILE_PILE_TAG_ANNOTATION] = [m.to_dict() for m in kept]
-        else:
-            card.annotations.pop(EXILE_PILE_TAG_ANNOTATION, None)
+        _write_memberships(card, kept)
     return removed
 
 
@@ -683,10 +715,7 @@ def clear_stale_exile_pile_tags(card: Any) -> int:
     live = [m for m in stored if m.matches_card(card)]
     removed = len(stored) - len(live)
     if removed:
-        if live:
-            card.annotations[EXILE_PILE_TAG_ANNOTATION] = [m.to_dict() for m in live]
-        else:
-            card.annotations.pop(EXILE_PILE_TAG_ANNOTATION, None)
+        _write_memberships(card, live)
     return removed
 
 
@@ -736,8 +765,7 @@ def partition_exile_piles(
 
 def partition_cards_by_exile_face_status(state: Any, *, pile: ExilePileKey) -> ExilePilePartition:
     """Return the face-down / face-up partition for a single pile."""
-    if not isinstance(pile, ExilePileKey):
-        raise ExilePileError("pile must be an ExilePileKey")
+    _require_exile_pile_key(pile)
     partitions = partition_exile_piles(
         state,
         source_object_id=pile.source_object_id,
@@ -762,8 +790,7 @@ def project_exile_pile_for_viewer(
     viewer: str,
 ) -> ExilePileView:
     """Project one pile for ``viewer`` without leaking unauthorized face-down identities."""
-    if not isinstance(pile, ExilePileKey):
-        raise ExilePileError("pile must be an ExilePileKey")
+    _require_exile_pile_key(pile)
     _require_non_empty_str(viewer, "viewer", exact_strip=True)
     partition = partition_cards_by_exile_face_status(state, pile=pile)
     viewer_active = _is_active_seat(state, viewer)
@@ -799,8 +826,7 @@ def build_pile_choice_request(
         raise ExilePileError("Pile chooser must be an active player in the game")
     if selection_mode not in VALID_PILE_SELECTION_MODES:
         raise ExilePileError(f"Unsupported pile selection mode: {selection_mode!r}")
-    if type(count) is not int or count < 1:
-        raise ExilePileError("Choice count must be a positive integer")
+    _require_pos_int(count, "Choice count")
     partition = partition_cards_by_exile_face_status(state, pile=pile)
     eligible_count = len(partition.face_down) if require_face_down else partition.total_count
     if eligible_count < count:
@@ -835,8 +861,7 @@ def validate_pile_choice(
     """Validate a player's choice of one exile pile against live state."""
     if not _is_active_seat(state, chooser):
         raise ExilePileError("Pile chooser must be an active player in the game")
-    if not isinstance(chosen_pile, ExilePileKey):
-        raise ExilePileError("chosen_pile must be an ExilePileKey")
+    _require_exile_pile_key(chosen_pile, label="chosen_pile")
     allowed = tuple(available_piles)
     if any(not isinstance(p, ExilePileKey) for p in allowed):
         raise ExilePileError("available_piles must contain ExilePileKey instances")
@@ -870,10 +895,8 @@ def select_random_from_exile_pile(
     """
     if not _is_active_seat(state, actor):
         raise ExilePileError("Random pile selection actor must be an active player in the game")
-    if not isinstance(pile, ExilePileKey):
-        raise ExilePileError("pile must be an ExilePileKey")
-    if type(count) is not int or count < 1:
-        raise ExilePileError("Random selection count must be a positive integer")
+    _require_exile_pile_key(pile)
+    _require_pos_int(count, "Random selection count")
     _require_non_empty_str(instruction_key, "instruction_key")
     if (rng_state is None) == (seed is None):
         raise ExilePileError("Provide exactly one of rng_state or seed")
@@ -965,8 +988,9 @@ def pending_post_payment_reveal(card: Any) -> PendingPostPaymentReveal | None:
         return None
     raw = card.annotations[PENDING_POST_PAYMENT_REVEAL_ANNOTATION]
     marker = PendingPostPaymentReveal.from_dict(raw)
-    if marker.exile_identity.object_id != card.object_id or marker.exile_identity.ref != card.ref:
-        raise ExilePileError("Pending reveal marker belongs to a different physical card")
+    _require_same_physical_card(
+        marker.exile_identity, card, "Pending reveal marker belongs to a different physical card"
+    )
     return marker if marker.matches_card(card) else None
 
 
@@ -1051,10 +1075,8 @@ def validate_quality_constrained_face_down_cast(
     if not getattr(card, "face_down", False):
         raise ExilePileError("Quality-constrained face-down cast check requires a face-down exiled card")
     types_any = tuple(_require_non_empty_str(t, "required_types_any entry", exact_strip=True).lower() for t in required_types_any)
-    if min_mana_value is not None and (type(min_mana_value) is not int or min_mana_value < 0):
-        raise ExilePileError("min_mana_value must be None or a non-negative integer")
-    if max_mana_value is not None and (type(max_mana_value) is not int or max_mana_value < 0):
-        raise ExilePileError("max_mana_value must be None or a non-negative integer")
+    _require_non_neg_int(min_mana_value, "min_mana_value", allow_none=True)
+    _require_non_neg_int(max_mana_value, "max_mana_value", allow_none=True)
     if min_mana_value is not None and max_mana_value is not None and min_mana_value > max_mana_value:
         raise ExilePileError("min_mana_value cannot exceed max_mana_value")
 
@@ -1064,15 +1086,21 @@ def validate_quality_constrained_face_down_cast(
         "max_mana_value": max_mana_value,
     }
     identity = _current_exile_identity(card)
-    if not _is_active_seat(state, viewer) or viewer not in _face_down_viewers(state, card):
+
+    def _result(
+        allowed: bool, matched_qualities: dict[str, Any] | None, reason: str
+    ) -> QualityConstrainedCastResult:
         return QualityConstrainedCastResult(
-            allowed=False,
+            allowed=allowed,
             exile_identity=identity,
             viewer=viewer,
             required_qualities=required,
-            matched_qualities=None,
-            reason="unauthorized_face_down_viewer",
+            matched_qualities=matched_qualities,
+            reason=reason,
         )
+
+    if not _is_active_seat(state, viewer) or viewer not in _face_down_viewers(state, card):
+        return _result(False, None, "unauthorized_face_down_viewer")
     if card_characteristics_getter is None:
         raise ExilePileError("card_characteristics_getter is required for authorized quality checks")
 
@@ -1081,51 +1109,16 @@ def validate_quality_constrained_face_down_cast(
         raise ExilePileError("card_characteristics_getter must return a mapping")
     card_types = {str(t).lower() for t in chars.get("types", ())}
     mana_value = chars.get("mana_value")
-    if (min_mana_value is not None or max_mana_value is not None) and type(mana_value) is not int:
-        return QualityConstrainedCastResult(
-            allowed=False,
-            exile_identity=identity,
-            viewer=viewer,
-            required_qualities=required,
-            matched_qualities={"types": sorted(card_types), "mana_value": mana_value},
-            reason="missing_mana_value",
-        )
     matched = {"types": sorted(card_types), "mana_value": mana_value}
+    if (min_mana_value is not None or max_mana_value is not None) and type(mana_value) is not int:
+        return _result(False, matched, "missing_mana_value")
     if types_any and not card_types.intersection(types_any):
-        return QualityConstrainedCastResult(
-            allowed=False,
-            exile_identity=identity,
-            viewer=viewer,
-            required_qualities=required,
-            matched_qualities=matched,
-            reason="type_mismatch",
-        )
+        return _result(False, matched, "type_mismatch")
     if min_mana_value is not None and mana_value < min_mana_value:
-        return QualityConstrainedCastResult(
-            allowed=False,
-            exile_identity=identity,
-            viewer=viewer,
-            required_qualities=required,
-            matched_qualities=matched,
-            reason="mana_value_below_minimum",
-        )
+        return _result(False, matched, "mana_value_below_minimum")
     if max_mana_value is not None and mana_value > max_mana_value:
-        return QualityConstrainedCastResult(
-            allowed=False,
-            exile_identity=identity,
-            viewer=viewer,
-            required_qualities=required,
-            matched_qualities=matched,
-            reason="mana_value_above_maximum",
-        )
-    return QualityConstrainedCastResult(
-        allowed=True,
-        exile_identity=identity,
-        viewer=viewer,
-        required_qualities=required,
-        matched_qualities=matched,
-        reason="ok",
-    )
+        return _result(False, matched, "mana_value_above_maximum")
+    return _result(True, matched, "ok")
 
 
 __all__ = [

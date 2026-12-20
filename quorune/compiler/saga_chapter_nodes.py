@@ -91,6 +91,35 @@ def _same_turn_noncreature_keyword(body):
     )
 
 
+def _same_turn_cast_counter(body):
+    from ..event_spell_copy_model import SAME_TURN_CAST_COUNTER_MECHANIC, same_turn_cast_counter_effect
+
+    if body.casefold() != (
+        "whenever you cast a spell this turn, put a +1/+1 counter on target creature you control."
+    ):
+        return None
+    return "same-turn-spell-cast-counter-v1", (same_turn_cast_counter_effect(),), None, (
+        SAME_TURN_CAST_COUNTER_MECHANIC,
+    )
+
+
+def _vault_101_aura_or_equipment(body):
+    from ..rules.vault_101_birthday_party import (
+        CAPABILITY,
+        MECHANIC,
+        chapter_effect,
+        matches_chapter_body,
+    )
+
+    if not matches_chapter_body(body):
+        return None
+    return (
+        ("vault-101-aura-or-equipment-entry-v1", (chapter_effect(),), None, (MECHANIC,)),
+        (),
+        (CAPABILITY, "attachment.action.controlled_aura_or_equipment", "attachment.aura.simple_object"),
+    )
+
+
 def _opponent_land_tap_and_front_return_chapter(line, *, card_name, declared_chapters):
     from ..rules.linked_exile_return_shapes import (
         saga_opponent_land_tap_return_capabilities, saga_opponent_land_tap_return_effects,
@@ -206,10 +235,35 @@ def _special_chapter_body(
     if prepared is None and printed_saga and chapter_set_closed and parsed.chapters == (1,):
         from ..rules.yojimbo_target import template as mixed_tapped_exile_template
         prepared = mixed_tapped_exile_template(parsed.body)
+    if prepared is None and printed_saga and chapter_set_closed and parsed.chapters in {(1,), (2, 3)}:
+        from ..semantic_runtime.bounce_exile_04_runtime import narfi_chapter_template
+        narfi = narfi_chapter_template(parsed.chapters, parsed.body)
+        if narfi is not None:
+            prepared, children, grant_dependencies = narfi
     if prepared is None and printed_saga and chapter_set_closed and parsed.chapters == (2, 3):
         from .protected_attack_payment_templates import next_turn_attack_payment_template
 
-        prepared = next_turn_attack_payment_template(parsed.body, card_name=card_name)
+        prepared = next_turn_attack_payment_template(parsed.body, card_name=card_name) or _same_turn_cast_counter(parsed.body)
+        if prepared is None:
+            vault_101 = _vault_101_aura_or_equipment(parsed.body)
+            if vault_101 is not None:
+                prepared, children, grant_dependencies = vault_101
+            else:
+                from ..semantic_runtime.tokens_counters_04_runtime import (
+                    VAULT_11_VOTE_BODY,
+                    VAULT_11_VOTE_CAPABILITY,
+                    VAULT_11_VOTE_DEPS,
+                    VAULT_11_VOTE_OP,
+                )
+                if " ".join(parsed.body.split()) == VAULT_11_VOTE_BODY:
+                    prepared = (
+                        "p2-b2-03-vault-11-secret-vote-v1",
+                        ({"op": VAULT_11_VOTE_OP, "p2_b2_03_version": 1},),
+                        None,
+                        ("p2-b2-03",),
+                    )
+                    children = ()
+                    grant_dependencies = (VAULT_11_VOTE_CAPABILITY, *VAULT_11_VOTE_DEPS)
     if prepared is None and printed_saga and chapter_set_closed and parsed.chapters == (4,):
         from ..native_rules import native
         from ..ring_model import RING_MECHANIC
@@ -299,10 +353,18 @@ def ordinary_saga_chapter_nodes(
         else:
             from ..rules.legend_of_yangchen import yangchen_chapter_template
             from ..rules.summon_brynhildr import brynhildr_chapter_template
+            from ..semantic_runtime.modal_spells_01_runtime import (
+                DAY_OF_THE_MOON_CAPABILITY,
+                DAY_OF_THE_MOON_RUNTIME_DEPS,
+                day_of_the_moon_chapter_template,
+            )
             if yangchen := yangchen_chapter_template(chapter_body):
                 template, effects, target_schema, mechanics = yangchen
             elif brynhildr := brynhildr_chapter_template(chapter_body):
                 template, effects, target_schema, mechanics = brynhildr
+            elif day_of_the_moon := day_of_the_moon_chapter_template(chapter_body):
+                template, effects, target_schema, mechanics = day_of_the_moon
+                grant_dependencies = (*grant_dependencies, DAY_OF_THE_MOON_CAPABILITY, *DAY_OF_THE_MOON_RUNTIME_DEPS)
     recognized = printed_saga and chapter_set_closed and template is not None
     dependencies = (
         "cr-603-handling-triggered-abilities",

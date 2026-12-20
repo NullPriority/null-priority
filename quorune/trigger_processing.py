@@ -495,10 +495,20 @@ class TriggerProcessingOwner:
             if LIFE_GAIN_LOSS_FIELD in trigger.condition:
                 return life_gain_matches(trigger, context)
         if event_kind == "spell.cast":
-            from .event_spell_copy_model import NEXT_CAST_COPY_FIELD, SAME_TURN_CAST_KEYWORD_FIELD
-            from .rules.event_spell_copy import next_cast_copy_matches, same_turn_cast_keyword_matches
+            from .event_spell_copy_model import (
+                NEXT_CAST_COPY_FIELD,
+                SAME_TURN_CAST_COUNTER_FIELD,
+                SAME_TURN_CAST_KEYWORD_FIELD,
+            )
+            from .rules.event_spell_copy import (
+                next_cast_copy_matches,
+                same_turn_cast_counter_matches,
+                same_turn_cast_keyword_matches,
+            )
             from .rules.next_cast_library_access import NEXT_CAST_LIBRARY_ACCESS, next_cast_library_matches
 
+            if SAME_TURN_CAST_COUNTER_FIELD in trigger.condition:
+                return same_turn_cast_counter_matches(trigger, context)
             if SAME_TURN_CAST_KEYWORD_FIELD in trigger.condition:
                 return same_turn_cast_keyword_matches(trigger, context)
             if NEXT_CAST_LIBRARY_ACCESS in trigger.condition:
@@ -510,6 +520,9 @@ class TriggerProcessingOwner:
             from .rules.summon_brynhildr import BRYNHILDR_HASTE_FIELD, next_creature_cast_haste_matches
             if BRYNHILDR_HASTE_FIELD in trigger.condition:
                 return next_creature_cast_haste_matches(trigger, context)
+            from .semantic_runtime.tokens_counters_09_runtime import NUKA_RAD_WATCH_FIELD, nuka_rad_watch_matches
+            if NUKA_RAD_WATCH_FIELD in trigger.condition:
+                return nuka_rad_watch_matches(trigger, context)
             return NEXT_CAST_COPY_FIELD in trigger.condition and next_cast_copy_matches(trigger, context)
         for key, original_expected in trigger.condition.items():
             expected = original_expected
@@ -666,13 +679,19 @@ class TriggerProcessingOwner:
         if TURN_CREATURE_CAST_DRAW_FIELD in trigger.condition:
             item.context.update(turn_creature_cast_draw_occurrence_context(self.state, trigger, event_context))
         elif trigger.event_kind == "spell.cast":
-            from .event_spell_copy_model import SAME_TURN_CAST_KEYWORD_FIELD
-            from .rules.event_spell_copy import bind_next_cast_copy_occurrence, bind_same_turn_cast_keyword_occurrence
+            from .event_spell_copy_model import SAME_TURN_CAST_COUNTER_FIELD, SAME_TURN_CAST_KEYWORD_FIELD
+            from .rules.event_spell_copy import (
+                bind_next_cast_copy_occurrence,
+                bind_same_turn_cast_counter_occurrence,
+                bind_same_turn_cast_keyword_occurrence,
+            )
             from .rules.next_cast_library_access import NEXT_CAST_LIBRARY_ACCESS, bind_next_cast_library_occurrence
 
             if event_context is None:
                 raise ValueError("Delayed cast result requires its committed spell occurrence")
-            if SAME_TURN_CAST_KEYWORD_FIELD in trigger.condition:
+            if SAME_TURN_CAST_COUNTER_FIELD in trigger.condition:
+                binder = bind_same_turn_cast_counter_occurrence
+            elif SAME_TURN_CAST_KEYWORD_FIELD in trigger.condition:
                 binder = bind_same_turn_cast_keyword_occurrence
             elif NEXT_CAST_LIBRARY_ACCESS in trigger.condition:
                 binder = bind_next_cast_library_occurrence
@@ -680,6 +699,8 @@ class TriggerProcessingOwner:
                 binder = bind_next_creature_cast_entry_occurrence
             elif __import__("quorune.rules.summon_brynhildr", fromlist=("BRYNHILDR_HASTE_FIELD")).BRYNHILDR_HASTE_FIELD in trigger.condition:
                 binder = __import__("quorune.rules.summon_brynhildr", fromlist=("bind_next_creature_cast_haste_occurrence")).bind_next_creature_cast_haste_occurrence
+            elif __import__("quorune.semantic_runtime.tokens_counters_09_runtime", fromlist=("NUKA_RAD_WATCH_FIELD")).NUKA_RAD_WATCH_FIELD in trigger.condition:
+                binder = __import__("quorune.semantic_runtime.tokens_counters_09_runtime", fromlist=("bind_nuka_rad_watch_occurrence")).bind_nuka_rad_watch_occurrence
             else:
                 binder = bind_next_cast_copy_occurrence
             binder(self.host, trigger, item, event_context)
@@ -1082,8 +1103,13 @@ def _watched_combat_draw_triggers(host, events):
 
 def additional_damage_batch_triggers(host, events):
     from .initiative_runtime import initiative_combat_triggers
+    from .semantic_runtime.combat_triggers_14_runtime import collect_breeches_damage_batch_triggers
 
-    return (*initiative_combat_triggers(host, events), *_watched_combat_draw_triggers(host, events))
+    return (
+        *initiative_combat_triggers(host, events),
+        *_watched_combat_draw_triggers(host, events),
+        *collect_breeches_damage_batch_triggers(host, events),
+    )
 
 
 def collect_received_damage_watch_items(host, context):
@@ -1108,12 +1134,15 @@ def replace_pending_trigger_batch(host, index: int, batch: PendingTriggerBatch) 
 
 
 def pin_same_turn_cast_keyword_source_departures(host, departures):
-    from .event_spell_copy_model import SAME_TURN_CAST_KEYWORD_FIELD
+    from .event_spell_copy_model import SAME_TURN_CAST_COUNTER_FIELD, SAME_TURN_CAST_KEYWORD_FIELD
     from .target_source import TARGETING_SOURCE_CONTEXT, TargetingSourceBinding, capture_targeting_source
 
     updates = []
     for trigger in host.state.delayed_triggers:
-        if not trigger.active or SAME_TURN_CAST_KEYWORD_FIELD not in trigger.condition:
+        if not trigger.active or (
+            SAME_TURN_CAST_KEYWORD_FIELD not in trigger.condition
+            and SAME_TURN_CAST_COUNTER_FIELD not in trigger.condition
+        ):
             continue
         source = departures.get((trigger.source_object_id, trigger.source_logical_object_id))
         if source is None:

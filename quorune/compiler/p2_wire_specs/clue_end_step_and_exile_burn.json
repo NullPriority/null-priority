@@ -1,0 +1,115 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "briarbridge-patrol",
+      "card_name": "Briarbridge Patrol",
+      "face_name": "Briarbridge Patrol",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever this creature deals damage to one or more creatures, investigate."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "damage_dealt_to_creatures",
+          "template_id": "briarbridge-patrol-damage-investigate-v1",
+          "effects": [
+            {
+              "op": "briarbridge_patrol_damage_investigate",
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "briarbridge-patrol",
+            "investigate",
+            "cr-510-2",
+            "cr-603-2",
+            "cr-701-16a"
+          ],
+          "capability_deps": [
+            "trigger.damage_dealt_to_creatures.briarbridge_patrol_investigate"
+          ],
+          "lowerable": true,
+          "reason": "Runtime wired via BriarbridgeInvestigateChoiceHandler: investigates once per damage batch / combat damage step when Briarbridge Patrol deals damage to one or more creatures."
+        },
+        {
+          "match": {
+            "exact_material": "At the beginning of each end step, if you sacrificed three or more Clues this turn, you may put a creature card from your hand onto the battlefield."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "end_step",
+          "template_id": "briarbridge-patrol-end-step-clue-cheating-v1",
+          "effects": [
+            {
+              "op": "briarbridge_patrol_end_step_put_creature",
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "briarbridge-patrol",
+            "clue-sacrifice-history",
+            "cr-205-3g",
+            "cr-513-1",
+            "cr-603-4",
+            "cr-701-17"
+          ],
+          "capability_deps": [
+            "trigger.end_step.briarbridge_patrol_clues_sacrificed_put_creature"
+          ],
+          "lowerable": true,
+          "reason": "Runtime wired via BriarbridgeEndStepChoiceHandler: intervening-if end step trigger counting all distinct Clue artifacts sacrificed this turn for any reason (including non-token Clues and before entry)."
+        }
+      ]
+    },
+    {
+      "handler_id": "burn-from-within",
+      "card_name": "Burn from Within",
+      "face_name": "Burn from Within",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Burn from Within deals X damage to any target. If a creature is dealt damage this way, it loses indestructible until end of turn. If that creature would die this turn, exile it instead."
+          },
+          "node_index": 0,
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "burn-from-within-exile-burn-v1",
+          "effects": [
+            {
+              "op": "burn_from_within",
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "burn-from-within",
+            "lose-indestructible",
+            "exile-if-would-die",
+            "cr-107-3a",
+            "cr-115-1a",
+            "cr-120-3",
+            "cr-613-1f",
+            "cr-614-1a",
+            "cr-700-4",
+            "cr-702-12b"
+          ],
+          "capability_deps": [
+            "spell.burn_from_within.x_damage_lose_indestructible_exile_on_death"
+          ],
+          "lowerable": true,
+          "reason": "Runtime wired via BurnFromWithinChoiceHandler: deals X damage to any target; if a creature takes >0 damage this way, it loses indestructible until end of turn and is exiled instead of dying for any reason this turn."
+        }
+      ]
+    }
+  ]
+}

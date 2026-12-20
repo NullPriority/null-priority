@@ -38,8 +38,12 @@ def ghost_vacuum_return_effect() -> dict[str, Any]:
 def ghost_vacuum_return_template(text: str, *, source_name: str):
     import re
 
-    source = SourceReferenceSpec(source_name).regex_pattern
     normalized = " ".join(text.strip().split()).replace("’", "'")
+    head = normalized[:35]
+    if ("\u017f" not in head and "\u212a" not in head
+            and head.lower() != "put each creature card exiled with "):
+        return None
+    source = SourceReferenceSpec(source_name).regex_pattern
     if re.fullmatch(
         rf"Put each creature card exiled with (?:{source}|this artifact) onto the battlefield under your control "
         r"with a flying counter on it\. Each of them is a 1/1 Spirit in addition to its other types\."

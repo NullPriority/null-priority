@@ -7,22 +7,21 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_b36 import (
-    KEFKA_CAPS,
-    KEFKA_DEPS,
-    KIRRI_CAPS,
-    KIRRI_DEPS,
-    KYNAIOS_CAPS,
-    KYNAIOS_DEPS,
-    LAZOTEP_QUARRY_CAPS,
-    LAZOTEP_QUARRY_DEPS,
-    LEGIONS_TO_ASHES_CAPS,
-    LEGIONS_TO_ASHES_DEPS,
-    LOAMCRAFTER_FAUN_CAPS,
-    LOAMCRAFTER_FAUN_DEPS,
-    LOAMING_SHAMAN_CAPS,
-    LOAMING_SHAMAN_DEPS,
-)
+# Constants migrated from retired quorune.compiler.p2_wire_b36 handlers to p2_wire_specs/sb_2.json.
+KEFKA_CAPS = ('card.exile.public_graveyard', 'trigger.end_step.random_opponent_graveyard_free_cast_owner_lifeloss', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
+KEFKA_DEPS = ('card.exile.public_graveyard', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
+KIRRI_CAPS = ('card.return.own_graveyard_to_owner_hand', 'static.tribal_lord_nonstacking_and_postcombat_regrow', 'trigger.placement.apnap')
+KIRRI_DEPS = ('card.return.own_graveyard_to_owner_hand', 'trigger.placement.apnap')
+KYNAIOS_CAPS = ('trigger.end_step.simultaneous_secret_land_drop_opponent_draw', 'trigger.placement.apnap', 'zone.change.destination_replacement')
+KYNAIOS_DEPS = ('trigger.placement.apnap', 'zone.change.destination_replacement')
+LAZOTEP_QUARRY_CAPS = ('activated.sorcery.exile_mv_x_creature_create_zombie_copy', 'card.exile.public_graveyard', 'token.creation.fixed_copy', 'zone.change.destination_replacement')
+LAZOTEP_QUARRY_DEPS = ('card.exile.public_graveyard', 'token.creation.fixed_copy', 'zone.change.destination_replacement')
+LEGIONS_TO_ASHES_CAPS = ('permanent.exile.effect', 'spell.exile_target_nonland_and_same_name_tokens', 'zone.change.destination_replacement')
+LEGIONS_TO_ASHES_DEPS = ('permanent.exile.effect', 'zone.change.destination_replacement')
+LOAMCRAFTER_FAUN_CAPS = ('card.return.own_graveyard_to_owner_hand', 'trigger.etb.optional_land_discard_reflexive_regrow', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
+LOAMCRAFTER_FAUN_DEPS = ('card.return.own_graveyard_to_owner_hand', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
+LOAMING_SHAMAN_CAPS = ('library.shuffle.target_player_selected_graveyard_cards', 'trigger.etb.target_player_shuffle_targeted_graveyard_cards', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
+LOAMING_SHAMAN_DEPS = ('library.shuffle.target_player_selected_graveyard_cards', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
 from quorune.errors import GameRuleError
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry

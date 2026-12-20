@@ -7,23 +7,26 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_sa_56 import (
-    DISORIENTING_CHOICE_CAPS,
-    DISORIENTING_CHOICE_DEPS,
-    EXPERIMENTAL_LAB_CAPS,
-    EXPERIMENTAL_LAB_DEPS,
-    EXPERIMENTAL_LAB_ROOM_ALL_CAPS,
-    FEAR_OF_BURNING_ALIVE_CAPS,
-    FEAR_OF_BURNING_ALIVE_DEPS,
-    GLITCH_INTERPRETER_CAPS,
-    GLITCH_INTERPRETER_DEPS,
-    INTO_THE_PIT_CAPS,
-    INTO_THE_PIT_DEPS,
-    KEFNET_ACTIVATED_CAPS,
-    KEFNET_ACTIVATED_DEPS,
-    STAFF_ROOM_CAPS,
-    STAFF_ROOM_DEPS,
-)
+# Constants migrated from retired quorune.compiler.p2_wire_sa_56 to p2_wire_specs/sa_43_56.json.
+import json as _sa_json
+from pathlib import Path as _sa_Path
+
+_SA_SPEC_HANDLERS = {h["handler_id"]: h for h in _sa_json.loads((_sa_Path(__file__).resolve().parent.parent / "quorune" / "compiler" / "p2_wire_specs" / "sa_43_56.json").read_text(encoding="utf-8"))["handlers"]}
+DISORIENTING_CHOICE_CAPS: tuple[str, ...] = tuple(_SA_SPEC_HANDLERS["sa-56-disorienting-choice"]["nodes"][0]["capability_deps"])
+DISORIENTING_CHOICE_DEPS = ('library.search.any_number_land_type_tapped', 'zone.change.destination_replacement')
+EXPERIMENTAL_LAB_CAPS: tuple[str, ...] = tuple(_SA_SPEC_HANDLERS["sa-56-experimental-lab"]["nodes"][0]["capability_deps"])
+EXPERIMENTAL_LAB_DEPS = ('counter.characteristic.keyword', 'keyword_action.manifest_dread', 'trigger.event.room_unlock', 'trigger.placement.apnap')
+EXPERIMENTAL_LAB_ROOM_ALL_CAPS = ('counter.characteristic.keyword', 'keyword_action.manifest_dread', 'state_query.permanent.face_down_creature', 'trigger.combat_damage.turn_face_up_or_plus_one_counter', 'trigger.event.normalized_damage', 'trigger.event.room_unlock', 'trigger.event.turn_face_up_actor', 'trigger.placement.apnap', 'trigger.unlock_door.manifest_dread_put_two_plus_one_and_trample')
+FEAR_OF_BURNING_ALIVE_CAPS: tuple[str, ...] = tuple(_SA_SPEC_HANDLERS["sa-56-fear-of-burning-alive"]["nodes"][0]["capability_deps"])
+FEAR_OF_BURNING_ALIVE_DEPS = ('condition.history.graveyard_card_types', 'damage.amount.positive', 'damage.result.player_life', 'damage.trigger.noncombat', 'trigger.event.normalized_damage', 'trigger.placement.apnap')
+GLITCH_INTERPRETER_CAPS: tuple[str, ...] = tuple(_SA_SPEC_HANDLERS["sa-56-glitch-interpreter"]["nodes"][0]["capability_deps"])
+GLITCH_INTERPRETER_DEPS = ('keyword_action.manifest_dread', 'permanent.return.owner_hand', 'state_query.permanent.face_down_creature', 'trigger.event.normalized_zone_change', 'trigger.placement.apnap')
+INTO_THE_PIT_CAPS: tuple[str, ...] = tuple(_SA_SPEC_HANDLERS["sa-56-into-the-pit"]["nodes"][0]["capability_deps"])
+INTO_THE_PIT_DEPS = ('casting.cost.modifier.fixed_query', 'library.visibility.top.static')
+KEFNET_ACTIVATED_CAPS: tuple[str, ...] = tuple(_SA_SPEC_HANDLERS["sa-56-kefnet-the-mindful"]["nodes"][0]["capability_deps"])
+KEFNET_ACTIVATED_DEPS = ('permanent.return.owner_hand', 'zone.draw.library_to_hand')
+STAFF_ROOM_CAPS: tuple[str, ...] = tuple(_SA_SPEC_HANDLERS["sa-56-staff-room"]["nodes"][0]["capability_deps"])
+STAFF_ROOM_DEPS = ('state_query.permanent.face_down_creature', 'trigger.event.normalized_damage', 'trigger.event.turn_face_up_actor', 'trigger.placement.apnap')
 from quorune.errors import GameRuleError
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
@@ -216,7 +219,7 @@ class P2WireSA56Tests(unittest.TestCase):
 
     def test_p2_wire_sa_56_handlers_discovered(self) -> None:
         handlers = discover_p2_face_handlers(refresh=True)
-        claimed = {name for h in handlers if h.source == "p2_wire_sa_56" for name in h.face_names}
+        claimed = {name for h in handlers if h.source.startswith("p2_wire_specs.sa_43_56:sa-56-") for name in h.face_names}
         self.assertEqual(claimed, set(FAMILY_FACE_NAMES))
 
     def test_p2_wire_sa_56_all_cards_exact_with_caps(self) -> None:

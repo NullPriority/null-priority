@@ -7,20 +7,23 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_sa_49 import (
-    NECROPOLIS_FIEND_CAPS,
-    NECROPOLIS_FIEND_DEPS,
-    NERIV_ATTACK_EXILE_CAPS,
-    NERIV_ATTACK_EXILE_DEPS,
-    PROTECTOR_EXILE_CAPS,
-    PROTECTOR_EXILE_DEPS,
-    REUNION_REANIMATE_CAPS,
-    REUNION_REANIMATE_DEPS,
-    SELVALAS_STAMPEDE_CAPS,
-    SELVALAS_STAMPEDE_DEPS,
-    SHIKO_NARSET_FLURRY_CAPS,
-    SHIKO_NARSET_FLURRY_DEPS,
-)
+# Constants migrated from retired quorune.compiler.p2_wire_sa_49 to p2_wire_specs/sa_43_56.json.
+import json as _sa_json
+from pathlib import Path as _sa_Path
+
+_SA_SPEC_HANDLERS = {h["handler_id"]: h for h in _sa_json.loads((_sa_Path(__file__).resolve().parent.parent / "quorune" / "compiler" / "p2_wire_specs" / "sa_43_56.json").read_text(encoding="utf-8"))["handlers"]}
+NECROPOLIS_FIEND_CAPS: tuple[str, ...] = tuple(_SA_SPEC_HANDLERS["sa-49-necropolis-fiend"]["nodes"][0]["capability_deps"])
+NECROPOLIS_FIEND_DEPS = ('activation.cost.exile_graveyard_cards', 'casting.payment.delve')
+NERIV_ATTACK_EXILE_CAPS: tuple[str, ...] = tuple(_SA_SPEC_HANDLERS["sa-49-neriv-crackling-vanguard"]["nodes"][0]["capability_deps"])
+NERIV_ATTACK_EXILE_DEPS = ('token.creation.fixed_definition', 'trigger.event.normalized_public_action', 'trigger.placement.apnap', 'zone.change.destination_replacement')
+PROTECTOR_EXILE_CAPS: tuple[str, ...] = tuple(_SA_SPEC_HANDLERS["sa-49-protector-of-the-wastes"]["nodes"][0]["capability_deps"])
+PROTECTOR_EXILE_DEPS = ('keyword_action.monstrosity.fixed', 'permanent.designation.monstrous', 'trigger.event.normalized_zone_change', 'trigger.placement.apnap')
+REUNION_REANIMATE_CAPS: tuple[str, ...] = tuple(_SA_SPEC_HANDLERS["sa-49-reunion-of-the-house"]["nodes"][0]["capability_deps"])
+REUNION_REANIMATE_DEPS = ('card.exile.public_graveyard', 'zone.change.destination_replacement')
+SELVALAS_STAMPEDE_CAPS: tuple[str, ...] = tuple(_SA_SPEC_HANDLERS["sa-49-selvala-s-stampede"]["nodes"][0]["capability_deps"])
+SELVALAS_STAMPEDE_DEPS = ('library.order.fixed_target_then_optional_shuffle', 'trigger.placement.apnap', 'zone.change.destination_replacement')
+SHIKO_NARSET_FLURRY_CAPS: tuple[str, ...] = tuple(_SA_SPEC_HANDLERS["sa-49-shiko-and-narset-unified"]["nodes"][0]["capability_deps"])
+SHIKO_NARSET_FLURRY_DEPS = ('stack.copy.cast_event_spell', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
 from quorune.errors import GameRuleError
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
@@ -175,7 +178,7 @@ class P2WireSA49Tests(unittest.TestCase):
 
     def test_p2_wire_sa_49_handlers_discovered(self) -> None:
         handlers = discover_p2_face_handlers(refresh=True)
-        claimed = {name for h in handlers if h.source == "p2_wire_sa_49" for name in h.face_names}
+        claimed = {name for h in handlers if h.source.startswith("p2_wire_specs.sa_43_56:sa-49-") for name in h.face_names}
         self.assertEqual(claimed, set(FAMILY_CARDS))
 
     def test_p2_wire_sa_49_all_cards_exact_with_caps(self) -> None:

@@ -1,0 +1,91 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b7-16-wizards-spellbook",
+      "card_name": "Wizard's Spellbook",
+      "face_name": "Wizard's Spellbook",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "{T}: Exile target instant or sorcery card from a graveyard. Roll a d20. Activate only as a sorcery.\n1—9 | Copy that card. You may cast the copy.\n10—19 | Copy that card. You may cast the copy by paying {1} rather than paying its mana cost.\n20 | Copy each card exiled with this artifact. You may cast any number of the copies without paying their mana costs."
+          },
+          "node_index": 0,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": "activate",
+          "cost": {
+            "tap": true
+          },
+          "template_id": "p2-b7-16-wizards-spellbook-v1",
+          "effects": [
+            {
+              "op": "p2_b7_16_wizards_spellbook",
+              "p2_b7_16_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-16",
+            "cr-307-5",
+            "cr-400-7",
+            "cr-406-1",
+            "cr-602-2",
+            "cr-607-2a",
+            "cr-706-1",
+            "cr-706-2",
+            "cr-707-12"
+          ],
+          "capability_deps": [
+            "activated.wizards_spellbook.exile_graveyard_d20_copy_cast"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via WizardsSpellbookChoiceHandler: {T} as a sorcery to exile target instant or sorcery card from a graveyard, roll a d20, and on 1-9 copy it to cast normally, on 10-19 copy it to cast for {1}, or on 20 copy each card exiled with this artifact to cast any number without paying their mana costs."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b7-16-oblivions-hunger",
+      "card_name": "Oblivion's Hunger",
+      "face_name": "Oblivion's Hunger",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Target creature you control gains indestructible until end of turn. Draw a card if that creature has a +1/+1 counter on it."
+          },
+          "node_index": 0,
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b7-16-oblivions-hunger-v1",
+          "effects": [
+            {
+              "op": "p2_b7_16_oblivions_hunger",
+              "p2_b7_16_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-16",
+            "cr-115-1",
+            "cr-121-1",
+            "cr-122-1a",
+            "cr-608-2b",
+            "cr-702-12b"
+          ],
+          "capability_deps": [
+            "spell.oblivions_hunger.target_creature_indestructible_plus1_draw"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via OblivionsHungerChoiceHandler: target creature you control gains indestructible until end of turn, then draw a card if that creature has a +1/+1 counter on it."
+        }
+      ]
+    }
+  ]
+}

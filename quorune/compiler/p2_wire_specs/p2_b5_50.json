@@ -1,0 +1,85 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b5-50-moku-meandering-drummer",
+      "card_name": "Moku, Meandering Drummer",
+      "face_name": "Moku, Meandering Drummer",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever you cast a noncreature spell, you may pay {1}. If you do, Moku gets +2/+1 and creatures you control gain haste until end of turn."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "cast_spell",
+          "template_id": "p2-b5-50-moku-meandering-drummer-v1",
+          "effects": [
+            {
+              "op": "p2_b5_50_moku_meandering_drummer",
+              "p2_b5_50_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-50",
+            "cr-603-2",
+            "cr-603-12",
+            "cr-613-4c",
+            "cr-613-6",
+            "cr-702-10"
+          ],
+          "capability_deps": [
+            "trigger.moku_meandering_drummer.cast_noncreature_pay_pump_haste"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via MokuMeanderingDrummerChoiceHandler and MokuMeanderingDrummerIntent: whenever you cast a noncreature spell, you may pay {1}; if you do, Moku gets +2/+1 (if still on battlefield) and creatures you control gain haste until end of turn."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b5-50-reckless-blaze",
+      "card_name": "Reckless Blaze",
+      "face_name": "Reckless Blaze",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Reckless Blaze deals 5 damage to each creature. Whenever a creature you control dealt damage this way dies this turn, add {R}."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b5-50-reckless-blaze-v1",
+          "effects": [
+            {
+              "op": "p2_b5_50_reckless_blaze",
+              "p2_b5_50_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-50",
+            "cr-120-3",
+            "cr-603-7",
+            "cr-608-2",
+            "cr-700-4",
+            "cr-704-5g"
+          ],
+          "capability_deps": [
+            "spell.reckless_blaze.damage_each_creature_delayed_dies_add_red"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via RecklessBlazeChoiceHandler and RecklessBlazeIntent: deals 5 damage to each creature and installs a same-turn delayed trigger rider on PlayerState.stats adding {R} whenever a creature you control dealt damage this way dies this turn."
+        }
+      ]
+    }
+  ]
+}

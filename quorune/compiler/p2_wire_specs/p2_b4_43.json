@@ -1,0 +1,82 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b4-43-reverse-the-sands",
+      "card_name": "Reverse the Sands",
+      "face_name": "Reverse the Sands",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Redistribute any number of players' life totals."
+          },
+          "node_index": 0,
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "spell.resolving",
+          "template_id": "p2-b4-43-reverse-the-sands-v1",
+          "effects": [
+            {
+              "op": "p2_b4_43_reverse_the_sands",
+              "p2_b4_43_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-43",
+            "cr-104-3",
+            "cr-119-5",
+            "cr-119-7",
+            "cr-701-16"
+          ],
+          "capability_deps": [
+            "effect.reverse_the_sands.redistribute_life_totals"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ReverseTheSandsChoiceHandler and ReverseTheSandsIntent: controller chooses any number of players currently in the game and assigns each a permutation of their current life totals (non-targeting, CR 119.5/119.7)."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b4-43-whims-of-the-fates",
+      "card_name": "Whims of the Fates",
+      "face_name": "Whims of the Fates",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Starting with you, each player separates all permanents they control into three piles. Then each player chooses one of their piles at random and sacrifices those permanents."
+          },
+          "node_index": 0,
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "spell.resolving",
+          "template_id": "p2-b4-43-whims-of-the-fates-v1",
+          "effects": [
+            {
+              "op": "p2_b4_43_whims_of_the_fates",
+              "p2_b4_43_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-43",
+            "cr-101-4",
+            "cr-701-17",
+            "cr-701-18"
+          ],
+          "capability_deps": [
+            "effect.whims_of_the_fates.three_piles_random_sacrifice"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via WhimsOfTheFatesChoiceHandler and WhimsOfTheFatesIntent: in APNAP order starting with the controller, each player separates all permanents they control into three piles (which may be empty), deterministically chooses one pile at random per player, and sacrifices all permanents in the chosen piles simultaneously via ZoneTransitionOwner.move_cards_simultaneously."
+        }
+      ]
+    }
+  ]
+}

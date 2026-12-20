@@ -1,0 +1,116 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b4-26-channeled-force",
+      "card_name": "Channeled Force",
+      "face_name": "Channeled Force",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "As an additional cost to cast this spell, discard X cards."
+          },
+          "node_index": 0,
+          "kind": "static_ability",
+          "active_zone": "stack",
+          "event": "additional_cost",
+          "template_id": "p2-b4-26-channeled-force-additional-cost-v1",
+          "effects": [
+            {
+              "op": "p2_b4_26_channeled_force_additional_cost",
+              "p2_b4_26_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-26",
+            "cr-107-3a",
+            "cr-118-8",
+            "cr-601-2b",
+            "cr-601-2h",
+            "cr-701-8"
+          ],
+          "capability_deps": [
+            "cost.channeled_force.discard_x_cards"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ChanneledForceAdditionalCostChoiceHandler and ChanneledForceAdditionalCostIntent: discards X cards from the caster's hand as an additional cost and records X on PlayerState.stats."
+        },
+        {
+          "match": {
+            "exact_material": "Target player draws X cards. Channeled Force deals X damage to up to one target creature or planeswalker."
+          },
+          "node_index": 1,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b4-26-channeled-force-resolve-v1",
+          "effects": [
+            {
+              "op": "p2_b4_26_channeled_force_resolve",
+              "p2_b4_26_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-26",
+            "cr-107-3a",
+            "cr-119-3",
+            "cr-120-3",
+            "cr-121-1",
+            "cr-608-2"
+          ],
+          "capability_deps": [
+            "spell.channeled_force.draw_x_and_deal_x_damage"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ChanneledForceResolveChoiceHandler and ChanneledForceResolveIntent: target player draws X cards and Channeled Force deals X damage to up to one target creature or planeswalker."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b4-26-crystalline-resonance",
+      "card_name": "Crystalline Resonance",
+      "face_name": "Crystalline Resonance",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever you cycle a card, you may have this enchantment become a copy of another target permanent until your next turn, except it has this ability."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "card.cycle",
+          "template_id": "p2-b4-26-crystalline-resonance-cycle-copy-v1",
+          "effects": [
+            {
+              "op": "p2_b4_26_crystalline_resonance_cycle_copy",
+              "p2_b4_26_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-26",
+            "cr-400-7",
+            "cr-603-2",
+            "cr-611-2a",
+            "cr-613-1a",
+            "cr-702-29",
+            "cr-707-2"
+          ],
+          "capability_deps": [
+            "trigger.crystalline_resonance.cycle_copy_permanent_until_next_turn"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via CrystallineResonanceCycleCopyChoiceHandler and CrystallineResonanceCycleCopyIntent: whenever controller cycles a card, may become a copy of another target permanent until controller's next turn while retaining this triggered ability."
+        }
+      ]
+    }
+  ]
+}

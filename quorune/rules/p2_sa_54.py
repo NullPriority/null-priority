@@ -37,7 +37,7 @@ No locked engine/compiler/registry files are modified by this module.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from ..errors import GameRuleError
@@ -45,6 +45,10 @@ from .p2_common import (
     has_subtype,
     normalize_tokens as _normalize_tokens,
     split_type_line as _split_type_line,
+)
+from .p2_common import (
+    STANDARD_CARD_TYPES as HAPPILY_CARD_TYPES,
+    extract_standard_card_types,
 )
 
 FAMILY_ID = "p2-sa-54"
@@ -81,19 +85,6 @@ BIOVISIONARY_REQUIRED_COUNT = 4
 MAZES_END_DISTINCT_GATES_REQUIRED = 10
 HAPPILY_REQUIRED_CARD_TYPES = 6
 ALL_FIVE_COLORS: frozenset[str] = frozenset({"W", "U", "B", "R", "G"})
-HAPPILY_CARD_TYPES: frozenset[str] = frozenset(
-    {
-        "artifact",
-        "battle",
-        "creature",
-        "enchantment",
-        "instant",
-        "kindred",
-        "land",
-        "planeswalker",
-        "sorcery",
-    }
-)
 
 
 def _is_gate_type_line(type_line: str) -> bool:
@@ -346,11 +337,6 @@ class HappilyEverAfterCheck:
     triggers_and_wins: bool
 
 
-def _extract_primary_card_types(type_line: str) -> set[str]:
-    primary, _ = _split_type_line(type_line)
-    return set(primary & HAPPILY_CARD_TYPES)
-
-
 def check_happily_ever_after_upkeep(
     *,
     controlled_permanents: Sequence[Mapping[str, object]],
@@ -374,10 +360,10 @@ def check_happily_ever_after_upkeep(
             upper = str(color).strip().upper().strip("{}")
             if upper in ALL_FIVE_COLORS:
                 colors.add(upper)
-        card_types.update(_extract_primary_card_types(str(perm.get("type_line") or "")))
+        card_types.update(extract_standard_card_types(str(perm.get("type_line") or "")))
     for card in graveyard_cards:
         # Ignore alternative adventurer characteristics per Scryfall ruling #38652.
-        card_types.update(_extract_primary_card_types(str(card.get("type_line") or "")))
+        card_types.update(extract_standard_card_types(str(card.get("type_line") or "")))
     has_five = ALL_FIVE_COLORS.issubset(colors)
     has_six = len(card_types) >= HAPPILY_REQUIRED_CARD_TYPES
     life_ok = life_total >= starting_life_total

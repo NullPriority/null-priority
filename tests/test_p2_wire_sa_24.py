@@ -10,19 +10,19 @@ from quorune.compiler.p2_face_registry import discover_p2_face_handlers
 from quorune.compiler.p2_wire_sa_24 import (
     KIMOYO_BEADS_CAPABILITY,
     KIMOYO_BEADS_CAPS,
-    KLAW_COMBAT_EXILE_PLAY_CAPABILITY,
-    KLAW_COMBAT_EXILE_PLAY_CAPS,
-    KLAW_PLAY_FROM_EXILE_CAPABILITY,
-    KLAW_PLAY_FROM_EXILE_CAPS,
-    LADY_LOKI_CAPABILITY,
-    LADY_LOKI_CAPS,
-    LIVING_LASER_CAPABILITY,
-    LIVING_LASER_CAPS,
-    LOKI_DECEIVER_CAPABILITY,
-    LOKI_DECEIVER_CAPS,
-    LOVE_ON_BATTLEFIELD_CAPABILITY,
-    LOVE_ON_BATTLEFIELD_CAPS,
 )
+KLAW_COMBAT_EXILE_PLAY_CAPABILITY = 'trigger.combat_damage.exile_opponent_top_facedown_play_any_mana'
+KLAW_COMBAT_EXILE_PLAY_CAPS: tuple[str, ...] = ('trigger.combat_damage.exile_opponent_top_facedown_play_any_mana', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
+KLAW_PLAY_FROM_EXILE_CAPABILITY = 'trigger.play_from_exile.self_indestructible_eot'
+KLAW_PLAY_FROM_EXILE_CAPS: tuple[str, ...] = ('trigger.event.normalized_public_action', 'trigger.placement.apnap', 'trigger.play_from_exile.self_indestructible_eot')
+LADY_LOKI_CAPABILITY = 'trigger.spell_cast.first_instant_sorcery_villain_exile_cascade_diff_damage'
+LADY_LOKI_CAPS: tuple[str, ...] = ('damage.amount.positive', 'trigger.event.normalized_public_action', 'trigger.placement.apnap', 'trigger.spell_cast.first_instant_sorcery_villain_exile_cascade_diff_damage')
+LIVING_LASER_CAPABILITY = 'trigger.attack.token_copy_self_nonlegendary_per_discard_exile_end_step'
+LIVING_LASER_CAPS: tuple[str, ...] = ('token.copy.optional_controlled_set', 'trigger.attack.token_copy_self_nonlegendary_per_discard_exile_end_step', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
+LOKI_DECEIVER_CAPABILITY = 'trigger.attack.token_copy_other_villain_nonlegendary_illusion_sacrifice_end_step'
+LOKI_DECEIVER_CAPS: tuple[str, ...] = ('token.copy.optional_controlled_set', 'trigger.attack.token_copy_other_villain_nonlegendary_illusion_sacrifice_end_step', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
+LOVE_ON_BATTLEFIELD_CAPABILITY = 'trigger.attack.exactly_two_first_strike_draw_delayed_combat_counter'
+LOVE_ON_BATTLEFIELD_CAPS: tuple[str, ...] = ('counter.producer.fixed_effect', 'trigger.attack.exactly_two_first_strike_draw_delayed_combat_counter', 'trigger.event.normalized_public_action', 'trigger.placement.apnap', 'zone.draw.library_to_hand')
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.p2_sa_24 import (

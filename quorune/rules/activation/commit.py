@@ -1178,6 +1178,11 @@ def _dispatch_completed_activation_triggers(host, proposal, item, program, abili
     publish_nonmana_activation_copy_occurrence(
         host, item, source_types=creature_activation.nonmana_source_types if creature_activation else (),
     )
+    from ...semantic_runtime.mana_casting_07_runtime import bill_potts_activation_trigger_items
+
+    bill_potts_triggers = bill_potts_activation_trigger_items(host, item, ability)
+    if bill_potts_triggers:
+        enqueue_trigger_batch(host, bill_potts_triggers)
     from ..unbound_flourishing import (
         COPY_MARKER_FIELD,
         COPY_X_OPERATION,
@@ -1474,10 +1479,23 @@ def _pay_and_publish_activation(
     from ..target_announcements import announce_initial_target_triggers
     initial_targets_announced = announce_initial_target_triggers(host, announcement)
     previous_activation = activation_marker(source) if ability.mana_ability else None
+    from ...semantic_runtime.combat_triggers_11_runtime import (
+        MR_HOUSE_ACTIVATE_OP,
+        MR_HOUSE_TREASURE_MANA_CONTEXT,
+        count_consumed_treasure_mana,
+    )
+    capture_mr_house_treasure = (
+        not ability.mana_ability
+        and program is not None
+        and any(e.get("op") == MR_HOUSE_ACTIVATE_OP for e in getattr(program, "effects", ()))
+    )
     capture_lots = (
-        ability.mana_ability
-        and getattr(host.state, "mana_undo_version", None) == 2
-        and (sum(ability.mana.values()) or ability.mana_cost_options)
+        (
+            ability.mana_ability
+            and getattr(host.state, "mana_undo_version", None) == 2
+            and (sum(ability.mana.values()) or ability.mana_cost_options)
+        )
+        or capture_mr_house_treasure
     )
     lots_before = ()
     if capture_lots:
@@ -1494,6 +1512,9 @@ def _pay_and_publish_activation(
         from ...mana_provenance import diff_consumed_lots, mana_origin_lots
 
         consumed_lots = diff_consumed_lots(lots_before, mana_origin_lots(host.state.players[proposal.seat]))
+    mr_house_treasure_spent = (
+        count_consumed_treasure_mana(consumed_lots) if capture_mr_house_treasure else 0
+    )
     origin, mana_source_information, sacrificed_source_facts = _activation_source_and_mana_information(
         host, proposal, program, source, ability, response, source_logical_object_id, paid_objects, special_cost_context,
     )
@@ -1525,6 +1546,24 @@ def _pay_and_publish_activation(
         source_activation_context={**(source_activation_context or {}),ATTACHMENT_INFORMATION_VERSION:1}
     if attachment_controller_context:
         source_activation_context={**(source_activation_context or {}),**attachment_controller_context}
+    if program is not None and source.attached_to:
+        from ...semantic_runtime.tokens_counters_08_runtime import PLASMA_CASTER_COIN_OP, PLASMA_CASTER_EQUIPPED_CONTEXT
+        if any(e.get("op") == PLASMA_CASTER_COIN_OP for e in getattr(program, "effects", ())):
+            eq_card = host.state.cards.get(source.attached_to)
+            if eq_card is not None:
+                source_activation_context = {
+                    **(source_activation_context or {}),
+                    PLASMA_CASTER_EQUIPPED_CONTEXT: {
+                        "ref": eq_card.ref,
+                        "object_id": eq_card.object_id,
+                        "logical_object_id": eq_card.logical_object_id,
+                    },
+                }
+    if capture_mr_house_treasure:
+        source_activation_context = {
+            **(source_activation_context or {}),
+            MR_HOUSE_TREASURE_MANA_CONTEXT: mr_house_treasure_spent,
+        }
     if source_owner_context or linked_exile_context or linked_count_context:
         source_activation_context = {
             **(source_activation_context or {}), **source_owner_context, **linked_exile_context, **linked_count_context,

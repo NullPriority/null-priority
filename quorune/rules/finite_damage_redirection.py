@@ -1,9 +1,8 @@
 """The closed battlefield activation that redirects the next one damage."""
 
-from collections.abc import Mapping
-
 from ..compiler.direct_target import DirectPermanentTargetSpec
 from .effect_shape_walkers import nested_effects
+from .rdup_4_common import has_fixed_mana_price, is_closed_redirection_program, matching_activation_catalog
 
 
 FINITE_DAMAGE_REDIRECTION_CAPABILITY = "damage.redirection.next_point_to_controlled_creature"
@@ -32,37 +31,11 @@ def uses_finite_damage_redirection(effect):
             and "grantor_owned_redirect" not in effect)
 
 
-def _has_free_activation_price(cost):
-    if not isinstance(cost, Mapping):
-        return False
-    expected = {
-        "text": "{0}",
-        "mana": {color: 0 for color in ("B", "C", "G", "GENERIC", "R", "U", "W")},
-        "complex_symbols": [],
-        "tap_source": False,
-        "untap_source": False,
-        "discard_source": False,
-        "sacrifice_source": False,
-        "exile_source": False,
-        "life_payment": 0,
-        "energy_payment": 0,
-        "loyalty_delta": None,
-        "source_counter_removal_cost": None,
-        "choices": [],
-        "uncompiled_costs": [],
-    }
-    return cost == expected and all(
-        type(cost[field]) is type(expected[field])
-        for field in ("life_payment", "energy_payment", "tap_source", "untap_source",
-                      "discard_source", "sacrifice_source", "exile_source")
-    ) and all(type(value) is int for value in cost["mana"].values())
-
-
 def finite_damage_redirection_node_capabilities(*, effects, target_schema, mechanics, active_zone, cost):
     if (
         FINITE_DAMAGE_REDIRECTION_MECHANIC in mechanics
         and active_zone == "battlefield"
-        and _has_free_activation_price(cost)
+        and has_fixed_mana_price(cost, text="{0}", generic=0, white=0)
         and target_schema == finite_damage_redirection_target()
         and type(target_schema["count"]) is int
         and tuple(effects) == (finite_damage_redirection_instruction(),)
@@ -86,38 +59,11 @@ def finite_damage_redirection_runtime_dependencies(program):
     )
     if (
         not required or program.event != "activate" or not program.ability_id.startswith("ability:")
-        or program.event_condition is not None or not _only_matching_activation_catalog(program)
+        or program.event_condition is not None or not matching_activation_catalog(program)
     ):
         raise ValueError("One-point damage redirection requires the complete battlefield activation")
     return required
 
 
-def _only_matching_activation_catalog(program):
-    from ..compiler.activated_costs import activated_ability_cost
-    from ..replacement.immutable import thaw_value
-    from ..semantic_runtime.activated_abilities import ActivatedAbilityCatalogHandler
-    from ..semantic_runtime.context import SemanticNodeError
-
-    if not program.handlers:
-        return True
-    if len(program.handlers) != 1:
-        return False
-    try:
-        ability = ActivatedAbilityCatalogHandler().validate(program.handlers[0])
-    except SemanticNodeError:
-        return False
-    return (
-        ability.builtin_semantic_key == program.key
-        and ability.zones == ("battlefield",)
-        and not ability.mana_ability
-        and thaw_value(ability.target_schema) == program.target_schema
-        and activated_ability_cost(ability) == program.cost_schema
-    )
-
-
 def is_closed_finite_damage_redirection(program):
-    try:
-        required = finite_damage_redirection_runtime_dependencies(program)
-    except ValueError:
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_redirection_program(program, finite_damage_redirection_runtime_dependencies)

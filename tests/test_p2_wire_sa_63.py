@@ -7,25 +7,123 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_sa_63 import (
-    ANGELIC_ABERRATION_CAPS,
-    ANGELIC_ABERRATION_DEPS,
-    AURORA_SHIFTER_CAPS,
-    AURORA_SHIFTER_DEPS,
-    BENTHIC_ANOMALY_CAPS,
-    BENTHIC_ANOMALY_DEPS,
-    BISMUTH_MINDRENDER_CAPS,
-    BISMUTH_MINDRENDER_DEPS,
-    BLASTER_HULK_ALL_CAPS,
-    BLASTER_HULK_ATTACK_CAPS,
-    BLASTER_HULK_ATTACK_DEPS,
-    BLASTER_HULK_COST_CAPS,
-    BLASTER_HULK_COST_DEPS,
-    CORAM_ALL_CAPS,
-    CORAM_PERMISSION_CAPS,
-    CORAM_PERMISSION_DEPS,
-    CORAM_PT_CAPS,
-    CORAM_PT_DEPS,
+ANGELIC_ABERRATION_CAPS: tuple[str, ...] = (
+    'combat.attack.vigilance',
+    'combat.block.flying',
+    'token.creation.fixed_definition',
+    'trigger.etb.sacrifice_base_pt_lte_one_create_eldrazi_angel_tokens',
+    'trigger.event.normalized_zone_change',
+    'trigger.placement.apnap',
+)
+ANGELIC_ABERRATION_DEPS: tuple[str, ...] = (
+    'combat.attack.vigilance',
+    'combat.block.flying',
+    'token.creation.fixed_definition',
+    'trigger.event.normalized_zone_change',
+    'trigger.placement.apnap',
+)
+AURORA_SHIFTER_CAPS: tuple[str, ...] = (
+    'continuous.resolution.self_copy_retains_trigger',
+    'cost.energy.fixed_resolution_payment',
+    'counter.producer.fixed_player_effect',
+    'trigger.begin_combat.pay_two_energy_reflexive_copy_retaining_energy_abilities',
+    'trigger.placement.apnap',
+)
+AURORA_SHIFTER_DEPS: tuple[str, ...] = (
+    'continuous.resolution.self_copy_retains_trigger',
+    'cost.energy.fixed_resolution_payment',
+    'counter.producer.fixed_player_effect',
+    'trigger.placement.apnap',
+)
+BENTHIC_ANOMALY_CAPS: tuple[str, ...] = (
+    'continuous.characteristics.devoid',
+    'token.copy.optional_controlled_set',
+    'trigger.cast.each_opponent_creature_total_pt_colorless_eldrazi_copy_token',
+    'trigger.event.normalized_spell_cast',
+    'trigger.placement.apnap',
+)
+BENTHIC_ANOMALY_DEPS: tuple[str, ...] = (
+    'continuous.characteristics.devoid',
+    'token.copy.optional_controlled_set',
+    'trigger.event.normalized_spell_cast',
+    'trigger.placement.apnap',
+)
+BISMUTH_MINDRENDER_CAPS: tuple[str, ...] = (
+    'trigger.combat_damage.exile_until_nonland_free_cast_pay_life_mv',
+    'trigger.event.normalized_damage',
+    'trigger.placement.apnap',
+    'zone.exile.combat_damage_opponent_library_cast',
+)
+BISMUTH_MINDRENDER_DEPS: tuple[str, ...] = (
+    'trigger.event.normalized_damage',
+    'trigger.placement.apnap',
+    'zone.exile.combat_damage_opponent_library_cast',
+)
+BLASTER_HULK_ALL_CAPS: tuple[str, ...] = (
+    'casting.cost.battlefield_target_generic_reduction',
+    'cost.energy.fixed_resolution_payment',
+    'counter.producer.fixed_player_effect',
+    'damage.result.battle_defense',
+    'damage.result.creature_mark',
+    'damage.result.planeswalker_loyalty',
+    'damage.result.player_life',
+    'static.cost_reduction.generic_per_energy_paid_or_lost_this_turn',
+    'trigger.attack.gain_two_energy_reflexive_pay_eight_divided_eight_damage',
+    'trigger.event.normalized_self_attack',
+    'trigger.placement.apnap',
+)
+BLASTER_HULK_ATTACK_CAPS: tuple[str, ...] = (
+    'cost.energy.fixed_resolution_payment',
+    'counter.producer.fixed_player_effect',
+    'damage.result.battle_defense',
+    'damage.result.creature_mark',
+    'damage.result.planeswalker_loyalty',
+    'damage.result.player_life',
+    'trigger.attack.gain_two_energy_reflexive_pay_eight_divided_eight_damage',
+    'trigger.event.normalized_self_attack',
+    'trigger.placement.apnap',
+)
+BLASTER_HULK_ATTACK_DEPS: tuple[str, ...] = (
+    'cost.energy.fixed_resolution_payment',
+    'counter.producer.fixed_player_effect',
+    'damage.result.battle_defense',
+    'damage.result.creature_mark',
+    'damage.result.planeswalker_loyalty',
+    'damage.result.player_life',
+    'trigger.event.normalized_self_attack',
+    'trigger.placement.apnap',
+)
+BLASTER_HULK_COST_CAPS: tuple[str, ...] = (
+    'casting.cost.battlefield_target_generic_reduction',
+    'counter.producer.fixed_player_effect',
+    'static.cost_reduction.generic_per_energy_paid_or_lost_this_turn',
+)
+BLASTER_HULK_COST_DEPS: tuple[str, ...] = (
+    'casting.cost.battlefield_target_generic_reduction',
+    'counter.producer.fixed_player_effect',
+)
+CORAM_ALL_CAPS: tuple[str, ...] = (
+    'casting.permission.source_current_mill',
+    'continuous.power_toughness.live_quantity',
+    'static.permission.play_land_and_cast_spell_from_graveyards_milled_this_turn',
+    'static.power_toughness.greatest_power_in_all_graveyards',
+    'zone.mill.fixed',
+)
+CORAM_PERMISSION_CAPS: tuple[str, ...] = (
+    'casting.permission.source_current_mill',
+    'static.permission.play_land_and_cast_spell_from_graveyards_milled_this_turn',
+    'zone.mill.fixed',
+)
+CORAM_PERMISSION_DEPS: tuple[str, ...] = (
+    'casting.permission.source_current_mill',
+    'zone.mill.fixed',
+)
+CORAM_PT_CAPS: tuple[str, ...] = (
+    'continuous.power_toughness.live_quantity',
+    'static.power_toughness.greatest_power_in_all_graveyards',
+)
+CORAM_PT_DEPS: tuple[str, ...] = (
+    'continuous.power_toughness.live_quantity',
 )
 from quorune.errors import GameRuleError
 from quorune.oracle_ir import compile_oracle_card, generated_programs

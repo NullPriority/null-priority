@@ -11,7 +11,11 @@ from ..echo import (
     echo_upkeep_condition,
     validate_discard_echo_effect,
 )
-from ..fixed_mana_abilities import MANA_COST_KEYS
+from .rdup_5_common import (
+    fixed_mana_upkeep_node_capabilities,
+    intervening_echo_runtime_dependencies,
+    match_single_upkeep_effect,
+)
 
 
 _VARIABLE_ECHO_EFFECT_KEYS = frozenset(
@@ -38,52 +42,38 @@ def fixed_mana_echo_node_capabilities(
 ) -> tuple[str, ...]:
     """Return ownership only for one ordinary fixed-mana Echo trigger."""
 
-    mechanics = {str(value).casefold() for value in mechanic_ids}
-    if "echo" not in mechanics or len(effects) != 1:
-        return ()
-    effect = effects[0]
-    cost = effect.get("cost")
-    if (
-        target_schema is not None
-        or set(effect) != {"op", "player", "source", "cost"}
-        or effect.get("op") != "echo_upkeep"
-        or effect.get("player") != "$controller"
-        or effect.get("source") != "$source"
-        or not isinstance(cost, Mapping)
-        or set(cost) != set(MANA_COST_KEYS)
-        or any(type(amount) is not int or amount < 0 for amount in cost.values())
-    ):
-        return ()
-    if dict(event_condition or {}) != echo_upkeep_condition():
-        return ()
-    return ("trigger.keyword.echo.fixed_mana",)
+    return fixed_mana_upkeep_node_capabilities(
+        effects, event_condition, target_schema, mechanic_ids,
+        mechanic="echo", op="echo_upkeep", cost_key="cost",
+        expected_condition=echo_upkeep_condition(),
+        capability="trigger.keyword.echo.fixed_mana", require_nonzero=False,
+    )
 
 
 def discard_echo_node_capabilities(*, effects, event_condition, target_schema, mechanic_ids):
-    if ("echo" not in mechanic_ids or len(effects) != 1 or target_schema is not None
-            or dict(event_condition or {}) != echo_upkeep_condition()):
+    effect = match_single_upkeep_effect(
+        effects, event_condition, target_schema, mechanic_ids,
+        mechanic="echo", expected_condition=echo_upkeep_condition(), casefold=False,
+    )
+    if effect is None:
         return ()
     try:
-        validate_discard_echo_effect(effects[0], player="$controller", source="$source")
+        validate_discard_echo_effect(effect, player="$controller", source="$source")
     except (TypeError, ValueError, KeyError):
         return ()
     return (DISCARD_ECHO_CAPABILITY,)
 
 
 def discard_echo_runtime_dependencies(program):
-    marked = program.provenance.get("template_id") == DISCARD_ECHO_TEMPLATE
-    uses_payment = any(effect.get("op") == "echo_upkeep" and ("payment" in effect or "schema_version" in effect)
-                       for effect in program.effects)
-    if not marked and not uses_payment:
-        return ()
-    required = discard_echo_node_capabilities(
-        effects=program.effects, event_condition=program.event_condition,
-        target_schema=program.target_schema, mechanic_ids=program.coverage,
+    return intervening_echo_runtime_dependencies(
+        program,
+        template_id=DISCARD_ECHO_TEMPLATE,
+        uses_effect=lambda effect: effect.get("op") == "echo_upkeep" and (
+            "payment" in effect or "schema_version" in effect
+        ),
+        node_capabilities=discard_echo_node_capabilities,
+        error_message="Discard Echo requires the complete intervening upkeep trigger",
     )
-    if (not marked or not required or (program.event, program.active_zone) != ("step.begin", "battlefield")
-            or program.cost_schema is not None or program.handlers or "intervening_condition" not in program.coverage):
-        raise ValueError("Discard Echo requires the complete intervening upkeep trigger")
-    return required
 
 
 def variable_echo_node_capabilities(
@@ -95,16 +85,11 @@ def variable_echo_node_capabilities(
 ) -> tuple[str, ...]:
     """Return ownership only for one bounded variable-cost Echo trigger (CR 702.1b)."""
 
-    mechanics = {str(value).casefold() for value in mechanic_ids}
-    if (
-        "echo" not in mechanics
-        or len(effects) != 1
-        or target_schema is not None
-        or dict(event_condition or {}) != echo_upkeep_condition()
-    ):
-        return ()
-    effect = effects[0]
-    if not isinstance(effect, Mapping) or set(effect) != _VARIABLE_ECHO_EFFECT_KEYS:
+    effect = match_single_upkeep_effect(
+        effects, event_condition, target_schema, mechanic_ids,
+        mechanic="echo", expected_condition=echo_upkeep_condition(),
+    )
+    if effect is None or not isinstance(effect, Mapping) or set(effect) != _VARIABLE_ECHO_EFFECT_KEYS:
         return ()
     from ..compiler.echo_nodes import (
         VARIABLE_ECHO_CAPABILITY,
@@ -151,29 +136,13 @@ def variable_echo_runtime_dependencies(program):
     """Require the closed variable Echo capability for variable Echo triggers."""
     from ..compiler.echo_nodes import VARIABLE_ECHO_TEMPLATE
 
-    marked = program.provenance.get("template_id") == VARIABLE_ECHO_TEMPLATE
-    uses_variable = any(
-        effect.get("op") == "echo_upkeep" and effect.get("variable_cost") is not None
-        for effect in program.effects
+    return intervening_echo_runtime_dependencies(
+        program,
+        template_id=VARIABLE_ECHO_TEMPLATE,
+        uses_effect=lambda effect: effect.get("op") == "echo_upkeep" and effect.get("variable_cost") is not None,
+        node_capabilities=variable_echo_node_capabilities,
+        error_message="Variable Echo requires the complete intervening upkeep trigger",
     )
-    if not marked and not uses_variable:
-        return ()
-    required = variable_echo_node_capabilities(
-        effects=program.effects,
-        event_condition=program.event_condition,
-        target_schema=program.target_schema,
-        mechanic_ids=program.coverage,
-    )
-    if (
-        not marked
-        or not required
-        or (program.event, program.active_zone) != ("step.begin", "battlefield")
-        or program.cost_schema is not None
-        or program.handlers
-        or "intervening_condition" not in program.coverage
-    ):
-        raise ValueError("Variable Echo requires the complete intervening upkeep trigger")
-    return required
 
 
 __all__ = [

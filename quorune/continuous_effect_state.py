@@ -962,7 +962,7 @@ def create_resolution_declaration_rule_effect(
 
 
 def _native_locked_effects(journal, identity, *, copy_only=False):
-    if _quorune_rules_native is None or type(journal) not in (list, tuple):
+    if type(journal) not in (list, tuple):
         return None
     cache = getattr(_locked_effect_reads, "cache", None)
     if cache is None or not same_ordered_objects(journal, cache[0]):
@@ -1497,6 +1497,8 @@ def expire_counter_bound_attack_restrictions(state: Any, card: Any, counter_name
     )]
     if len(retained) != len(journal):
         state.continuous_effects = retained
+    from .semantic_runtime.combat_triggers_02_runtime import expire_immortal_obligation_on_counter_loss
+    expire_immortal_obligation_on_counter_loss(state, card, counter_name)
 
 
 def expire_end_of_turn_continuous_effects(state: Any) -> int:

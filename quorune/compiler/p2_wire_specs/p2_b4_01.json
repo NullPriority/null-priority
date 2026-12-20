@@ -1,0 +1,80 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b4-01-smoke-spirits-aid",
+      "card_name": "Smoke Spirits' Aid",
+      "face_name": "Smoke Spirits' Aid",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "For each of up to X target creatures, create a red Aura enchantment token named Smoke Blessing attached to that creature. Those tokens have enchant creature and \"When enchanted creature dies, it deals 1 damage to its controller and you create a Treasure token.\""
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b4-01-smoke-spirits-aid-v1",
+          "effects": [
+            {
+              "op": "p2_b4_01_smoke_spirits_aid",
+              "p2_b4_01_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-01",
+            "cr-111-10a",
+            "cr-303-4f",
+            "cr-608-2b"
+          ],
+          "capability_deps": [
+            "spell.smoke_spirits_aid.smoke_blessing_auras"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via SmokeSpiritsAidChoiceHandler and SmokeSpiritsAidIntent: for each legal target creature (up to X), creates a red Smoke Blessing Aura enchantment token attached to that creature with the death trigger that deals 1 damage to the enchanted creature's controller and creates a Treasure token for the Aura's controller."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b4-01-donal-herald-of-wings",
+      "card_name": "Donal, Herald of Wings",
+      "face_name": "Donal, Herald of Wings",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever you cast a nonlegendary creature spell with flying, you may copy it, except the copy is a 1/1 Spirit in addition to its other types. Do this only once each turn."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "spell.cast",
+          "template_id": "p2-b4-01-donal-herald-of-wings-v1",
+          "effects": [
+            {
+              "op": "p2_b4_01_donal_copy",
+              "p2_b4_01_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-01",
+            "cr-603-2",
+            "cr-707-10"
+          ],
+          "capability_deps": [
+            "trigger.donal_herald_of_wings.copy_flying_creature_spell"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via DonalHeraldOfWingsChoiceHandler and DonalHeraldOfWingsCopyIntent: when you cast a nonlegendary creature spell with flying, offers an optional copy once each turn whose copiable characteristics are 1/1 and include the Spirit subtype in addition to its other types (with LKI fallback)."
+        }
+      ]
+    }
+  ]
+}

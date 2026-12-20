@@ -1,0 +1,83 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b7-03-consuming-tide",
+      "card_name": "Consuming Tide",
+      "face_name": "Consuming Tide",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Each player chooses a nonland permanent they control. Return all nonland permanents not chosen this way to their owners' hands. Then you draw a card for each opponent who has more cards in their hand than you."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b7-03-consuming-tide-v1",
+          "effects": [
+            {
+              "op": "p2_b7_03_consuming_tide",
+              "p2_b7_03_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-03",
+            "cr-101-4",
+            "cr-400-7",
+            "cr-608-2",
+            "cr-121-1"
+          ],
+          "capability_deps": [
+            "spell.consuming-tide.choose-keep-bounce-draw"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ConsumingTideChoiceHandler: each player in APNAP order chooses a nonland permanent they control, all nonland permanents not chosen this way are simultaneously returned to their owners' hands, then the controller draws a card for each opponent with more cards in hand than them."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b7-03-burning-hands",
+      "card_name": "Burning Hands",
+      "face_name": "Burning Hands",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Burning Hands deals 2 damage to target creature or planeswalker. If that permanent is green, Burning Hands deals 6 damage instead."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b7-03-burning-hands-v1",
+          "effects": [
+            {
+              "op": "p2_b7_03_burning_hands",
+              "p2_b7_03_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-03",
+            "cr-115-1",
+            "cr-120-3",
+            "cr-120-4",
+            "cr-608-2b"
+          ],
+          "capability_deps": [
+            "spell.burning-hands.damage-creature-or-planeswalker-green-six"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via BurningHandsChoiceHandler: deals 2 damage to target creature or planeswalker, or 6 damage instead if that permanent is green."
+        }
+      ]
+    }
+  ]
+}

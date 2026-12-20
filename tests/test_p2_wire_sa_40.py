@@ -7,21 +7,48 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_sa_40 import (
-    BURNING_CURIOSITY_CAPABILITY,
-    BURNING_CURIOSITY_CAPS,
-    CAVALIER_DIES_CAPABILITY,
-    CAVALIER_DIES_CAPS,
-    CAVALIER_ETB_CAPABILITY,
-    CAVALIER_ETB_CAPS,
-    SHELLSHOCK_CAPABILITY,
-    SHELLSHOCK_CAPS,
-    SHREDDER_ATTACK_COPY_CAPABILITY,
-    SHREDDER_ATTACK_COPY_CAPS,
-    SPECIAL_MOVE_CAPABILITY,
-    SPECIAL_MOVE_CAPS,
-    SWIFT_DEMISE_CAPABILITY,
-    SWIFT_DEMISE_CAPS,
+# Migrated to quorune/compiler/p2_wire_specs/sa_29_42.json:
+BURNING_CURIOSITY_CAPABILITY = 'spell.optional_blight_impulse_exile_play_until_next_turn'
+BURNING_CURIOSITY_CAPS: tuple[str, ...] = (
+    'casting.additional_cost.fixed_blight',
+    'keyword_action.blight.fixed',
+    'spell.optional_blight_impulse_exile_play_until_next_turn',
+    'zone.impulse_access.declared_count',
+)
+CAVALIER_DIES_CAPABILITY = 'trigger.dies.may_exile_self_other_graveyard_card_to_top'
+CAVALIER_DIES_CAPS: tuple[str, ...] = (
+    'trigger.dies.may_exile_self_other_graveyard_card_to_top',
+    'trigger.event.normalized_zone_change',
+    'trigger.placement.apnap',
+)
+CAVALIER_ETB_CAPABILITY = 'trigger.etb.reveal_top_five_land_to_bf_rest_graveyard'
+CAVALIER_ETB_CAPS: tuple[str, ...] = (
+    'trigger.etb.reveal_top_five_land_to_bf_rest_graveyard',
+    'trigger.event.normalized_zone_change',
+    'trigger.placement.apnap',
+)
+SHELLSHOCK_CAPABILITY = 'spell.x_damage_per_opponent_creature_mutagen_tokens'
+SHELLSHOCK_CAPS: tuple[str, ...] = (
+    'spell.x_damage_per_opponent_creature_mutagen_tokens',
+    'token.ability.fixed_mutagen',
+)
+SHREDDER_ATTACK_COPY_CAPABILITY = 'trigger.attack_player.myriad_nonlegendary_self_copy_end_combat_sac'
+SHREDDER_ATTACK_COPY_CAPS: tuple[str, ...] = (
+    'trigger.attack_player.myriad_nonlegendary_self_copy_end_combat_sac',
+    'trigger.event.normalized_self_attack',
+    'trigger.placement.apnap',
+)
+SPECIAL_MOVE_CAPABILITY = 'spell.modal_two_jump_kick_dash_attack_foot_toss'
+SPECIAL_MOVE_CAPS: tuple[str, ...] = (
+    'choice.modal.fixed_nonrepeating',
+    'counter.producer.fixed_effect',
+    'permanent.sacrifice.fixed_source',
+    'spell.modal_two_jump_kick_dash_attack_foot_toss',
+)
+SWIFT_DEMISE_CAPABILITY = 'spell.damage_one_then_destroy_damaged_opponents_creatures'
+SWIFT_DEMISE_CAPS: tuple[str, ...] = (
+    'spell.damage_one_then_destroy_damaged_opponents_creatures',
+    'trigger.event.normalized_damage',
 )
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry

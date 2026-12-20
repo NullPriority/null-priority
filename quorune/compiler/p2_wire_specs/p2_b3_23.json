@@ -1,0 +1,145 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b3-23-rise-and-shine",
+      "card_name": "Rise and Shine",
+      "face_name": "Rise and Shine",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Target noncreature artifact you control becomes a 0/0 artifact creature. Put four +1/+1 counters on each artifact that became a creature this way."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b3-23-rise-and-shine-resolve-v1",
+          "effects": [
+            {
+              "op": "p2_b3_23_rise_and_shine_resolve",
+              "p2_b3_23_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-23",
+            "cr-122-1a-plus-one-counters",
+            "cr-613-1d-layer-4-type-changing",
+            "cr-613-4b-layer-7b-base-pt",
+            "cr-702-96a-overload"
+          ],
+          "capability_deps": [
+            "spell.rise_and_shine.animate_and_counters",
+            "casting.alternative_cost.overload_fixed_mana"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via RiseAndShineTargetChoiceHandler, RiseAndShineResolveIntent, and layer-4/7b permanent artifact animation with four +1/+1 counters; awaiting trust promotion of spell.rise_and_shine.animate_and_counters."
+        },
+        {
+          "match": {
+            "exact_material": "Overload {4}{U}{U}"
+          },
+          "node_index": 1,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b3-23-rise-and-shine-overload-v1",
+          "effects": [
+            {
+              "op": "p2_b3_23_rise_and_shine_overload",
+              "p2_b3_23_version": 1,
+              "overload_cost": "{4}{U}{U}"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-23",
+            "cr-702-96a-overload"
+          ],
+          "capability_deps": [
+            "spell.rise_and_shine.animate_and_counters",
+            "casting.alternative_cost.overload_fixed_mana"
+          ],
+          "lowerable": true,
+          "reason": "Stage B overload alternative cost {4}{U}{U} replaces 'target' with 'each' on Rise and Shine; awaiting trust promotion."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b3-23-saint-traft-and-rem-karolus",
+      "card_name": "Saint Traft and Rem Karolus",
+      "face_name": "Saint Traft and Rem Karolus",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever Saint Traft and Rem Karolus becomes tapped, create a 1/1 red Human creature token if this is the first time this ability has resolved this turn. If it's the second time, create a 1/1 blue Spirit creature token with flying. If it's the third time, create a 4/4 white Angel creature token with flying."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "permanent.tap",
+          "preserve_fields": [
+            "event_condition"
+          ],
+          "template_id": "p2-b3-23-saint-traft-rem-karolus-tap-token-v1",
+          "effects": [
+            {
+              "op": "p2_b3_23_saint_traft_tap_trigger",
+              "p2_b3_23_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-23",
+            "cr-603-2-becomes-tapped-trigger",
+            "cr-111-2-token-creation",
+            "cr-608-2-resolution-count"
+          ],
+          "capability_deps": [
+            "trigger.permanent_tap.saint_traft_rem_karolus_tokens",
+            "token.creation.fixed_definition",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via SaintTraftTapTokenIntent tracking per-turn resolution ordinal (1st Human, 2nd Spirit flying, 3rd Angel flying, 4th+ none); awaiting trust promotion."
+        },
+        {
+          "match": {
+            "exact_material": "Whenever you cast a spell that has convoke, untap Saint Traft and Rem Karolus."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "spell.cast",
+          "template_id": "p2-b3-23-saint-traft-rem-karolus-convoke-untap-v1",
+          "effects": [
+            {
+              "op": "p2_b3_23_saint_traft_convoke_untap",
+              "p2_b3_23_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-23",
+            "cr-603-2-cast-trigger",
+            "cr-702-51-convoke",
+            "cr-701-20-untap"
+          ],
+          "capability_deps": [
+            "trigger.spell_cast.saint_traft_rem_karolus_convoke_untap",
+            "trigger.event.normalized_spell_cast",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via SaintTraftConvokeUntapIntent detecting spells with convoke and untapping Saint Traft and Rem Karolus; awaiting trust promotion."
+        }
+      ]
+    }
+  ]
+}

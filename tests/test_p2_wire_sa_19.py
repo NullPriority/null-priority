@@ -7,22 +7,20 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_sa_19 import (
-    BATROC_ENTRY_COUNTERS_CAPABILITY,
-    BATROC_ENTRY_COUNTERS_CAPS,
-    BATROC_ETB_DAMAGE_CAPABILITY,
-    BATROC_ETB_DAMAGE_CAPS,
-    BLACK_BOLT_LETHAL_VOICE_CAPABILITY,
-    BLACK_BOLT_LETHAL_VOICE_CAPS,
-    CAPTAIN_AMERICA_HERO_ETB_CAPABILITY,
-    CAPTAIN_AMERICA_HERO_ETB_CAPS,
-    CAPTAIN_MARVEL_COPY_COUNTERS_CAPABILITY,
-    CAPTAIN_MARVEL_COPY_COUNTERS_CAPS,
-    CRYSTAL_NONCREATURE_DAMAGE_CAPABILITY,
-    CRYSTAL_NONCREATURE_DAMAGE_CAPS,
-    DAMOCLES_BASE_VILLAINOUS_CHOICE_CAPABILITY,
-    DAMOCLES_BASE_VILLAINOUS_CHOICE_CAPS,
-)
+BATROC_ENTRY_COUNTERS_CAPABILITY = 'replacement.etb.batroc_multikicker_plus_one_counters'
+BATROC_ENTRY_COUNTERS_CAPS: tuple[str, ...] = ('casting.multikicker.fixed_mana', 'quantity_expression.multikicker_count', 'replacement.etb.batroc_multikicker_plus_one_counters', 'replacement.multikicker.named_entry_counters')
+BATROC_ETB_DAMAGE_CAPABILITY = 'trigger.etb.batroc_damage_power_up_to_x_kicked_targets'
+BATROC_ETB_DAMAGE_CAPS: tuple[str, ...] = ('casting.multikicker.fixed_mana', 'quantity_expression.multikicker_count', 'target.cardinality.multikicker_distinct', 'trigger.etb.batroc_damage_power_up_to_x_kicked_targets', 'trigger.event.normalized_zone_change', 'trigger.placement.apnap')
+BLACK_BOLT_LETHAL_VOICE_CAPABILITY = 'trigger.becomes_target.opponent_destroy_nonland_permanent'
+BLACK_BOLT_LETHAL_VOICE_CAPS: tuple[str, ...] = ('trigger.becomes_target.opponent_destroy_nonland_permanent', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
+CAPTAIN_AMERICA_HERO_ETB_CAPABILITY = 'trigger.etb.other_hero_vigilance_haste_and_plus_one_counters'
+CAPTAIN_AMERICA_HERO_ETB_CAPS: tuple[str, ...] = ('continuous.resolution.fixed_characteristics_until_end_of_turn', 'trigger.etb.other_hero_vigilance_haste_and_plus_one_counters', 'trigger.event.normalized_zone_change', 'trigger.placement.apnap')
+CAPTAIN_MARVEL_COPY_COUNTERS_CAPABILITY = 'trigger.counters.copy_non_kree_creature_counters_optional'
+CAPTAIN_MARVEL_COPY_COUNTERS_CAPS: tuple[str, ...] = ('counter.placement.mixed_controlled_recipients_plus_one', 'trigger.counters.copy_non_kree_creature_counters_optional', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
+CRYSTAL_NONCREATURE_DAMAGE_CAPABILITY = 'trigger.cast.noncreature_damage_each_opponent_spell_colors'
+CRYSTAL_NONCREATURE_DAMAGE_CAPS: tuple[str, ...] = ('trigger.cast.noncreature_damage_each_opponent_spell_colors', 'trigger.event.normalized_spell_cast', 'trigger.placement.apnap')
+DAMOCLES_BASE_VILLAINOUS_CHOICE_CAPABILITY = 'trigger.combat_damage.villainous_choice_sac_nontoken_or_drain_draw'
+DAMOCLES_BASE_VILLAINOUS_CHOICE_CAPS: tuple[str, ...] = ('trigger.combat_damage.villainous_choice_sac_nontoken_or_drain_draw', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.p2_sa_19 import (

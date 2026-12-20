@@ -59,6 +59,10 @@ def compiled_land_play_permission(
     if include_source_grants:
         from .casting.turn_cast_grants import current_turn_cast_grants
         if current_turn_cast_grants(host,seat,card,for_land=True):return True
+        if card.zone == "graveyard":
+            from ..semantic_runtime.static_control_07_runtime import eighth_doctor_land_play_permission
+            if eighth_doctor_land_play_permission(host, seat, card, land_face=land_face):
+                return True
     if card.zone == "hand":
         return True
     if card.zone == "library":
@@ -109,6 +113,10 @@ def compiled_zone_cast_permission(host: Any, seat: str, card: Any, *, include_so
         return True
     if card.zone == "graveyard" and include_source_grants and granted_flashback_permission(host, seat, card):
         return True
+    if card.zone == "graveyard" and include_source_grants and card.owner == seat:
+        from ..semantic_runtime.static_control_07_runtime import eighth_doctor_spell_cast_permission
+        if eighth_doctor_spell_cast_permission(host, seat, card):
+            return True
     if compiled_paid_graveyard_specs(host, seat, card):
         return True
     if compiled_self_graveyard_discard_specs(host,seat,card):

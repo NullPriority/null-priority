@@ -11,25 +11,24 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_b47 import (
-    P2_B47_CAPABILITIES,
-    P2_B47_ORACLE_IDS,
-    P2_FACE_HANDLERS,
-    VETERAN_EXPLORER_CAPABILITY,
-    VETERAN_EXPLORER_NAME,
-    VILLAINOUS_WEALTH_CAPABILITY,
-    VILLAINOUS_WEALTH_NAME,
-    VOLCANIC_OFFERING_CAPABILITY,
-    VOLCANIC_OFFERING_NAME,
-    VOLCANIC_VISION_CAPABILITY,
-    VOLCANIC_VISION_NAME,
-    WAVE_OF_VITRIOL_CAPABILITY,
-    WAVE_OF_VITRIOL_NAME,
-    WEATHERED_SENTINELS_CAPABILITY,
-    WEATHERED_SENTINELS_NAME,
-    WOLFCALLERS_HOWL_CAPABILITY,
-    WOLFCALLERS_HOWL_NAME,
-)
+# Constants migrated from retired quorune.compiler.p2_wire_b47 to p2_wire_specs/sb_3.json.
+P2_B47_CAPABILITIES = {'Veteran Explorer': 'trigger.dies.veteran_explorer_apnap_basic_search', 'Villainous Wealth': 'spell.announced_x.villainous_wealth_exile_cast', 'Volcanic Offering': 'spell.opponent_chosen_targets.volcanic_offering', 'Volcanic Vision': 'spell.graveyard_return.volcanic_vision_sweep_exile', 'Wave of Vitriol': 'spell.mass_sacrifice.wave_of_vitriol_basic_search', 'Weathered Sentinels': 'combat.defender_override.weathered_sentinels', "Wolfcaller's Howl": 'trigger.upkeep.wolfcallers_howl_tokens'}
+P2_B47_ORACLE_IDS = {'Veteran Explorer': 'fa9677d2-1535-4c57-baa8-c0408e15da47', 'Villainous Wealth': 'f2fae95d-074b-4c0c-99cd-f9385a424c05', 'Volcanic Offering': '05e0a10d-532a-451c-a54e-27e64969fe0e', 'Volcanic Vision': 'fe3b4c74-2bf8-464a-8f55-9de401a8c4b9', 'Wave of Vitriol': '5b8b1f03-9e2e-40f2-97e0-c9fb8d780d56', 'Weathered Sentinels': '0903b941-82f1-4d3e-9717-29ab7d0c8cef', "Wolfcaller's Howl": 'e4383685-04e2-4516-b089-863c8d309250'}
+P2_FACE_HANDLERS = tuple(h for h in discover_p2_face_handlers(refresh=True) if h.source == "p2_wire_b47")
+VETERAN_EXPLORER_CAPABILITY = 'trigger.dies.veteran_explorer_apnap_basic_search'
+VETERAN_EXPLORER_NAME = 'Veteran Explorer'
+VILLAINOUS_WEALTH_CAPABILITY = 'spell.announced_x.villainous_wealth_exile_cast'
+VILLAINOUS_WEALTH_NAME = 'Villainous Wealth'
+VOLCANIC_OFFERING_CAPABILITY = 'spell.opponent_chosen_targets.volcanic_offering'
+VOLCANIC_OFFERING_NAME = 'Volcanic Offering'
+VOLCANIC_VISION_CAPABILITY = 'spell.graveyard_return.volcanic_vision_sweep_exile'
+VOLCANIC_VISION_NAME = 'Volcanic Vision'
+WAVE_OF_VITRIOL_CAPABILITY = 'spell.mass_sacrifice.wave_of_vitriol_basic_search'
+WAVE_OF_VITRIOL_NAME = 'Wave of Vitriol'
+WEATHERED_SENTINELS_CAPABILITY = 'combat.defender_override.weathered_sentinels'
+WEATHERED_SENTINELS_NAME = 'Weathered Sentinels'
+WOLFCALLERS_HOWL_CAPABILITY = 'trigger.upkeep.wolfcallers_howl_tokens'
+WOLFCALLERS_HOWL_NAME = "Wolfcaller's Howl"
 from quorune.errors import GameRuleError
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import (

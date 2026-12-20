@@ -1,0 +1,276 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b2-04-immortal-obligation",
+      "card_name": "Immortal Obligation",
+      "face_name": "Immortal Obligation",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Return target creature card from an opponent's graveyard to the battlefield under their control with a duty counter on it. For as long as that creature has a duty counter on it, it is goaded, can't attack you or a permanent you control, and can't block creatures you control."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "target_schema": {
+            "zones": [
+              "graveyard"
+            ],
+            "categories": [
+              "card"
+            ],
+            "types_any": [
+              "creature"
+            ],
+            "owner_relation": "opponent",
+            "count": 1
+          },
+          "template_id": "p2-b2-04-immortal-obligation-reanimate-v1",
+          "effects": [
+            {
+              "op": "p2_b2_04_immortal_obligation_reanimate",
+              "p2_b2_04_version": 1,
+              "counter": "duty",
+              "target": "$target.0"
+            }
+          ],
+          "mechanics": [
+            "p2-b2-04",
+            "cr-115-targets",
+            "cr-122-6a-entry-counters",
+            "cr-400-7-new-object",
+            "cr-611-2b-continuous-duration",
+            "cr-701-38-goad"
+          ],
+          "capability_deps": [
+            "spell.reanimate.opponent_graveyard_duty_goad_and_restrict",
+            "zone.reanimate.entry_counters",
+            "counter.producer.fixed_effect",
+            "combat.goad.fixed_instruction",
+            "combat.attack.restriction.counter_bound_creature",
+            "combat.declaration.typed_components",
+            "target.revalidate_resolution"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ImmortalObligationHandler and ResolvedCounterBoundAttackRestriction; awaiting trust-prom promotion of spell.reanimate.opponent_graveyard_duty_goad_and_restrict."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b2-04-innocuous-researcher",
+      "card_name": "Innocuous Researcher",
+      "face_name": "Innocuous Researcher",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Parley — Whenever this creature attacks, each player reveals the top card of their library. For each nonland card revealed this way, you investigate. Then each player draws a card."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.attacks",
+          "event_condition": {
+            "field": "card",
+            "op": "eq",
+            "value": "$source.ref"
+          },
+          "template_id": "p2-b2-04-innocuous-researcher-parley-v1",
+          "effects": [
+            {
+              "op": "p2_b2_04_innocuous_researcher_parley",
+              "p2_b2_04_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b2-04",
+            "parley",
+            "investigate",
+            "cr-508-1-declare-attackers",
+            "cr-603-handling-triggered-abilities",
+            "cr-701-16a-investigate",
+            "cr-701-20-reveal"
+          ],
+          "capability_deps": [
+            "trigger.attack.parley_investigate_per_nonland_then_draw",
+            "library.top.reveal_each_player_result",
+            "keyword_action.investigate.fixed",
+            "token.creation.fixed_definition",
+            "zone.draw.library_to_hand",
+            "trigger.event.normalized_self_attack",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via InnocuousResearcherParleyHandler; awaiting trust-prom promotion of trigger.attack.parley_investigate_per_nonland_then_draw."
+        },
+        {
+          "match": {
+            "exact_material": "At the beginning of your end step, you may untap all lands you control. If you do, you can't cast spells until your next turn."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "step.begin",
+          "event_condition": {
+            "all": [
+              {
+                "field": "player",
+                "op": "eq",
+                "value": "$source.controller"
+              },
+              {
+                "field": "step",
+                "op": "eq",
+                "value": "end_step"
+              }
+            ]
+          },
+          "template_id": "p2-b2-04-innocuous-researcher-end-step-v1",
+          "effects": [
+            {
+              "op": "p2_b2_04_innocuous_researcher_end_step",
+              "p2_b2_04_version": 1,
+              "optional": true
+            }
+          ],
+          "mechanics": [
+            "p2-b2-04",
+            "cr-101-2-cant-beats-can",
+            "cr-513-1-end-step",
+            "cr-603-handling-triggered-abilities",
+            "cr-611-2b-continuous-duration"
+          ],
+          "capability_deps": [
+            "trigger.end_step.optional_untap_lands_cant_cast_until_next_turn",
+            "permanent.untap.effect",
+            "casting.prohibition.resolution_until_end_of_turn",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via InnocuousResearcherEndStepChoiceHandler and ResolvedCastRestriction; awaiting trust-prom promotion of trigger.end_step.optional_untap_lands_cant_cast_until_next_turn."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b2-04-kaust-eyes-of-the-glade",
+      "card_name": "Kaust, Eyes of the Glade",
+      "face_name": "Kaust, Eyes of the Glade",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever a creature you control that was turned face up this turn deals combat damage to a player, draw a card."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "damage.dealt",
+          "event_condition": {
+            "all": [
+              {
+                "field": "source_controller",
+                "op": "eq",
+                "value": "$source.controller"
+              },
+              {
+                "field": "target_kind",
+                "op": "eq",
+                "value": "player"
+              },
+              {
+                "field": "combat",
+                "op": "truthy",
+                "value": true
+              },
+              {
+                "field": "source_turned_face_up_this_turn",
+                "op": "truthy",
+                "value": true
+              }
+            ]
+          },
+          "template_id": "p2-b2-04-kaust-combat-damage-draw-v1",
+          "effects": [
+            {
+              "op": "p2_b2_04_kaust_combat_damage_draw",
+              "p2_b2_04_version": 1,
+              "draw": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b2-04",
+            "cr-510-combat-damage-step",
+            "cr-603-handling-triggered-abilities",
+            "cr-708-8-turning-face-up"
+          ],
+          "capability_deps": [
+            "trigger.combat_damage.creature_turned_face_up_this_turn_draw",
+            "trigger.event.normalized_damage",
+            "trigger.placement.apnap",
+            "zone.draw.library_to_hand"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via KaustCombatDamageDrawHandler and turn-face-up event history check; awaiting trust-prom promotion of trigger.combat_damage.creature_turned_face_up_this_turn_draw."
+        },
+        {
+          "match": {
+            "exact_material": "{T}: Turn target face-down attacking creature you control face up."
+          },
+          "node_index": 1,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": "activate",
+          "preserve_fields": [
+            "cost"
+          ],
+          "target_schema": {
+            "zones": [
+              "battlefield"
+            ],
+            "categories": [
+              "permanent"
+            ],
+            "types_any": [
+              "creature"
+            ],
+            "controller_relation": "you",
+            "count": 1,
+            "face_down": true,
+            "attacking": true
+          },
+          "template_id": "p2-b2-04-kaust-turn-face-up-v1",
+          "effects": [
+            {
+              "op": "p2_b2_04_kaust_turn_face_up",
+              "p2_b2_04_version": 1,
+              "target": "$target.0"
+            }
+          ],
+          "mechanics": [
+            "p2-b2-04",
+            "cr-115-targets",
+            "cr-508-1-declare-attackers",
+            "cr-602-activated-abilities",
+            "cr-708-8-turning-face-up"
+          ],
+          "capability_deps": [
+            "activated.tap.turn_target_face_down_attacking_creature_face_up",
+            "permanent.face_up.effect",
+            "target.revalidate_resolution"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via KaustTurnFaceUpHandler and ZoneTransitionOwner.turn_face_up; awaiting trust-prom promotion of activated.tap.turn_target_face_down_attacking_creature_face_up."
+        }
+      ]
+    }
+  ]
+}

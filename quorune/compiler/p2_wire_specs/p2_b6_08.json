@@ -1,0 +1,82 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b6-08-adventure-awaits",
+      "card_name": "Adventure Awaits",
+      "face_name": "Adventure Awaits",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Look at the top five cards of your library. You may reveal a creature card from among them and put it into your hand. Put the rest on the bottom of your library in a random order. If you didn't put a card into your hand this way, draw a card."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b6-08-adventure-awaits-v1",
+          "effects": [
+            {
+              "op": "p2_b6_08_adventure_awaits",
+              "p2_b6_08_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-08",
+            "cr-121-1",
+            "cr-401-4",
+            "cr-701-16"
+          ],
+          "capability_deps": [
+            "spell.adventure_awaits.look_five_reveal_creature_or_draw"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via AdventureAwaitsChoiceHandler and AdventureAwaitsIntent: looks at the top five cards of your library, lets you reveal a creature card from among them and put it into your hand, puts the rest on the bottom in a deterministic random order, and draws a card if none was put into your hand."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b6-08-defend-the-celestus",
+      "card_name": "Defend the Celestus",
+      "face_name": "Defend the Celestus",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Distribute three +1/+1 counters among one, two, or three target creatures you control."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b6-08-defend-the-celestus-v1",
+          "effects": [
+            {
+              "op": "p2_b6_08_defend_the_celestus",
+              "p2_b6_08_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-08",
+            "cr-115-1",
+            "cr-122-1",
+            "cr-601-2d",
+            "cr-608-2b"
+          ],
+          "capability_deps": [
+            "spell.defend_the_celestus.distribute_three_plus_one_counters"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via DefendTheCelestusChoiceHandler, DefendTheCelestusDistributeChoiceHandler, and DefendTheCelestusIntent: distributes three +1/+1 counters among one, two, or three target creatures you control."
+        }
+      ]
+    }
+  ]
+}

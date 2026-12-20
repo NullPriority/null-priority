@@ -1,0 +1,114 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b3-42-bess-soul-nourisher",
+      "card_name": "Bess, Soul Nourisher",
+      "face_name": "Bess, Soul Nourisher",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever one or more other creatures you control with base power and toughness 1/1 enter, put a +1/+1 counter on Bess."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "permanent.enter",
+          "template_id": "p2-b3-42-bess-etb-v1",
+          "effects": [
+            {
+              "op": "p2_b3_42_bess_etb",
+              "p2_b3_42_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-42",
+            "cr-122-1a-plus-one-counters",
+            "cr-208-base-power-toughness",
+            "cr-603-2c-batch-triggers"
+          ],
+          "capability_deps": [
+            "trigger.bess_soul_nourisher.etb_base_1_1_counter"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via BessEtbCounterChoiceHandler and BessEtbCounterIntent: when one or more other creatures you control with base power and toughness 1/1 enter, puts a single +1/+1 counter on Bess (deduplicated per batch key)."
+        },
+        {
+          "match": {
+            "exact_material": "Whenever Bess attacks, each other creature you control with base power and toughness 1/1 gets +X/+X until end of turn, where X is the number of +1/+1 counters on Bess."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.attacks",
+          "preserve_fields": [
+            "event_condition"
+          ],
+          "template_id": "p2-b3-42-bess-attack-v1",
+          "effects": [
+            {
+              "op": "p2_b3_42_bess_attack",
+              "p2_b3_42_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-42",
+            "cr-122-1a-plus-one-counters",
+            "cr-208-base-power-toughness",
+            "cr-603-2-attack-trigger",
+            "cr-613-4c-layer-7c-modify-pt"
+          ],
+          "capability_deps": [
+            "trigger.bess_soul_nourisher.attack_base_1_1_pump"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via BessAttackPumpChoiceHandler and BessAttackPumpIntent: when Bess attacks, each other creature you control with base power and toughness 1/1 gets +X/+X until end of turn where X is the number of +1/+1 counters on Bess."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b3-42-change-of-plans",
+      "card_name": "Change of Plans",
+      "face_name": "Change of Plans",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Each of X target creatures you control connive. You may have any number of them phase out."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b3-42-change-of-plans-v1",
+          "effects": [
+            {
+              "op": "p2_b3_42_change_of_plans",
+              "p2_b3_42_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-42",
+            "cr-107-3-x-value",
+            "cr-608-2b-target-revalidation",
+            "cr-701-50-connive",
+            "cr-702-26-phasing"
+          ],
+          "capability_deps": [
+            "spell.change_of_plans.x_targets_connive_and_phase_out"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ChangeOfPlansChoiceHandler and ChangeOfPlans intents: each of X still-legal target creatures you control connives (draw a card, discard a card, put a +1/+1 counter if nonland), then controller may choose any number of them to phase out via phase_out_permanents."
+        }
+      ]
+    }
+  ]
+}

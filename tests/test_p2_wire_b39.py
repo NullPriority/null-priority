@@ -7,20 +7,19 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_b39 import (
-    OONA_CAPABILITY,
-    OONA_CAPS,
-    OROS_CAPABILITY,
-    OROS_CAPS,
-    PARAPET_THRASHER_CAPABILITY,
-    PARAPET_THRASHER_CAPS,
-    PARTING_THOUGHTS_CAPABILITY,
-    PARTING_THOUGHTS_CAPS,
-    PRAETORS_COUNSEL_CAPABILITY,
-    PRAETORS_COUNSEL_CAPS,
-    PREDATORS_HOUR_CAPABILITY,
-    PREDATORS_HOUR_CAPS,
-)
+# Constants migrated from retired quorune.compiler.p2_wire_b39 handlers to p2_wire_specs/sb_2.json.
+OONA_CAPABILITY = 'activation.x_hybrid.choose_color_exile_top_faerie_tokens'
+OONA_CAPS = ('activation.mana_cost.announced_x', 'activation.x_hybrid.choose_color_exile_top_faerie_tokens', 'token.creation.fixed_definition', 'zone.change.destination_replacement')
+OROS_CAPABILITY = 'trigger.combat_damage.optional_pay_nonwhite_creature_sweep'
+OROS_CAPS = ('trigger.combat_damage.optional_pay_nonwhite_creature_sweep', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
+PARAPET_THRASHER_CAPABILITY = 'trigger.combat_damage.dragon_modal_once_per_turn_three_modes'
+PARAPET_THRASHER_CAPS = ('permanent.destroy.effect', 'trigger.combat_damage.dragon_modal_once_per_turn_three_modes', 'trigger.event.normalized_public_action', 'trigger.placement.apnap', 'zone.change.destination_replacement')
+PARTING_THOUGHTS_CAPABILITY = 'spell.destroy_creature.draw_and_lose_life_per_counter'
+PARTING_THOUGHTS_CAPS = ('library.draw.current_turn_settlement', 'life.change.effect', 'permanent.destroy.effect', 'spell.destroy_creature.draw_and_lose_life_per_counter')
+PRAETORS_COUNSEL_CAPABILITY = 'spell.return_all_graveyard.exile_self_no_max_hand_size'
+PRAETORS_COUNSEL_CAPS = ('hand.cleanup.no_maximum_for_game', 'spell.return_all_graveyard.exile_self_no_max_hand_size', 'zone.change.destination_replacement', 'zone.return.own_graveyard_choice')
+PREDATORS_HOUR_CAPABILITY = 'spell.grant_menace_and_face_down_impulse_any_color_eot'
+PREDATORS_HOUR_CAPS = ('combat.block.menace', 'spell.grant_menace_and_face_down_impulse_any_color_eot', 'trigger.placement.apnap', 'zone.change.destination_replacement')
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.p2_b39 import (

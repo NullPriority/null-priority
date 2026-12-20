@@ -1,0 +1,96 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "opponent-cant-block-mark-for-death",
+      "card_name": "Mark for Death",
+      "face_name": "Mark for Death",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Target creature an opponent controls blocks this turn if able. Untap that creature. Other creatures that player controls can't block this turn."
+          },
+          "node_index": 0,
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "mark-for-death-must-block-untap-others-cant-block-v1",
+          "effects": [
+            {
+              "op": "mark_for_death_must_block_and_restrict_others",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "target-opponent-creature",
+            "untap",
+            "must-block-if-able",
+            "other-creatures-cant-block",
+            "cr-101-2",
+            "cr-115-1a",
+            "cr-509-1b-block-restriction",
+            "cr-509-1c-block-requirement",
+            "cr-509-1d-block-costs",
+            "cr-514-2-cleanup-eot",
+            "cr-608-2b-illegal-targets"
+          ],
+          "capability_deps": [
+            "spell.force_single_blocker_untap_and_restrict_others_eot"
+          ],
+          "lowerable": true,
+          "reason": "Wired via MarkForDeathChoiceHandler: target creature an opponent controls untaps and blocks this turn if able (optional block costs not required; controller chooses attacker; no-op if unable to block); other creatures that player controls can't block this turn."
+        }
+      ]
+    },
+    {
+      "handler_id": "artifact-land-sacrifice-burn-structural-collapse",
+      "card_name": "Structural Collapse",
+      "face_name": "Structural Collapse",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Target player sacrifices an artifact and a land of their choice. Structural Collapse deals 2 damage to that player."
+          },
+          "node_index": 0,
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "structural-collapse-sacrifice-artifact-land-burn-v1",
+          "effects": [
+            {
+              "op": "structural_collapse_sacrifice_artifact_land_damage",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "target-player",
+            "sacrifice-artifact",
+            "sacrifice-land",
+            "distinct-artifact-land-sacrifice",
+            "deal-damage-to-player",
+            "cr-115-1a",
+            "cr-120-1",
+            "cr-120-3a",
+            "cr-608-2b-illegal-targets",
+            "cr-609-3",
+            "cr-701-17a-sacrifice",
+            "cr-701-21a-sacrifice"
+          ],
+          "capability_deps": [
+            "spell.target_player_sacrifice_distinct_artifact_land_and_damage"
+          ],
+          "lowerable": true,
+          "reason": "Wired via StructuralCollapseChoiceHandler: target player sacrifices an artifact and a land of their choice (cannot double-count an artifact land when a distinct choice exists; single artifact land is sacrificed once; ignores permanent hexproof), then takes 2 damage even if they controlled neither."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,92 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b3-56-krarks-thumb",
+      "card_name": "Krark's Thumb",
+      "face_name": "Krark's Thumb",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "If you would flip a coin, instead flip two coins and ignore one."
+          },
+          "node_index": 0,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "continuous",
+          "template_id": "p2-b3-56-krarks-thumb-flip-replacement-v1",
+          "effects": [
+            {
+              "op": "p2_b3_56_krarks_thumb_flip_replacement",
+              "p2_b3_56_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-56",
+            "cr-614-1a",
+            "cr-705-2"
+          ],
+          "capability_deps": [
+            "replacement.krarks_thumb.flip_two_ignore_one"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via KrarksThumbFlipReplacementChoiceHandler and KrarksThumbFlipReplacementIntent: when the controller would flip a coin, flips 2^k coins (for k controlled Krark's Thumbs) and ignores all but one."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b3-56-mirror-march",
+      "card_name": "Mirror March",
+      "face_name": "Mirror March",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever a nontoken creature you control enters, flip a coin until you lose a flip. For each flip you won, create a token that's a copy of that creature. Those tokens gain haste. Exile them at the beginning of the next end step."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "permanent.enter",
+          "event_condition": {
+            "op": "and",
+            "conditions": [
+              {
+                "field": "controller",
+                "op": "eq",
+                "value": "$controller"
+              }
+            ]
+          },
+          "template_id": "p2-b3-56-mirror-march-etb-trigger-v1",
+          "effects": [
+            {
+              "op": "p2_b3_56_mirror_march_etb_trigger",
+              "p2_b3_56_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-56",
+            "cr-111-2",
+            "cr-603-2",
+            "cr-603-7",
+            "cr-705-1",
+            "cr-707-2"
+          ],
+          "capability_deps": [
+            "trigger.mirror_march.nontoken_etb_coin_copy_haste"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via MirrorMarchEtbTriggerChoiceHandler and MirrorMarchEtbTriggerIntent: whenever a nontoken creature you control enters, flips a coin (applying Krark's Thumb replacement) until you lose a flip, creates a token copy with haste for each won flip, and schedules exile at the beginning of the next end step."
+        }
+      ]
+    }
+  ]
+}

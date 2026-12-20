@@ -12,6 +12,7 @@ from ..type_subtype_vocabulary import ARTIFACT_SUBTYPES
 from ..continuous_conditions import (
     FixedPublicStateConditionKind, FixedPublicStateConditionSpec, FixedPublicStateFact,
 )
+from .descriptor_template_common import history_count_condition, public_fact_condition
 from .fixed_numbers import fixed_number
 
 _N=r'a|an|one|two|three|four|five|six|seven|eight|nine|ten|[0-9]+'
@@ -25,26 +26,15 @@ def _condition(event,relation='controller',amount=1,*,types_all=(),types_any=(),
         version=2 if origin is not None or event=='card_arrived_graveyard' and any((types_all,types_any,excluded_types)) else 1
     query=PublicHistoryQuerySpec(event,relation,types_all,types_any,excluded_types,reduction,schema_version=version,origin=origin,
                                  creature_subtype=creature_subtype,artifact_subtype=artifact_subtype,exclude_source=exclude_source)
-    return FixedPublicStateConditionSpec(FixedPublicStateConditionKind.HISTORY_COUNT_AT_MOST if at_most else FixedPublicStateConditionKind.HISTORY_COUNT_AT_LEAST,
-        amount=amount,schema_version=8,history_query=query)
+    return history_count_condition(query, amount=amount, at_most=at_most)
 
 
 def _counter_placement_condition(text, *, source_pattern):
     if re.fullmatch(r"you(?:'ve| have)? put a counter on a creature this turn", text):
-        return FixedPublicStateConditionSpec(
-            FixedPublicStateConditionKind.HISTORY_COUNT_AT_LEAST,
-            amount=1,
-            schema_version=8,
-            history_query=current_creature_counter_placement_query(),
-        )
+        return history_count_condition(current_creature_counter_placement_query())
     received = re.fullmatch(r"a counter was put on (?P<recipient>.+) this turn", text)
     if received is not None and source_pattern is not None and re.fullmatch(source_pattern, received['recipient'], re.I):
-        return FixedPublicStateConditionSpec(
-            FixedPublicStateConditionKind.HISTORY_COUNT_AT_LEAST,
-            amount=1,
-            schema_version=8,
-            history_query=current_source_counter_receipt_query(),
-        )
+        return history_count_condition(current_source_counter_receipt_query())
     match = re.fullmatch(
         r"you(?:'ve| have) put one or more \+1/\+1 counters on (?P<recipient>.+) this turn",
         text,
@@ -57,13 +47,8 @@ def _counter_placement_condition(text, *, source_pattern):
         source_pattern is None or re.fullmatch(source_pattern, recipient, re.I) is None
     ):
         return None
-    return FixedPublicStateConditionSpec(
-        FixedPublicStateConditionKind.HISTORY_COUNT_AT_LEAST,
-        amount=1,
-        schema_version=8,
-        history_query=current_plus_one_counter_placement_query(
-            source_only=not was_creature, was_creature=was_creature,
-        ),
+    return history_count_condition(
+        current_plus_one_counter_placement_query(source_only=not was_creature, was_creature=was_creature)
     )
 
 
@@ -74,8 +59,7 @@ def fixed_public_history_condition(text, *, source_pattern=None):
     from _quorune_rules_native import native_eowyn_human_entry_condition
     if native_eowyn_human_entry_condition(text):
         from ..rules.human_entry_history import query as human_entry_query
-        return FixedPublicStateConditionSpec(FixedPublicStateConditionKind.HISTORY_COUNT_AT_LEAST,
-            amount=1,schema_version=8,history_query=human_entry_query())
+        return history_count_condition(human_entry_query())
     placement = _counter_placement_condition(text, source_pattern=source_pattern)
     if placement is not None:
         return placement
@@ -103,10 +87,7 @@ def fixed_public_history_condition(text, *, source_pattern=None):
     if re.fullmatch(r"(?:a card|one or more cards) left your graveyard this turn", text):
         return _condition("card_left_graveyard")
     if re.fullmatch(r"you (?:created|have created) (?:a token|one or more tokens) this turn", text):
-        return FixedPublicStateConditionSpec(
-            FixedPublicStateConditionKind.PUBLIC_FACT_AT_LEAST, amount=1, schema_version=4,
-            fact=FixedPublicStateFact.CONTROLLER_TOKENS_CREATED_THIS_TURN,
-        )
+        return public_fact_condition(FixedPublicStateFact.CONTROLLER_TOKENS_CREATED_THIS_TURN)
     if text in {"you haven't cast a spell from your hand this turn",'you have not cast a spell from your hand this turn'}:
         return _condition('spell_cast',amount=0,at_most=True,origin='hand')
     if re.fullmatch(r"you (?:didn't|did not|haven't|have not) cast a spell this turn", text):
@@ -188,12 +169,7 @@ def fixed_public_history_condition(text, *, source_pattern=None):
             schema_version=NONBATTLEFIELD_GRAVEYARD_ARRIVAL_QUERY_VERSION,
             excluded_origin="battlefield",
         )
-        return FixedPublicStateConditionSpec(
-            FixedPublicStateConditionKind.HISTORY_COUNT_AT_LEAST,
-            amount=amount,
-            schema_version=8,
-            history_query=query,
-        )
+        return history_count_condition(query, amount=amount)
     arrival = re.fullmatch(
         r"(?:a|an) (artifact|battle|creature|enchantment|kindred|land|planeswalker|instant|sorcery|permanent) card "
         r"was put into your graveyard from anywhere this turn", text,
@@ -215,5 +191,4 @@ def qualified_creature_death_exclusion(text):
     if typed is not None and subtype is None:return None
     query=PublicHistoryQuerySpec('permanent_died','any_player',types_all=('creature',),schema_version=5,
         excluded_name=named['name'] if named is not None else None,excluded_subtype=subtype)
-    return FixedPublicStateConditionSpec(FixedPublicStateConditionKind.HISTORY_COUNT_AT_LEAST,
-        amount=1,schema_version=8,history_query=query)
+    return history_count_condition(query)

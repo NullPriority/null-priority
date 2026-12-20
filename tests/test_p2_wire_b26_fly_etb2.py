@@ -12,25 +12,24 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_b26_fly_etb2 import (
-    BLOODLORD_CAPABILITY,
-    BLOODLORD_NAME,
-    CELES_CAPABILITY,
-    CELES_NAME,
-    EBONY_FLY_CAPABILITY,
-    EBONY_FLY_NAME,
-    ESIX_CAPABILITY,
-    ESIX_NAME,
-    ESTINIEN_CAPABILITY,
-    ESTINIEN_NAME,
-    FELISA_CAPABILITY,
-    FELISA_NAME,
-    GUARDIAN_SCALELORD_CAPABILITY,
-    GUARDIAN_SCALELORD_NAME,
-    HARPER_RECRUITER_CAPABILITY,
-    HARPER_RECRUITER_NAME,
-    P2_FACE_HANDLERS,
-)
+# Constants migrated from retired quorune.compiler.p2_wire_b26_fly_etb2 to p2_wire_specs/sb_1.json.
+BLOODLORD_NAME = "Bloodlord of Vaasgoth"
+CELES_NAME = "Celes, Rune Knight"
+EBONY_FLY_NAME = "Ebony Fly"
+ESIX_NAME = "Esix, Fractal Bloom"
+ESTINIEN_NAME = "Estinien Varlineau"
+FELISA_NAME = "Felisa, Fang of Silverquill"
+GUARDIAN_SCALELORD_NAME = "Guardian Scalelord"
+HARPER_RECRUITER_NAME = "Harper Recruiter"
+BLOODLORD_CAPABILITY = "trigger.spell_cast.grant_vampire_bloodthirst_three"
+CELES_CAPABILITY = "trigger.etb.batch_graveyard_entry_team_counter"
+EBONY_FLY_CAPABILITY = "activated.die_roll.ebony_fly_optional_animate"
+ESIX_CAPABILITY = "replacement.token_creation.first_each_turn_creature_copy"
+ESTINIEN_CAPABILITY = "trigger.second_main.combat_hit_dragon_draw_lose_life"
+FELISA_CAPABILITY = "trigger.dies.nontoken_counters_to_inkling_tokens"
+GUARDIAN_SCALELORD_CAPABILITY = "trigger.backup.attack_reanimate_nonland_mv_le_power"
+HARPER_RECRUITER_CAPABILITY = "trigger.attack.look_four_party_reveal_random_bottom"
+P2_FACE_HANDLERS = tuple(h for h in discover_p2_face_handlers() if h.source == "p2_wire_b26_fly_etb2")
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import (
     CapabilityRegistry,

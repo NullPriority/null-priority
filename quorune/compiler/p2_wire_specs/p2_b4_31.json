@@ -1,0 +1,114 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b4-31-bane-of-the-living",
+      "card_name": "Bane of the Living",
+      "face_name": "Bane of the Living",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Morph {X}{B}{B}"
+          },
+          "node_index": 0,
+          "kind": "keyword_ability",
+          "active_zone": "all",
+          "event": "morph.action",
+          "template_id": "morph-variable-x-face-down-special-action-v1",
+          "effects": [
+            {
+              "op": "p2_b4_31_bane_of_the_living_morph_x",
+              "p2_b4_31_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-31",
+            "cr-107-3c",
+            "cr-702-37",
+            "cr-702-37f",
+            "cr-708-8"
+          ],
+          "capability_deps": [
+            "casting.morph.variable_x"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via BaneOfTheLivingMorphXChoiceHandler and BaneOfTheLivingMorphXIntent: variable-X Morph {X}{B}{B} special action delegates to existing VariableXFaceDownMethodSpec and morph_turn_up_x annotation."
+        },
+        {
+          "match": {
+            "exact_material": "When this creature is turned face up, all creatures get -X/-X until end of turn."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "permanent.turned_face_up",
+          "template_id": "morph-flip-all-creatures-minus-x-v1",
+          "effects": [
+            {
+              "op": "p2_b4_31_bane_of_the_living_trigger",
+              "p2_b4_31_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-31",
+            "cr-107-3c",
+            "cr-603-2",
+            "cr-611-2c",
+            "cr-613-4c",
+            "cr-702-37f",
+            "cr-708-8"
+          ],
+          "capability_deps": [
+            "trigger.turn_face_up.all_creatures_minus_x"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via BaneOfTheLivingTriggerChoiceHandler and BaneOfTheLivingTriggerIntent: delegates to resolve_bane_of_the_living in quorune.rules.p2_morph_flip_triggers so all creatures get -X/-X until end of turn in Layer 7c."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b4-31-boneyard-parley",
+      "card_name": "Boneyard Parley",
+      "face_name": "Boneyard Parley",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Exile up to five target creature cards from graveyards. An opponent separates those cards into two piles. Put all cards from the pile of your choice onto the battlefield under your control and the rest into their owners' graveyards."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b4-31-boneyard-parley-v1",
+          "effects": [
+            {
+              "op": "p2_b4_31_boneyard_parley",
+              "p2_b4_31_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-31",
+            "cr-115-1a",
+            "cr-400-7",
+            "cr-608-2c",
+            "cr-700-3"
+          ],
+          "capability_deps": [
+            "spell.boneyard_parley.exile_graveyard_piles"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via BoneyardParleyChoiceHandler and BoneyardParleyIntent: targets up to five creature cards in graveyards, exiles them, has an opponent separate them into two piles (piles can be empty), and puts the chosen pile onto the battlefield under controller's control and the rest into their owners' graveyards."
+        }
+      ]
+    }
+  ]
+}

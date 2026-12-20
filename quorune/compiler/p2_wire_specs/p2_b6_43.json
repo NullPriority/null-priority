@@ -1,0 +1,84 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b6-43-enlarge",
+      "card_name": "Enlarge",
+      "face_name": "Enlarge",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Target creature gets +7/+7 and gains trample until end of turn. It must be blocked this turn if able."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b6-43-enlarge-v1",
+          "effects": [
+            {
+              "op": "p2_b6_43_enlarge",
+              "p2_b6_43_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-43",
+            "cr-509-1c",
+            "cr-608-2",
+            "cr-613-1f",
+            "cr-613-4c",
+            "cr-702-19"
+          ],
+          "capability_deps": [
+            "spell.enlarge.pump_7_7_trample_must_be_blocked"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via EnlargeChoiceHandler and EnlargeIntent: target creature gets +7/+7, gains trample, and must be blocked this turn if able until end of turn."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b6-43-crypt-rats",
+      "card_name": "Crypt Rats",
+      "face_name": "Crypt Rats",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "{X}: This creature deals X damage to each creature and each player. Spend only black mana on X."
+          },
+          "node_index": 0,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": "activate",
+          "template_id": "p2-b6-43-crypt-rats-v1",
+          "effects": [
+            {
+              "op": "p2_b6_43_crypt_rats",
+              "p2_b6_43_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-43",
+            "cr-107-3a",
+            "cr-120-3",
+            "cr-602-2",
+            "cr-608-2h"
+          ],
+          "capability_deps": [
+            "activated.crypt_rats.x_black_only_damage_all_creatures_players"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via CryptRatsChoiceHandler and CryptRatsIntent: {X} activated ability spending only black mana on X that deals X damage to each creature and each player."
+        }
+      ]
+    }
+  ]
+}

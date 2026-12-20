@@ -433,7 +433,7 @@ def evaluate_state_based_actions(
     second zone-change event.
     """
     # The native batch ABI has no asymmetric reach masks.
-    if influence is None and _quorune_rules_native is not None and type(permanents) in (list, tuple) and type(objects) in (list, tuple):
+    if influence is None and type(permanents) in (list, tuple) and type(objects) in (list, tuple):
         native = _native_state_based_batch(permanents, objects)
         if native is not None:
             return native

@@ -26,6 +26,8 @@ from enum import StrEnum
 import random
 from typing import Any
 
+from .p2_common import non_empty_str, require_nonneg_int, split_type_line
+
 
 FAMILY_ID = "p2-trample-men"
 
@@ -134,23 +136,14 @@ HOOK_SPECS: tuple[dict[str, Any], ...] = (
 )
 
 
-def _norm_words(values: Iterable[str]) -> frozenset[str]:
-    return frozenset(
-        str(item).strip().casefold()
-        for item in values
-        if isinstance(item, str) and item.strip()
-    )
+_SUPERTYPES: frozenset[str] = frozenset({"basic", "legendary", "ongoing", "snow", "world"})
 
 
 def _parse_type_line(type_line: str) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
     """Split a Magic type line into (supertypes, card_types, subtypes) lowercased."""
-    if not isinstance(type_line, str):
-        return frozenset(), frozenset(), frozenset()
-    parts = type_line.replace("-", "—", 1).split("—", 1) if "—" in type_line else [type_line]
-    left_tokens = _norm_words(parts[0].split())
-    supertypes = left_tokens & frozenset({"basic", "legendary", "ongoing", "snow", "world"})
+    left_tokens, subtypes = split_type_line(type_line)
+    supertypes = left_tokens & _SUPERTYPES
     card_types = left_tokens - supertypes
-    subtypes = _norm_words(parts[1].split()) if len(parts) > 1 else frozenset()
     return supertypes, card_types, subtypes
 
 
@@ -175,8 +168,7 @@ def has_menace(keywords: Iterable[str]) -> bool:
 
 def is_legal_menace_block(blocker_count: int, *, has_menace_kw: bool = True) -> bool:
     """CR 702.111b: a creature with menace can't be blocked except by 2+ creatures."""
-    if type(blocker_count) is not int or blocker_count < 0:
-        raise ValueError("blocker_count must be a non-negative integer")
+    require_nonneg_int(blocker_count, "blocker_count")
     if not has_menace_kw:
         return True
     return blocker_count == 0 or blocker_count >= 2
@@ -272,8 +264,7 @@ class CrimsonHonorGuardResult:
 
 def player_controls_commander(permanents: Iterable[Mapping[str, Any]], seat: str) -> bool:
     """Return True if *seat* currently controls at least one commander permanent."""
-    if type(seat) is not str or not seat:
-        raise ValueError("seat must be a non-empty string")
+    non_empty_str(seat, "seat", strip=False)
     for perm in permanents:
         if perm.get("zone", "battlefield") != "battlefield":
             continue
@@ -329,8 +320,7 @@ def resolve_moldgraf_monstrosity_dies(
     2. Even if it already left the graveyard, return up to two creature cards
        at random from the controller's graveyard to the battlefield.
     """
-    if type(source_ref) is not str or not source_ref:
-        raise ValueError("source_ref must be a non-empty string")
+    non_empty_str(source_ref, "source_ref", strip=False)
     exiled_self = any(card.get("ref") == source_ref for card in graveyard_cards)
     eligible: list[str] = []
     for card in graveyard_cards:
@@ -498,14 +488,12 @@ def abaddon_life_lost_total(
     Counts cumulative life lost (not net life change), so life gain never
     reduces ``X``.
     """
-    if type(controller) is not str or not controller:
-        raise ValueError("controller must be a non-empty string")
+    non_empty_str(controller, "controller", strip=False)
     total = 0
     for seat, amount in life_lost_by_seat.items():
         if seat == controller:
             continue
-        if type(amount) is not int or amount < 0:
-            raise ValueError(f"life_lost_by_seat[{seat!r}] must be a non-negative integer")
+        require_nonneg_int(amount, f"life_lost_by_seat[{seat!r}]")
         total += amount
     return total
 
@@ -527,8 +515,7 @@ def abaddon_grants_cascade(
     - Cast from hand (``spell_origin == "hand"``)
     - ``spell_mana_value <= X`` where ``X`` is total opponent life lost this turn.
     """
-    if type(spell_mana_value) is not int or spell_mana_value < 0:
-        raise ValueError("spell_mana_value must be a non-negative integer")
+    require_nonneg_int(spell_mana_value, "spell_mana_value")
     if active_seat != abaddon_controller:
         return False
     if spell_controller != abaddon_controller:
@@ -738,10 +725,8 @@ def build_anikthea_token_copy(
     - Base P/T become 3/3.
     - Adds ``Creature`` card type and ``Zombie`` subtype in addition to other types.
     """
-    if type(token_ref) is not str or not token_ref:
-        raise ValueError("token_ref must be a non-empty string")
-    if type(controller) is not str or not controller:
-        raise ValueError("controller must be a non-empty string")
+    non_empty_str(token_ref, "token_ref", strip=False)
+    non_empty_str(controller, "controller", strip=False)
     if not is_legal_anikthea_graveyard_target(source_card, controller=controller):
         raise ValueError("source_card must be a non-Aura enchantment card in controller's graveyard")
 

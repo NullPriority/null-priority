@@ -1,0 +1,90 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "end-step-bolster-dragonscale-general",
+      "card_name": "Dragonscale General",
+      "face_name": "Dragonscale General",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "At the beginning of your end step, bolster X, where X is the number of tapped creatures you control."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "step.begin",
+          "expected_event": "step.begin",
+          "template_id": "dragonscale-general-end-step-bolster-tapped-count-v1",
+          "effects": [
+            {
+              "op": "dragonscale_general_end_step_bolster",
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "end-step-trigger",
+            "bolster",
+            "tapped-creatures-count",
+            "plus-one-plus-one-counters",
+            "cr-122-1a",
+            "cr-513-1",
+            "cr-603-2",
+            "cr-608-2c",
+            "cr-608-2h",
+            "cr-701-39a"
+          ],
+          "capability_deps": [
+            "trigger.end_step.bolster_tapped_creatures"
+          ],
+          "lowerable": true,
+          "reason": "Runtime wired via DragonscaleGeneralChoiceHandler: counts tapped creatures you control as the end step trigger resolves, chooses a creature you control with the least toughness (tapped or untapped, without targeting), and puts X +1/+1 counters on it."
+        }
+      ]
+    },
+    {
+      "handler_id": "toughness-fight-grim-contest",
+      "card_name": "Grim Contest",
+      "face_name": "Grim Contest",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Choose target creature you control and target creature an opponent controls. Each of those creatures deals damage equal to its toughness to the other."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "expected_event": "resolve",
+          "template_id": "grim-contest-toughness-mutual-damage-v1",
+          "effects": [
+            {
+              "op": "grim_contest_toughness_mutual_damage",
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "mutual-damage",
+            "toughness-damage",
+            "two-targets",
+            "cr-115-1a",
+            "cr-120-3e",
+            "cr-608-2b",
+            "cr-608-2c"
+          ],
+          "capability_deps": [
+            "spell.mutual_damage.equal_to_toughness"
+          ],
+          "lowerable": true,
+          "reason": "Runtime wired via GrimContestChoiceHandler: targets a creature you control and a creature an opponent controls; if either target is illegal at resolution neither deals or is dealt damage, otherwise each deals damage equal to its toughness to the other simultaneously."
+        }
+      ]
+    }
+  ]
+}

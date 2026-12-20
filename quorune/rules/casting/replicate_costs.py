@@ -12,12 +12,15 @@ from ...semantic_runtime.cast_costs import default_cast_cost_component_registry
 from .repeated_mana_costs import expand_repeated_mana_costs
 
 
-def compiled_replicate_specs(host, card):
+def compiled_replicate_specs(host, card, *, seat=None):
     from ...compiler.replicate_nodes import printed_replicate_specs
     from .printed_copy_costs import printed_copy_costs
 
-    return printed_copy_costs(host, card, REPLICATE_HANDLER, printed_replicate_specs,
-                              default_cast_cost_component_registry(), program_has_complete_card_program_admission)
+    printed = printed_copy_costs(host, card, REPLICATE_HANDLER, printed_replicate_specs,
+                                 default_cast_cost_component_registry(), program_has_complete_card_program_admission)
+    from ...semantic_runtime.mana_casting_07_runtime import ian_chesterton_granted_replicate_specs
+    granted = ian_chesterton_granted_replicate_specs(host, card, seat=seat)
+    return (*printed, *granted) if granted else printed
 
 
 def _unique_instances(specs):
@@ -40,10 +43,10 @@ def _instances(value):
     return value["instances"]
 
 
-def with_replicate_cost_schema(host, card, schema, *, suppress_source_costs):
+def with_replicate_cost_schema(host, card, schema, *, suppress_source_costs, seat=None):
     result = deepcopy(dict(schema))
     try:
-        specs = () if suppress_source_costs else compiled_replicate_specs(host, card)
+        specs = () if suppress_source_costs else compiled_replicate_specs(host, card, seat=seat)
     except ValueError:
         return None
     if REPLICATE_FIELD in result:

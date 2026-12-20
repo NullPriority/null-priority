@@ -10,18 +10,17 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_charge_storage import (
-    ASHAD_CASUALTY_CAPABILITY,
-    ASHAD_CASUALTY_DEPENDENCIES,
-    ASHAD_NAME,
-    ELENA_ETB_CAPABILITY,
-    ELENA_ETB_DEPENDENCIES,
-    ELENA_NAME,
-    MAGE_RING_CAPABILITY,
-    MAGE_RING_DEPENDENCIES,
-    MAGE_RING_NAME,
-    WIRED_CAPABILITIES,
-)
+# Constants migrated from retired quorune.compiler.p2_wire_charge_storage to p2_wire_specs/sb_3.json.
+ASHAD_CASUALTY_CAPABILITY = 'static.spell_grant.first_nonlegendary_artifact_casualty_2'
+ASHAD_CASUALTY_DEPENDENCIES = ('static.spell_grant.first_nonlegendary_artifact_casualty_2', 'casting.additional_cost.casualty_fixed', 'trigger.event.normalized_spell_cast', 'trigger.placement.apnap')
+ASHAD_NAME = 'Ashad, the Lone Cyberman'
+ELENA_ETB_CAPABILITY = 'trigger.etb.return_non_assassin_historic_graveyard_to_hand'
+ELENA_ETB_DEPENDENCIES = ('trigger.etb.return_non_assassin_historic_graveyard_to_hand', 'card.return.own_graveyard_to_owner_hand', 'trigger.event.normalized_zone_change', 'trigger.placement.apnap')
+ELENA_NAME = 'Elena, Turk Recruit'
+MAGE_RING_CAPABILITY = 'mana.activated.remove_any_storage_counters_colorless'
+MAGE_RING_DEPENDENCIES = ('mana.activated.remove_any_storage_counters_colorless', 'activation.source_counter_removal.announced_named', 'mana.activated.storage_split')
+MAGE_RING_NAME = 'Mage-Ring Network'
+WIRED_CAPABILITIES = ('trigger.etb.return_non_assassin_historic_graveyard_to_hand', 'mana.activated.remove_any_storage_counters_colorless', 'static.spell_grant.first_nonlegendary_artifact_casualty_2')
 from quorune.errors import GameRuleError
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry

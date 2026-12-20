@@ -29,6 +29,8 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
+from .p2_common import WUBRG_SET as WUBRG_COLORS
+
 # Capability IDs
 CAP_CAMP_MANA_TRIGGER = "trigger.fortified_land_mana.counter_and_color_match_junk"
 CAP_CAMP_FORTIFY = "attachment.fortify.fixed_mana"
@@ -76,9 +78,6 @@ CONTAMINATED_DRINK_DEPS = (
     CAP_CONTAMINATED_DRINK,
     "variant.rad.inherent_resolution",
 )
-
-WUBRG_COLORS: frozenset[str] = frozenset({"W", "U", "B", "R", "G"})
-
 
 def _norm_colors(colors: Iterable[str]) -> frozenset[str]:
     return frozenset(c.upper() for c in colors if c and c.upper() in WUBRG_COLORS)

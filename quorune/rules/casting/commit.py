@@ -73,7 +73,11 @@ from ...cast_lifecycles import (
     fixed_cast_lifecycle_stack_fields,
 )
 from ...compiled_kicker import validate_kicker_commit
-from .paid_entry_copy_costs import paid_entry_copy_cast_context, validate_paid_entry_copy_commit
+from .paid_entry_copy_costs import (
+    commit_paid_entry_copy_exile,
+    paid_entry_copy_cast_context,
+    validate_paid_entry_copy_commit,
+)
 from .multikicker_costs import multikicker_cast_context, validate_multikicker_commit
 from .replicate_costs import replicate_cast_context, validate_replicate_commit
 from .conspire_costs import conspire_cast_context, conspire_tap_cards
@@ -648,6 +652,7 @@ def _commit_additional_costs(
             _pay_life_additional_cost(
                 host, proposal, response, card, selected_option
             )
+    commit_paid_entry_copy_exile(host, proposal.seat, card, selected_option)
     selections = list(selected_option.get("selected_additional_costs", []))
     pledged_hand = selected_hand_credit_objects(host, proposal, card, program, selected_option)
     if not selections and not pledged_hand:
@@ -1515,6 +1520,8 @@ def _dispatch_cast_events(
     from ..x_cost_spell_history import X_COST_SPELL_NUMBER_CONTEXT, record_x_cost_spell_cast
 
     x_cost_spell_ordinal = record_x_cost_spell_cast(host.state, proposal.seat, mana_cost)
+    from ...semantic_runtime.draw_library_03_runtime import record_peri_brown_historic_cast
+    record_peri_brown_historic_cast(host.state, proposal.seat, cast_type_line)
     lifecycle = item.context.get(FIXED_CAST_LIFECYCLE_CONTEXT_FIELD)
     if isinstance(lifecycle, Mapping) and lifecycle.get("kind") == FixedCastLifecycleKind.WARP.value:
         from ...turn_history import record_warped_spell
@@ -1612,6 +1619,14 @@ def _dispatch_cast_events(
     trigger_batch.extend(
         kellan_nonhand_cast_trigger_items(host, cast_event, spell_item=item)
     )
+    from ...semantic_runtime.draw_library_reverse_river_runtime import river_songs_diary_imprint_trigger_items
+    trigger_batch.extend(
+        river_songs_diary_imprint_trigger_items(host, cast_event, spell_item=item)
+    )
+    from ...semantic_runtime.mana_casting_07_runtime import bill_potts_cast_trigger_items
+    trigger_batch.extend(
+        bill_potts_cast_trigger_items(host, cast_event, spell_item=item)
+    )
     enqueue_trigger_batch(host, trigger_batch)
 
 
@@ -1659,6 +1674,20 @@ def _revalidate_fixed_lifecycle_contract(
                 return
         except ValueError as exc:
             raise CastProposalError(str(exc), reason="stale_granted_escape_contract") from exc
+    from ...semantic_runtime.draw_library_02_runtime import (
+        LOCKER_ESCAPE_USE_FIELD,
+        validate_locker_escape_option,
+    )
+
+    if LOCKER_ESCAPE_USE_FIELD in selected_option:
+        try:
+            if validate_locker_escape_option(
+                host, proposal.seat, cast_view,
+                selected_option, origin=proposal.origin,
+            ):
+                return
+        except ValueError as exc:
+            raise CastProposalError(str(exc), reason="stale_locker_escape_contract") from exc
     lifecycle_raw = selected_option.get(FIXED_CAST_LIFECYCLE_CONTEXT_FIELD)
     if lifecycle_raw is None:
         return
@@ -1939,7 +1968,7 @@ def _revalidate_cast_contracts(
     except ValueError as exc:
         raise CastProposalError(str(exc), reason='stale_replicate_contract') from exc
     try:
-        validate_paid_entry_copy_commit(host, card, selected_option)
+        validate_paid_entry_copy_commit(host, card, selected_option, seat=proposal.seat)
     except ValueError as exc:
         raise CastProposalError(str(exc), reason="stale_paid_entry_copy_contract") from exc
     try:validate_kicker_commit(host,card,selected_option,announced_x=response.get("x"))
@@ -2591,6 +2620,9 @@ def _commit_cast_costs_and_stack_body(
     commit_loyalty_graveyard_cast_use(selected_option, card, proposal)
     from ..opponents_graveyards_exile_cast import commit_targeted_exile_rider
     commit_targeted_exile_rider(selected_option, card, proposal)
+    if proposal.origin == "graveyard":
+        from ...semantic_runtime.static_control_07_runtime import commit_eighth_doctor_spell_cast
+        commit_eighth_doctor_spell_cast(host, proposal, card, selected_option)
     finalized.validate(host, card, selected_option, response)
     current_payment.validate()
     _finish_cast_event_dispatch(

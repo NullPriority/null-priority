@@ -668,10 +668,18 @@ def card_programs_from_semantic_programs(
     for program in programs:
         if program.oracle_id:
             grouped[program.oracle_id].append(program)
-    return {
-        oracle_id: card_program_from_semantic_programs(values)
-        for oracle_id, values in sorted(grouped.items())
-    }
+    from . import runtime_requirements as _rr
+
+    if _rr._deck_requirement_cache.get() is not None:
+        return {
+            oracle_id: card_program_from_semantic_programs(values)
+            for oracle_id, values in sorted(grouped.items())
+        }
+    with _rr.deck_requirement_snapshot():
+        return {
+            oracle_id: card_program_from_semantic_programs(values)
+            for oracle_id, values in sorted(grouped.items())
+        }
 
 
 def program_fingerprints_for_semantic_keys(

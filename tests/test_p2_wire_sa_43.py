@@ -7,20 +7,23 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_sa_43 import (
-    DEPTHSHAKER_CAPABILITY,
-    DEPTHSHAKER_CAPS,
-    EUMIDIAN_HATCHERY_CAPABILITY,
-    EUMIDIAN_HATCHERY_CAPS,
-    EUMIDIAN_WASTEWAKER_CAPABILITY,
-    EUMIDIAN_WASTEWAKER_CAPS,
-    EVENDO_BRUSHRAZER_CAPABILITY,
-    EVENDO_BRUSHRAZER_CAPS,
-    EXPLORATION_BROODSHIP_CAPABILITY,
-    EXPLORATION_BROODSHIP_CAPS,
-    VRASKA_CAPABILITY,
-    VRASKA_CAPS,
-)
+# Constants migrated from retired quorune.compiler.p2_wire_sa_43 to p2_wire_specs/sa_43_56.json.
+import json as _sa_json
+from pathlib import Path as _sa_Path
+
+_SA_SPEC_HANDLERS = {h["handler_id"]: h for h in _sa_json.loads((_sa_Path(__file__).resolve().parent.parent / "quorune" / "compiler" / "p2_wire_specs" / "sa_43_56.json").read_text(encoding="utf-8"))["handlers"]}
+DEPTHSHAKER_CAPABILITY = 'trigger.etb.animate_noncreature_artifacts_end_step_sac_lord'
+DEPTHSHAKER_CAPS: tuple[str, ...] = tuple(_SA_SPEC_HANDLERS["sa-43-depthshaker-titan"]["nodes"][0]["capability_deps"])
+EUMIDIAN_HATCHERY_CAPABILITY = 'land.mana.pay_life_hatchling_counter_dies_insect_tokens'
+EUMIDIAN_HATCHERY_CAPS: tuple[str, ...] = tuple(_SA_SPEC_HANDLERS["sa-43-eumidian-hatchery"]["nodes"][0]["capability_deps"])
+EUMIDIAN_WASTEWAKER_CAPABILITY = 'trigger.attack.discard_or_sac_draw_per_land_card'
+EUMIDIAN_WASTEWAKER_CAPS: tuple[str, ...] = tuple(_SA_SPEC_HANDLERS["sa-43-eumidian-wastewaker"]["nodes"][0]["capability_deps"])
+EVENDO_BRUSHRAZER_CAPABILITY = 'trigger.sacrifice_nontoken.linked_exile_play_permission'
+EVENDO_BRUSHRAZER_CAPS: tuple[str, ...] = tuple(_SA_SPEC_HANDLERS["sa-43-evendo-brushrazer"]["nodes"][0]["capability_deps"])
+EXPLORATION_BROODSHIP_CAPABILITY = 'static.graveyard.once_per_turn_permanent_cast_sac_land'
+EXPLORATION_BROODSHIP_CAPS: tuple[str, ...] = tuple(_SA_SPEC_HANDLERS["sa-43-exploration-broodship"]["nodes"][0]["capability_deps"])
+VRASKA_CAPABILITY = 'planeswalker.vraska_betrayals_sting.compleated_treasure_poison'
+VRASKA_CAPS: tuple[str, ...] = tuple(_SA_SPEC_HANDLERS["sa-43-vraska-betrayal-s-sting"]["nodes"][0]["capability_deps"])
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.p2_sa_43 import (
@@ -170,7 +173,7 @@ class P2WireSa43Tests(unittest.TestCase):
         cls.db.close()
 
     def test_p2_wire_sa_43_handlers_discovered(self) -> None:
-        handlers = [h for h in discover_p2_face_handlers(refresh=True) if h.source == "p2_wire_sa_43"]
+        handlers = [h for h in discover_p2_face_handlers(refresh=True) if h.source.startswith("p2_wire_specs.sa_43_56:sa-43-")]
         self.assertEqual(len(handlers), 6)
         found_names = {name for h in handlers for name in h.face_names}
         self.assertEqual(found_names, {c["name"] for c in FAMILY_CARDS})

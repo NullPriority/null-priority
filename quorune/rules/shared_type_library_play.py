@@ -1,7 +1,6 @@
 """Authorize a matching revealed library card through ordinary casting and land play."""
 
-from .casting.face_queries import offered_cast_methods
-from .casting.proposal import build_cast_offer
+from .option_pairs_common import fingerprinted_cast_option_pairs
 from .shared_type_library import materialize_shared_type_source, shared_type_library_payload_dependencies
 from .shared_type_library_model import SHARED_TYPE_PLAY_CAPABILITY, SHARED_TYPE_REVEAL_CAST_CAPABILITY
 from .shared_type_library_play_model import (
@@ -66,22 +65,10 @@ def _option_pairs(host, item, actor, effect):
     if not public_reveal:
         for option in resolving_land_play_options(host, actor, card, origin="library"):
             pairs.append((option, option, card))
-    for method, face in offered_cast_methods(host, card):
-        if method is not None:
-            continue
-        cast = build_cast_offer(host, actor, card, face_name=face,
-            resolving_payment="free", resolving_origin="library")
-        if cast.offer is None:
-            continue
-        offer = cast.offer.to_dict(include_fingerprint=False)
-        for price in offer["cost_options"]:
-            canonical = {**price, "face": offer.get("face"), "cast_method": method}
-            identity = discover_options_fingerprint(({
-                "logical_object_id": card.logical_object_id, "price": canonical,
-            },))
-            public = {**canonical, "id": "revealed-library-cast:" + identity, "card": card.ref,
-                "label": f"{offer['label']} — {price.get('label', 'Cast without paying its mana cost')}"}
-            pairs.append((public, canonical, card))
+    pairs.extend(fingerprinted_cast_option_pairs(
+        host, actor, card, origin="library", id_prefix="revealed-library-cast",
+        method_filter=lambda method, _face: method is None,
+    ))
     return tuple(pairs)
 
 

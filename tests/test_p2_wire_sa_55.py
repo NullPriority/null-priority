@@ -7,18 +7,21 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_sa_55 import (
-    BARBFLARE_GREMLIN_CAPABILITY,
-    BARBFLARE_GREMLIN_CAPS,
-    CARRION_GRUB_CAPABILITY,
-    CARRION_GRUB_CAPS,
-    CONVERT_TO_SLIME_CAPABILITY,
-    CONVERT_TO_SLIME_CAPS,
-    DEMONIC_COVENANT_CAPABILITY,
-    DEMONIC_COVENANT_CAPS,
-    PLAZA_OF_HARMONY_CAPABILITY,
-    PLAZA_OF_HARMONY_CAPS,
-)
+# Constants migrated from retired quorune.compiler.p2_wire_sa_55 to p2_wire_specs/sa_43_56.json.
+import json as _sa_json
+from pathlib import Path as _sa_Path
+
+_SA_SPEC_HANDLERS = {h["handler_id"]: h for h in _sa_json.loads((_sa_Path(__file__).resolve().parent.parent / "quorune" / "compiler" / "p2_wire_specs" / "sa_43_56.json").read_text(encoding="utf-8"))["handlers"]}
+BARBFLARE_GREMLIN_CAPABILITY = 'trigger.mana_ability.tapped_land_bonus_mana_and_damage'
+BARBFLARE_GREMLIN_CAPS: tuple[str, ...] = tuple(_SA_SPEC_HANDLERS["sa-55-barbflare-gremlin"]["nodes"][0]["capability_deps"])
+CARRION_GRUB_CAPABILITY = 'static.pump.self_greatest_graveyard_creature_power'
+CARRION_GRUB_CAPS: tuple[str, ...] = tuple(_SA_SPEC_HANDLERS["sa-55-carrion-grub"]["nodes"][0]["capability_deps"])
+CONVERT_TO_SLIME_CAPABILITY = 'spell.destroy_up_to_three_types_delirium_ooze_token'
+CONVERT_TO_SLIME_CAPS: tuple[str, ...] = tuple(_SA_SPEC_HANDLERS["sa-55-convert-to-slime"]["nodes"][0]["capability_deps"])
+DEMONIC_COVENANT_CAPABILITY = 'trigger.end_step.demon_token_mill_two_shared_types_sacrifice'
+DEMONIC_COVENANT_CAPS: tuple[str, ...] = tuple(_SA_SPEC_HANDLERS["sa-55-demonic-covenant"]["nodes"][0]["capability_deps"])
+PLAZA_OF_HARMONY_CAPABILITY = 'mana.activated.any_type_controlled_gate_could_produce'
+PLAZA_OF_HARMONY_CAPS: tuple[str, ...] = tuple(_SA_SPEC_HANDLERS["sa-55-plaza-of-harmony"]["nodes"][0]["capability_deps"])
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.p2_sa_55 import (
@@ -146,7 +149,7 @@ class P2WireSa55CompilerTests(unittest.TestCase):
         claimed = {
             name
             for handler in handlers
-            if handler.source == "p2_wire_sa_55"
+            if handler.source.startswith("p2_wire_specs.sa_43_56:sa-55-")
             for name in handler.face_names
         }
         self.assertEqual(claimed, set(FAMILY_CARDS))

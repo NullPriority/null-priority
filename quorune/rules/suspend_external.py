@@ -193,7 +193,7 @@ def adjust_time_counters(
                 expected_logical_object_id=card.logical_object_id,
             ),
         )
-        result = commit_counter_removal_effect(host, plan)
+        result = commit_counter_removal_effect(host, plan, actor=actor)
     except CounterRemovalError as exc:
         raise GameRuleError(str(exc)) from exc
     return -result.removed
@@ -245,7 +245,7 @@ def add_or_remove_counter_choice(
                 expected_logical_object_id=card.logical_object_id,
             ),
         )
-        result = commit_counter_removal_effect(host, plan)
+        result = commit_counter_removal_effect(host, plan, actor=actor)
     except CounterRemovalError as exc:
         raise GameRuleError(str(exc)) from exc
     return -result.removed

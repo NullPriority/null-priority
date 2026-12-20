@@ -1,0 +1,85 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "greatest-toughness-draw-abzan-beastmaster",
+      "card_name": "Abzan Beastmaster",
+      "face_name": "Abzan Beastmaster",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "At the beginning of your upkeep, draw a card if you control the creature with the greatest toughness or tied for the greatest toughness."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "step.begin",
+          "expected_event": "step.begin",
+          "template_id": "abzan-beastmaster-greatest-toughness-upkeep-draw-v1",
+          "effects": [
+            {
+              "op": "abzan_beastmaster_greatest_toughness_draw",
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "greatest-toughness-draw-and-regrow-shrink",
+            "cr-121-1",
+            "cr-503-1",
+            "cr-603-2",
+            "cr-608-2h"
+          ],
+          "capability_deps": [
+            "trigger.upkeep.draw_if_control_greatest_toughness"
+          ],
+          "lowerable": true,
+          "reason": "Runtime wired via AbzanBeastmasterChoiceHandler: checks creatures on the battlefield as the upkeep trigger resolves and draws at most one card if the controller controls a creature with or tied for the greatest toughness."
+        }
+      ]
+    },
+    {
+      "handler_id": "regrow-shrink-foul-renewal",
+      "card_name": "Foul Renewal",
+      "face_name": "Foul Renewal",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Return target creature card from your graveyard to your hand. Target creature gets -X/-X until end of turn, where X is the toughness of the card returned this way."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "expected_event": "resolve",
+          "template_id": "foul-renewal-regrow-creature-shrink-v1",
+          "effects": [
+            {
+              "op": "foul_renewal_regrow_creature_shrink",
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "greatest-toughness-draw-and-regrow-shrink",
+            "cr-107-1b",
+            "cr-115-1a",
+            "cr-400-7",
+            "cr-608-2b",
+            "cr-608-2c",
+            "cr-613-4c"
+          ],
+          "capability_deps": [
+            "spell.graveyard_return.creature_shrink_by_toughness"
+          ],
+          "lowerable": true,
+          "reason": "Runtime wired via FoulRenewalChoiceHandler: requires target creature card in controller's graveyard and target creature on the battlefield; returns the card if legal and applies -X/-X until end of turn only if a card was actually returned and the creature target is still legal."
+        }
+      ]
+    }
+  ]
+}

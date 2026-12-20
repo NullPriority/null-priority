@@ -97,7 +97,7 @@ def source_lines(text: str) -> Iterable[tuple[str, SourceSpan]]:
 
 
 def without_parenthetical_reminder(text: str) -> str:
-    if _quorune_rules_native is not None and type(text) is str:
+    if type(text) is str:
         try:
             translated = _quorune_rules_native.without_parenthetical_reminder(text)
         except UnicodeError:
@@ -131,7 +131,7 @@ def is_standalone_parenthetical_reminder(text: str) -> bool:
     stripped = text.strip()
     if not stripped or stripped[0] != "(" or stripped[-1] != ")":
         return False
-    if _quorune_rules_native is not None and type(text) is str:
+    if type(text) is str:
         try:
             translated = _quorune_rules_native.is_standalone_parenthetical_reminder(stripped)
         except UnicodeError:

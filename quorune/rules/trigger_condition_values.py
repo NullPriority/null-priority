@@ -219,6 +219,16 @@ def _extended_action_condition_actual(host,condition,*,source,context):
         if field==QUALIFIED_SPELL_ORDINAL_FIELD:
             from .spell_history_ordinals import qualified_spell_cast_number
             return True,qualified_spell_cast_number(host.state,condition,context)
+        from ..semantic_runtime.draw_library_02_runtime import (
+            CASE_VISAGE_CAN_SOLVE_FIELD,
+            CASE_VISAGE_SOLVED_NONLEG_CAST_FIELD,
+            case_visage_can_solve,
+            case_visage_solved_nonlegendary_cast,
+        )
+        if field == CASE_VISAGE_CAN_SOLVE_FIELD:
+            return True, case_visage_can_solve(host, source)
+        if field == CASE_VISAGE_SOLVED_NONLEG_CAST_FIELD:
+            return True, case_visage_solved_nonlegendary_cast(host, source, context)
         return attack_declaration_condition_actual(host, condition, source=source, context=context)
     except (ValueError,TypeError,KeyError) as exc:raise GameRuleError(str(exc)) from exc
 

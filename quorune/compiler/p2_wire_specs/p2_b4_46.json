@@ -1,0 +1,88 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b4-46-gigantoplasm",
+      "card_name": "Gigantoplasm",
+      "face_name": "Gigantoplasm",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "You may have this creature enter as a copy of any creature on the battlefield, except it has \"{X}: This creature has base power and toughness X/X.\""
+          },
+          "node_index": 0,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "continuous",
+          "template_id": "p2-b4-46-gigantoplasm-clone-v1",
+          "effects": [
+            {
+              "op": "p2_b4_46_gigantoplasm_clone",
+              "p2_b4_46_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-46",
+            "cr-400-7",
+            "cr-602-2",
+            "cr-613-4b",
+            "cr-614-1c",
+            "cr-614-12",
+            "cr-707-2",
+            "cr-707-5",
+            "cr-707-9b"
+          ],
+          "capability_deps": [
+            "replacement.gigantoplasm.copy_with_x_base_pt"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via GigantoplasmCloneChoiceHandler and GigantoplasmCloneIntent: optionally enters as a copy of any creature on the battlefield (non-targeting, CR 707.2/707.5) except it gains the copiable activated ability '{X}: This creature has base power and toughness X/X.' (CR 707.9b); activating that ability sets non-copiable base P/T to X/X indefinitely via GigantoplasmSetPtChoiceHandler and GigantoplasmSetPtIntent (CR 613.4b, 400.7)."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b4-46-grave-peril",
+      "card_name": "Grave Peril",
+      "face_name": "Grave Peril",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "When a nonblack creature enters, sacrifice this enchantment. If you do, destroy that creature."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "zone.change",
+          "template_id": "p2-b4-46-grave-peril-etb-v1",
+          "effects": [
+            {
+              "op": "p2_b4_46_grave_peril_etb",
+              "p2_b4_46_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-46",
+            "cr-400-7",
+            "cr-603-2",
+            "cr-603-6a",
+            "cr-701-7",
+            "cr-701-17"
+          ],
+          "capability_deps": [
+            "trigger.etb.grave_peril_sacrifice_destroy_nonblack"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via GravePerilEtbChoiceHandler and GravePerilEtbIntent: mandatory non-targeting triggered ability when a nonblack creature enters; sacrifices Grave Peril (matching CR 400.7 object_id/ref) and, only if sacrificed, destroys the entering creature (handling simultaneous ETBs and LIFO triggers naturally)."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,88 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "dragon-reveal-edict-foul-tongue-invocation",
+      "card_name": "Foul-Tongue Invocation",
+      "face_name": "Foul-Tongue Invocation",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "As an additional cost to cast this spell, you may reveal a Dragon card from your hand.\nTarget player sacrifices a creature of their choice. If you revealed a Dragon card or controlled a Dragon as you cast this spell, you gain 4 life."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "foul-tongue-invocation-dragon-reveal-edict-v1",
+          "effects": [
+            {
+              "op": "foul_tongue_invocation_dragon_reveal_edict",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "dragon-reveal",
+            "edict-sacrifice",
+            "life-gain",
+            "cr-115-1a",
+            "cr-118-8",
+            "cr-601-2b",
+            "cr-701-21",
+            "cr-707-10"
+          ],
+          "capability_deps": [
+            "spell.edict.dragon_reveal_or_control_gain_life"
+          ],
+          "lowerable": true,
+          "reason": "Wired via FoulTongueInvocationChoiceHandler: optional reveal of a Dragon card from hand as additional cost; target player sacrifices a creature of their choice (0 creatures legal); controller gains 4 life once if a Dragon was revealed or (when not a copy) controlled as cast finished."
+        }
+      ]
+    },
+    {
+      "handler_id": "attack-drain-foul-tongue-shriek",
+      "card_name": "Foul-Tongue Shriek",
+      "face_name": "Foul-Tongue Shriek",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Target opponent loses 1 life for each attacking creature you control. You gain that much life."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "foul-tongue-shriek-attacking-drain-v1",
+          "effects": [
+            {
+              "op": "foul_tongue_shriek_attacking_drain",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "life-loss",
+            "life-gain",
+            "attacking-count",
+            "cr-115-1a",
+            "cr-119-1",
+            "cr-119-3",
+            "cr-508-1k"
+          ],
+          "capability_deps": [
+            "spell.drain.attacking_creatures_you_control"
+          ],
+          "lowerable": true,
+          "reason": "Wired via FoulTongueShriekChoiceHandler: target opponent loses 1 life for each attacking creature controller controls, and controller gains that much life."
+        }
+      ]
+    }
+  ]
+}

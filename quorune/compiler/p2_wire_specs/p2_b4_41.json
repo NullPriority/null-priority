@@ -1,0 +1,115 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b4-41-gwafa-hazid-profiteer",
+      "card_name": "Gwafa Hazid, Profiteer",
+      "face_name": "Gwafa Hazid, Profiteer",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "{W}{U}, {T}: Put a bribery counter on target creature you don't control. Its controller draws a card."
+          },
+          "node_index": 0,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": "ability.activate",
+          "template_id": "p2-b4-41-gwafa-hazid-bribe-v1",
+          "effects": [
+            {
+              "op": "p2_b4_41_gwafa_hazid_bribe",
+              "p2_b4_41_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-41",
+            "cr-115-1a",
+            "cr-121-1",
+            "cr-122-1",
+            "cr-602-2",
+            "cr-608-2b"
+          ],
+          "capability_deps": [
+            "activated.gwafa_hazid.bribery_counter_draw"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via GwafaHazidBribeChoiceHandler and GwafaHazidBribeIntent: targets a creature the controller doesn't control, re-checks legality on resolution, puts a bribery counter on it, and its current controller draws a card."
+        },
+        {
+          "match": {
+            "exact_material": "Creatures with bribery counters on them can't attack or block."
+          },
+          "node_index": 1,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "combat.declaration.check",
+          "template_id": "p2-b4-41-gwafa-hazid-restriction-v1",
+          "effects": [
+            {
+              "op": "p2_b4_41_gwafa_hazid_restriction",
+              "p2_b4_41_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-41",
+            "cr-508-1c",
+            "cr-509-1b",
+            "cr-604-1",
+            "cr-611-3b"
+          ],
+          "capability_deps": [
+            "static.gwafa_hazid.bribery_counter_cant_attack_or_block"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via GwafaHazidRestrictionChoiceHandler and GwafaHazidRestrictionIntent: while any Gwafa Hazid, Profiteer is on the battlefield, creatures with bribery counters on them can't be declared as attackers or blockers."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b4-41-oath-of-druids",
+      "card_name": "Oath of Druids",
+      "face_name": "Oath of Druids",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "At the beginning of each player's upkeep, that player chooses target player who controls more creatures than they do and is their opponent. The first player may reveal cards from the top of their library until they reveal a creature card. If the first player does, that player puts that card onto the battlefield and all other cards revealed this way into their graveyard."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "turn.step.upkeep.begin",
+          "template_id": "p2-b4-41-oath-of-druids-v1",
+          "effects": [
+            {
+              "op": "p2_b4_41_oath_of_druids",
+              "p2_b4_41_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-41",
+            "cr-115-1d",
+            "cr-400-7",
+            "cr-503-1a",
+            "cr-603-2",
+            "cr-608-2b",
+            "cr-701-16"
+          ],
+          "capability_deps": [
+            "trigger.oath_of_druids.upkeep_reveal_creature_to_battlefield"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via OathOfDruidsChoiceHandler and OathOfDruidsIntent: at the beginning of each player's upkeep, that player targets an opponent controlling strictly more creatures; re-checks target legality on resolution, optionally reveals from top of library until a creature card, puts it onto the battlefield under that player's control, and puts all other revealed cards into that player's graveyard."
+        }
+      ]
+    }
+  ]
+}

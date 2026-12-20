@@ -69,7 +69,7 @@ def expand_optional_mana_costs(host, card, base, schema, *, seat=None, program=N
             )
     from .paid_entry_copy_costs import expand_paid_entry_copy_costs
     from .multikicker_costs import expand_multikicker_options
-    expanded = expand_paid_entry_copy_costs(expanded, schema, response=response, hint=hint)
+    expanded = expand_paid_entry_copy_costs(expanded, schema, response=response, hint=hint, host=host, seat=seat)
     expanded = expand_multikicker_options(host, seat, card, program, expanded, schema, response=response, hint=hint)
     from .replicate_costs import expand_replicate_costs
     return expand_replicate_costs(expanded, schema, response=response, hint=hint)

@@ -1,0 +1,184 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b1-18-boltbender",
+      "card_name": "Boltbender",
+      "face_name": "Boltbender",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "When this creature is turned face up, you may choose new targets for any number of other spells and/or abilities."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "permanent.turned_face_up",
+          "event_condition": {
+            "field": "card",
+            "op": "eq",
+            "value": "$source.ref"
+          },
+          "template_id": "p2-b1-18-boltbender-retarget-any-number-v1",
+          "effects": [
+            {
+              "op": "p2_b1_18_boltbender_retarget_any_number",
+              "p2_b1_18_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b1-18",
+            "casting-disguise",
+            "cr-115-7-retargeting",
+            "cr-603-handling-triggered-abilities",
+            "cr-702-168-disguise",
+            "cr-708-8-turned-face-up"
+          ],
+          "capability_deps": [
+            "trigger.turn_face_up.retarget_any_number_other_stack_items",
+            "target.revalidate_resolution",
+            "trigger.event.normalized_target_announcement",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via BoltbenderRetargetChoiceHandler delegating to StackTargetChoiceHandler (retarget_stack_item); awaiting trust-prom promotion of trigger.turn_face_up.retarget_any_number_other_stack_items."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b1-18-experiment-twelve",
+      "card_name": "Experiment Twelve",
+      "face_name": "Experiment Twelve",
+      "expected_node_count": 3,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever this creature or another creature you control is turned face up, put +1/+1 counters on that creature equal to its power."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "permanent.turned_face_up",
+          "event_condition": {
+            "all": [
+              {
+                "field": "controller",
+                "op": "eq",
+                "value": "$source.controller"
+              },
+              {
+                "field": "types",
+                "op": "contains_any",
+                "value": [
+                  "creature"
+                ]
+              }
+            ]
+          },
+          "template_id": "p2-b1-18-experiment-twelve-power-counters-v1",
+          "effects": [
+            {
+              "op": "p2_b1_18_experiment_twelve_power_counters",
+              "p2_b1_18_version": 1,
+              "counter": "+1/+1"
+            }
+          ],
+          "mechanics": [
+            "p2-b1-18",
+            "casting-disguise",
+            "cr-122-counters",
+            "cr-603-handling-triggered-abilities",
+            "cr-702-168-disguise",
+            "cr-708-8-turned-face-up"
+          ],
+          "capability_deps": [
+            "trigger.turn_face_up.controlled_creature_power_counters",
+            "counter.producer.fixed_effect",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ExperimentTwelvePowerCountersHandler and prepare_counter_placements; awaiting trust-prom promotion of trigger.turn_face_up.controlled_creature_power_counters."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b1-18-printlifter-ooze",
+      "card_name": "Printlifter Ooze",
+      "face_name": "Printlifter Ooze",
+      "expected_node_count": 3,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever this creature or another creature you control is turned face up, create a 0/0 green Ooze creature token with trample. The token enters with X +1/+1 counters on it, where X is the number of other creatures you control."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "permanent.turned_face_up",
+          "event_condition": {
+            "all": [
+              {
+                "field": "controller",
+                "op": "eq",
+                "value": "$source.controller"
+              },
+              {
+                "field": "types",
+                "op": "contains_any",
+                "value": [
+                  "creature"
+                ]
+              }
+            ]
+          },
+          "template_id": "p2-b1-18-printlifter-ooze-token-v1",
+          "effects": [
+            {
+              "op": "p2_b1_18_printlifter_ooze_token",
+              "p2_b1_18_version": 1,
+              "quantity": 1,
+              "name": "Ooze Token",
+              "counter": "+1/+1",
+              "characteristics": {
+                "type_line": "Token Creature — Ooze",
+                "colors": [
+                  "G"
+                ],
+                "power": "0",
+                "toughness": "0",
+                "keywords": [
+                  "Trample"
+                ]
+              }
+            }
+          ],
+          "mechanics": [
+            "p2-b1-18",
+            "casting-disguise",
+            "cr-111-tokens",
+            "cr-122-6a-entry-counters",
+            "cr-603-handling-triggered-abilities",
+            "cr-702-168-disguise",
+            "cr-708-8-turned-face-up",
+            "trample"
+          ],
+          "capability_deps": [
+            "trigger.turn_face_up.controlled_creature_ooze_token_other_creatures",
+            "token.creation.fixed_definition",
+            "counter.producer.fixed_effect",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via PrintlifterOozeTokenHandler and create_tokens with EffectEntryCounter; awaiting trust-prom promotion of trigger.turn_face_up.controlled_creature_ooze_token_other_creatures."
+        }
+      ]
+    }
+  ]
+}

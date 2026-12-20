@@ -8,7 +8,6 @@ from quorune.semantic_runtime.intents import AddManaIntent, IntentPlan
 
 
 class SemanticIntentDispatchTests(unittest.TestCase):
-    @unittest.skipIf(executor._quorune_rules_native is None, "Rust extension is optional")
     def test_intent_plan_keeps_effect_order_and_routes_unregistered_subclasses(self):
         class LegacyManaIntent(AddManaIntent):
             pass
@@ -72,7 +71,6 @@ class SemanticIntentDispatchTests(unittest.TestCase):
                 executor.execute_intent_plan(object(), plan)
         commit.assert_not_called()
 
-    @unittest.skipIf(executor._quorune_rules_native is None, "Rust extension is optional")
     def test_generated_route_resolves_the_current_effect_owner_each_time(self):
         from quorune.rules import city_blessing
 

@@ -1,0 +1,86 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b7-05-aether-gust",
+      "card_name": "Aether Gust",
+      "face_name": "Aether Gust",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Choose target spell or permanent that's red or green. Its owner puts it on their choice of the top or bottom of their library."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b7-05-aether-gust-v1",
+          "effects": [
+            {
+              "op": "p2_b7_05_aether_gust",
+              "p2_b7_05_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-05",
+            "cr-105-1",
+            "cr-115-1",
+            "cr-400-7",
+            "cr-401-2",
+            "cr-608-2"
+          ],
+          "capability_deps": [
+            "spell.aether_gust.target_red_green_owner_top_or_bottom"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via AetherGustChoiceHandler and AetherGustPositionChoiceHandler: targets a red or green spell or permanent; its owner chooses top or bottom of their library."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b7-05-masterminds-acquisition",
+      "card_name": "Mastermind's Acquisition",
+      "face_name": "Mastermind's Acquisition",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Choose one \u2014\n\u2022 Search your library for a card, put it into your hand, then shuffle.\n\u2022 Put a card you own from outside the game into your hand."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b7-05-masterminds-acquisition-v1",
+          "effects": [
+            {
+              "op": "p2_b7_05_masterminds_acquisition",
+              "p2_b7_05_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-05",
+            "cr-108-5",
+            "cr-400-11",
+            "cr-608-2c",
+            "cr-700-2",
+            "cr-701-20",
+            "cr-701-23"
+          ],
+          "capability_deps": [
+            "spell.masterminds_acquisition.modal_tutor_or_wish"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via MastermindsAcquisitionChoiceHandler, MastermindsAcquisitionSearchChoiceHandler, and MastermindsAcquisitionWishChoiceHandler: choose one to search your library for a card into hand then shuffle, or put an owned card from outside the game into your hand."
+        }
+      ]
+    }
+  ]
+}

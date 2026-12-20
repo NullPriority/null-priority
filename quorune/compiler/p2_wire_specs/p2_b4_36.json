@@ -1,0 +1,108 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b4-36-moonlight-bargain",
+      "card_name": "Moonlight Bargain",
+      "face_name": "Moonlight Bargain",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Look at the top five cards of your library. For each card, put that card into your graveyard unless you pay 2 life. Then put the rest into your hand."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b4-36-moonlight-bargain-resolve-v1",
+          "effects": [
+            {
+              "op": "p2_b4_36_moonlight_bargain",
+              "p2_b4_36_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-36",
+            "cr-119-4",
+            "cr-608-2",
+            "cr-701-18"
+          ],
+          "capability_deps": [
+            "spell.moonlight_bargain.look_five_pay_life_or_graveyard_rest_hand"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via MoonlightBargainChoiceHandler and MoonlightBargainIntent: looks at the top five cards of controller's library in top-to-bottom order; for each card, controller may pay 2 life (only if remaining life >= 2 per CR 119.4) or put it into their graveyard; then puts the remaining cards into controller's hand via ZoneTransitionOwner.move_cards_simultaneously."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b4-36-myth-unbound",
+      "card_name": "Myth Unbound",
+      "face_name": "Myth Unbound",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Your commander costs {1} less to cast for each time it's been cast from the command zone this game."
+          },
+          "node_index": 0,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "continuous",
+          "template_id": "p2-b4-36-myth-unbound-cost-reduction-v1",
+          "effects": [
+            {
+              "op": "p2_b4_36_myth_unbound_cost_reduction",
+              "p2_b4_36_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-36",
+            "cr-601-2f",
+            "cr-903-8"
+          ],
+          "capability_deps": [
+            "static.myth_unbound.commander_cost_reduction"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via myth_unbound_commander_cost_reduction and effective_commander_tax_after_myth_unbound: reduces a commander's generic casting cost by {1} per time it has been cast from the command zone this game for each Myth Unbound its owner controls (applies after commander tax, from any zone, and to any player casting that commander)."
+        },
+        {
+          "match": {
+            "exact_material": "Whenever your commander is put into the command zone from anywhere, draw a card."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "zone.change",
+          "template_id": "p2-b4-36-myth-unbound-command-zone-draw-v1",
+          "effects": [
+            {
+              "op": "p2_b4_36_myth_unbound_command_zone_draw",
+              "p2_b4_36_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-36",
+            "cr-603-2",
+            "cr-603-6c",
+            "cr-903-9"
+          ],
+          "capability_deps": [
+            "trigger.myth_unbound.commander_to_command_zone_draw"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via myth_unbound_command_zone_triggers, MythUnboundDrawChoiceHandler, and MythUnboundDrawIntent: triggers whenever the controller's commander is put into the command zone from another zone (excluding simultaneous leaves-the-battlefield per ruling 2018-07-13) and draws a card."
+        }
+      ]
+    }
+  ]
+}

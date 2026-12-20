@@ -1,0 +1,217 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b1-14-the-prydwen-steel-flagship",
+      "card_name": "The Prydwen, Steel Flagship",
+      "face_name": "The Prydwen, Steel Flagship",
+      "expected_node_count": 3,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever another nontoken artifact you control enters, create a 2/2 white Human Knight creature token with \"This token gets +2/+2 as long as an artifact entered the battlefield under your control this turn.\""
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "artifact.enter",
+          "event_condition": {
+            "all": [
+              {
+                "field": "controller",
+                "op": "eq",
+                "value": "$source.controller"
+              },
+              {
+                "field": "card",
+                "op": "ne",
+                "value": "$source.ref"
+              },
+              {
+                "field": "token",
+                "op": "eq",
+                "value": false
+              }
+            ]
+          },
+          "template_id": "p2-b1-14-prydwen-artifact-enter-knight-token-v1",
+          "effects": [
+            {
+              "op": "p2_b1_14_prydwen_knight_token",
+              "p2_b1_14_version": 1,
+              "quantity": 1,
+              "name": "Human Knight Token",
+              "characteristics": {
+                "type_line": "Token Creature — Human Knight",
+                "colors": [
+                  "W"
+                ],
+                "power": "2",
+                "toughness": "2",
+                "keywords": []
+              }
+            }
+          ],
+          "mechanics": [
+            "p2-b1-14",
+            "cr-111-tokens",
+            "cr-603-handling-triggered-abilities",
+            "cr-613-layer-7c"
+          ],
+          "capability_deps": [
+            "trigger.artifact_enter.create_conditional_buff_knight_token",
+            "token.creation.fixed_definition",
+            "continuous.characteristics.fixed_public_state",
+            "trigger.event.normalized_zone_change",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via PrydwenKnightTokenHandler and StaticComponentSpec(controller_artifacts_entered_this_turn); awaiting trust promotion of trigger.artifact_enter.create_conditional_buff_knight_token."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b1-14-foreboding-steamboat",
+      "card_name": "Foreboding Steamboat",
+      "face_name": "Foreboding Steamboat",
+      "expected_node_count": 3,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "When this Vehicle enters, each player chooses two nontoken, non-Vehicle creatures they control. Exile them until this Vehicle leaves the battlefield."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "permanent.enter.self",
+          "event_condition": {
+            "field": "card",
+            "op": "eq",
+            "value": "$source.ref"
+          },
+          "template_id": "p2-b1-14-steamboat-etb-exile-two-per-player-v1",
+          "effects": [
+            {
+              "op": "p2_b1_14_steamboat_etb_exile",
+              "p2_b1_14_version": 1,
+              "max_per_player": 2
+            }
+          ],
+          "mechanics": [
+            "p2-b1-14",
+            "cr-101-4-apnap-choices",
+            "cr-603-handling-triggered-abilities",
+            "cr-610-3-exile-until-leaves"
+          ],
+          "capability_deps": [
+            "trigger.etb.each_player_exile_two_nontoken_nonvehicle_until_leaves",
+            "zone.exile_until_source_departure.fixed",
+            "trigger.event.normalized_zone_change",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via SteamboatEtbExileChoiceHandler and ConditionalExileBinding; awaiting trust promotion of trigger.etb.each_player_exile_two_nontoken_nonvehicle_until_leaves."
+        },
+        {
+          "match": {
+            "exact_material": "Whenever this Vehicle attacks, put a card exiled with it into its owner's graveyard. If you do, investigate."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.attacks",
+          "event_condition": {
+            "field": "card",
+            "op": "eq",
+            "value": "$source.ref"
+          },
+          "template_id": "p2-b1-14-steamboat-attack-exiled-to-gy-investigate-v1",
+          "effects": [
+            {
+              "op": "p2_b1_14_steamboat_attack_process_exiled",
+              "p2_b1_14_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b1-14",
+            "cr-508-1-declare-attackers",
+            "cr-603-handling-triggered-abilities",
+            "cr-701-16a-investigate"
+          ],
+          "capability_deps": [
+            "trigger.attack.linked_exile_to_graveyard_investigate",
+            "zone.exile_until_source_departure.fixed",
+            "keyword_action.investigate.fixed",
+            "trigger.event.normalized_self_attack",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via SteamboatAttackExileChoiceHandler and clue token creation; awaiting trust promotion of trigger.attack.linked_exile_to_graveyard_investigate."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b1-14-cybership",
+      "card_name": "Cybership",
+      "face_name": "Cybership",
+      "expected_node_count": 3,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever this Vehicle deals combat damage to a player, put the top two cards of that player's library onto the battlefield face down under your control. They're 2/2 Cyberman artifact creatures."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "damage.dealt.self",
+          "event_condition": {
+            "all": [
+              {
+                "field": "target_kind",
+                "op": "eq",
+                "value": "player"
+              },
+              {
+                "field": "combat",
+                "op": "truthy",
+                "value": true
+              },
+              {
+                "field": "source_logical_object_id",
+                "op": "eq",
+                "value": "$source.logical_object_id"
+              }
+            ]
+          },
+          "template_id": "p2-b1-14-cybership-combat-damage-cybermen-v1",
+          "effects": [
+            {
+              "op": "p2_b1_14_cybership_combat_damage_cybermen",
+              "p2_b1_14_version": 1,
+              "count": 2
+            }
+          ],
+          "mechanics": [
+            "p2-b1-14",
+            "cr-510-combat-damage-step",
+            "cr-603-handling-triggered-abilities",
+            "cr-708-face-down-permanents"
+          ],
+          "capability_deps": [
+            "trigger.combat_damage_player.top_two_face_down_cybermen",
+            "trigger.event.normalized_damage",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via CybershipCybermanHandler and face-down library entry with Cyberman Layer 4 type effect; awaiting trust promotion of trigger.combat_damage_player.top_two_face_down_cybermen."
+        }
+      ]
+    }
+  ]
+}

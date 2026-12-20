@@ -10,18 +10,17 @@ import sqlite3
 import unittest
 
 from quorune.carddb import CardDatabase
-from quorune.compiler.p2_wire_sa_13 import (
-    CAPABILITY_SCRAPSHOOTER,
-    CAPABILITY_SERRA_AVENGER,
-    CAPABILITY_TANGLEWEAVE_ARMOR,
-    CAPABILITY_UNDEAD_BUTLER,
-    CAPABILITY_WOJEK_INVESTIGATOR,
-    SCRAPSHOOTER_DEPS,
-    SERRA_AVENGER_DEPS,
-    TANGLEWEAVE_ARMOR_DEPS,
-    UNDEAD_BUTLER_DEPS,
-    WOJEK_INVESTIGATOR_DEPS,
-)
+# Inlined from declarative spec p2_wire_specs/sa_01_14.json
+CAPABILITY_SCRAPSHOOTER = 'trigger.etb.gift_promised_destroy_opponent_artifact_or_enchantment'
+CAPABILITY_SERRA_AVENGER = 'casting.prohibition.own_first_three_turns'
+CAPABILITY_TANGLEWEAVE_ARMOR = 'continuous.equipment.pump_greatest_commander_mana_value'
+CAPABILITY_UNDEAD_BUTLER = 'trigger.dies.optional_exile_self_reflexive_return_creature'
+CAPABILITY_WOJEK_INVESTIGATOR = 'trigger.upkeep.investigate_per_opponent_larger_hand'
+SCRAPSHOOTER_DEPS = ('trigger.etb.gift_promised_destroy_opponent_artifact_or_enchantment', 'casting.additional_cost.gift_card_spell', 'trigger.event.normalized_zone_change', 'trigger.placement.apnap')
+SERRA_AVENGER_DEPS = ('casting.prohibition.own_first_three_turns', 'casting.prohibition.fixed_public')
+TANGLEWEAVE_ARMOR_DEPS = ('continuous.equipment.pump_greatest_commander_mana_value', 'attachment.equip.fixed_mana', 'format.commander.designated_construction')
+UNDEAD_BUTLER_DEPS = ('trigger.dies.optional_exile_self_reflexive_return_creature', 'trigger.event.normalized_zone_change', 'trigger.placement.apnap')
+WOJEK_INVESTIGATOR_DEPS = ('trigger.upkeep.investigate_per_opponent_larger_hand', 'token.creation.fixed_definition', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.p2_sa_13 import (

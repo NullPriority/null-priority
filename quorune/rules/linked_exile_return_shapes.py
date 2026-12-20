@@ -34,8 +34,13 @@ from .conditional_exile_cast import CAPABILITY as CONDITIONAL_EXILE_CAST_CAPABIL
 _LINKED_PAIR = (LINKED_EXILE_RETURN_CAPABILITY, LINKED_ABILITY_EXILE_CAPABILITY)
 _FADING_PAIR = (*_LINKED_PAIR, LINKED_FADING_EXILE_CAPABILITY)
 _OPPONENT_TARGET = {"zones": ["player"], "categories": ["player"], "player_relation": "opponent", "count": 1}
-_FADE_COST = {
-    "mana": dict.fromkeys(("B", "C", "G", "GENERIC", "R", "U", "W"), 0),
+_OWNED_CREATURE_SCHEMA = {
+    "zones": ["battlefield"], "categories": ["permanent"],
+    "types_any": ["creature"], "count": 1, "owner_relation": "you",
+}
+_ZERO_MANA = dict.fromkeys(("B", "C", "G", "GENERIC", "R", "U", "W"), 0)
+_BASE_COST = {
+    "mana": _ZERO_MANA,
     "complex_symbols": [],
     "tap_source": False,
     "untap_source": False,
@@ -45,35 +50,54 @@ _FADE_COST = {
     "life_payment": 0,
     "energy_payment": 0,
     "loyalty_delta": None,
-    "source_counter_removal_cost": SourceCounterRemovalCost("fade", 1).to_dict(),
-    "choices": [],
-    "uncompiled_costs": [],
-}
-
-
-_SOURCE_EXILE_GLOBAL_CREATURE_COST = {
-    "mana": {"B": 0, "C": 0, "G": 0, "GENERIC": 3, "R": 0, "U": 0, "W": 1},
-    "complex_symbols": [],
-    "tap_source": False,
-    "untap_source": False,
-    "discard_source": False,
-    "sacrifice_source": False,
-    "exile_source": True,
-    "life_payment": 0,
-    "energy_payment": 0,
-    "loyalty_delta": None,
     "source_counter_removal_cost": None,
     "choices": [],
     "uncompiled_costs": [],
 }
+_FADE_COST = {**_BASE_COST, "source_counter_removal_cost": SourceCounterRemovalCost("fade", 1).to_dict()}
+_SOURCE_EXILE_GLOBAL_CREATURE_COST = {
+    **_BASE_COST,
+    "mana": {**_ZERO_MANA, "GENERIC": 3, "W": 1},
+    "exile_source": True,
+}
+
+
+def _linked_spec(effect: Mapping[str, Any]) -> Mapping[str, Any] | None:
+    spec = effect.get("spec")
+    if effect.get("op") == LINKED_EXILE_RETURN_OPERATION and isinstance(spec, Mapping):
+        return spec
+    return None
+
+
+def _strip_cost_text(cost_schema: Mapping[str, Any]) -> dict[str, Any]:
+    return {key: thaw_value(value) for key, value in cost_schema.items() if key != "text"}
+
+
+def _is_plain_self_entry(program) -> bool:
+    return (program.event == "permanent.enter.self" and program.active_zone == "battlefield"
+            and program.event_condition is None and program.cost_schema is None and not program.handlers)
+
+
+def _require_battlefield_activation(program, *, sorcery_speed: bool = False, count_error: str, shape_error: str):
+    from ..compiler.activated_costs import activated_ability_cost
+    from ..semantic_runtime.activated_abilities import activated_abilities_from_descriptors
+
+    abilities = activated_abilities_from_descriptors(program.handlers)
+    if len(abilities) != 1:
+        raise ValueError(count_error)
+    ability, = abilities
+    if (ability.sorcery_speed is not sorcery_speed or ability.zones != ("battlefield",)
+            or ability.mana_ability or ability.activation_conditions
+            or activated_ability_cost(ability) != thaw_value(program.cost_schema)):
+        raise ValueError(shape_error)
+    return ability
 
 
 def uses_linked_fading_exile(effect):
     if LINKED_FADING_HAND_BINDING in effect:
         return True
-    spec = effect.get("spec")
-    return (effect.get("op") == LINKED_EXILE_RETURN_OPERATION and isinstance(spec, Mapping)
-            and ("fading_scope" in spec or spec.get("schema_version") == LINKED_FADING_EXILE_VERSION))
+    spec = _linked_spec(effect)
+    return spec is not None and ("fading_scope" in spec or spec.get("schema_version") == LINKED_FADING_EXILE_VERSION)
 
 
 def linked_fading_hand_payload_dependencies(effect, *, target_schema=_OPPONENT_TARGET):
@@ -183,8 +207,6 @@ def same_name_conditional_exile_target_schema():
 
 
 def announced_opponent_exile_target_schema():
-    from ..target_cardinality import AnnouncedTargetCardinality
-
     schema = same_name_conditional_exile_target_schema()
     schema.pop("count")
     schema.update(distinct_controllers=True, retain_controller=True,
@@ -215,9 +237,7 @@ def _same_name_conditional_exile_runtime_dependencies(program):
         effects=program.effects, target_schema=program.target_schema,
         mechanic_ids=(LINKED_EXILE_RETURN_MECHANIC, "cr-115-targets"),
     )
-    if (SAME_NAME_CONDITIONAL_EXILE_CAPABILITY not in required or program.event != "permanent.enter.self"
-            or program.active_zone != "battlefield" or program.event_condition is not None
-            or program.cost_schema is not None or program.handlers):
+    if (SAME_NAME_CONDITIONAL_EXILE_CAPABILITY not in required or not _is_plain_self_entry(program)):
         raise ValueError("Same-name conditional exile requires the closed self-entry and source-departure pair")
     return required
 
@@ -230,31 +250,25 @@ def linked_fading_activation_capabilities(*, effects, target_schema, mechanic_id
         return ()
     if not isinstance(cost_schema, Mapping):
         return ()
-    cost = {key: thaw_value(value) for key, value in cost_schema.items() if key != "text"}
     printed_cost = cost_schema.get("text")
-    if type(printed_cost) is not str or not printed_cost or cost != _FADE_COST:
+    if type(printed_cost) is not str or not printed_cost or _strip_cost_text(cost_schema) != _FADE_COST:
         return ()
     return required
 
 
 def _linked_fading_activation_runtime_dependencies(program, *, mechanics):
-    from ..semantic_runtime.activated_abilities import activated_abilities_from_descriptors
-
     required = linked_fading_activation_capabilities(
         effects=program.effects, target_schema=program.target_schema,
         mechanic_ids=mechanics, active_zone=program.active_zone, cost_schema=program.cost_schema,
     )
-    abilities = activated_abilities_from_descriptors(program.handlers)
-    if not required or len(program.handlers) != 1 or len(abilities) != 1:
+    if not required or len(program.handlers) != 1:
         raise ValueError("A linked Fading activation requires its fixed named cost and activation catalog")
-    ability, = abilities
-    hand = LINKED_FADING_HAND_BINDING in program.effects[0]
-    from ..compiler.activated_costs import activated_ability_cost
-
-    if (ability.sorcery_speed is not hand or ability.zones != ("battlefield",) or ability.mana_ability
-            or ability.activation_conditions
-            or activated_ability_cost(ability) != thaw_value(program.cost_schema)):
-        raise ValueError("A linked Fading activation has the wrong payment or timing")
+    _require_battlefield_activation(
+        program,
+        sorcery_speed=LINKED_FADING_HAND_BINDING in program.effects[0],
+        count_error="A linked Fading activation requires its fixed named cost and activation catalog",
+        shape_error="A linked Fading activation has the wrong payment or timing",
+    )
     return required
 
 
@@ -292,9 +306,8 @@ def is_closed_linked_fading_activation_program(program):
 def _public_linked_set_runtime_dependencies(program):
     from .effect_shape_walkers import nested_effects
 
-    if not any(effect.get("op") == LINKED_EXILE_RETURN_OPERATION
-               and isinstance(effect.get("spec"), Mapping)
-               and effect["spec"].get("schema_version") in (*LINKED_PUBLIC_SET_VERSIONS, *LINKED_TYPE_ENTRY_COUNTER_VERSIONS)
+    if not any((spec := _linked_spec(effect)) is not None
+               and spec.get("schema_version") in (*LINKED_PUBLIC_SET_VERSIONS, *LINKED_TYPE_ENTRY_COUNTER_VERSIONS)
                for effect in nested_effects((program.effects, program.handlers))):
         return ()
     if len(program.effects) != 2:
@@ -302,20 +315,16 @@ def _public_linked_set_runtime_dependencies(program):
     version = program.effects[0].get("spec", {}).get("schema_version")
     shell = (program.event, program.active_zone)
     if version == LINKED_PUBLIC_ALL_CREATURES_END_STEP_VERSION:
-        from ..compiler.activated_costs import activated_ability_cost
-        from ..semantic_runtime.activated_abilities import activated_abilities_from_descriptors
-
         if (shell != ("activate", "battlefield") or program.event_condition is not None
                 or not isinstance(program.cost_schema, Mapping) or len(program.handlers) != 1):
             raise ValueError("Global creature return requires its original source-exile activation")
-        cost = {key: thaw_value(value) for key, value in program.cost_schema.items() if key != "text"}
-        abilities = activated_abilities_from_descriptors(program.handlers)
-        if cost != _SOURCE_EXILE_GLOBAL_CREATURE_COST or len(abilities) != 1:
+        if _strip_cost_text(program.cost_schema) != _SOURCE_EXILE_GLOBAL_CREATURE_COST:
             raise ValueError("Global creature return requires its exact paid original source")
-        ability, = abilities
-        if (ability.sorcery_speed or ability.mana_ability or ability.activation_conditions
-                or ability.zones != ("battlefield",) or activated_ability_cost(ability) != thaw_value(program.cost_schema)):
-            raise ValueError("Global creature return requires the same offered payment and timing")
+        _require_battlefield_activation(
+            program,
+            count_error="Global creature return requires its exact paid original source",
+            shape_error="Global creature return requires the same offered payment and timing",
+        )
     elif version == LINKED_PUBLIC_SET_NEXT_COMBAT_VERSION:
         if shell != ("activate", "battlefield") or program.cost_schema is None:
             raise ValueError("Next-combat linked public exile requires its complete paid battlefield activation")
@@ -352,18 +361,16 @@ def _selected_conditional_exile_capabilities(effects, target_schema, mechanics):
 
 def _has_selected_exile_instruction(value):
     if isinstance(value, Mapping):
-        spec = value.get("spec")
+        spec = _linked_spec(value)
         return (is_selected_conditional_exile(value)
-                or (value.get("op") == LINKED_EXILE_RETURN_OPERATION and isinstance(spec, Mapping)
-                    and spec.get("schema_version") == SELECTED_CONDITIONAL_EXILE_VERSION)
+                or (spec is not None and spec.get("schema_version") == SELECTED_CONDITIONAL_EXILE_VERSION)
                 or any(_has_selected_exile_instruction(child) for child in value.values()))
     return isinstance(value, (tuple, list)) and any(_has_selected_exile_instruction(child) for child in value)
 
 
 def _conditional_cast_instruction(effect):
-    spec = effect.get("spec")
-    return (effect.get("op") == LINKED_EXILE_RETURN_OPERATION and isinstance(spec, Mapping)
-            and spec.get("schema_version") == CONDITIONAL_EXILE_CAST_VERSION)
+    spec = _linked_spec(effect)
+    return spec is not None and spec.get("schema_version") == CONDITIONAL_EXILE_CAST_VERSION
 
 
 def owner_next_end_step_target_schema():
@@ -454,22 +461,19 @@ def linked_ability_exile_runtime_dependencies(program):
         required = linked_exile_return_node_capabilities(
             effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
         )
-        if (not required or program.event != "permanent.enter.self" or program.active_zone != "battlefield"
-                or program.event_condition is not None or program.cost_schema is not None or program.handlers):
+        if not required or not _is_plain_self_entry(program):
             raise ValueError("Monarch exile requires the complete self-entry trigger")
         return required
     if any(_conditional_cast_instruction(effect) for effect in nested_effects((program.effects, program.handlers))):
         required = linked_exile_return_node_capabilities(
             effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
         )
-        if (not required or program.event != "permanent.enter.self" or program.active_zone != "battlefield"
-                or program.event_condition is not None or program.cost_schema is not None or program.handlers):
+        if not required or not _is_plain_self_entry(program):
             raise ValueError("Conditional exile casting requires its complete source-entry trigger")
         return required
     if _has_selected_exile_instruction(program.effects):
         required = _selected_conditional_exile_capabilities(program.effects, program.target_schema, program.coverage)
-        if (not required or program.active_zone != "battlefield" or program.event != "permanent.enter.self"
-                or program.event_condition is not None or program.cost_schema is not None or program.handlers):
+        if not required or not _is_plain_self_entry(program):
             raise ValueError("Selected conditional exile requires its complete original source-entry trigger")
         return required
     if public_set := _public_linked_set_runtime_dependencies(program):
@@ -626,14 +630,7 @@ def controller_library_top_hand_price_is_closed(cost_schema: Mapping[str, Any] |
     text = cost.get("text")
     if type(amount) is not int or amount < 1 or type(text) is not str:
         return False
-    expected = {
-        "text": text, "life_payment": amount,
-        "mana": dict.fromkeys(("B", "C", "G", "GENERIC", "R", "U", "W"), 0),
-        "complex_symbols": [], "tap_source": False, "untap_source": False,
-        "discard_source": False, "sacrifice_source": False, "exile_source": False,
-        "energy_payment": 0, "loyalty_delta": None, "source_counter_removal_cost": None,
-        "choices": [], "uncompiled_costs": [],
-    }
+    expected = {**_BASE_COST, "text": text, "life_payment": amount}
     return (
         cost == expected
         and all(type(cost[key]) is type(value) for key, value in expected.items())
@@ -649,9 +646,6 @@ def controller_library_top_hand_node_capabilities(*, effects, target_schema, mec
 
 
 def _controller_library_top_hand_runtime_dependencies(program):
-    from ..compiler.activated_costs import activated_ability_cost
-    from ..semantic_runtime.activated_abilities import activated_abilities_from_descriptors
-
     required = controller_library_top_hand_node_capabilities(
         effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
     )
@@ -660,14 +654,11 @@ def _controller_library_top_hand_runtime_dependencies(program):
             or not controller_library_top_hand_price_is_closed(program.cost_schema)
             or len(program.handlers) != 1):
         raise ValueError("Private library exile requires its complete life-paid activation")
-    abilities = activated_abilities_from_descriptors(program.handlers)
-    if len(abilities) != 1:
-        raise ValueError("Private library exile requires one typed activation")
-    ability, = abilities
-    if (ability.zones != ("battlefield",) or ability.mana_ability or ability.sorcery_speed
-            or ability.activation_conditions
-            or activated_ability_cost(ability) != thaw_value(program.cost_schema)):
-        raise ValueError("Private library exile changed the paid activation or its timing")
+    _require_battlefield_activation(
+        program,
+        count_error="Private library exile requires one typed activation",
+        shape_error="Private library exile changed the paid activation or its timing",
+    )
     return required
 
 
@@ -766,6 +757,12 @@ def saga_budgeted_graveyard_creatures_return():
     return (reanimate, *_saga_front_face_return_pair()), schema
 
 
+def _saga_linked_pair_capabilities(effects):
+    return linked_exile_return_node_capabilities(
+        effects=effects[1:], target_schema=None, mechanic_ids=(LINKED_EXILE_RETURN_MECHANIC,),
+    )
+
+
 def saga_budgeted_graveyard_return_capabilities(effects, target_schema):
     from .rolled_graveyard_reanimation import TARGET_CAPABILITY
     from ..target_cardinality import ANY_NUMBER_TARGET_CAPABILITY
@@ -777,8 +774,7 @@ def saga_budgeted_graveyard_return_capabilities(effects, target_schema):
             or FrozenMap(target_schema) != FrozenMap(expected_schema)
             or tuple(map(FrozenMap, effects)) != tuple(map(FrozenMap, expected_effects))):
         return ()
-    pair = linked_exile_return_node_capabilities(effects=effects[1:], target_schema=None,
-                                                 mechanic_ids=(LINKED_EXILE_RETURN_MECHANIC,))
+    pair = _saga_linked_pair_capabilities(effects)
     return (
         SAGA_BUDGETED_GRAVEYARD_RETURN_CAPABILITY, TARGET_CAPABILITY, ANY_NUMBER_TARGET_CAPABILITY,
         "target.revalidate_resolution", "resolution.effect.fixed_homogeneous_target_set",
@@ -794,9 +790,7 @@ def saga_graveyard_creatures_return_capabilities(effects, target_schema):
     reanimate = fixed_public_zone_move_set_node_capabilities(
         effects=effects[:1], target_schema=None, mechanic_ids=_SAGA_GRAVEYARD_RETURN_MECHANICS,
     )
-    linked = linked_exile_return_node_capabilities(
-        effects=effects[1:], target_schema=None, mechanic_ids=(LINKED_EXILE_RETURN_MECHANIC,),
-    )
+    linked = _saga_linked_pair_capabilities(effects)
     return (SAGA_GRAVEYARD_CREATURES_RETURN_CAPABILITY, *reanimate, *linked) if reanimate and linked else ()
 
 
@@ -808,12 +802,8 @@ def saga_opponent_land_tap_return_capabilities(effects, target_schema):
     tap = fixed_public_tap_state_set_node_capabilities(
         effects=effects[:1], target_schema=None, mechanic_ids=_SAGA_TAP_MECHANICS,
     )
-    linked = linked_exile_return_node_capabilities(
-        effects=effects[1:], target_schema=None, mechanic_ids=(LINKED_EXILE_RETURN_MECHANIC,),
-    )
-    if not tap or not linked:
-        return ()
-    return (SAGA_OPPONENT_LAND_TAP_RETURN_CAPABILITY, *tap, *linked)
+    linked = _saga_linked_pair_capabilities(effects)
+    return (SAGA_OPPONENT_LAND_TAP_RETURN_CAPABILITY, *tap, *linked) if tap and linked else ()
 
 
 def _saga_front_face_return_runtime_dependencies(program):
@@ -879,12 +869,8 @@ def linked_exile_return_node_capabilities(*, effects: Sequence[Mapping[str, Any]
     if len(effects) == 3:
         from ..ring_model import RING_MECHANIC, RING_TEMPTATION_CAPABILITY, RING_TEMPTATION_OPERATION
 
-        expected_owned_creature = {
-            "zones": ["battlefield"], "categories": ["permanent"],
-            "types_any": ["creature"], "count": 1, "owner_relation": "you",
-        }
         if (RING_MECHANIC in mechanics
-                and thaw_value(target_schema) == expected_owned_creature
+                and thaw_value(target_schema) == _OWNED_CREATURE_SCHEMA
                 and thaw_value(effects[0].get("spec")) == LinkedExileReturnSpec(timing="immediate", controller="actor").to_dict()
                 and effects[2] == {"op": RING_TEMPTATION_OPERATION, "player": "$controller"}):
             pair = _linked_exile_pair_capabilities(effects[:2], target_schema, mechanics - {RING_MECHANIC})
@@ -898,10 +884,17 @@ def _linked_exile_pair_capabilities(effects, target_schema, mechanics):
     first, second = effects
     if set(first) != {"op", "phase", "cards", "binding_id", "spec"} or set(second) != {"op", "phase", "binding_id", "spec"}:
         return ()
-    if first.get("op") != LINKED_EXILE_RETURN_OPERATION or second.get("op") != LINKED_EXILE_RETURN_OPERATION or first.get("phase") != "exile" or second.get("phase") != "return" or first.get("spec") != second.get("spec") or first.get("binding_id") != second.get("binding_id"):
+    if (first.get("op"), second.get("op"), first.get("phase"), second.get("phase")) != (
+        LINKED_EXILE_RETURN_OPERATION, LINKED_EXILE_RETURN_OPERATION, "exile", "return",
+    ) or first.get("spec") != second.get("spec") or first.get("binding_id") != second.get("binding_id"):
         return ()
     if type(first["binding_id"]) is not str or not first["binding_id"].startswith("blink:"):
         return ()
+
+    def _targets_match(expected_schema):
+        return (first["cards"] == "$targets" and "cr-115-targets" in mechanics
+                and thaw_value(target_schema) == expected_schema)
+
     try:
         spec = LinkedExileReturnSpec.from_dict(first["spec"])
         if spec.timing == "opponent_monarch":
@@ -918,8 +911,7 @@ def _linked_exile_pair_capabilities(effects, target_schema, mechanics):
         if uses_owner_next_end_step_return(first):
             from ..linked_exile_return_model import OWNER_NEXT_END_STEP_CAPABILITY
 
-            if (first["cards"] != "$targets" or thaw_value(target_schema) != owner_next_end_step_target_schema()
-                    or type(target_schema.get("up_to")) is not int or "cr-115-targets" not in mechanics):
+            if not _targets_match(owner_next_end_step_target_schema()) or type(target_schema.get("up_to")) is not int:
                 return ()
             return (LINKED_EXILE_RETURN_CAPABILITY, OWNER_NEXT_END_STEP_CAPABILITY,
                     "target.revalidate_resolution", "zone.change.destination_replacement")
@@ -927,9 +919,7 @@ def _linked_exile_pair_capabilities(effects, target_schema, mechanics):
                 or first["binding_id"] != LINKED_FRONT_FACE_UP_RETURN_BINDING):
             return ()
         if spec.schema_version == CONDITIONAL_EXILE_CAST_VERSION:
-            if (first["cards"] != "$targets" or first["binding_id"] != CONDITIONAL_EXILE_CAST_BINDING
-                    or thaw_value(target_schema) != conditional_exile_cast_target_schema()
-                    or "cr-115-targets" not in mechanics):
+            if first["binding_id"] != CONDITIONAL_EXILE_CAST_BINDING or not _targets_match(conditional_exile_cast_target_schema()):
                 return ()
             return (
                 LINKED_EXILE_RETURN_CAPABILITY, CONDITIONAL_EXILE_CAPABILITY,
@@ -940,9 +930,7 @@ def _linked_exile_pair_capabilities(effects, target_schema, mechanics):
         if spec.schema_version in LINKED_TYPE_ENTRY_COUNTER_VERSIONS:
             from ..target_cardinality import ANY_NUMBER_TARGET_CAPABILITY
 
-            if (first["cards"] != "$targets"
-                    or thaw_value(target_schema) != linked_type_entry_counter_target_schema(spec.schema_version)
-                    or "cr-115-targets" not in mechanics):
+            if not _targets_match(linked_type_entry_counter_target_schema(spec.schema_version)):
                 return ()
             cardinality = (ANY_NUMBER_TARGET_CAPABILITY,) if spec.schema_version == LINKED_TYPE_ENTRY_COUNTERS_VERSION else ()
             return (
@@ -976,16 +964,14 @@ def _linked_exile_pair_capabilities(effects, target_schema, mechanics):
                 ANY_NUMBER_TARGET_CAPABILITY, "target.set.one_per_player", "target.revalidate_resolution",
             )
         if spec.announced_opponents:
-            if (first["cards"] != "$targets" or thaw_value(target_schema) != announced_opponent_exile_target_schema()
-                    or "cr-115-targets" not in mechanics):
+            if not _targets_match(announced_opponent_exile_target_schema()):
                 return ()
             from ..target_cardinality import ANY_NUMBER_TARGET_CAPABILITY
 
             return (LINKED_EXILE_RETURN_CAPABILITY, CONDITIONAL_EXILE_CAPABILITY, ANNOUNCED_OPPONENT_EXILE_CAPABILITY,
                     ANY_NUMBER_TARGET_CAPABILITY, "target.set.one_per_player", "target.revalidate_resolution")
         if spec.same_name_scope is not None:
-            if (first["cards"] != "$targets" or thaw_value(target_schema) != same_name_conditional_exile_target_schema()
-                    or "cr-115-targets" not in mechanics):
+            if not _targets_match(same_name_conditional_exile_target_schema()):
                 return ()
             return (LINKED_EXILE_RETURN_CAPABILITY, CONDITIONAL_EXILE_CAPABILITY,
                     SAME_NAME_CONDITIONAL_EXILE_CAPABILITY, "target.revalidate_resolution")
@@ -1002,8 +988,7 @@ def _linked_exile_pair_capabilities(effects, target_schema, mechanics):
             if spec.transformed:
                 return ()
             if "count_parameter" in target_schema:
-                if (thaw_value(target_schema) != announced_artifact_creature_return_target_schema()
-                        or first["cards"] != "$targets" or "cr-115-targets" not in mechanics
+                if (not _targets_match(announced_artifact_creature_return_target_schema())
                         or spec != LinkedExileReturnSpec(timing="next_end_step")):
                     return ()
                 return (LINKED_EXILE_RETURN_CAPABILITY, ANNOUNCED_TARGET_SET_CAPABILITY,
@@ -1019,11 +1004,7 @@ def _linked_exile_pair_capabilities(effects, target_schema, mechanics):
                             "target.revalidate_resolution")
                 expected = {"zones": ["battlefield"], "categories": ["permanent"], "count": 1,
                             "source_exclusion": True, "owner_relation": "you"}
-                expected_owned_creature = {
-                    "zones": ["battlefield"], "categories": ["permanent"],
-                    "types_any": ["creature"], "count": 1, "owner_relation": "you",
-                }
-                if (thaw_value(target_schema) not in (expected, expected_owned_creature)
+                if (thaw_value(target_schema) not in (expected, _OWNED_CREATURE_SCHEMA)
                         or spec != LinkedExileReturnSpec(timing="immediate", controller="actor")):
                     return ()
                 return (LINKED_EXILE_RETURN_CAPABILITY, "target.revalidate_resolution")

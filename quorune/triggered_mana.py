@@ -452,7 +452,7 @@ def _funding_signature(outputs: tuple[TriggeredManaOutput, ...], departures: fro
 
 
 def _prepared_output_variants(rows, departures):
-    if _quorune_rules_native is None or len(rows) < 2:
+    if len(rows) < 2:
         return None
     groups = {}
     prepared = []

@@ -13,14 +13,13 @@ from unittest.mock import patch
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_planar_mana import (
-    FRACTURED_POWERSTONE_CAPABILITY,
-    FRACTURED_POWERSTONE_NAME,
-    FRACTURED_POWERSTONE_TEMPLATE_ID,
-    ICHOR_ELIXIR_CAPABILITY,
-    ICHOR_ELIXIR_NAME,
-    ICHOR_ELIXIR_TEMPLATE_ID,
-)
+
+FRACTURED_POWERSTONE_NAME = "Fractured Powerstone"
+ICHOR_ELIXIR_NAME = "Ichor Elixir"
+FRACTURED_POWERSTONE_CAPABILITY = "random.planar_die.activated_sorcery_roll"
+ICHOR_ELIXIR_CAPABILITY = "random.planar_die.extra_roll_ignore_one"
+FRACTURED_POWERSTONE_TEMPLATE_ID = "planar-die-activated-sorcery-roll-v1"
+ICHOR_ELIXIR_TEMPLATE_ID = "planar-die-extra-roll-ignore-one-v1"
 from quorune.mana_restrictions import ability_mana_spend_context
 from quorune.model import GameConfig, GameState, PlayerState, TurnEntry
 from quorune.oracle_ir import compile_oracle_card, generated_programs

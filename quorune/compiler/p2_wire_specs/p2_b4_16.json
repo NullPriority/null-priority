@@ -1,0 +1,125 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b4-16-reckless-endeavor",
+      "card_name": "Reckless Endeavor",
+      "face_name": "Reckless Endeavor",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Roll two d12 and choose one result. Reckless Endeavor deals damage equal to that result to each creature. Then create a number of Treasure tokens equal to the other result."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b4-16-reckless-endeavor-v1",
+          "effects": [
+            {
+              "op": "p2_b4_16_reckless_endeavor",
+              "p2_b4_16_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-16",
+            "cr-111-10a",
+            "cr-120-3",
+            "cr-706-2"
+          ],
+          "capability_deps": [
+            "spell.reckless_endeavor.roll_two_d12_damage_creatures_treasures"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via RecklessEndeavorChoiceHandler and RecklessEndeavorIntent: rolls two deterministic d12 via plan_fixed_die_roll, lets controller choose one result for damage to each creature (auto-continuing on doubles), then creates Treasure tokens equal to the other result."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b4-16-revivify",
+      "card_name": "Revivify",
+      "face_name": "Revivify",
+      "expected_node_count": 3,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Roll a d20 and add the number of creature cards in your graveyard that were put there from the battlefield this turn."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b4-16-revivify-v1",
+          "effects": [
+            {
+              "op": "p2_b4_16_revivify",
+              "p2_b4_16_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-16",
+            "cr-400-7",
+            "cr-608-2",
+            "cr-706-2"
+          ],
+          "capability_deps": [
+            "spell.revivify.roll_d20_return_creatures_died_this_turn"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via RevivifyChoiceHandler and RevivifyIntent: rolls a deterministic d20 via plan_fixed_die_roll, adds the count of creature cards in controller's graveyard put there from the battlefield this turn via turn_history, and returns those cards to hand on 1-14 or to the battlefield on 15+."
+        },
+        {
+          "match": {
+            "exact_material": "1—14 | Return all creature cards in your graveyard that were put there from the battlefield this turn to your hand."
+          },
+          "node_index": 1,
+          "kind": "static_ability",
+          "active_zone": "stack",
+          "event": "continuous",
+          "template_id": "p2-b4-16-revivify-row-1-14-v1",
+          "effects": [],
+          "mechanics": [
+            "p2-b4-16",
+            "cr-400-7",
+            "cr-608-2",
+            "cr-706-2"
+          ],
+          "capability_deps": [
+            "spell.revivify.roll_d20_return_creatures_died_this_turn"
+          ],
+          "lowerable": true,
+          "reason": "Result row 1-14 handled by RevivifyIntent (p2_b4_16_revivify)."
+        },
+        {
+          "match": {
+            "exact_material": "15+ | Return those cards from your graveyard to the battlefield."
+          },
+          "node_index": 2,
+          "kind": "static_ability",
+          "active_zone": "stack",
+          "event": "continuous",
+          "template_id": "p2-b4-16-revivify-row-15-plus-v1",
+          "effects": [],
+          "mechanics": [
+            "p2-b4-16",
+            "cr-400-7",
+            "cr-608-2",
+            "cr-706-2"
+          ],
+          "capability_deps": [
+            "spell.revivify.roll_d20_return_creatures_died_this_turn"
+          ],
+          "lowerable": true,
+          "reason": "Result row 15+ handled by RevivifyIntent (p2_b4_16_revivify)."
+        }
+      ]
+    }
+  ]
+}

@@ -183,9 +183,8 @@ def bind_selected_discard_draw(host, item, effect):
 
         values = raw["values"]
         if (not isinstance(values, (list, tuple)) or len(values) != len(members)
-                or any(type(value) is not int or value < 0 for value in values)
-                or native is None or not hasattr(native, "greatest_committed_discard")):
-            raise ValueError("Invalid committed discard mana values or missing native owner")
+                or any(type(value) is not int or value < 0 for value in values)):
+            raise ValueError("Invalid committed discard mana values")
         rows = [(seat, value) for (seat, identity), value in zip(members, values)
                 if (seat, identity) in committed]
         amount, players = native.greatest_committed_discard(rows)
@@ -202,8 +201,6 @@ def bind_selected_discard_draw(host, item, effect):
                 or any(type(seat) is not str or seat not in host.seats or seat == item.controller for seat in opponents)
                 or any(seat not in opponents for seat, _ in members)):
             raise ValueError("The discard shortfall receipt changed its affected cohort")
-        if native is None or not hasattr(native, "discard_shortfall_count"):
-            raise ValueError("The native committed discard shortfall owner is unavailable")
         count = native.discard_shortfall_count(list(opponents), sorted(seat for seat, _ in committed))
     else:
         count = len(committed)

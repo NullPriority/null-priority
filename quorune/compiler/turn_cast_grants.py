@@ -63,7 +63,7 @@ def command_graveyard_cast_grant_handler(text):
 
 def _spell_predicate(subject):
     from .cast_cost_modifier_templates import fixed_spell_predicate
-    from .creature_subtypes import canonical_creature_subtype
+    from ..creature_subtypes import canonical_creature_subtype
     if subject.endswith(' creature'):
         subtype = canonical_creature_subtype(subject[:-9])
         if subtype is not None:

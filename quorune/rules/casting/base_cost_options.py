@@ -54,6 +54,10 @@ def _ordinary_zone_price_allowed(host, seat, card):
         return True
     if compiled_ordinary_zone_cast_permission(host, seat, card):
         return True
+    if card.zone == "graveyard" and card.owner == seat:
+        from ...semantic_runtime.static_control_07_runtime import eighth_doctor_spell_cast_permission
+        if eighth_doctor_spell_cast_permission(host, seat, card):
+            return True
     if card.zone != "exile":
         return False
     from ...preparation import preparation_cast_permission

@@ -27,6 +27,11 @@ from ..combat_constraints import (
     selected_options,
 )
 from ..team import TeamLedger
+from .rdup_6_common import (
+    combat_attack_requirement_node,
+    matches_normalized_rule_line,
+    source_has_trusted_battlefield_capability,
+)
 
 WARS_TOLL_ATTACK_CAPABILITY = "combat.requirement.opponent_all_or_nothing_attack"
 WARS_TOLL_ATTACK_TEMPLATE = "opponent-all-or-nothing-attack-v1"
@@ -44,7 +49,7 @@ _WARS_TOLL_ATTACK_TEXT = (
 
 def matches_wars_toll_attack_line(material_line: str) -> bool:
     """Return whether ``material_line`` matches the exact War's Toll attack sentence."""
-    return " ".join(material_line.casefold().replace("\u2019", "'").split()) == _WARS_TOLL_ATTACK_TEXT
+    return matches_normalized_rule_line(material_line, _WARS_TOLL_ATTACK_TEXT)
 
 
 def wars_toll_attack_node(
@@ -58,49 +63,23 @@ def wars_toll_attack_node(
     residuals: list[Any],
 ):
     """Build the typed static-ability OracleNode for War's Toll ``front:n2``."""
-    if not matches_wars_toll_attack_line(material_line):
-        return None
-    from ..compiler.dependency_gate import explicit_capabilities_gate
-    from ..compiler.ir_model import OracleNode, append_residual
-
-    gate = explicit_capabilities_gate(
-        WARS_TOLL_ATTACK_DEPENDENCIES,
+    return combat_attack_requirement_node(
+        node_id=node_id,
+        line=line,
+        material_line=material_line,
+        span=span,
+        expected_text=_WARS_TOLL_ATTACK_TEXT,
+        dependencies=WARS_TOLL_ATTACK_DEPENDENCIES,
+        reason=(
+            "Opponent conditional all-or-nothing attack requirement depends "
+            "on untrusted capability contracts"
+        ),
+        template_id=WARS_TOLL_ATTACK_TEMPLATE,
+        event=WARS_TOLL_ATTACK_EVENT,
+        effect=WARS_TOLL_ATTACK_EFFECT,
         capability_registry=capability_registry,
         capability_profile=capability_profile,
-    )
-    blocked = (
-        append_residual(
-            residuals,
-            kind="dependency_contract",
-            text=line,
-            span=span,
-            reason=(
-                "Opponent conditional all-or-nothing attack requirement depends "
-                "on untrusted capability contracts"
-            ),
-            blockers=gate.blockers,
-        ),
-    ) if gate.blockers else ()
-    closure = gate.closure
-    return OracleNode(
-        node_id=node_id,
-        kind="static_ability",
-        text=line,
-        span=span,
-        active_zone="battlefield",
-        event=WARS_TOLL_ATTACK_EVENT,
-        lowerable=True,
-        exact=not blocked,
-        template_id=WARS_TOLL_ATTACK_TEMPLATE,
-        effects=(dict(WARS_TOLL_ATTACK_EFFECT),),
-        target_schema=None,
-        mechanics=("cr-508-declare-attackers-step",),
-        runtime_coverage=(),
-        residual_ids=blocked,
-        capability_dependencies=gate.capabilities,
-        capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None,
+        residuals=residuals,
     )
 
 
@@ -146,27 +125,6 @@ class ConditionalAllOrNothingAttackGroup:
         }
 
 
-def _source_has_wars_toll_attack_rule(host: Any, card: Any) -> bool:
-    semantics = getattr(host, "semantics", None)
-    if semantics is None:
-        return False
-    oracle_id = getattr(card, "oracle_id", None)
-    if not oracle_id:
-        record = host.card_record(card) if hasattr(host, "card_record") else None
-        oracle_id = getattr(record, "oracle_id", None)
-    if not oracle_id:
-        return False
-    for program in semantics.programs_for_oracle(oracle_id):
-        if (
-            program.event == WARS_TOLL_ATTACK_EVENT
-            and program.active_zone == "battlefield"
-            and WARS_TOLL_ATTACK_CAPABILITY in program.capability_dependencies
-            and host.semantic_program_is_current_trusted(program)
-        ):
-            return True
-    return False
-
-
 def wars_toll_attack_groups(
     host: Any,
     attacking_seats: Sequence[str],
@@ -191,7 +149,9 @@ def wars_toll_attack_groups(
     result: list[ConditionalAllOrNothingAttackGroup] = []
     for source in sources:
         controller = source.controller
-        if controller not in active_seat_set or not _source_has_wars_toll_attack_rule(host, source):
+        if controller not in active_seat_set or not source_has_trusted_battlefield_capability(
+            host, source, event=WARS_TOLL_ATTACK_EVENT, capability=WARS_TOLL_ATTACK_CAPABILITY,
+        ):
             continue
         for seat in attacking_seats:
             if not ledger.are_opponents(controller, seat):

@@ -32,6 +32,13 @@ from .collect_evidence import (
     collect_evidence,
     offer_evidence,
 )
+from .p2_common import primary_types
+from .rdup_1_common import (
+    GatedNodeSpec,
+    card_has_oracle_id,
+    card_type_line,
+    compile_gated_faces,
+)
 
 MEMORY_VAMPIRE_ORACLE_ID = "6031d854-10a8-43da-b5c4-b561194bcd4e"
 MEMORY_VAMPIRE_NAME = "Memory Vampire"
@@ -70,29 +77,11 @@ COMMIT_HOOK_SPEC = {
 }
 
 
-def _extract_primary_types(type_line: str) -> frozenset[str]:
-    left = type_line.split("—", 1)[0].split("-", 1)[0]
-    return frozenset(tok.strip().casefold() for tok in left.split() if tok.strip())
-
-
-def _card_type_line(host: Any, card: Any) -> str:
-    type_line = getattr(card, "type_line", None)
-    if isinstance(type_line, str) and type_line.strip():
-        return type_line
-    record_fn = getattr(host, "card_record", None)
-    if callable(record_fn):
-        record = record_fn(card)
-        rec_types = getattr(record, "type_line", None) if record is not None else None
-        if isinstance(rec_types, str) and rec_types.strip():
-            return rec_types
-    return ""
-
-
 def is_memory_vampire_nonland_card(host: Any, card: Any) -> bool:
     """Return True if a graveyard card is a real nonland card object."""
     if card is None or getattr(card, "is_token", False) or not getattr(card, "is_card_object", True):
         return False
-    types = _extract_primary_types(_card_type_line(host, card))
+    types = primary_types(card_type_line(host, card))
     if not types:
         return False
     return "land" not in types
@@ -104,53 +93,6 @@ def memory_vampire_evidence_cost() -> EvidenceCost:
         minimum=MEMORY_VAMPIRE_EVIDENCE_AMOUNT,
         link=MEMORY_VAMPIRE_EVIDENCE_LINK,
     )
-
-
-_COMPILED_MEMORY_VAMPIRE_CACHE: dict[tuple[str, str | None], bool] = {}
-
-
-def _is_memory_vampire_card(host: Any, card: Any) -> bool:
-    if card is None:
-        return False
-    annotations = getattr(card, "annotations", None)
-    if isinstance(annotations, Mapping):
-        declared = annotations.get("semantic_capabilities")
-        if isinstance(declared, (tuple, list, set, frozenset)) and MEMORY_VAMPIRE_CAPABILITY in declared:
-            return True
-    record_fn = getattr(host, "card_record", None)
-    record = record_fn(card) if callable(record_fn) else None
-    if record is None:
-        return False
-    from ..oracle_ir import compile_oracle_card
-    from .capabilities import load_default_capability_registry
-
-    registry = load_default_capability_registry()
-    oracle_id = getattr(record, "oracle_id", None)
-    cache_key = (
-        (oracle_id, getattr(registry, "evidence_fingerprint", None))
-        if isinstance(oracle_id, str) and oracle_id
-        else None
-    )
-    cached = _COMPILED_MEMORY_VAMPIRE_CACHE.get(cache_key) if cache_key is not None else None
-    if cached is not None:
-        return cached
-    ir = compile_oracle_card(
-        record,
-        capability_registry=registry,
-        capability_profile="commander_review",
-    )
-    matched = any(
-        node.exact
-        and any(
-            isinstance(effect, Mapping) and effect.get("op") == MEMORY_VAMPIRE_OPERATION
-            for effect in node.effects
-        )
-        for face in ir.faces
-        for node in face.nodes
-    )
-    if cache_key is not None:
-        _COMPILED_MEMORY_VAMPIRE_CACHE[cache_key] = matched
-    return matched
 
 
 @dataclass(frozen=True, slots=True)
@@ -301,7 +243,7 @@ def collect_memory_vampire_combat_triggers(
     source = host.state.cards.get(source_id) if source_id else None
     if source is None or source.zone != "battlefield" or source.phased_out:
         return []
-    if not _is_memory_vampire_card(host, source):
+    if not card_has_oracle_id(host, source, MEMORY_VAMPIRE_ORACLE_ID):
         return []
     binding = MemoryVampireTriggerBinding(
         source_object_id=source.object_id,
@@ -568,81 +510,41 @@ def compile_memory_vampire_faces(
     capability_profile: str,
 ) -> tuple[Any, ...]:
     """Lower Memory Vampire's combat-damage trigger node under strict capability gating."""
-    from ..compiler.dependency_gate import explicit_capabilities_gate
-    from ..compiler.ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
-
-    updated = []
-    for face in faces:
-        nodes = list(face.nodes)
-        if face.face_name != MEMORY_VAMPIRE_NAME or len(nodes) != 2:
-            updated.append(face)
-            continue
-        trigger_line = " ".join(material_line_for(nodes[1].text).split())
-        if trigger_line.casefold() != MEMORY_VAMPIRE_TRIGGER_TEXT.casefold():
-            updated.append(face)
-            continue
-        if nodes[0].residual_ids:
-            updated.append(face)
-            continue
-
-        residuals: list[Any] = []
-        gate = explicit_capabilities_gate(
-            DEPENDENCIES,
-            capability_registry=capability_registry,
-            capability_profile=capability_profile,
-        )
-        closure = gate.closure
-        span = SourceSpan(nodes[1].span.start, nodes[1].span.end, nodes[1].span.line)
-        text = face.oracle_text[span.start:span.end]
-        blocked = (
-            append_residual(
-                residuals,
-                kind="dependency_contract",
-                text=text,
-                span=span,
-                reason=(
+    return compile_gated_faces(
+        faces,
+        face_name=MEMORY_VAMPIRE_NAME,
+        expected_node_count=2,
+        require_clean_node_indices=(0,),
+        dependencies=DEPENDENCIES,
+        node_specs=(
+            GatedNodeSpec(
+                index=1,
+                match_text=MEMORY_VAMPIRE_TRIGGER_TEXT,
+                kind="triggered_ability",
+                active_zone="battlefield",
+                event="damage.dealt.self",
+                # Dedicated combat-damage StackItem emitter & commit hook; op is not a generic SemanticProgram op.
+                lowerable=False,
+                template_id="memory-vampire-combat-damage-v1",
+                effects=(
+                    {
+                        "op": MEMORY_VAMPIRE_OPERATION,
+                        "schema_version": 1,
+                        "evidence_amount": MEMORY_VAMPIRE_EVIDENCE_AMOUNT,
+                    },
+                ),
+                mechanics=(
+                    "memory-vampire-combat-damage",
+                    "cr-701-59-collect-evidence",
+                    "cr-603-handling-triggered-abilities",
+                ),
+                blocked_reason=(
                     "Memory Vampire requires combat-damage mill, collect evidence 9, "
                     "and reflexive free graveyard cast authority."
                 ),
-                blockers=gate.blockers,
             ),
-        ) if gate.blockers else ()
-        trigger_node = OracleNode(
-            node_id=nodes[1].node_id,
-            kind="triggered_ability",
-            text=text,
-            span=span,
-            active_zone="battlefield",
-            event="damage.dealt.self",
-            # Dedicated combat-damage StackItem emitter & commit hook; op is not a generic SemanticProgram op.
-            lowerable=False,
-            exact=not blocked,
-            template_id="memory-vampire-combat-damage-v1",
-            effects=(
-                {
-                    "op": MEMORY_VAMPIRE_OPERATION,
-                    "schema_version": 1,
-                    "evidence_amount": MEMORY_VAMPIRE_EVIDENCE_AMOUNT,
-                },
-            ),
-            mechanics=(
-                "memory-vampire-combat-damage",
-                "cr-701-59-collect-evidence",
-                "cr-603-handling-triggered-abilities",
-            ),
-            residual_ids=blocked,
-            capability_dependencies=gate.capabilities,
-            capability_closure=closure.reachable if closure else (),
-            capability_profile=closure.profile if closure else None,
-            capability_fingerprint=closure.fingerprint if closure else None,
-        )
-        updated.append(
-            OracleFaceIR(
-                face_id=face.face_id,
-                face_name=face.face_name,
-                oracle_text=face.oracle_text,
-                nodes=(nodes[0], trigger_node),
-                residuals=tuple(residuals),
-            )
-        )
-    return tuple(updated)
+        ),
+        material_line_for=material_line_for,
+        capability_registry=capability_registry,
+        capability_profile=capability_profile,
+    )

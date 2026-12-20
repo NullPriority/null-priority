@@ -1,0 +1,118 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b5-51-tale-of-katara-and-toph",
+      "card_name": "Tale of Katara and Toph",
+      "face_name": "Tale of Katara and Toph",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Creatures you control have \"Whenever this creature becomes tapped for the first time during each of your turns, put a +1/+1 counter on it.\""
+          },
+          "node_index": 0,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "became_tapped",
+          "template_id": "p2-b5-51-tale-of-katara-and-toph-v1",
+          "effects": [
+            {
+              "op": "p2_b5_51_tale_of_katara_and_toph",
+              "p2_b5_51_version": 1,
+              "player": "$controller",
+              "counter_type": "+1/+1",
+              "amount": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b5-51",
+            "cr-122-1",
+            "cr-603-2",
+            "cr-613-1f",
+            "cr-701-21"
+          ],
+          "capability_deps": [
+            "static.tale_of_katara_and_toph.grant_first_tap_counter_trigger"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via TaleOfKataraAndTophChoiceHandler and TaleOfKataraAndTophIntent: grants creatures you control a triggered ability that puts a +1/+1 counter on them the first time each becomes tapped during each of your turns."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b5-51-tale-of-momo",
+      "card_name": "Tale of Momo",
+      "face_name": "Tale of Momo",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "This spell costs {2} less to cast if a creature left the battlefield under your control this turn."
+          },
+          "node_index": 0,
+          "kind": "static_ability",
+          "active_zone": "stack",
+          "event": "cast",
+          "template_id": "p2-b5-51-tale-of-momo-cost-reduction-v1",
+          "effects": [
+            {
+              "op": "p2_b5_51_tale_of_momo_cost_reduction",
+              "p2_b5_51_version": 1,
+              "player": "$controller",
+              "generic_reduction": 2
+            }
+          ],
+          "mechanics": [
+            "p2-b5-51",
+            "cr-601-2f",
+            "cr-603-6c"
+          ],
+          "capability_deps": [
+            "casting.cost_reduction.tale_of_momo_creature_left_battlefield"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via TaleOfMomoCostReductionChoiceHandler and TaleOfMomoCostReductionIntent: reduces Tale of Momo's casting cost by {2} if a creature left the battlefield under its controller's control this turn."
+        },
+        {
+          "match": {
+            "exact_material": "Search your library and/or graveyard for an Ally creature card, reveal it, and put it into your hand. If you search your library this way, shuffle."
+          },
+          "node_index": 1,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b5-51-tale-of-momo-v1",
+          "effects": [
+            {
+              "op": "p2_b5_51_tale_of_momo",
+              "p2_b5_51_version": 1,
+              "player": "$controller",
+              "subtype": "ally",
+              "card_type": "creature",
+              "zones": [
+                "library",
+                "graveyard"
+              ]
+            }
+          ],
+          "mechanics": [
+            "p2-b5-51",
+            "cr-608-2",
+            "cr-701-19",
+            "cr-701-20"
+          ],
+          "capability_deps": [
+            "spell.tale_of_momo.search_library_or_graveyard_ally_creature_shuffle_if_library"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via TaleOfMomoChoiceHandler and TaleOfMomoIntent: searches controller's library and/or graveyard for an Ally creature card, reveals it, puts it into hand, and shuffles only if the library was searched."
+        }
+      ]
+    }
+  ]
+}

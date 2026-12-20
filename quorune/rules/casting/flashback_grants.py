@@ -33,17 +33,21 @@ def _flashback_price(host, seat, card):
     return price if {"instant", "sorcery"}.intersection(types) else None
 
 
-def _current_grants(state, seat, card):
-    return current_temporary_graveyard_grants(state, seat, card, field=GRAVEYARD_FLASHBACK_STATS_FIELD)
+def _current_grants(state, seat, card, *, host=None):
+    grants = current_temporary_graveyard_grants(state, seat, card, field=GRAVEYARD_FLASHBACK_STATS_FIELD)
+    from ...semantic_runtime.mana_casting_06_runtime import return_the_past_flashback_grants
+
+    extra = return_the_past_flashback_grants(state, seat, card, host=host)
+    return (*grants, *extra) if extra else grants
 
 
 def granted_flashback_permission(host, seat, card):
-    return bool(_flashback_price(host, seat, card) is not None and _current_grants(host.state, seat, card))
+    return bool(_flashback_price(host, seat, card) is not None and _current_grants(host.state, seat, card, host=host))
 
 
 def granted_flashback_variable_spec_for_card(host, seat, card, *, grant=None, face=None):
     """Build a live CR 702.1b Flashback variable spec for an active graveyard grant."""
-    grants = _current_grants(host.state, seat, card)
+    grants = _current_grants(host.state, seat, card, host=host)
     if not grants:
         raise FlashbackError("No active Flashback grant for this graveyard card")
     if grant is not None:
@@ -91,7 +95,7 @@ def _quote_use(grant, *, seat, face, mana_cost, printed_id):
 
 
 def granted_flashback_base_options(host, seat, card, printed):
-    grants = _current_grants(host.state, seat, card)
+    grants = _current_grants(host.state, seat, card, host=host)
     price = _flashback_price(host, seat, card) if grants else None
     if price is None:
         return []

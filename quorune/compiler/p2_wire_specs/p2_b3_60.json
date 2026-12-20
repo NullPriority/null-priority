@@ -1,0 +1,99 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b3-60-kaima-the-fractured-calm",
+      "card_name": "Kaima, the Fractured Calm",
+      "face_name": "Kaima, the Fractured Calm",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "At the beginning of your end step, goad each creature your opponents control that's enchanted by an Aura you control. Put a +1/+1 counter on Kaima for each creature goaded this way."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "step.begin",
+          "event_condition": {
+            "op": "and",
+            "conditions": [
+              {
+                "field": "step",
+                "op": "eq",
+                "value": "end"
+              },
+              {
+                "field": "active_player",
+                "op": "eq",
+                "value": "$controller"
+              }
+            ]
+          },
+          "template_id": "p2-b3-60-kaima-end-step-goad-v1",
+          "effects": [
+            {
+              "op": "p2_b3_60_kaima_end_step_goad",
+              "p2_b3_60_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-60",
+            "cr-122-1",
+            "cr-603-2",
+            "cr-701-38"
+          ],
+          "capability_deps": [
+            "trigger.kaima.end_step_goad_aura_enchanted"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via KaimaEndStepGoadChoiceHandler and KaimaEndStepGoadIntent: at the beginning of your end step, goads each creature opponents control that is enchanted by an Aura you control (CR 701.38) and puts a +1/+1 counter on Kaima for each creature goaded this way."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b3-60-kosei-penitent-warlord",
+      "card_name": "Kosei, Penitent Warlord",
+      "face_name": "Kosei, Penitent Warlord",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "As long as Kosei is enchanted, equipped, and has a counter on it, Kosei has \"Whenever Kosei deals combat damage to an opponent, you draw that many cards and Kosei deals that much damage to each other opponent.\""
+          },
+          "node_index": 0,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "continuous",
+          "template_id": "p2-b3-60-kosei-static-v1",
+          "effects": [
+            {
+              "op": "p2_b3_60_kosei_static",
+              "p2_b3_60_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-60",
+            "cr-120-3",
+            "cr-122-1",
+            "cr-301-5",
+            "cr-303-4",
+            "cr-603-2",
+            "cr-613-1f"
+          ],
+          "capability_deps": [
+            "static.kosei.enchanted_equipped_counter_combat_damage"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via KoseiCombatDamageChoiceHandler and KoseiCombatDamageIntent: as long as Kosei is enchanted, equipped, and has a counter on it, grants a combat damage trigger to draw that many cards and deal that much damage to each other opponent."
+        }
+      ]
+    }
+  ]
+}

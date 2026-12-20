@@ -65,6 +65,15 @@ def source_land_offer_variants(host,player,card,offer):
             row['permission_source']=choice.source_use['source_ref']
             row['label']+=' using '+choice.source_use['source_label']
         variants.append(row)
+    if not variants and card.zone == "graveyard":
+        from ..semantic_runtime.static_control_07_runtime import eighth_doctor_land_play_selection
+        eighth = eighth_doctor_land_play_selection(host, player, card, face_name=offer.get("face"))
+        if eighth is not None:
+            row = deepcopy(offer)
+            row["land_play_permission"] = eighth.numeric_permission
+            row["permission_source"] = eighth.source_ref
+            row["label"] += f" using {eighth.source_ref}"
+            variants.append(row)
     return variants
 
 

@@ -1,0 +1,93 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "plus-counter-transfer-bioshift",
+      "card_name": "Bioshift",
+      "face_name": "Bioshift",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Move any number of +1/+1 counters from target creature onto another target creature with the same controller."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "bioshift-plus-counter-transfer-v1",
+          "effects": [
+            {
+              "op": "bioshift_move_plus_one_counters",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "move-plus-one-counters",
+            "same-controller-target-pair",
+            "choose-count-on-resolution",
+            "cr-115-1a",
+            "cr-122-1a",
+            "cr-122-5",
+            "cr-122-6",
+            "cr-122-6a",
+            "cr-608-2b",
+            "cr-608-2d"
+          ],
+          "capability_deps": [
+            "spell.move_any_plus_one_counters_same_controller"
+          ],
+          "lowerable": true,
+          "reason": "Wired via BioshiftChoiceHandler: move any number of +1/+1 counters from target creature onto another target creature with the same controller, choosing how many on resolution and moving via remove+place events."
+        }
+      ]
+    },
+    {
+      "handler_id": "mill-creature-draw-coerced-confession",
+      "card_name": "Coerced Confession",
+      "face_name": "Coerced Confession",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Target player mills four cards. You draw a card for each creature card put into their graveyard this way."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "coerced-confession-mill-creature-draw-v1",
+          "effects": [
+            {
+              "op": "coerced_confession_mill_four_draw_creatures",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "target-player-mill-four",
+            "draw-per-creature-milled",
+            "cr-115-1a",
+            "cr-121-1",
+            "cr-401-1",
+            "cr-404-1",
+            "cr-608-2b",
+            "cr-608-2h",
+            "cr-701-17a",
+            "cr-701-17b"
+          ],
+          "capability_deps": [
+            "spell.mill_four_draw_per_creature_card"
+          ],
+          "lowerable": true,
+          "reason": "Wired via CoercedConfessionChoiceHandler: target player mills four cards from the top of their library and the spell's controller draws one card for each creature card put into that player's graveyard this way."
+        }
+      ]
+    }
+  ]
+}

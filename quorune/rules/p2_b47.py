@@ -104,10 +104,6 @@ WEATHERED_SENTINELS_BASE_STATS: dict[str, Any] = {
 # ---------------------------------------------------------------------------
 
 
-def _require_seat(seat: Any, label: str = "seat") -> str:
-    return non_empty_str(seat, label, strip=False)
-
-
 def _is_basic_land(card: Mapping[str, Any]) -> bool:
     if card.get("is_basic_land") is True:
         return True
@@ -345,8 +341,8 @@ def resolve_villainous_wealth(
       - ``non_type_timing_ok`` (optional bool): must be True (e.g., combat-only)
       - ``targets`` (optional list[str]): chosen targets when putting on stack
     """
-    _require_seat(caster_seat, "caster_seat")
-    _require_seat(target_opponent, "target_opponent")
+    non_empty_str(caster_seat, "caster_seat", strip=False)
+    non_empty_str(target_opponent, "target_opponent", strip=False)
     if caster_seat == target_opponent:
         raise GameRuleError("Villainous Wealth must target an opponent")
     if type(x_value) is bool or not isinstance(x_value, int) or x_value < 0:
@@ -475,7 +471,7 @@ def validate_volcanic_offering_targets(
     permanents: Mapping[str, Mapping[str, Any]],
 ) -> VolcanicOfferingTargets:
     """Validate cast-time choices for Volcanic Offering per rulings [2014-11-07]."""
-    _require_seat(caster_seat, "caster_seat")
+    non_empty_str(caster_seat, "caster_seat", strip=False)
     opp_set = set(opponents)
     if land_opponent not in opp_set or land_opponent == caster_seat:
         raise GameRuleError("land_opponent must be an opponent of the caster")
@@ -600,7 +596,7 @@ def resolve_volcanic_vision(
     If the target instant/sorcery is illegal on resolution, the spell fizzles:
     no return, no damage, and Volcanic Vision is NOT exiled.
     """
-    _require_seat(caster_seat, "caster_seat")
+    non_empty_str(caster_seat, "caster_seat", strip=False)
     gy_copy = [deepcopy(dict(c)) for c in caster_graveyard]
     target_idx = next((i for i, c in enumerate(gy_copy) if str(c.get("id")) == target_card_id), None)
 
@@ -726,8 +722,8 @@ def can_weathered_sentinels_attack(
     has_defender: bool = True,
 ) -> tuple[bool, str | None]:
     """Return ``(allowed, reason)`` for declaring Weathered Sentinels as an attacker."""
-    _require_seat(controller_seat, "controller_seat")
-    _require_seat(defender_seat, "defender_seat")
+    non_empty_str(controller_seat, "controller_seat", strip=False)
+    non_empty_str(defender_seat, "defender_seat", strip=False)
     if defender_seat == controller_seat:
         return False, "cannot_attack_self"
     if not has_defender:
@@ -785,7 +781,7 @@ def resolve_wolfcallers_howl(
     source_ref: str = "wolfcallers-howl",
 ) -> dict[str, Any]:
     """Resolve Wolfcaller's Howl using opponent hand counts at resolution [2014-11-07]."""
-    _require_seat(controller_seat, "controller_seat")
+    non_empty_str(controller_seat, "controller_seat", strip=False)
     qualifying_opponents = tuple(
         seat
         for seat, size in hand_sizes_at_resolution.items()

@@ -289,6 +289,10 @@ def _generated_static_declaration(node: Any) -> bool:
             == ("stack.counter.prohibition.intrinsic",)
             and not node.effects
         )
+        or (
+            node.kind == "static_ability"
+            and node.template_id == "p2-b2-08-deeproot-historian-retrace-v1"
+        )
     )
 
 

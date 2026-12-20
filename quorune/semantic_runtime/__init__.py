@@ -437,8 +437,131 @@ def default_semantic_handler_registry() -> SemanticHandlerRegistry:
     from .additional_end_step import ScheduleAdditionalEndStepHandler
     from .suspect_handler import HarnessHandler, SuspectHandler
     from .combat_removal_handler import CombatRemovalHandler
+    from .combat_triggers_01_runtime import BrimazBlockTokenHandler
+    from .combat_triggers_14_runtime import (
+        BreechesPirateImpulseHandler,
+        FathomFleetCaptainTokenHandler,
+    )
+    from .tokens_counters_03_runtime import P2_B1_18_HANDLERS
+    from .tokens_counters_14_runtime import MotherlodeReflexiveResolveHandler, ShaunLtbExileSynthsHandler
+    from .draw_library_06_runtime import P2_B1_13_HANDLERS
+    from .tokens_counters_08_runtime import P2_B1_15_HANDLERS
+    from .bounce_exile_03_runtime import CybershipCybermanHandler, PrydwenKnightTokenHandler
+    from .mana_casting_02_runtime import P2_B1_25_HANDLERS
+    from .tokens_counters_04_runtime import P2_B2_03_HANDLERS
+    from .mana_casting_obscuring_panoptic_runtime import P2_B2_06_HANDLERS
+    from .combat_triggers_02_runtime import P2_B2_04_HANDLERS
+    from .modal_spells_01_runtime import CultOfSkaroAttackHandler, CyberConversionHandler
+    from .mana_casting_06_runtime import P2_B2_15_HANDLERS
+    from .combat_triggers_13_runtime import SereneSleuthCombatHandler
+    from .combat_triggers_09_runtime import P2_B2_19_HANDLERS
+    from .static_control_01_runtime import P2_B1_16_HANDLERS
+    from .tokens_counters_09_runtime import P2_B1_17_HANDLERS
+    from .static_control_05_runtime import P2_B2_02_HANDLERS
+    from .draw_library_reverse_river_runtime import P2_B2_16_HANDLERS
+    from .draw_library_02_runtime import P2_B1_19_HANDLERS
+    from .combat_triggers_11_runtime import P2_B2_01_HANDLERS
+    from .draw_library_01_runtime import P2_B2_08_HANDLERS
+    from .bounce_exile_04_runtime import P2_B2_09_HANDLERS
+    from .tokens_counters_01_runtime import P2_B2_17_HANDLERS
+    from .mana_casting_07_runtime import P2_B2_20_HANDLERS
+    from .tokens_counters_07_runtime import P2_B2_23_HANDLERS
+    from .mana_casting_05_runtime import P2_B2_24_HANDLERS
+    from .tokens_counters_02_runtime import P2_B2_10_HANDLERS
+    from .modal_spells_death_displaced_runtime import P2_B2_12_HANDLERS
+    from .combat_triggers_12_runtime import P2_B2_07_HANDLERS
+    from .bounce_exile_01_runtime import P2_B2_14_HANDLERS
+    from .tokens_counters_girl_master_runtime import P2_B2_18_HANDLERS
+    from .combat_triggers_wayta_sergeant_runtime import P2_B2_25_HANDLERS
+    from .combat_triggers_03_runtime import P2_B2_27_HANDLERS
+    from .draw_library_03_runtime import P2_B2_21_HANDLERS
+    from .tokens_counters_06_runtime import P2_B2_28_HANDLERS
+    from .mana_casting_02_runtime import P2_B2_34_HANDLERS
+    from .static_control_06_runtime import P2_B2_26_HANDLERS
+    from .combat_triggers_04_runtime import P2_B2_31_HANDLERS
+    from .combat_triggers_05_runtime import P2_B2_35_HANDLERS
+    from .tokens_counters_05_runtime import P2_B2_29_HANDLERS
+    from .draw_library_05_runtime import P2_B2_37_HANDLERS
+    from .mana_casting_bygone_adipose_runtime import P2_B2_43_HANDLERS
+    from .static_control_09_runtime import P2_B2_22_HANDLERS
+    from .tokens_counters_veronica_rose_runtime import P2_B2_49_HANDLERS
+    from .mana_casting_03_runtime import P2_B2_47_HANDLERS
+    from .tokens_counters_gylwain_retether_runtime import P2_B3_07_HANDLERS
+    from .static_control_07_runtime import P2_B2_36_HANDLERS
+    from .combat_triggers_otherworldly_lunar_runtime import P2_B2_41_HANDLERS
+    from .tokens_counters_12_runtime import P2_B2_53_HANDLERS
+    from .static_control_02_runtime import P2_B2_51_HANDLERS
+    from .bounce_exile_02_runtime import P2_B2_33_HANDLERS
+    from .mana_casting_hatchery_repeated_runtime import P2_B3_10_HANDLERS
+    from .draw_library_05_runtime import P2_B3_14_HANDLERS
+    from .combat_triggers_17_runtime import P2_B3_11_HANDLERS
+    from .mana_casting_08_runtime import P2_B3_17_HANDLERS
+    from .tokens_counters_mirror_rashmi_runtime import P2_B3_22_HANDLERS
+    from .tokens_counters_11_runtime import P2_B3_36_HANDLERS
     registry = SemanticHandlerRegistry(
         (
+            *P2_B2_04_HANDLERS,
+            BrimazBlockTokenHandler(),
+            SereneSleuthCombatHandler(),
+            *P2_B2_19_HANDLERS,
+            *P2_B1_16_HANDLERS,
+            *P2_B2_16_HANDLERS,
+            FathomFleetCaptainTokenHandler(),
+            BreechesPirateImpulseHandler(),
+            *P2_B1_18_HANDLERS,
+            ShaunLtbExileSynthsHandler(),
+            MotherlodeReflexiveResolveHandler(),
+            *P2_B1_13_HANDLERS,
+            *P2_B1_15_HANDLERS,
+            *P2_B1_25_HANDLERS,
+            *P2_B2_06_HANDLERS,
+            *P2_B1_17_HANDLERS,
+            *P2_B2_01_HANDLERS,
+            *P2_B2_20_HANDLERS,
+            PrydwenKnightTokenHandler(),
+            CybershipCybermanHandler(),
+            *P2_B2_03_HANDLERS,
+            CultOfSkaroAttackHandler(),
+            CyberConversionHandler(),
+            *P2_B2_15_HANDLERS,
+            *P2_B2_02_HANDLERS,
+            *P2_B1_19_HANDLERS,
+            *P2_B2_08_HANDLERS,
+            *P2_B2_09_HANDLERS,
+            *P2_B2_17_HANDLERS,
+            *P2_B2_23_HANDLERS,
+            *P2_B2_24_HANDLERS,
+            *P2_B2_10_HANDLERS,
+            *P2_B2_12_HANDLERS,
+            *P2_B2_07_HANDLERS,
+            *P2_B2_14_HANDLERS,
+            *P2_B2_18_HANDLERS,
+            *P2_B2_25_HANDLERS,
+            *P2_B2_27_HANDLERS,
+            *P2_B2_21_HANDLERS,
+            *P2_B2_28_HANDLERS,
+            *P2_B2_34_HANDLERS,
+            *P2_B2_26_HANDLERS,
+            *P2_B2_31_HANDLERS,
+            *P2_B2_35_HANDLERS,
+            *P2_B2_29_HANDLERS,
+            *P2_B2_37_HANDLERS,
+            *P2_B2_43_HANDLERS,
+            *P2_B2_22_HANDLERS,
+            *P2_B2_49_HANDLERS,
+            *P2_B2_47_HANDLERS,
+            *P2_B3_07_HANDLERS,
+            *P2_B2_36_HANDLERS,
+            *P2_B2_41_HANDLERS,
+            *P2_B2_53_HANDLERS,
+            *P2_B2_51_HANDLERS,
+            *P2_B2_33_HANDLERS,
+            *P2_B3_10_HANDLERS,
+            *P2_B3_14_HANDLERS,
+            *P2_B3_11_HANDLERS,
+            *P2_B3_17_HANDLERS,
+            *P2_B3_22_HANDLERS,
+            *P2_B3_36_HANDLERS,
             GraveyardRecyclingHandler(),
             LookRandomHandCardHandler(),
             AnnouncedUnblockablePower2Handler(),

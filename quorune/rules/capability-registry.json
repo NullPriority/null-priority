@@ -294,7 +294,7 @@
       "mechanic_id": "vanishing"
     }
   ],
-  "capability_count": 3534,
+  "capability_count": 4364,
   "effective_date": "2026-11-06",
   "format": "sharded-v1",
   "profiles": [
@@ -302,44 +302,44 @@
     "commander_duel",
     "commander_review"
   ],
-  "registry_version": 1451,
+  "registry_version": 1480,
   "schema_version": 1,
   "shard_count": 5,
   "shards": [
     {
-      "count": 707,
+      "count": 873,
       "first_id": "ability.grant.attack_double_source_counter_power_draw",
-      "last_id": "continuous.ability.graveyard_creature_activation_grant",
+      "last_id": "continuous.characteristics.linked_exile_creature",
       "path": "capability-registry-shards/shard-00.json",
-      "sha256": "db20ffc7bce38f915ceac555e70208b9735d9602deced1c2bd8173017a128af0"
+      "sha256": "3154209fff3f4545422b0198372cde87917519376904a6af02e60bade40fa998"
     },
     {
-      "count": 707,
-      "first_id": "continuous.ability.graveyard_static_grant",
-      "last_id": "library.search.paid_creature_mana_value_bound",
+      "count": 873,
+      "first_id": "continuous.characteristics.off_battlefield_self_creature",
+      "last_id": "permanent.designation.monstrous",
       "path": "capability-registry-shards/shard-01.json",
-      "sha256": "81ffcf527e15a33fd779398de2df7c2fcb481ad541a4c1c663b55232cf24408e"
+      "sha256": "eeff6005860696fba7b7e6873558412e6e6681558b77d868c991527cf4988be2"
     },
     {
-      "count": 707,
-      "first_id": "library.search.paid_creature_mana_value_plus_one",
-      "last_id": "spell.reanimate.optional_sac_klingon_or_warrior_return_all_other",
+      "count": 873,
+      "first_id": "permanent.designation.renowned",
+      "last_id": "spell.token_per_opponent_villain_menace_and_graveyard_commander_return",
       "path": "capability-registry-shards/shard-02.json",
-      "sha256": "4e72ccd8b4ddf4055bdbbff31726f41181774bf43f300ed53aee86740970b9b1"
+      "sha256": "6c45d6fd012f56278e78f9be7d9c68a2b8e1af53a0b3fe39aea8b9b9a1b61d04"
     },
     {
-      "count": 707,
-      "first_id": "spell.reanimate.up_to_three_lands_tapped_create_plant_warriors",
-      "last_id": "trigger.event.cast_exceeds_experience",
+      "count": 873,
+      "first_id": "spell.tokens_and_artifact_creature_protection_choice",
+      "last_id": "trigger.etb.reanimate_mv_le_3_then_counters_per_creature",
       "path": "capability-registry-shards/shard-03.json",
-      "sha256": "1564157121df938585219ab20d642929e357c42b5f6d2b916a67db815ae71301"
+      "sha256": "df0e685c16c9276029e680660845949ed148c6f751c2342c14cb83d5731007da"
     },
     {
-      "count": 706,
-      "first_id": "trigger.event.chosen_creature_type",
+      "count": 872,
+      "first_id": "trigger.etb.return_graveyard_creatures_put_this_turn_to_hand",
       "last_id": "zone.turn_history.permanent_death",
       "path": "capability-registry-shards/shard-04.json",
-      "sha256": "28e76aeb606391023f3e73613cbbac90244ae2e54c5d8bb993906ccdd516e0e2"
+      "sha256": "c46ee1f6cb9fa6e748d0f77a8f5562756562f61ededaf58d186f8cf513a02290"
     }
   ],
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829"

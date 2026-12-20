@@ -74,12 +74,10 @@ class ConvokeModelTests(unittest.TestCase):
 
             return find_convoke_plan(base, candidates, affordable=affordable), calls
 
-        with mock.patch.object(convoke, "_quorune_rules_native", None):
-            expected = run()
         with mock.patch.object(native, "convoke_search", wraps=native.convoke_search) as search:
-            self.assertEqual(expected, run())
+            actual = run()
             search.assert_called_once()
-        self.assertIsNotNone(expected[0])
+        self.assertIsNotNone(actual[0])
 
     def test_convoke_descriptor_and_plan_reject_malformed_values(self):
         registry = default_cast_cost_component_registry()

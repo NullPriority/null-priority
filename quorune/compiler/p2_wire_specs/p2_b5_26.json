@@ -1,0 +1,84 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b5-26-bob-reluctant-hydra-agent",
+      "card_name": "Bob, Reluctant HYDRA Agent",
+      "face_name": "Bob, Reluctant HYDRA Agent",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever Bob attacks alone, return him to his owner's hand. If you do, each opponent loses 2 life and you gain 2 life."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "attacks_alone",
+          "template_id": "p2-b5-26-bob-reluctant-hydra-agent-v1",
+          "effects": [
+            {
+              "op": "p2_b5_26_bob_reluctant_hydra_agent",
+              "p2_b5_26_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-26",
+            "cr-400-7",
+            "cr-506-5",
+            "cr-508-1",
+            "cr-603-2",
+            "cr-608-2"
+          ],
+          "capability_deps": [
+            "trigger.attacks_alone.bounce_self_drain_opponents"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via BobReluctantHydraAgentChoiceHandler and BobReluctantHydraAgentIntent: when Bob attacks alone, returns him to his owner's hand if he is still on the battlefield, and if returned, each opponent loses 2 life and the controller gains 2 life."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b5-26-call-damage-control",
+      "card_name": "Call Damage Control",
+      "face_name": "Call Damage Control",
+      "expected_node_count": 5,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Choose up to two. Return those cards from your graveyard to your hand."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b5-26-call-damage-control-v1",
+          "effects": [
+            {
+              "op": "p2_b5_26_call_damage_control",
+              "p2_b5_26_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-26",
+            "cr-115-1",
+            "cr-404-1",
+            "cr-608-2b",
+            "cr-700-2"
+          ],
+          "capability_deps": [
+            "spell.call_damage_control.modal_return_graveyard_cards"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via CallDamageControlChoiceHandler and CallDamageControlReturnChoiceHandler: modal sorcery choosing up to two distinct modes among target artifact, creature, enchantment, or land card in your graveyard and returning those cards to your hand."
+        }
+      ]
+    }
+  ]
+}

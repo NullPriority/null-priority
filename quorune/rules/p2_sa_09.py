@@ -19,7 +19,13 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 import random
 from typing import Any
-from .p2_common import has_subtype as _has_subtype
+from .p2_common import has_subtype as _has_subtype, primary_types as _extract_primary_types
+from .p2_common import STANDARD_CARD_TYPES as _CARD_TYPES
+from .p2_sa_col_1_common import (
+    ASSIMILATE_BASE_ARTIFACT_SUBTYPES as _BASE_ARTIFACT_SUBTYPES,
+    ASSIMILATE_BASE_NON_CREATURE_SUBTYPES as _BASE_NON_CREATURE_SUBTYPES,
+    ASSIMILATE_SUPERTYPES as _SUPERTYPES,
+)
 
 # ---------------------------------------------------------------------------
 # Card names, oracle IDs, and capability IDs
@@ -68,51 +74,8 @@ P2_SA_09_ORACLE_IDS: dict[str, str] = {
 }
 
 # Known non-creature subtypes preserved during Assimilate (CR 205.3 / TRC ruling).
-_BASIC_LAND_SUBTYPES = frozenset({"plains", "island", "swamp", "mountain", "forest"})
-_NONBASIC_LAND_SUBTYPES = frozenset(
-    {
-        "cave",
-        "desert",
-        "gate",
-        "lair",
-        "locus",
-        "mine",
-        "power-plant",
-        "sphere",
-        "tower",
-        "urza's",
-    }
-)
-_ARTIFACT_SUBTYPES = frozenset(
-    {
-        "attraction",
-        "blood",
-        "bobblehead",
-        "clue",
-        "communicator",
-        "contraption",
-        "equipment",
-        "food",
-        "fortification",
-        "gold",
-        "incubator",
-        "junk",
-        "map",
-        "powerstone",
-        "treasure",
-        "vehicle",
-    }
-)
-_ENCHANTMENT_SUBTYPES = frozenset(
-    {"aura", "background", "case", "class", "curse", "role", "room", "rune", "saga", "shard", "shrine"}
-)
-_SUPERTYPES = frozenset({"basic", "legendary", "ongoing", "snow", "world"})
-_CARD_TYPES = frozenset(
-    {"artifact", "battle", "creature", "enchantment", "instant", "kindred", "land", "planeswalker", "sorcery"}
-)
-_NON_CREATURE_SUBTYPES = (
-    _BASIC_LAND_SUBTYPES | _NONBASIC_LAND_SUBTYPES | _ARTIFACT_SUBTYPES | _ENCHANTMENT_SUBTYPES
-)
+_ARTIFACT_SUBTYPES = _BASE_ARTIFACT_SUBTYPES | {"communicator"}
+_NON_CREATURE_SUBTYPES = _BASE_NON_CREATURE_SUBTYPES | {"communicator"}
 
 ASSIMILATED_CREATURE_SUBTYPE = "Borg"
 KLINGON_WARRIOR_TOKEN_NAME = "Klingon Warrior"
@@ -128,11 +91,6 @@ def _next_object_id(state: Any, prefix: str) -> str:
     counter = int(getattr(state, "_sa09_seq", 0)) + 1
     state._sa09_seq = counter
     return f"{prefix}-{counter}"
-
-
-def _extract_primary_types(type_line: str) -> set[str]:
-    left = type_line.split("—", 1)[0].split("-", 1)[0]
-    return {tok.strip().casefold() for tok in left.split() if tok.strip()}
 
 
 def _is_creature_card(card: Any) -> bool:

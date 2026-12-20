@@ -28,6 +28,47 @@ from .fixed_entry_return_requirements import (
 )
 from .endure_templates import binding_endure_trigger_result
 
+_COLORS = {"white": "W", "blue": "U", "black": "B", "red": "R", "green": "G"}
+
+
+def _norm(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _norm_fold(text: str) -> str:
+    return " ".join(text.split()).casefold()
+
+
+def _norm_quote(text: str) -> str:
+    return " ".join(text.replace("’", "'").split()).casefold()
+
+
+def _is_binding(binding, body, event=None, variant=None, active_zone="battlefield") -> bool:
+    return (
+        body == binding.body
+        and binding.active_zone == active_zone
+        and (event is None or binding.event.value == event)
+        and (variant is None or binding.variant == variant)
+    )
+
+
+def _is_upkeep(binding, body) -> bool:
+    return _is_binding(binding, body, "step.begin", "your upkeep")
+
+
+def _is_source_combat_player(binding, body) -> bool:
+    return _is_binding(binding, body, "damage.dealt.self", "source_combat_damage_player")
+
+
+def _is_source_attack(binding, body) -> bool:
+    return _is_binding(binding, body, "creature.attacks", "source_attacks")
+
+
+def _is_monarch_upkeep(binding, body, expected_condition) -> bool:
+    from ..replacement.immutable import FrozenMap
+
+    return _is_binding(binding, body, "step.begin") and FrozenMap(binding.event_condition or {}) == expected_condition
+
 
 def _cast_coin_result(binding, body, *, card_name):
     from ..replacement.immutable import FrozenMap
@@ -52,11 +93,10 @@ def _cast_coin_result(binding, body, *, card_name):
 def _artifact_copy_upkeep_win_result(binding, body):
     from ..rules.upkeep_game_win import ARTIFACT_COPY_UPKEEP_WIN_TEMPLATE, artifact_copy_upkeep_win_instructions
 
-    if ((binding.event.value, binding.variant, binding.active_zone) == ("step.begin", "your upkeep", "battlefield")
-            and body == binding.body and " ".join(body.split()).casefold() == (
-                "create a token that's a copy of enchanted artifact. then if you control eight or more "
-                "artifacts with the same name as one another, you win the game."
-            )):
+    if _is_upkeep(binding, body) and _norm_fold(body) == (
+        "create a token that's a copy of enchanted artifact. then if you control eight or more "
+        "artifacts with the same name as one another, you win the game."
+    ):
         return (ARTIFACT_COPY_UPKEEP_WIN_TEMPLATE, artifact_copy_upkeep_win_instructions(), None,
                 ("cr-111-tokens", "fixed-token-copy", "cr-707-copying-objects"))
     return None
@@ -91,23 +131,21 @@ def bound_trigger_effect_template(binding, body, *, card_name, effect_template, 
         return yangchen, False
     if liliana := liliana_front_result(binding, body, card_name=card_name):
         return liliana, False
-    if ((binding.event.value, binding.variant, binding.active_zone) ==
-            ("step.begin", "your end step", "battlefield") and body == binding.body
+    if (_is_binding(binding, body, "step.begin", "your end step")
             and body.casefold().removesuffix(".") == "return this creature to its owner's hand"):
         from .self_return_templates import FIXED_SELF_RETURN_MECHANIC
         result = fixed_entry_return_effect_template(body)
         if result[0] is not None:
             return ("controller-end-step-self-return-v1", result[1], None,
                     (FIXED_SELF_RETURN_MECHANIC,)), False
-    if ((binding.event.value, binding.variant, binding.active_zone) ==
-            ("creature.blocks", "this_creature_blocks", "battlefield") and body == binding.body
+    if (_is_binding(binding, body, "creature.blocks", "this_creature_blocks")
             and body.replace("’", "'").casefold().removesuffix(".") == "return it to its owner's hand"):
         from .self_return_templates import FIXED_SELF_RETURN_MECHANIC
 
         return ("source-blocks-self-return-v1", ({"op": "bounce", "card": "$source.zone_object"},), None,
                 (FIXED_SELF_RETURN_MECHANIC,)), False
     if (binding.variant == "source_or_equipped_attack_power" and body == binding.body
-            and " ".join(body.replace("’", "'").split()).casefold() ==
+            and _norm_quote(body) ==
             "add an amount of {g} equal to its power. until end of turn, you don't lose this mana as steps and phases end."):
         from ..rules.turn_retained_resolution_mana import attacker_effect
         from .fixed_resolution_mana import FIXED_RESOLUTION_MANA_MECHANIC
@@ -116,8 +154,7 @@ def bound_trigger_effect_template(binding, body, *, card_name, effect_template, 
     if binding.variant == "source_or_equipped_attack_power" and body == binding.body:
         pump = re.fullmatch(
             r"it gets (?P<power>[+-]\d+)/(?P<toughness>[+-]\d+) until end of turn\.",
-            " ".join(body.split()),
-            re.IGNORECASE,
+            _norm(body), re.IGNORECASE,
         )
         if pump is not None:
             power, toughness = int(pump["power"]), int(pump["toughness"])
@@ -145,8 +182,7 @@ def bound_trigger_effect_template(binding, body, *, card_name, effect_template, 
             and body == binding.body):
         pump = re.fullmatch(
             r"it gets \+(?P<power>[0-9]+)/\+(?P<toughness>[0-9]+) until end of turn\.",
-            " ".join(body.split()),
-            re.IGNORECASE,
+            _norm(body), re.IGNORECASE,
         )
         if pump is not None:
             power, toughness = int(pump["power"]), int(pump["toughness"])
@@ -169,9 +205,8 @@ def bound_trigger_effect_template(binding, body, *, card_name, effect_template, 
                     ("cr-611-continuous-effects", "fixed-source-characteristics-until-end-of-turn",
                      "trigger-event-normalized-public-action"),
                 ), False
-    if (binding.variant == "source_combat_damage_player_or_planeswalker"
-            and binding.event.value == "damage.dealt" and binding.active_zone == "battlefield"
-            and body == binding.body and " ".join(body.replace("’", "'").split()).casefold() == (
+    if (_is_binding(binding, body, "damage.dealt", "source_combat_damage_player_or_planeswalker")
+            and _norm_quote(body) == (
                 "you may discard any number of cards. if you do, draw that many cards and add that much {r}. "
                 "until end of turn, you don't lose this mana as steps and phases end.")):
         from .fixed_public_action_event_bindings import fixed_source_combat_damage_recipient_condition
@@ -249,13 +284,10 @@ def bound_trigger_effect_template(binding, body, *, card_name, effect_template, 
         turned_face_up_pump_effect,
     )
 
-    if ((binding.event.value, binding.variant, binding.active_zone)
-            == (TURN_FACE_UP_EVENT, "controlled_permanent_turned_face_up", "battlefield")
-            and body == binding.body):
-        normalized_body = " ".join(body.replace("’", "'").split())
+    if (_is_binding(binding, body, TURN_FACE_UP_EVENT, "controlled_permanent_turned_face_up")):
         pump = re.fullmatch(
             r"if it's a creature, it gets (?P<power>[+-]\d+)/(?P<toughness>[+-]\d+) until end of turn\.?",
-            normalized_body, re.IGNORECASE,
+            _norm(body.replace("’", "'")), re.IGNORECASE,
         )
         if pump is not None:
             power, toughness = int(pump["power"]), int(pump["toughness"])
@@ -266,11 +298,10 @@ def bound_trigger_effect_template(binding, body, *, card_name, effect_template, 
                     None,
                     (TURNED_FACE_UP_PUMP_MECHANIC,),
                 ), False
-    if (binding.active_zone == "battlefield" and body == binding.body
-            and " ".join(body.replace("’", "'").split()).casefold() == (
-                "you may reveal the top card of your library and put it into your hand. "
-                "if you do, you lose life equal to its mana value."
-            )):
+    if (_is_binding(binding, body) and _norm_quote(body) == (
+            "you may reveal the top card of your library and put it into your hand. "
+            "if you do, you lose life equal to its mana value."
+    )):
         from ..rules.library_selection_capability_shapes import revealed_top_hand_life_effect
         from .fixed_library_selection_templates import FIXED_LIBRARY_SELECTION_MECHANIC
         from .optional_effect_templates import FIXED_OPTIONAL_EFFECT_MECHANIC, OPTIONAL_EFFECT_OPERATION
@@ -285,9 +316,7 @@ def bound_trigger_effect_template(binding, body, *, card_name, effect_template, 
             None,
             (FIXED_OPTIONAL_EFFECT_MECHANIC, FIXED_LIBRARY_SELECTION_MECHANIC),
         ), False
-    if (binding.active_zone == "battlefield" and body == binding.body
-            and " ".join(body.replace("’", "'").split()).casefold() ==
-            "you may destroy target creature if it's tapped."):
+    if _is_binding(binding, body) and _norm_quote(body) == "you may destroy target creature if it's tapped.":
         from ..rules.conditional_destroy import (
             CONDITIONAL_DESTROY_TEMPLATE,
             conditional_destroy_target_schema,
@@ -316,7 +345,7 @@ def bound_trigger_effect_template(binding, body, *, card_name, effect_template, 
         from ..rules.source_counter_token_release import MECHANIC, release_effects
         from ..scalar_effect_amount_model import SCALAR_AMOUNT_MECHANIC
 
-        if " ".join(body.split()).replace("“", '"').replace("”", '"').casefold() == (
+        if _norm(body).replace("“", '"').replace("”", '"').casefold() == (
             'put a night counter on this artifact. then if it has eight or more night counters on it, '
             'remove all of them and create eight colorless snow artifact tokens named replicated ring '
             'with "{t}: add one mana of any color."'
@@ -487,11 +516,7 @@ _DISCARD_CAST_AFTER_SOURCE_COUNTERS = re.compile(
 
 
 def _source_combat_discard_cast_result(binding, body, card_name):
-    if (
-        (binding.event.value, binding.variant, binding.active_zone)
-        != ("damage.dealt.self", "source_combat_damage_player", "battlefield")
-        or body != binding.body
-    ):
+    if not _is_source_combat_player(binding, body):
         return None
     match = _DISCARD_CAST_AFTER_SOURCE_COUNTERS.fullmatch(body)
     if match is None or not SourceReferenceSpec(card_name).matches(match["source"]):
@@ -503,15 +528,11 @@ def _source_combat_discard_cast_result(binding, body, card_name):
 
 
 def _equipped_life_and_optional_graveyard_return(binding, body, *, compile_effect):
-    if (
-        (binding.event.value, binding.variant, binding.active_zone)
-        != ("damage.dealt", "equipped_creature_combat_damage_a_player", "battlefield")
-        or body != binding.body
-        or body.casefold() != (
-            "you gain 3 life and you may return up to one target creature card "
-            "from your graveyard to your hand."
-        )
-    ):
+    if (not _is_binding(binding, body, "damage.dealt", "equipped_creature_combat_damage_a_player")
+            or body.casefold() != (
+                "you gain 3 life and you may return up to one target creature card "
+                "from your graveyard to your hand."
+            )):
         return None
 
     from ..rules.fixed_homogeneous_target_set_capability_shapes import (
@@ -607,17 +628,14 @@ def _closed_event_outcome(binding, body, *, card_name, effect_template):
         )
 
         if binding.variant == MOST_LIFE_ATTACK_VARIANT:
-            return ("first-most-life-attack-untap-extra-combat-v1",
-                    (extra_combat_effect(ExtraCombatUntap.MOST_LIFE_ATTACKING_CREATURES),),
-                    None, (EXTRA_COMBAT_MECHANIC,)), True
-        if body.casefold() == (
+            tmpl, mode = "first-most-life-attack-untap-extra-combat-v1", ExtraCombatUntap.MOST_LIFE_ATTACKING_CREATURES
+        elif body.casefold() == (
             "untap it and all samurai you control. after this phase, there is an additional combat phase."
         ):
-            return (SOURCE_AND_SAMURAI_EXTRA_COMBAT_TEMPLATE,
-                    (extra_combat_effect(ExtraCombatUntap.SOURCE_AND_CONTROLLED_SAMURAI),),
-                    None, (EXTRA_COMBAT_MECHANIC,)), True
-        return ("first-source-attack-untap-extra-combat-v1", (extra_combat_effect(ExtraCombatUntap.CONTROLLED_CREATURES),),
-                None, (EXTRA_COMBAT_MECHANIC,)), True
+            tmpl, mode = SOURCE_AND_SAMURAI_EXTRA_COMBAT_TEMPLATE, ExtraCombatUntap.SOURCE_AND_CONTROLLED_SAMURAI
+        else:
+            tmpl, mode = "first-source-attack-untap-extra-combat-v1", ExtraCombatUntap.CONTROLLED_CREATURES
+        return (tmpl, (extra_combat_effect(mode),), None, (EXTRA_COMBAT_MECHANIC,)), True
     from ..rules.attack_event_results import (ATTACHED_BLOCK_GROWTH_VARIANT, ATTACHED_BLOCK_GROWTH_TEMPLATE,
         attached_block_growth_effects)
     if binding.variant == ATTACHED_BLOCK_GROWTH_VARIANT:
@@ -727,7 +745,7 @@ def _counter_end_step_blink_result(binding, body, *, card_name):
 
 def _first_end_step_blink_result(binding, body):
     if (binding.event.value == "step.begin" and binding.variant == "your end step"
-            and body == binding.body and " ".join(body.casefold().replace("’", "'").split()) == (
+            and body == binding.body and _norm_quote(body) == (
                 "exile target creature you control, then return it to the battlefield under its owner's control. "
                 "then if it's the first end step of the turn, there is an additional end step after this step."
             )):
@@ -745,7 +763,6 @@ def _bound_source_zone_and_combat_result(binding, body, *, card_name, allow_opti
     from .source_self_effect_templates import bound_source_fixed_damage
     from .aggregated_zone_event_bindings import AGGREGATED_ZONE_VARIANT
     from .linked_exile_return_templates import linked_exile_return_effect_template
-    from ..rules.source_references import SourceReferenceSpec
 
     transform = re.fullmatch(
         r"You may exile (.+?), then return (?:him|her|it) to the battlefield transformed "
@@ -1066,10 +1083,7 @@ def _source_bound_optional_trigger_result(binding, body, *, card_name):
 
 
 def _equipped_color_upkeep_counter(binding, body, *, compile_effect):
-    if (
-        (binding.event.value, binding.variant, binding.active_zone) != ("step.begin", "your upkeep", "battlefield")
-        or body != binding.body
-    ):
+    if not _is_upkeep(binding, body):
         return None
     match = re.fullmatch(
         r"Put a \+1/\+1 counter on equipped creature if it['’]s (?P<color>white|blue|black|red|green)\.",
@@ -1083,13 +1097,11 @@ def _equipped_color_upkeep_counter(binding, body, *, compile_effect):
     template, effects, schema, mechanics = compile_effect("Put a +1/+1 counter on equipped creature.")
     if template is None or len(effects) != 1 or schema is not None:
         return None
-    effect = effects[0]
-    colors = {"white": "W", "blue": "U", "black": "B", "red": "R", "green": "G"}
     reference = AttachmentReferenceSpec(
         AttachmentReferenceKind.EQUIPPED, "creature", schema_version=3,
-        required_color=colors[match["color"].casefold()],
+        required_color=_COLORS[match["color"].casefold()],
     )
-    return (template, ({**effect, "card": reference.to_dict()},), schema, mechanics), False
+    return (template, ({**effects[0], "card": reference.to_dict()},), schema, mechanics), False
 
 
 def _upkeep_opponent_threshold_search_result(binding, body):
@@ -1097,9 +1109,8 @@ def _upkeep_opponent_threshold_search_result(binding, body):
     from ..source_sacrifice_model import SOURCE_SACRIFICE_MECHANIC, fixed_source_sacrifice_effect
     from .public_trigger_conditions import opponent_threshold_search_body
 
-    if ((binding.event.value, binding.variant, binding.active_zone) != ("step.begin", "your upkeep", "battlefield")
-            or getattr(binding.public_state_condition, "fact", None) is not FixedPublicStateFact.OPPONENT_CREATURE_COUNT_MAXIMUM
-            or body != binding.body):
+    if (not _is_upkeep(binding, body)
+            or getattr(binding.public_state_condition, "fact", None) is not FixedPublicStateFact.OPPONENT_CREATURE_COUNT_MAXIMUM):
         return None
     search = opponent_threshold_search_body(body)
     if search is None:
@@ -1116,11 +1127,9 @@ def attack_food_stats_trigger_result(binding, body):
     )
     from .fixed_public_event_trigger_bindings import attack_food_stats_body_matches
 
-    if (
-        (binding.event.value, binding.variant, binding.active_zone) != ("creature.attacks", "source_attacks", "battlefield")
-        or FrozenMap(binding.event_condition or {}) != FrozenMap(ATTACK_FOOD_SOURCE_CONDITION)
-        or body != binding.body or not attack_food_stats_body_matches(body)
-    ):
+    if (not _is_source_attack(binding, body)
+            or FrozenMap(binding.event_condition or {}) != FrozenMap(ATTACK_FOOD_SOURCE_CONDITION)
+            or not attack_food_stats_body_matches(body)):
         return None
     return ("attacking-creature-stats-and-food-entry-v1", (attack_food_stats_effect(),),
             None, ATTACK_FOOD_STATS_MECHANICS)
@@ -1132,10 +1141,9 @@ def defending_player_top_exile_result(binding, body):
     from ..rules.defending_player_top_exile import DEFENDING_PLAYER_TOP_ATTACK_CONDITION
     from .impulse_access_templates import IMPULSE_ACCESS_MECHANIC_ID
 
-    if ((binding.event.value, binding.variant, binding.active_zone) != ("creature.attacks", "source_attacks", "battlefield")
-            or body != binding.body
+    if (not _is_source_attack(binding, body)
             or FrozenMap(binding.event_condition or {}) != DEFENDING_PLAYER_TOP_ATTACK_CONDITION
-            or " ".join(body.split()).casefold() != "defending player exiles the top twenty cards of their library."):
+            or _norm_fold(body) != "defending player exiles the top twenty cards of their library."):
         return None
     return ("defending-player-twenty-top-exile-v1", (defending_player_exile_effect(),),
             None, (IMPULSE_ACCESS_MECHANIC_ID,))
@@ -1149,19 +1157,16 @@ def monarch_counter_distribution_result(binding, body):
         monarch_counter_distribution_target_schema,
     )
 
-    if ((binding.event.value, binding.active_zone) != ("step.begin", "battlefield")
-            or body != binding.body or FrozenMap(binding.event_condition or {}) != FrozenMap(CONTROLLER_UPKEEP)):
+    if not _is_monarch_upkeep(binding, body, FrozenMap(CONTROLLER_UPKEEP)):
         return None
-    material = " ".join(body.split()).casefold().replace("’", "'")
-    if material != ("distribute two +1/+1 counters among up to two target creatures. then if you're the monarch, "
-                    "double the number of +1/+1 counters on each creature you control."):
+    if _norm_quote(body) != ("distribute two +1/+1 counters among up to two target creatures. then if you're the monarch, "
+                             "double the number of +1/+1 counters on each creature you control."):
         return None
     return ("monarch-counter-distribution-doubling-v1", monarch_counter_distribution_effects(),
             monarch_counter_distribution_target_schema(), MONARCH_COUNTER_DISTRIBUTION_MECHANICS)
 
 
 def monarch_knight_entry_damage_result(binding, body, *, card_name):
-    from ..replacement.immutable import FrozenMap
     from ..rules.monarch_knight_entry_damage import (
         MONARCH_KNIGHT_ENTRY_DAMAGE_MECHANICS, guard_monarch_knight_damage, knight_damage_instruction,
     )
@@ -1170,13 +1175,11 @@ def monarch_knight_entry_damage_result(binding, body, *, card_name):
     from .declared_effect_amounts import declared_effect_amount_template
     from .token_templates import fixed_token_creation_effect_template
 
-    if ((binding.event.value, binding.active_zone) != ("step.begin", "battlefield")
-            or body != binding.body or FrozenMap(binding.event_condition or {}) != MONARCH_MOVEMENT_UPKEEP):
+    if not _is_monarch_upkeep(binding, body, MONARCH_MOVEMENT_UPKEEP):
         return None
     token_text = "Create a 3/1 red Knight creature token."
     damage_text = "This enchantment deals X damage to each opponent, where X is the number of creatures you control."
-    material = " ".join(body.split()).casefold().replace("’", "'")
-    if material != f"{token_text} Then if you're the monarch, {damage_text}".casefold():
+    if _norm_quote(body) != f"{token_text} Then if you're the monarch, {damage_text}".casefold():
         return None
 
     def fixed_opponent_damage(text):
@@ -1198,40 +1201,34 @@ def monarch_knight_entry_damage_result(binding, body, *, card_name):
 
 
 def monarch_selected_player_mill_result(binding, body):
-    from ..replacement.immutable import FrozenMap
     from ..rules.monarch_movement_replacements import MONARCH_MOVEMENT_UPKEEP
     from ..rules.monarch_selected_player_mill import (
         monarch_selected_player_mill_effect, monarch_selected_player_mill_schema,
     )
 
-    if ((binding.event.value, binding.active_zone) != ("step.begin", "battlefield")
-            or body != binding.body or FrozenMap(binding.event_condition or {}) != MONARCH_MOVEMENT_UPKEEP):
+    if not _is_monarch_upkeep(binding, body, MONARCH_MOVEMENT_UPKEEP):
         return None
-    material = " ".join(body.split()).casefold().replace("’", "'")
-    if material != ("any number of target players each mill two cards. "
-                    "if you're the monarch, each of those players mills ten cards instead."):
+    if _norm_quote(body) != ("any number of target players each mill two cards. "
+                             "if you're the monarch, each of those players mills ten cards instead."):
         return None
     return ("monarch-selected-player-mill-v1", (monarch_selected_player_mill_effect(),),
             monarch_selected_player_mill_schema(), ("fixed-resolution-public-condition",))
 
 
 def monarch_movement_replacement_result(binding, body):
-    from ..replacement.immutable import FrozenMap
     from ..rules.monarch_movement_replacements import (
         MONARCH_MOVEMENT_TEMPLATE, MONARCH_MOVEMENT_UPKEEP, monarch_movement_effect, monarch_movement_target_schema,
     )
 
-    if (binding.event.value != "step.begin" or binding.active_zone != "battlefield" or body != binding.body
-            or FrozenMap(binding.event_condition or {}) != MONARCH_MOVEMENT_UPKEEP):
+    if not _is_monarch_upkeep(binding, body, MONARCH_MOVEMENT_UPKEEP):
         return None
-    material = " ".join(body.split()).casefold().replace("’", "'")
     variants = {
         ("you may put a land card from your hand onto the battlefield. if you're the monarch, "
          "instead you may put a creature or land card from your hand onto the battlefield."): "hand_entry",
         ("return target permanent card with mana value 3 or less from your graveyard to your hand. "
          "if you're the monarch, return that permanent card to the battlefield instead."): "graveyard_destination",
     }
-    mode = variants.get(material)
+    mode = variants.get(_norm_quote(body))
     if mode is None:
         return None
     effect = monarch_movement_effect(mode)
@@ -1248,26 +1245,24 @@ def _entrant_power_branch_result(binding, body):
         entrant_stat_gap_life_effect, entrant_stat_gap_life_target,
     )
 
-    if binding.active_zone != "battlefield" or binding.event.value != "creature.enter" or body != binding.body:
+    if not _is_binding(binding, body, "creature.enter"):
         return None
     condition = FrozenMap(binding.event_condition or {})
+    normalized = _norm_quote(body)
     if (condition == FrozenMap(OTHER_CREATURE_ENTRY)
-            and " ".join(body.split()).casefold().replace("’", "'")
-            == "its controller may draw a card if its power is greater than each other creature's power."):
+            and normalized == "its controller may draw a card if its power is greater than each other creature's power."):
         return (ENTRANT_GREATEST_POWER_DRAW_TEMPLATE, (entrant_greatest_power_draw_effect(),), None,
                 ("fixed-resolution-public-condition",))
     if condition != FrozenMap(CONTROLLED_CREATURE_ENTRY):
         return None
-    if " ".join(body.split()).casefold().replace("’", "'") == (
-        "target opponent loses life equal to the difference between that creature's power and its toughness."
-    ):
+    if normalized == "target opponent loses life equal to the difference between that creature's power and its toughness.":
         return (ENTRANT_STAT_GAP_LIFE_TEMPLATE, (entrant_stat_gap_life_effect(),), entrant_stat_gap_life_target(),
                 ("fixed-resolution-public-condition", "cr-115-targets", "cr-119-life"))
-    pattern = (
+    match = re.fullmatch(
         r"Draw a card if its power is (?P<minimum>[1-9]) or greater\. "
-        r"Otherwise, put (?P<counters>one \+1/\+1 counter|two \+1/\+1 counters|three \+1/\+1 counters) on it\."
+        r"Otherwise, put (?P<counters>one \+1/\+1 counter|two \+1/\+1 counters|three \+1/\+1 counters) on it\.",
+        _norm(body), re.I,
     )
-    match = re.fullmatch(pattern, " ".join(body.split()), re.I)
     if not match:
         return None
     count = {"one": 1, "two": 2, "three": 3}[match["counters"].split()[0].casefold()]
@@ -1280,13 +1275,11 @@ def opponent_source_power_mana_result(binding, body, *, card_name):
     from ..rules.opponent_event_mana_payment import (
         opponent_source_power_mana_effect, opponent_source_power_payment_condition,
     )
-    from ..rules.source_references import SourceReferenceSpec
     from .draw_templates import fixed_draw_effect_template
     from .optional_payment_templates import FIXED_OPTIONAL_MANA_PAYMENT_MECHANIC
     from .oracle_source_text import without_parenthetical_reminder
 
-    if (binding.active_zone != "battlefield" or binding.event.value != "spell.cast"
-            or body != binding.body
+    if (not _is_binding(binding, body, "spell.cast")
             or FrozenMap(binding.event_condition) != FrozenMap(opponent_source_power_payment_condition())):
         return None
     named = "|" + SourceReferenceSpec(card_name).regex_pattern if card_name else ""
@@ -1294,7 +1287,7 @@ def opponent_source_power_mana_result(binding, body, *, card_name):
         r"Draw a card unless that player pays \{X\}, where X is "
         rf"(?:this creature{named})['’]s power\."
     )
-    if re.fullmatch(pattern, " ".join(without_parenthetical_reminder(body).split()), re.I) is None:
+    if re.fullmatch(pattern, _norm(without_parenthetical_reminder(body)), re.I) is None:
         return None
     _, _, _, draw_mechanics = fixed_draw_effect_template("Draw a card.")
     return (
@@ -1307,9 +1300,9 @@ def _mana_value_revealed_cast_result(binding, body):
     from ..replacement.immutable import FrozenMap
     from ..rules.revealed_library_cast import HAND_CAST_CONDITION, mana_value_cast_instruction
 
-    if ((binding.event.value, binding.active_zone) != ("spell.cast", "battlefield")
-            or FrozenMap(binding.event_condition or {}) != HAND_CAST_CONDITION or body != binding.body
-            or " ".join(body.split()).casefold().replace("’", "'") != (
+    if (not _is_binding(binding, body, "spell.cast")
+            or FrozenMap(binding.event_condition or {}) != HAND_CAST_CONDITION
+            or _norm_quote(body) != (
                 "reveal the top x cards of your library, where x is that spell's mana value. "
                 "you may cast a spell with mana value x or less from among cards revealed this way "
                 "without paying its mana cost. put the rest on the bottom of your library in a random order."
@@ -1325,10 +1318,9 @@ def _attacking_power_library_look_result(binding, body):
         attacking_power_look_instruction,
     )
 
-    if ((binding.event.value, binding.variant, binding.active_zone) !=
-            (ATTACK_POWER_LOOK_EVENT, ATTACK_POWER_LOOK_VARIANT, "battlefield")
-            or FrozenMap(binding.event_condition or {}) != ATTACK_POWER_LOOK_CONDITION or body != binding.body
-            or " ".join(body.casefold().split()) != (
+    if (not _is_binding(binding, body, ATTACK_POWER_LOOK_EVENT, ATTACK_POWER_LOOK_VARIANT)
+            or FrozenMap(binding.event_condition or {}) != ATTACK_POWER_LOOK_CONDITION
+            or _norm_fold(body) != (
                 "look at the top six cards of your library. you may cast a spell from among them with mana value "
                 "less than or equal to the greatest power among attacking creatures you control without paying its "
                 "mana cost. put the rest on the bottom of your library in a random order."
@@ -1338,28 +1330,22 @@ def _attacking_power_library_look_result(binding, body):
 
 
 def _bound_combat_damage_result(binding, body):
+    if body != binding.body:
+        return None
     from ..rules.event_damage_sources import (
         ATTACHED_COMBAT_DAMAGE_RESULT, COMMANDER_COMBAT_DAMAGE_RESULT, SELF_COMBAT_DAMAGE_RESULT,
         attached_combat_damage_effect, commander_combat_damage_effect, self_combat_damage_effect,
     )
 
-    if body == binding.body:
-        if binding.variant == SELF_COMBAT_DAMAGE_RESULT:
-            return (
-                (SELF_COMBAT_DAMAGE_RESULT, (self_combat_damage_effect(),), None, ("cr-120-damage",)),
-                True,
-            )
-        if binding.variant == COMMANDER_COMBAT_DAMAGE_RESULT:
-            return (
-                (COMMANDER_COMBAT_DAMAGE_RESULT, (commander_combat_damage_effect(),), None, ("cr-120-damage",)),
-                True,
-            )
-        if binding.variant == ATTACHED_COMBAT_DAMAGE_RESULT:
-            return (
-                (ATTACHED_COMBAT_DAMAGE_RESULT, (attached_combat_damage_effect(),), None, ("cr-120-damage",)),
-                True,
-            )
-    return None
+    builders = {
+        SELF_COMBAT_DAMAGE_RESULT: self_combat_damage_effect,
+        COMMANDER_COMBAT_DAMAGE_RESULT: commander_combat_damage_effect,
+        ATTACHED_COMBAT_DAMAGE_RESULT: attached_combat_damage_effect,
+    }
+    builder = builders.get(binding.variant)
+    if builder is None:
+        return None
+    return (binding.variant, (builder(),), None, ("cr-120-damage",)), True
 
 
 def _end_step_counter_reward_result(binding, body):
@@ -1675,11 +1661,9 @@ def _binding_result_template(binding, body: str, *, card_name: str, effect_templ
     from .replacing_linked_exile import replacing_linked_exile_result
     from .discard_result_templates import attack_discard_shortfall_result
 
-    if ((binding.event.value, binding.variant, binding.active_zone)
-            == ("damage.dealt.self", "source_combat_damage_player", "battlefield")
-            and body == binding.body and " ".join(body.lower().split()) == (
-                "each opponent discards a card. each player who discarded a card with the greatest "
-                "mana value among cards discarded this way loses life equal to that mana value.")):
+    if (_is_source_combat_player(binding, body) and _norm_fold(body) == (
+            "each opponent discards a card. each player who discarded a card with the greatest "
+            "mana value among cards discarded this way loses life equal to that mana value.")):
         from ..rules.selected_discard_draw import GREATEST_DISCARD_VERSION, selected_discard_draw_choice
 
         return (("combat-greatest-discard-loss-v1",
@@ -1961,11 +1945,10 @@ def _bound_target_announcement_result(binding, body, card_name, effect_template)
         entry_return = fixed_entry_return_effect_template(body)
         if entry_return[0] is not None:
             return entry_return, True
-    if ((binding.event.value, binding.variant, binding.active_zone) == ("step.begin", "your upkeep", "battlefield")
-            and body == binding.body and body.casefold() in {
-                "sacrifice this creature unless you return a land you control to its owner's hand.",
-                "sacrifice this creature unless you return an untapped island you control to its owner's hand.",
-            }):
+    if (_is_upkeep(binding, body) and body.casefold() in {
+            "sacrifice this creature unless you return a land you control to its owner's hand.",
+            "sacrifice this creature unless you return an untapped island you control to its owner's hand.",
+    }):
         payment = fixed_entry_return_effect_template("Sacrifice it " + body[len("sacrifice this creature "):])
         if payment[0] is not None:
             return payment, False

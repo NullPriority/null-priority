@@ -7,23 +7,26 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_sa_48 import (
-    HAMMERHEAD_BOUNCE_CAPS,
-    HAMMERHEAD_BOUNCE_DEPS,
-    INFANTRY_SHIELD_CAPS,
-    INFANTRY_SHIELD_DEPS,
-    IRONWILL_FORGER_CAPS,
-    IRONWILL_FORGER_DEPS,
-    KAYA_ALL_CAPS,
-    KAYA_MINUS_SIX_CAPS,
-    KAYA_MINUS_SIX_DEPS,
-    KAYA_MINUS_TWO_CAPS,
-    KAYA_MINUS_TWO_DEPS,
-    KAYA_PLUS_ONE_CAPS,
-    KAYA_PLUS_ONE_DEPS,
-    LIER_FLASHBACK_CAPS,
-    LIER_FLASHBACK_DEPS,
-)
+# Constants migrated from retired quorune.compiler.p2_wire_sa_48 to p2_wire_specs/sa_43_56.json.
+import json as _sa_json
+from pathlib import Path as _sa_Path
+
+_SA_SPEC_HANDLERS = {h["handler_id"]: h for h in _sa_json.loads((_sa_Path(__file__).resolve().parent.parent / "quorune" / "compiler" / "p2_wire_specs" / "sa_43_56.json").read_text(encoding="utf-8"))["handlers"]}
+HAMMERHEAD_BOUNCE_CAPS: tuple[str, ...] = tuple(_SA_SPEC_HANDLERS["sa-48-hammerhead-tyrant"]["nodes"][0]["capability_deps"])
+HAMMERHEAD_BOUNCE_DEPS = ('permanent.return.owner_hand', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
+INFANTRY_SHIELD_CAPS: tuple[str, ...] = tuple(_SA_SPEC_HANDLERS["sa-48-infantry-shield"]["nodes"][0]["capability_deps"])
+INFANTRY_SHIELD_DEPS = ('attachment.equip.fixed_mana', 'combat.block.menace', 'token.creation.fixed_definition', 'trigger.keyword.mobilize.fixed')
+IRONWILL_FORGER_CAPS: tuple[str, ...] = tuple(_SA_SPEC_HANDLERS["sa-48-ironwill-forger"]["nodes"][0]["capability_deps"])
+IRONWILL_FORGER_DEPS = ('token.creation.fixed_copy', 'trigger.placement.apnap')
+KAYA_ALL_CAPS = ('activated.loyalty.exile_all_graveyards_create_spirits', 'activated.loyalty.team_deathtouch_and_token_counter', 'activated.loyalty.twice_tokens_until_end_of_turn', 'activation.loyalty.committed_usage', 'card.exile.public_graveyard', 'combat.block.flying', 'combat.damage.assignment.deathtouch', 'continuous.ability.fixed_query_keyword_grant', 'token.creation.fixed_definition', 'token.creation.global_quantity_replacement')
+KAYA_MINUS_SIX_CAPS: tuple[str, ...] = tuple(_SA_SPEC_HANDLERS["sa-48-kaya-geist-hunter"]["nodes"][2]["capability_deps"])
+KAYA_MINUS_SIX_DEPS = ('activation.loyalty.committed_usage', 'card.exile.public_graveyard', 'combat.block.flying', 'token.creation.fixed_definition')
+KAYA_MINUS_TWO_CAPS: tuple[str, ...] = tuple(_SA_SPEC_HANDLERS["sa-48-kaya-geist-hunter"]["nodes"][1]["capability_deps"])
+KAYA_MINUS_TWO_DEPS = ('activation.loyalty.committed_usage', 'token.creation.global_quantity_replacement')
+KAYA_PLUS_ONE_CAPS: tuple[str, ...] = tuple(_SA_SPEC_HANDLERS["sa-48-kaya-geist-hunter"]["nodes"][0]["capability_deps"])
+KAYA_PLUS_ONE_DEPS = ('activation.loyalty.committed_usage', 'combat.damage.assignment.deathtouch', 'continuous.ability.fixed_query_keyword_grant')
+LIER_FLASHBACK_CAPS: tuple[str, ...] = tuple(_SA_SPEC_HANDLERS["sa-48-lier-disciple-of-the-drowned"]["nodes"][0]["capability_deps"])
+LIER_FLASHBACK_DEPS = ('casting.flashback.target_printed_mana_until_cleanup', 'stack.counter.prohibition.fixed_query_static', 'zone.change.destination_replacement')
 from quorune.errors import GameRuleError
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
@@ -183,7 +186,7 @@ class P2WireSA48Tests(unittest.TestCase):
 
     def test_p2_wire_sa_48_handlers_discovered(self) -> None:
         handlers = discover_p2_face_handlers(refresh=True)
-        claimed = {name for h in handlers if h.source == "p2_wire_sa_48" for name in h.face_names}
+        claimed = {name for h in handlers if h.source.startswith("p2_wire_specs.sa_43_56:sa-48-") for name in h.face_names}
         self.assertEqual(claimed, set(FAMILY_CARDS))
         for exact_name in ALREADY_EXACT_CARDS:
             self.assertNotIn(exact_name, claimed)

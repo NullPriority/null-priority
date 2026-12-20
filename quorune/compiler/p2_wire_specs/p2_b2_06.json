@@ -1,0 +1,202 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b2-06-obscuring-aether",
+      "card_name": "Obscuring Aether",
+      "face_name": "Obscuring Aether",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Face-down creature spells you cast cost {1} less to cast."
+          },
+          "node_index": 0,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "characteristics.evaluate",
+          "handlers": [
+            {
+              "handler_id": "ability.static.p2-b2-06.face-down-cost-reduction.v1",
+              "schema_version": 1,
+              "event": "characteristics.evaluate",
+              "amount": 1
+            }
+          ],
+          "template_id": "p2-b2-06-obscuring-aether-face-down-cost-reduction-v1",
+          "effects": [],
+          "mechanics": [
+            "p2-b2-06",
+            "cr-601-2f-total-cost",
+            "cr-708-face-down-spells"
+          ],
+          "capability_deps": [
+            "casting.cost.static_face_down_creature_reduction"
+          ],
+          "lowerable": true,
+          "runtime_coverage": [
+            "current_ability_fragment_required"
+          ],
+          "reason": "Stage B runtime wired via active_p2_b2_06_face_down_cost_reductions in cast_costs.py; awaiting trust promotion of casting.cost.static_face_down_creature_reduction."
+        },
+        {
+          "match": {
+            "exact_material": "{1}{G}: Turn this enchantment face down."
+          },
+          "node_index": 1,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": "activate",
+          "preserve_fields": [
+            "cost"
+          ],
+          "template_id": "p2-b2-06-obscuring-aether-turn-self-face-down-v1",
+          "effects": [
+            {
+              "op": "p2_b2_06_turn_source_face_down",
+              "p2_b2_06_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b2-06",
+            "cr-602-activated-abilities",
+            "cr-708-face-down-permanents"
+          ],
+          "capability_deps": [
+            "activation.turn_self_face_down.enchantment",
+            "permanent.face_up.effect"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ObscuringAetherFaceDownHandler and ZoneTransitionOwner.turn_face_down; awaiting trust promotion of activation.turn_self_face_down.enchantment."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b2-06-panoptic-projektor",
+      "card_name": "Panoptic Projektor",
+      "face_name": "Panoptic Projektor",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "{T}: The next face-down creature spell you cast this turn costs {3} less to cast."
+          },
+          "node_index": 0,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": "activate",
+          "preserve_fields": [
+            "cost"
+          ],
+          "template_id": "p2-b2-06-panoptic-projektor-next-face-down-reduction-v1",
+          "effects": [
+            {
+              "op": "p2_b2_06_next_face_down_cost_reduction",
+              "p2_b2_06_version": 1,
+              "amount": 3
+            }
+          ],
+          "mechanics": [
+            "p2-b2-06",
+            "cr-601-2f-total-cost",
+            "cr-602-activated-abilities",
+            "cr-708-face-down-spells"
+          ],
+          "capability_deps": [
+            "activation.next_face_down_creature_cost_reduction",
+            "casting.cost.next_eligible_spell_reduction"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via PanopticProjektorCostReductionHandler and cast_costs/next_spell_costs hooks; awaiting trust promotion of activation.next_face_down_creature_cost_reduction."
+        },
+        {
+          "match": {
+            "exact_material": "If turning a face-down permanent face up causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time."
+          },
+          "node_index": 1,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "characteristics.evaluate",
+          "handlers": [
+            {
+              "handler_id": "ability.static.p2-b2-06.turn-face-up-trigger-multiplier.v1",
+              "schema_version": 1,
+              "event": "characteristics.evaluate"
+            }
+          ],
+          "template_id": "p2-b2-06-panoptic-projektor-turn-face-up-multiplier-v1",
+          "effects": [],
+          "mechanics": [
+            "p2-b2-06",
+            "cr-603-2d-additional-triggers",
+            "cr-708-8-turning-face-up"
+          ],
+          "capability_deps": [
+            "trigger.multiplier.turn_face_up_controlled_permanent",
+            "trigger.participation.typed_source_event"
+          ],
+          "lowerable": true,
+          "runtime_coverage": [
+            "current_ability_fragment_required"
+          ],
+          "reason": "Stage B runtime wired via panoptic_projektor_trigger_participations in trigger_participation_runtime.py; awaiting trust promotion of trigger.multiplier.turn_face_up_controlled_permanent."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b2-06-showstopping-surprise",
+      "card_name": "Showstopping Surprise",
+      "face_name": "Showstopping Surprise",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Choose target creature you control. Turn it face up if it's face down. Then it deals damage equal to its power to each other creature."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "target_schema": {
+            "zones": [
+              "battlefield"
+            ],
+            "types_any": [
+              "creature"
+            ],
+            "controller_relation": "you",
+            "count": 1
+          },
+          "template_id": "p2-b2-06-showstopping-surprise-v1",
+          "effects": [
+            {
+              "op": "p2_b2_06_showstopping_surprise",
+              "p2_b2_06_version": 1,
+              "target": "$target.0"
+            }
+          ],
+          "mechanics": [
+            "p2-b2-06",
+            "cr-115-targets",
+            "cr-120-damage",
+            "cr-608-2b-illegal-targets",
+            "cr-708-8-turning-face-up"
+          ],
+          "capability_deps": [
+            "spell.turn_face_up_then_power_damage_each_other_creature",
+            "permanent.face_up.effect",
+            "target.revalidate_resolution"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ShowstoppingSurpriseHandler, ZoneTransitionOwner.turn_face_up, and resolve_damage_batch; awaiting trust promotion of spell.turn_face_up_then_power_damage_each_other_creature."
+        }
+      ]
+    }
+  ]
+}

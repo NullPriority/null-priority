@@ -7,24 +7,22 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_sa_23 import (
-    INVISIBLE_WOMAN_CAPABILITY,
-    INVISIBLE_WOMAN_CAPS,
-    IRON_MAN_CAPABILITY,
-    IRON_MAN_CAPS,
-    IRON_MONGER_CAPABILITY,
-    IRON_MONGER_CAPS,
-    JOCASTA_ATTACK_CAPABILITY,
-    JOCASTA_ATTACK_CAPS,
-    JOCASTA_DAMAGE_CAPABILITY,
-    JOCASTA_DAMAGE_CAPS,
-    KANG_PRIME_CAPABILITY,
-    KANG_PRIME_CAPS,
-    KILLMONGER_ATTACK_CAPABILITY,
-    KILLMONGER_ATTACK_CAPS,
-    KILLMONGER_DAMAGE_CAPABILITY,
-    KILLMONGER_DAMAGE_CAPS,
-)
+INVISIBLE_WOMAN_CAPABILITY = 'trigger.attack.optional_pay_rgwu_reflexive_pump_unblockable'
+INVISIBLE_WOMAN_CAPS: tuple[str, ...] = ('trigger.attack.optional_pay_rgwu_reflexive_pump_unblockable', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
+IRON_MAN_CAPABILITY = 'trigger.attack.other_attacking_modified_creatures_gain_flying'
+IRON_MAN_CAPS: tuple[str, ...] = ('combat.block.flying', 'trigger.attack.other_attacking_modified_creatures_gain_flying', 'trigger.event.normalized_self_attack', 'trigger.placement.apnap')
+IRON_MONGER_CAPABILITY = 'trigger.connive.controlled_creature_counters_each_villain'
+IRON_MONGER_CAPS: tuple[str, ...] = ('counter.producer.fixed_effect', 'hand.connive.fixed_count', 'trigger.connive.controlled_creature_counters_each_villain', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
+JOCASTA_ATTACK_CAPABILITY = 'trigger.attack.commander_graveyard_return_tapped_attacking'
+JOCASTA_ATTACK_CAPS: tuple[str, ...] = ('state_query.commander.permanent_designation', 'trigger.attack.commander_graveyard_return_tapped_attacking', 'trigger.event.normalized_public_action', 'trigger.placement.apnap', 'zone.reanimate.fixed_target')
+JOCASTA_DAMAGE_CAPABILITY = 'trigger.combat_damage.commander_self_counter'
+JOCASTA_DAMAGE_CAPS: tuple[str, ...] = ('counter.producer.fixed_effect', 'state_query.commander.permanent_designation', 'trigger.combat_damage.commander_self_counter', 'trigger.event.normalized_damage', 'trigger.placement.apnap')
+KANG_PRIME_CAPABILITY = 'trigger.enter_or_attack.exile_until_nonland_suspend_two'
+KANG_PRIME_CAPS: tuple[str, ...] = ('trigger.enter_or_attack.exile_until_nonland_suspend_two', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
+KILLMONGER_ATTACK_CAPABILITY = 'trigger.attack.self_power_per_defending_artifact'
+KILLMONGER_ATTACK_CAPS: tuple[str, ...] = ('trigger.attack.self_power_per_defending_artifact', 'trigger.event.normalized_self_attack', 'trigger.placement.apnap')
+KILLMONGER_DAMAGE_CAPABILITY = 'trigger.combat_damage.player_sacrifice_artifact_treasure'
+KILLMONGER_DAMAGE_CAPS: tuple[str, ...] = ('choice.affected_player.fixed_sacrifice', 'trigger.combat_damage.player_sacrifice_artifact_treasure', 'trigger.event.normalized_damage', 'trigger.placement.apnap')
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.p2_sa_23 import (

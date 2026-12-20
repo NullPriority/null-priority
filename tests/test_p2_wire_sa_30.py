@@ -7,19 +7,43 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_sa_30 import (
-    CONSPICUOUS_SNOOP_CAPABILITY,
-    CONSPICUOUS_SNOOP_CAPS,
-    DEN_OF_THE_BUGBEAR_CAPABILITY,
-    DEN_OF_THE_BUGBEAR_CAPS,
-    WAR_MACHINE_CAPABILITY,
-    WAR_MACHINE_CAPS,
-    WEST_COAST_EXPANSION_CAPABILITY,
-    WEST_COAST_EXPANSION_CAPS,
-    WILLIE_LUMPKIN_CAPABILITY,
-    WILLIE_LUMPKIN_CAPS,
-    WKABI_CAPABILITY,
-    WKABI_CAPS,
+# Migrated to quorune/compiler/p2_wire_specs/sa_29_42.json:
+CONSPICUOUS_SNOOP_CAPABILITY = 'static.library_top_goblin_grants_activated_abilities'
+CONSPICUOUS_SNOOP_CAPS: tuple[str, ...] = (
+    'static.library_top.cast_power4_creature_haste_eot',
+    'static.library_top_goblin_grants_activated_abilities',
+)
+DEN_OF_THE_BUGBEAR_CAPABILITY = 'activated.animate_land_goblin_attack_token_tapped_attacking'
+DEN_OF_THE_BUGBEAR_CAPS: tuple[str, ...] = (
+    'activated.animate_land_goblin_attack_token_tapped_attacking',
+    'trigger.event.normalized_public_action',
+    'trigger.placement.apnap',
+)
+WAR_MACHINE_CAPABILITY = 'trigger.attack.modified_creatures_gain_double_strike'
+WAR_MACHINE_CAPS: tuple[str, ...] = (
+    'trigger.attack.modified_creatures_gain_double_strike',
+    'trigger.event.normalized_public_action',
+    'trigger.placement.apnap',
+)
+WEST_COAST_EXPANSION_CAPABILITY = 'spell.draw_x.if_x_ge_5_free_cast_hero_from_hand'
+WEST_COAST_EXPANSION_CAPS: tuple[str, ...] = (
+    'casting.alternative_cost.conditional_zero_mana',
+    'spell.draw_x.if_x_ge_5_free_cast_hero_from_hand',
+)
+WILLIE_LUMPKIN_CAPABILITY = 'trigger.combat_damage_opponent.draw_and_may_draw_for_attack_lock'
+WILLIE_LUMPKIN_CAPS: tuple[str, ...] = (
+    'actions.restriction.static_player',
+    'trigger.combat_damage_opponent.draw_and_may_draw_for_attack_lock',
+    'trigger.event.normalized_public_action',
+    'trigger.placement.apnap',
+)
+WKABI_CAPABILITY = 'trigger.attack_with_commander.artifact_mv4_rhino_token'
+WKABI_CAPS: tuple[str, ...] = (
+    'combat.damage.assignment.trample',
+    'format.commander.designated_construction',
+    'trigger.attack_with_commander.artifact_mv4_rhino_token',
+    'trigger.event.normalized_public_action',
+    'trigger.placement.apnap',
 )
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry

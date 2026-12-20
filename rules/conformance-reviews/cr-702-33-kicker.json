@@ -39,7 +39,7 @@
         "quorune.sacrifice_union_model.type_or_subtype_sacrifice",
         "quorune.compiler.nonmana_kicker.compile_nonmana_kicker",
         "quorune.rules.kicker_variants",
-        "quorune.compiler.p2_wire_kw2_cycling_kicker.P2_FACE_HANDLERS"
+        "quorune/compiler/p2_wire_specs/kw.json"
       ],
       "executable_test_ids": [
         "tests.test_kicker_rules.FixedKickerRuntimeTests.test_kicked_cost_entry_counters_keyword_and_replay",

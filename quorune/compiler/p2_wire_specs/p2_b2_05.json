@@ -1,0 +1,145 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b2-05-knowledge-is-power",
+      "card_name": "Knowledge Is Power",
+      "face_name": "Knowledge Is Power",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Creatures you control get +X/+X, where X is the number of cards you've drawn this turn."
+          },
+          "node_index": 0,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "characteristics.evaluate",
+          "template_id": "p2-b2-05-knowledge-is-power-draw-anthem-v1",
+          "effects": [],
+          "handlers": [
+            {
+              "handler_id": "p2.b2.05.knowledge-is-power-anthem.v1",
+              "schema_version": 1,
+              "event": "characteristics.evaluate"
+            }
+          ],
+          "mechanics": [
+            "p2-b2-05",
+            "cr-121-drawing-a-card",
+            "cr-604-static-abilities",
+            "cr-611-3a-continuous-effects-static",
+            "cr-613-4c-layer-7c"
+          ],
+          "capability_deps": [
+            "continuous.anthem.cards_drawn_this_turn",
+            "continuous.power_toughness.fixed_anthem",
+            "zone.draw.library_to_hand"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via KnowledgeIsPowerAnthemHandler; awaiting trust-prom promotion of continuous.anthem.cards_drawn_this_turn."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b2-05-mission-briefing",
+      "card_name": "Mission Briefing",
+      "face_name": "Mission Briefing",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Surveil 2, then choose an instant or sorcery card in your graveyard. You may cast it this turn. If that spell would be put into your graveyard, exile it instead."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b2-05-mission-briefing-surveil-gy-cast-v1",
+          "effects": [
+            {
+              "op": "surveil",
+              "player": "$controller",
+              "count": 2
+            },
+            {
+              "op": "p2_b2_05_mission_briefing_choose_graveyard_spell",
+              "p2_b2_05_version": 1,
+              "player": "$controller",
+              "types_any": [
+                "instant",
+                "sorcery"
+              ]
+            }
+          ],
+          "mechanics": [
+            "p2-b2-05",
+            "surveil",
+            "cr-400-7-new-object",
+            "cr-601-3-casting-permissions",
+            "cr-608-2c-resolving-spells",
+            "cr-614-6-replacement-exile",
+            "cr-701-25-surveil"
+          ],
+          "capability_deps": [
+            "spell.mission_briefing.surveil_and_cast_graveyard_exile",
+            "library.surveil.fixed_controller",
+            "casting.permission.source_graveyard_exile",
+            "casting.permission.targeted_graveyard_loyalty",
+            "zone.impulse_access.fixed"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via surveil + MissionBriefingChoiceHandler + CastGrantRiderBinding; awaiting trust-prom promotion of spell.mission_briefing.surveil_and_cast_graveyard_exile."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b2-05-mob-verdict",
+      "card_name": "Mob Verdict",
+      "face_name": "Mob Verdict",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Secret council — Each player secretly votes for another player, then those votes are revealed. For each vote an opponent received, Mob Verdict deals 2 damage to that player and each creature that player controls. For each vote you received, draw a card."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b2-05-mob-verdict-secret-council-v1",
+          "effects": [
+            {
+              "op": "p2_b2_05_mob_verdict_secret_council",
+              "p2_b2_05_version": 1,
+              "player": "$controller",
+              "damage_per_vote": 2,
+              "draw_per_vote": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b2-05",
+            "secret-council",
+            "cr-101-4-apnap",
+            "cr-120-damage",
+            "cr-121-drawing-a-card",
+            "cr-608-2c-resolving-spells"
+          ],
+          "capability_deps": [
+            "spell.mob_verdict.secret_council_vote_damage_draw",
+            "damage.batch.fixed_set",
+            "zone.draw.library_to_hand"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via MobVerdictSecretCouncilChoiceHandler + damage_fixed_set + draw; awaiting trust-prom promotion of spell.mob_verdict.secret_council_vote_damage_draw."
+        }
+      ]
+    }
+  ]
+}

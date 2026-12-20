@@ -1,0 +1,87 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b5-05-a-good-day-to-die",
+      "card_name": "A Good Day to Die",
+      "face_name": "A Good Day to Die",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Target creature gets +2/+0 until end of turn. When that creature dies this turn, you draw a card."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b5-05-a-good-day-to-die-v1",
+          "effects": [
+            {
+              "op": "p2_b5_05_a_good_day_to_die",
+              "p2_b5_05_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-05",
+            "cr-400-7",
+            "cr-603-7",
+            "cr-603-7c",
+            "cr-608-2b",
+            "cr-613-4c",
+            "cr-700-4"
+          ],
+          "capability_deps": [
+            "spell.a_good_day_to_die.pump_delayed_death_draw"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via AGoodDayToDieChoiceHandler, AGoodDayToDieIntent, AGoodDayToDieDrawChoiceHandler, and AGoodDayToDieDrawIntent: grants target creature +2/+0 until end of turn and registers a CR 400.7-aware delayed death trigger rider on PlayerState.stats; when that creature dies this turn, the spell's controller draws a card."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b5-05-cantankerous-captain",
+      "card_name": "Cantankerous Captain",
+      "face_name": "Cantankerous Captain",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "At the beginning of combat on your turn, target creature you control gets +1/+0 until end of turn. Then that creature gains menace until end of turn if creatures you control have total power 8 or greater."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "phase.begin_combat",
+          "template_id": "p2-b5-05-cantankerous-captain-v1",
+          "effects": [
+            {
+              "op": "p2_b5_05_cantankerous_captain",
+              "p2_b5_05_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-05",
+            "cr-400-7",
+            "cr-507-1",
+            "cr-603-2",
+            "cr-613-4c",
+            "cr-613-6",
+            "cr-702-111"
+          ],
+          "capability_deps": [
+            "trigger.begin_combat.cantankerous_captain_pump_ferocious_menace"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via CantankerousCaptainChoiceHandler and CantankerousCaptainIntent: at the beginning of combat on controller's turn, grants target creature controller controls +1/+0 until end of turn, then checks whether creatures controller controls have total power 8 or greater (including the +1/+0 pump) and grants menace until end of turn via CR 400.7-aware riders on PlayerState.stats."
+        }
+      ]
+    }
+  ]
+}

@@ -32,6 +32,8 @@ class TemporaryCastRestrictionSpec:
                 return
             if self.ends_at_next_cleanup and scope == ("all", "creature_or_planeswalker"):
                 return
+            if self.target_all_until_next_turn and scope == ("target", "any"):
+                return
         raise ContinuousEffectError("Temporary cast restriction scope, subject or version is unsupported")
 
     @property
@@ -43,10 +45,14 @@ class TemporaryCastRestrictionSpec:
         return self.schema_version == 3
 
     @property
+    def target_all_until_next_turn(self) -> bool:
+        return self.schema_version == 4
+
+    @property
     def duration(self) -> ContinuousEffectDuration:
         if self.ends_at_next_cleanup:
             return ContinuousEffectDuration.UNTIL_END_OF_NEXT_TURN
-        return (ContinuousEffectDuration.UNTIL_NEXT_TURN if self.nonhand_until_next_turn
+        return (ContinuousEffectDuration.UNTIL_NEXT_TURN if (self.nonhand_until_next_turn or self.target_all_until_next_turn)
                 else ContinuousEffectDuration.UNTIL_END_OF_TURN)
 
     def to_dict(self):return {'schema_version':self.schema_version,'player_scope':self.player_scope,'spell_kind':self.spell_kind}
@@ -112,6 +118,8 @@ class ResolvedCastRestriction:
 
     @property
     def expires_on_next_turn_of(self) -> str | None:
+        if self.restriction.target_all_until_next_turn:
+            return self.target_player
         if self.restriction.nonhand_until_next_turn or self.restriction.ends_at_next_cleanup:
             return self.controller
         return None

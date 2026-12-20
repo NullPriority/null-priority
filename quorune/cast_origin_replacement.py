@@ -6,8 +6,6 @@ from dataclasses import dataclass
 
 import _quorune_rules_native as _native
 
-from quorune.native_rules import translated_wire as _generated_wire
-
 from .graveyard_cast_reanimation_copy import (
     GRAVEYARD_REANIMATION_COPY_VERSION, validate_graveyard_reanimation_copy_results,
 )
@@ -87,11 +85,7 @@ class MainPhaseCastFact:
         return _native.cast_fact_from_wire(cls, raw)
 
     def to_dict(self):
-        if type(self) is MainPhaseCastFact:
-            native = _generated_wire("wire_main_phase_cast_fact", self)
-            if native is not None:
-                return native
-        return _native.cast_fact_wire(self)
+        return _native.wire_main_phase_cast_fact(self)
 
 
 COHORT_ADDENDUM_FIELD = "creature_cohort_addendum"

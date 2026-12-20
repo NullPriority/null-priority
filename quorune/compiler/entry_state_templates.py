@@ -3,6 +3,7 @@ from __future__ import annotations
 """Closed Oracle grammar for battlefield entry tap-state replacements."""
 
 from . import regex_working_set as re
+from .descriptor_template_common import descriptor_envelope
 from typing import Any, Mapping
 
 from ..landwalk import BASIC_LAND_TYPES
@@ -91,13 +92,11 @@ _OTHER_BASIC_TYPE_UNLESS = re.compile(
 def _fixed_condition_descriptor(
     condition: FixedEntryCondition,
 ) -> dict[str, Any]:
-    return {
-        "handler_id": FIXED_ENTRY_CONDITION_HANDLER_ID,
-        "schema_version": 1,
-        "event": "zone.change",
-        "subject": {"types_all": [condition.subject_type]},
-        "condition": condition.to_dict(),
-    }
+    return descriptor_envelope(
+        FIXED_ENTRY_CONDITION_HANDLER_ID, "zone.change",
+        subject={"types_all": [condition.subject_type]},
+        condition=condition.to_dict(),
+    )
 
 
 def _minimum_condition(
@@ -281,23 +280,20 @@ def _descriptor(
     controlled_basic_types_any: tuple[str, ...] = (),
     optional_life: int = 0,
 ) -> dict[str, Any]:
-    return {
-        "handler_id": "replacement.zone.entry-state.v1",
-        "schema_version": 1,
-        "event": "zone.change",
-        "source_relation": source_relation,
-        "subject": {"types_all": list(subject_types)},
-        "condition": {
+    return descriptor_envelope(
+        "replacement.zone.entry-state.v1",
+        "zone.change",
+        source_relation=source_relation,
+        subject={"types_all": list(subject_types)},
+        condition={
             "minimum_opponents": minimum_opponents,
-            "controlled_basic_types_any": list(
-                controlled_basic_types_any
-            ),
+            "controlled_basic_types_any": list(controlled_basic_types_any),
         },
-        "instruction": {
+        instruction={
             "tapped": tapped,
             "optional_life": optional_life,
         },
-    }
+    )
 
 
 def _unconditional_match(text: str, source_name: str) -> bool:

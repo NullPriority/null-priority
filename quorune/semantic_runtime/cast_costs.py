@@ -732,6 +732,11 @@ def default_cast_cost_component_registry() -> CastCostComponentRegistry:
         from .turn_cast_grants import death_exile_life_turn_grant_handler
 
         registry.register(death_exile_life_turn_grant_handler())
+    from ..rules.turn_cast_grant_model import TURN_CAST_SUBTYPE_RETRACE_CAPABILITY
+    if any(row["id"] == TURN_CAST_SUBTYPE_RETRACE_CAPABILITY for row in capabilities.capabilities()):
+        from .turn_cast_grants import subtype_retrace_turn_grant_handler
+
+        registry.register(subtype_retrace_turn_grant_handler())
     from ..rules.optional_life_cost_model import BLACK_PHYREXIAN_LIFE_CAPABILITY
     if any(row["id"] == BLACK_PHYREXIAN_LIFE_CAPABILITY for row in capabilities.capabilities()):
         from .optional_life_costs import BlackToPhyrexianLifeHandler
@@ -1150,6 +1155,7 @@ def active_fixed_spell_cost_reductions(
                     spec = replace(spec, **resolved_fields)
                 reductions.append(spec)
     from ..rules.eminence_subtype_costs import active_reductions as active_eminence_reductions
+    from .mana_casting_obscuring_panoptic_runtime import active_p2_b2_06_face_down_cost_reductions
     from .static_cast_rules import active_first_creature_cost_reductions
 
     return (
@@ -1157,6 +1163,9 @@ def active_fixed_spell_cost_reductions(
         + active_eminence_reductions(host, seat, card, row, face_down_method=face_down_method)
         + active_next_spell_cost_reductions(host, seat, card, cast_type_line, face_down_method)
         + active_first_creature_cost_reductions(host, seat, row)
+        + active_p2_b2_06_face_down_cost_reductions(
+            host, seat, card, cast_type_line=cast_type_line, face_down_method=face_down_method,
+        )
     )
 
 

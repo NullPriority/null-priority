@@ -10,25 +10,24 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_b34_saboteur_util import (
-    DEEKAH_CAPABILITY,
-    DEEKAH_NAME,
-    DEEKAH_TEMPLATE_ID,
-    FANDANIEL_CAPABILITY,
-    FANDANIEL_NAME,
-    FANDANIEL_TEMPLATE_ID,
-    GUILTFEEDER_CAPABILITY,
-    GUILTFEEDER_NAME,
-    GUILTFEEDER_TEMPLATE_ID,
-    HEIDEGGER_CAPABILITY,
-    HEIDEGGER_NAME,
-    HEIDEGGER_TEMPLATE_ID,
-    HUNTERS_PROWESS_CAPABILITY,
-    HUNTERS_PROWESS_NAME,
-    HUNTERS_PROWESS_TEMPLATE_ID,
-    P2_B34_SABOTEUR_UTIL_CAPABILITIES,
-    P2_B34_SABOTEUR_UTIL_ORACLE_IDS,
-)
+# Constants migrated from retired quorune.compiler.p2_wire_b34_saboteur_util handlers to p2_wire_specs/sb_2.json.
+DEEKAH_CAPABILITY = 'trigger.magecraft.deekah_fractal_token_mv_counters'
+DEEKAH_NAME = 'Deekah, Fractal Theorist'
+DEEKAH_TEMPLATE_ID = 'deekah-magecraft-fractal-token-mv-counters-v1'
+FANDANIEL_CAPABILITY = 'trigger.end_step.fandaniel_nontoken_sacrifice_or_life_loss'
+FANDANIEL_NAME = 'Fandaniel, Telophoroi Ascian'
+FANDANIEL_TEMPLATE_ID = 'fandaniel-end-step-nontoken-sac-or-life-loss-v1'
+GUILTFEEDER_CAPABILITY = 'trigger.unblocked.guiltfeeder_graveyard_life_loss'
+GUILTFEEDER_NAME = 'Guiltfeeder'
+GUILTFEEDER_TEMPLATE_ID = 'guiltfeeder-unblocked-graveyard-life-loss-v1'
+HEIDEGGER_CAPABILITY = 'trigger.end_step.heidegger_soldier_tokens_opponent_creatures'
+HEIDEGGER_NAME = 'Heidegger, Shinra Executive'
+HEIDEGGER_TEMPLATE_ID = 'heidegger-end-step-soldier-tokens-opponents-v1'
+HUNTERS_PROWESS_CAPABILITY = 'spell.pump.hunters_prowess_trample_combat_draw'
+HUNTERS_PROWESS_NAME = "Hunter's Prowess"
+HUNTERS_PROWESS_TEMPLATE_ID = 'hunters-prowess-pump-trample-combat-draw-v1'
+P2_B34_SABOTEUR_UTIL_CAPABILITIES = {'Deekah, Fractal Theorist': 'trigger.magecraft.deekah_fractal_token_mv_counters', 'Fandaniel, Telophoroi Ascian': 'trigger.end_step.fandaniel_nontoken_sacrifice_or_life_loss', 'Guiltfeeder': 'trigger.unblocked.guiltfeeder_graveyard_life_loss', 'Heidegger, Shinra Executive': 'trigger.end_step.heidegger_soldier_tokens_opponent_creatures', "Hunter's Prowess": 'spell.pump.hunters_prowess_trample_combat_draw'}
+P2_B34_SABOTEUR_UTIL_ORACLE_IDS = {'Deekah, Fractal Theorist': '6b071146-2f83-4fda-a55a-46fcb74e6f28', 'Fandaniel, Telophoroi Ascian': '3909ff79-2103-407c-a812-a5a5a996fce2', 'Guiltfeeder': '0285bd20-f49e-48f7-8c8c-960f9fbe4d34', 'Heidegger, Shinra Executive': '215024ba-811e-4011-bbc8-8dd14a34f973', "Hunter's Prowess": 'e1a776d2-fb3a-4215-a14e-4b6e9bda95df'}
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.p2_b34_saboteur_util import (

@@ -27,6 +27,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from .p2_common import primary_types as _extract_primary_types
+
 FAMILY_CARDS: tuple[str, ...] = (
     "Shellshock",
     "Shredder, Shadow Master",
@@ -71,11 +73,6 @@ MUTAGEN_TOKEN_SPEC: dict[str, Any] = {
 }
 
 SPECIAL_MOVE_MODES: tuple[str, ...] = ("jump_kick", "dash_attack", "foot_toss")
-
-
-def _extract_primary_types(type_line: str) -> frozenset[str]:
-    left = str(type_line or "").split("—", 1)[0].split("-", 1)[0]
-    return frozenset(tok.strip().casefold() for tok in left.split() if tok.strip())
 
 
 # ---------------------------------------------------------------------------

@@ -223,7 +223,7 @@ def _parse_node_spec(raw: Any, *, context: str) -> NodeWireSpec:
         event=_require_optional_str(obj.get("event"), context=f"{context}.event"),
         template_id=_require_str(obj["template_id"], context=f"{context}.template_id"),
         effects=_require_obj_list(
-            obj["effects"], context=f"{context}.effects", require_non_empty=True
+            obj["effects"], context=f"{context}.effects", require_non_empty=False
         ),
         capability_deps=capability_deps,
         reason=_require_str(obj["reason"], context=f"{context}.reason"),
@@ -349,10 +349,16 @@ def _load_spec_file(
                 f"{seen_handler_ids[handler_id]!r} vs {source!r}"
             )
         if card_name in seen_card_names:
-            raise ValueError(
-                f"Duplicate P2 wire spec card_name {card_name!r}: "
-                f"{seen_card_names[card_name]!r} vs {source!r}"
+            is_distinct_face = (
+                " // " in card_name
+                and face_name in {part.strip() for part in card_name.split(" // ")}
+                and face_name not in seen_face_names
             )
+            if not is_distinct_face:
+                raise ValueError(
+                    f"Duplicate P2 wire spec card_name {card_name!r}: "
+                    f"{seen_card_names[card_name]!r} vs {source!r}"
+                )
         if face_name in seen_face_names:
             raise ValueError(
                 f"Duplicate P2 wire spec face_name {face_name!r}: "

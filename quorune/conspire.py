@@ -7,7 +7,7 @@ from copy import deepcopy
 from .conspire_model import FixedConspireSpec, CONSPIRE_FIELD, CONSPIRE_SEMANTIC_KEY, bind_conspire_payments
 from .errors import StateInvariantError
 from .model import StackItem
-from .rules.casting.conspire_costs import compiled_conspire_spec
+from .rules.casting.conspire_costs import effective_conspire_specs
 from .storm import spell_copy_template
 
 
@@ -15,7 +15,16 @@ def conspire_trigger_items(host, *, spell, card, program):
     if CONSPIRE_FIELD not in spell.context:
         return ()
     try:
-        payments = bind_conspire_payments(compiled_conspire_spec(host, card), spell.context[CONSPIRE_FIELD])
+        payments = bind_conspire_payments(
+            effective_conspire_specs(
+                host,
+                spell.controller,
+                card,
+                origin=spell.context.get('cast_origin'),
+                cast_type_line=spell.context.get('cast_type_line'),
+            ),
+            spell.context[CONSPIRE_FIELD],
+        )
     except ValueError as exc:
         raise StateInvariantError('Conspire trigger does not match its paid source instance') from exc
     items = []

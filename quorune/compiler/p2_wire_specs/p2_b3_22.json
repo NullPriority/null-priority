@@ -1,0 +1,160 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b3-22-mirror-style-master",
+      "card_name": "Mirror-Style Master",
+      "face_name": "Mirror-Style Master",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Backup 1"
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "permanent.enter",
+          "event_condition": {
+            "field": "card",
+            "op": "eq",
+            "value": "$source.ref"
+          },
+          "target_schema": {
+            "zones": [
+              "battlefield"
+            ],
+            "categories": [
+              "permanent"
+            ],
+            "types_any": [
+              "creature"
+            ],
+            "count": 1
+          },
+          "template_id": "p2-b3-22-mirror-style-master-backup-v1",
+          "effects": [
+            {
+              "op": "p2_b3_22_mirror_style_master_backup",
+              "p2_b3_22_version": 1,
+              "amount": 1,
+              "controller": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-22",
+            "backup",
+            "cr-115-1",
+            "cr-122-1",
+            "cr-603-2",
+            "cr-702-165"
+          ],
+          "capability_deps": [
+            "trigger.etb.mirror_style_master_backup",
+            "counter.producer.fixed_effect",
+            "target.revalidate_resolution",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via bind_p2_b3_22_effect and execute_p2_b3_22_intent; awaiting trust promotion of trigger.etb.mirror_style_master_backup."
+        },
+        {
+          "match": {
+            "exact_material": "Whenever this creature attacks, for each attacking modified creature you control, create a tapped and attacking token that's a copy of that creature. Exile those tokens at end of combat."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.attacks",
+          "event_condition": {
+            "field": "attacker",
+            "op": "eq",
+            "value": "$source.ref"
+          },
+          "template_id": "p2-b3-22-mirror-style-master-attack-v1",
+          "effects": [
+            {
+              "op": "p2_b3_22_mirror_style_master_attack",
+              "p2_b3_22_version": 1,
+              "controller": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-22",
+            "cr-508-1",
+            "cr-508-4",
+            "cr-603-2",
+            "cr-603-7",
+            "cr-700-9",
+            "cr-707-2"
+          ],
+          "capability_deps": [
+            "trigger.attack.mirror_style_master_copy_modified",
+            "token.creation.fixed_copy",
+            "trigger.event.normalized_self_attack",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via bind_p2_b3_22_effect and execute_p2_b3_22_intent; awaiting trust promotion of trigger.attack.mirror_style_master_copy_modified."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b3-22-rashmi-and-ragavan",
+      "card_name": "Rashmi and Ragavan",
+      "face_name": "Rashmi and Ragavan",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever you cast your first spell during each of your turns, exile the top card of target opponent's library and create a Treasure token. Then you may cast the exiled card without paying its mana cost if it's a spell with mana value less than the number of artifacts you control. If you don't cast it this way, you may cast it this turn."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "spell.cast",
+          "event_condition": {
+            "field": "controller",
+            "op": "eq",
+            "value": "$source.controller"
+          },
+          "target_schema": {
+            "categories": [
+              "player"
+            ],
+            "relation": "opponent",
+            "count": 1
+          },
+          "template_id": "p2-b3-22-rashmi-and-ragavan-v1",
+          "effects": [
+            {
+              "op": "p2_b3_22_rashmi_and_ragavan_trigger",
+              "p2_b3_22_version": 1,
+              "controller": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-22",
+            "cr-601-2",
+            "cr-603-2",
+            "cr-608-2g",
+            "cr-701-10"
+          ],
+          "capability_deps": [
+            "trigger.cast.rashmi_and_ragavan_first_spell",
+            "token.creation.fixed_definition",
+            "target.revalidate_resolution",
+            "trigger.event.normalized_spell_cast",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via RashmiAndRagavanChoiceHandler and execute_p2_b3_22_intent; awaiting trust promotion of trigger.cast.rashmi_and_ragavan_first_spell."
+        }
+      ]
+    }
+  ]
+}

@@ -2,14 +2,23 @@ from __future__ import annotations
 
 import copy
 from collections.abc import Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar
+from functools import wraps
 from typing import Any, Protocol
 
 from .land_play_permissions import current_land_play_options
 from ..mana_undo import priority_actions_with_mana_undo
+from ..native_rules import native as _native
 from ..util import unique_preserving_order
 from ..model import CardInstance, GameState
 from ..zone_object_state import face_down_exile_viewers
-from ..characteristic_read_frames import characteristic_read_method
+from ..carddb import pinned_catalog_reads
+from ..characteristic_read_frames import characteristic_read_frame
+from .cross_zone_characteristics import (
+    _CROSS_ZONE_HANDLER_IDS,
+    _characteristic_eval_handler_ids,
+)
 from .action_proposals import (
     ActionOffer,
     action_offer_signature_facts,
@@ -29,6 +38,61 @@ from .room_unlock import build_room_unlock_offers
 
 _STOCK_BUILD_ACTIVATION_OFFER = build_activation_offer
 _STOCK_BUILD_ACTIVATION_OFFER_CODE = build_activation_offer.__code__
+_STOCK_BUILD_CAST_OFFER = build_cast_offer
+_STOCK_BUILD_CAST_OFFER_CODE = build_cast_offer.__code__
+
+_priority_cast_candidate_objects = _native.priority_cast_candidate_objects
+_is_unmodified_plain_land_cast_skip = _native.is_unmodified_plain_land_cast_skip
+_assemble_priority_action_catalog = _native.assemble_priority_action_catalog
+_clone_priority_catalog_value = _native.clone_priority_catalog_value
+_native_offer_uses_concealed_source = _native.offer_uses_concealed_source
+_filter_concealed_offers = _native.filter_concealed_offers
+
+_PRIORITY_CATALOG_FRAME: ContextVar[tuple[Any, dict[tuple[Any, ...], dict[str, Any]]] | None] = (
+    ContextVar("quorune_priority_action_catalog_frame", default=None)
+)
+
+
+@contextmanager
+def priority_action_catalog_frame(host: ActionCatalogHost):
+    """Reuse read-only cloned priority catalogs within one verified non-mutating frame."""
+    existing = _PRIORITY_CATALOG_FRAME.get()
+    if existing is not None and existing[0] is host:
+        yield existing[1]
+        return
+    cache: dict[tuple[Any, ...], dict[str, Any]] = {}
+    token = _PRIORITY_CATALOG_FRAME.set((host, cache))
+    try:
+        yield cache
+    finally:
+        _PRIORITY_CATALOG_FRAME.reset(token)
+
+
+def _priority_catalog_cache_key(
+    host: ActionCatalogHost, seat: str
+) -> tuple[Any, ...] | None:
+    state = getattr(host, "state", None)
+    if type(state) is not GameState or seat not in state.players:
+        return None
+    concealed = tuple(
+        (card.object_id, card.ref) for card in concealed_face_down_exile_cards(state, seat)
+    )
+    return (
+        id(host),
+        id(state),
+        state.revision,
+        state.priority_epoch,
+        state.event_sequence,
+        state.turn_sequence,
+        state.phase_index,
+        state.phase,
+        state.step,
+        state.priority_player,
+        tuple(state.priority_passes),
+        tuple(host.active_seats),
+        seat,
+        concealed,
+    )
 
 
 class ActionCatalogHost(Protocol):
@@ -57,32 +121,15 @@ class ActionCatalogHost(Protocol):
     def _crew_candidates(self, seat: str, source: Any) -> list[Any]: ...
 
 def _cast_candidates(host: ActionCatalogHost, seat: str) -> list[Any]:
-    player = host.state.players[seat]
-    object_ids = unique_preserving_order(
-        [
-            *player.zones["hand"],
-            *player.zones["command"],
-            *(
-                player.zones["library"][-1:]
-                if player.zones["library"]
-                and candidate_zone_cast_permission(host,
-                    seat,
-                    host.state.cards[player.zones["library"][-1]],
-                )
-                else []
-            ),
-            *[
-                object_id
-                for zone in ("graveyard", "exile")
-                for owner in host.active_seats
-                for object_id in host.state.players[owner].zones[zone]
-                if candidate_zone_cast_permission(host,
-                    seat, host.state.cards[object_id]
-                )
-            ],
-        ]
-    )
-    return [host.state.cards[object_id] for object_id in object_ids]
+    return _priority_cast_candidate_objects(host, seat, candidate_zone_cast_permission)
+
+
+def _cross_zone_type_effects_possible(host: ActionCatalogHost) -> bool:
+    semantics = getattr(host, "semantics", None)
+    if semantics is None:
+        return True
+    eval_ids = _characteristic_eval_handler_ids(semantics)
+    return eval_ids is None or not eval_ids.isdisjoint(_CROSS_ZONE_HANDLER_IDS)
 
 
 def _cast_offers(
@@ -91,9 +138,28 @@ def _cast_offers(
     castable: list[str] = []
     offers: list[dict[str, Any]] = []
     diagnostics: list[dict[str, Any]] = []
+    builder = build_cast_offer
+    can_skip_plain_lands = (
+        builder is _STOCK_BUILD_CAST_OFFER
+        and builder.__code__ is _STOCK_BUILD_CAST_OFFER_CODE
+        and type(host.state) is GameState
+        and seat in host.state.players
+        and not _cross_zone_type_effects_possible(host)
+    )
     for card in _cast_candidates(host, seat):
-        for cast_method,face_name in offered_cast_methods(host,card):
-            result = build_cast_offer(
+        plain_land_check = (
+            can_skip_plain_lands
+            and type(card) is CardInstance
+            and card.zone in ("hand", "command")
+            and not card.face_down
+            and not card.annotations
+        )
+        for cast_method, face_name in offered_cast_methods(host, card):
+            if plain_land_check and cast_method is None and face_name is None:
+                record = host.card_record(card)
+                if _is_unmodified_plain_land_cast_skip(card, record, cast_method, face_name, False):
+                    continue
+            result = builder(
                 host,
                 seat,
                 card,
@@ -562,11 +628,27 @@ def _pass_only_actions(host, seat, companion):
     }
 
 
-@characteristic_read_method
+def _pinned_characteristic_read_method(read):
+    @wraps(read)
+    def scoped(host, *args, **kwargs):
+        with pinned_catalog_reads(getattr(host, "card_db", None)), characteristic_read_frame(host):
+            return read(host, *args, **kwargs)
+    return scoped
+
+
+@_pinned_characteristic_read_method
 def build_priority_action_catalog(
     host: ActionCatalogHost, seat: str
 ) -> dict[str, Any]:
     """Project executable offers without reimplementing action legality."""
+
+    frame = _PRIORITY_CATALOG_FRAME.get()
+    cache = frame[1] if frame is not None and frame[0] is host else None
+    cache_key = _priority_catalog_cache_key(host, seat) if cache is not None else None
+    if cache is not None and cache_key is not None and cache_key in cache:
+        cloned = _clone_priority_catalog_value(cache[cache_key])
+        if cloned is not None:
+            return cloned
 
     from .activated_companion_action import companion_action_offer
 
@@ -574,6 +656,10 @@ def build_priority_action_catalog(
     granted = [offer.to_dict() for _, offer in _granted_actions(host, seat).values()]
     pass_only = None if granted else _pass_only_actions(host, seat, companion)
     if pass_only is not None:
+        if cache is not None and cache_key is not None:
+            stored = _clone_priority_catalog_value(pass_only)
+            if stored is not None:
+                cache[cache_key] = stored
         return pass_only
     castable, cast_offers, cast_diagnostics = _cast_offers(host, seat)
     lands, land_offers = _land_offers(host, seat)
@@ -593,28 +679,33 @@ def build_priority_action_catalog(
     actions.extend(staged_cast_offers)
     actions.extend(room_unlocks)
     actions.extend(granted)
-    if companion is not None:actions.append(companion.to_dict())
+    companion_dict = companion.to_dict() if companion is not None else None
+    if companion_dict is not None:
+        actions.append(companion_dict)
     actions.append(_concede_offer(host, seat))
-    return {
-        "cast": castable,
-        "lands": lands,
-        "abilities": abilities,
-        "mana_abilities": mana_abilities,
-        "special_actions": [*(row["card"] for row in granted), *turn_face_up, *suspend, *staged_cast, *(row["card"] for row in room_unlocks), *((companion.to_dict()["card"],) if companion is not None else ())],
-        "actions": actions,
-        "diagnostic": {
-            "unpayable": [
-                row
-                for row in [*cast_diagnostics, *activation_diagnostics]
-                if row["status"] != "unresolved"
-            ],
-            "unresolved_cost_semantics": [
-                row
-                for row in [*cast_diagnostics, *activation_diagnostics]
-                if row["status"] == "unresolved"
-            ],
-        },
-    }
+    special_actions = [
+        *(row["card"] for row in granted),
+        *turn_face_up,
+        *suspend,
+        *staged_cast,
+        *(row["card"] for row in room_unlocks),
+        *((companion_dict["card"],) if companion_dict is not None else ()),
+    ]
+    catalog = _assemble_priority_action_catalog(
+        castable,
+        lands,
+        abilities,
+        mana_abilities,
+        special_actions,
+        actions,
+        cast_diagnostics,
+        activation_diagnostics,
+    )
+    if cache is not None and cache_key is not None:
+        stored = _clone_priority_catalog_value(catalog)
+        if stored is not None:
+            cache[cache_key] = stored
+    return catalog
 
 
 def concealed_face_down_exile_cards(state: GameState, actor: str) -> tuple[CardInstance, ...]:
@@ -629,18 +720,7 @@ def concealed_face_down_exile_cards(state: GameState, actor: str) -> tuple[CardI
 
 
 def _offer_uses_concealed_source(row: Any, concealed: frozenset[str]) -> bool:
-    if isinstance(row, str):
-        return row in concealed
-    if not isinstance(row, Mapping):
-        return False
-    for field in ("card", "source", "s"):
-        source = row.get(field)
-        if isinstance(source, str):
-            return source in concealed
-    operation, _, parameters = str(row.get("id") or "").partition(":")
-    if operation in {"activate", "play-land", "cast"} or operation.startswith("cast-"):
-        return parameters.split(":", 1)[0] in concealed
-    return False
+    return _native_offer_uses_concealed_source(row, concealed)
 
 
 def visible_decision_payload(
@@ -663,9 +743,7 @@ def visible_decision_payload(
         for field in fields:
             rows = result.get(field)
             if isinstance(rows, (list, tuple)):
-                result[field] = [
-                    row for row in rows if not _offer_uses_concealed_source(row, concealed)
-                ]
+                result[field] = _filter_concealed_offers(rows, concealed)
         return result
 
     result = filter_offers(result, ("legal_actions",))
@@ -701,5 +779,6 @@ __all__ = [
     "action_offer_signature_facts",
     "build_priority_action_catalog",
     "concealed_face_down_exile_cards",
+    "priority_action_catalog_frame",
     "visible_decision_payload",
 ]

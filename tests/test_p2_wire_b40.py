@@ -7,22 +7,21 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_b40 import (
-    PRIMORDIAL_MIST_CAPABILITY,
-    PRIMORDIAL_MIST_CAPS,
-    PROFESSOR_HOJO_CAPABILITY,
-    PROFESSOR_HOJO_CAPS,
-    PROGENITORS_ICON_CAPABILITY,
-    PROGENITORS_ICON_CAPS,
-    REAPERS_SCYTHE_CAPABILITY,
-    REAPERS_SCYTHE_CAPS,
-    REEF_WORM_CAPABILITY,
-    REEF_WORM_CAPS,
-    REIGN_OF_THE_PIT_CAPABILITY,
-    REIGN_OF_THE_PIT_CAPS,
-    REJOIN_THE_FIGHT_CAPABILITY,
-    REJOIN_THE_FIGHT_CAPS,
-)
+# Constants migrated from retired quorune.compiler.p2_wire_b40 handlers to p2_wire_specs/sb_2.json.
+PRIMORDIAL_MIST_CAPABILITY = 'permanent.manifest.end_step_optional_and_exile_play'
+PRIMORDIAL_MIST_CAPS = ('keyword_action.manifest.card', 'permanent.exile.effect', 'permanent.manifest.end_step_optional_and_exile_play', 'trigger.placement.apnap', 'zone.change.destination_replacement')
+PROFESSOR_HOJO_CAPABILITY = 'creature.activated_target.first_discount_and_once_turn_draw'
+PROFESSOR_HOJO_CAPS = ('creature.activated_target.first_discount_and_once_turn_draw', 'trigger.placement.apnap')
+PROGENITORS_ICON_CAPABILITY = 'artifact.chosen_type.next_spell_flash_grant'
+PROGENITORS_ICON_CAPS = ('artifact.chosen_type.next_spell_flash_grant', 'casting.permission.classic_flash_cleanup')
+REAPERS_SCYTHE_CAPABILITY = 'equipment.end_step.soul_counter_per_player_life_loss'
+REAPERS_SCYTHE_CAPS = ('equipment.end_step.soul_counter_per_player_life_loss', 'trigger.placement.apnap')
+REEF_WORM_CAPABILITY = 'trigger.death.token_chain_fish_whale_kraken'
+REEF_WORM_CAPS = ('token.creation.fixed_definition', 'trigger.death.token_chain_fish_whale_kraken', 'trigger.placement.apnap')
+REIGN_OF_THE_PIT_CAPABILITY = 'spell.sacrifice.each_player_creature_demon_token_lki_power'
+REIGN_OF_THE_PIT_CAPS = ('spell.sacrifice.each_player_creature_demon_token_lki_power', 'token.creation.fixed_definition', 'zone.change.destination_replacement')
+REJOIN_THE_FIGHT_CAPABILITY = 'spell.mill.opponent_distinct_graveyard_creature_return'
+REJOIN_THE_FIGHT_CAPS = ('spell.mill.opponent_distinct_graveyard_creature_return', 'zone.change.destination_replacement')
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.p2_b40 import (

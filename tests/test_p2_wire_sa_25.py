@@ -7,20 +7,18 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_sa_25 import (
-    MBAKU_ATTACK_MONARCH_CAPABILITY,
-    MBAKU_ATTACK_MONARCH_CAPS,
-    MBAKU_END_STEP_CAPABILITY,
-    MBAKU_END_STEP_CAPS,
-    MISTER_FANTASTIC_CAPABILITY,
-    MISTER_FANTASTIC_CAPS,
-    MOLECULE_MAN_CAPABILITY,
-    MOLECULE_MAN_CAPS,
-    MOONSTONE_CAPABILITY,
-    MOONSTONE_CAPS,
-    NYAMI_MOTHER_SHIP_CAPABILITY,
-    NYAMI_MOTHER_SHIP_CAPS,
-)
+MBAKU_ATTACK_MONARCH_CAPABILITY = 'trigger.attack_opponent.if_monarch_pump_plus1_trample'
+MBAKU_ATTACK_MONARCH_CAPS: tuple[str, ...] = ('combat.damage.assignment.trample', 'trigger.attack_opponent.if_monarch_pump_plus1_trample', 'trigger.event.normalized_monarch_change', 'trigger.placement.apnap')
+MBAKU_END_STEP_CAPABILITY = 'trigger.end_step.if_no_monarch_target_opponent_becomes_monarch'
+MBAKU_END_STEP_CAPS: tuple[str, ...] = ('monarch.become_controller', 'trigger.end_step.if_no_monarch_target_opponent_becomes_monarch', 'trigger.event.normalized_monarch_change', 'trigger.placement.apnap')
+MISTER_FANTASTIC_CAPABILITY = 'activated.copy_target_triggered_ability_twice'
+MISTER_FANTASTIC_CAPS: tuple[str, ...] = ('activated.copy_target_triggered_ability_twice', 'stack.copy.announced_controlled_abilities')
+MOLECULE_MAN_CAPABILITY = 'static.hand_nonland_cards_have_miracle_zero'
+MOLECULE_MAN_CAPS: tuple[str, ...] = ('casting.miracle.fixed_mana', 'static.hand_nonland_cards_have_miracle_zero')
+MOONSTONE_CAPABILITY = 'trigger.discard.may_exile_from_graveyard_play_until_next_turn'
+MOONSTONE_CAPS: tuple[str, ...] = ('trigger.discard.may_exile_from_graveyard_play_until_next_turn', 'trigger.event.normalized_public_action', 'trigger.placement.apnap', 'zone.impulse_access.declared_count')
+NYAMI_MOTHER_SHIP_CAPABILITY = 'trigger.combat_damage_player.look_top_permanent_to_bf_or_hand'
+NYAMI_MOTHER_SHIP_CAPS: tuple[str, ...] = ('trigger.combat_damage_player.look_top_permanent_to_bf_or_hand', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.p2_sa_25 import (

@@ -14,7 +14,11 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
-from .p2_common import is_instant_or_sorcery as _is_instant_or_sorcery
+from .p2_common import (
+    is_instant_or_sorcery as _is_instant_or_sorcery,
+    is_land as _is_land_type_line,
+    require_nonneg_int as _require_nonneg_int,
+)
 
 FAMILY_CARDS: tuple[str, ...] = (
     "Augusta, Order Returned",
@@ -62,11 +66,6 @@ class AugustaAttackResult:
     reflexive_trigger_fired: bool
     target_chosen_on_attack_trigger: bool = False
     exiled_simultaneously: bool = True
-
-
-def _is_land_type_line(type_line: str) -> bool:
-    left = type_line.split("—", 1)[0].split("-", 1)[0]
-    return "land" in {tok.strip().casefold() for tok in left.split() if tok.strip()}
 
 
 def resolve_augusta_attack_exile(
@@ -190,8 +189,7 @@ def resolve_changing_loyalty_replicate(
     Ruling 65272: Each copy can be countered individually; countering original does not affect copies.
     Ruling 65273: Copies are still created even if the original spell left the stack before resolution.
     """
-    if type(replicate_times_paid) is not int or replicate_times_paid < 0:
-        raise ValueError("replicate_times_paid must be a non-negative integer")
+    _require_nonneg_int(replicate_times_paid, "replicate_times_paid")
     del original_on_stack  # Copies are created regardless of whether original remains on stack.
     if replicate_countered or replicate_times_paid == 0:
         return ReplicateAuraResult(
@@ -236,8 +234,7 @@ def resolve_dirgur_focusmage_prepare_trigger(
     Ruling 32043: Resolves before the spell and even if that spell is countered.
     Ruling 32044: A creature that is already prepared cannot become prepared a second time.
     """
-    if type(spell_mana_value) is not int or spell_mana_value < 0:
-        raise ValueError("spell_mana_value must be a non-negative integer")
+    _require_nonneg_int(spell_mana_value, "spell_mana_value")
     del spell_countered  # Trigger resolves before the spell and even if it is countered.
     triggered = (
         cast_zone == "hand"
@@ -268,8 +265,7 @@ def braingeyser_draw_amount(x_value: int) -> int:
 
 def resolve_turn_stones_pest_tokens(opponent_count: int) -> tuple[dict[str, Any], ...]:
     """Return one 1/1 black and green Pest creature token spec per opponent for Turn Stones."""
-    if type(opponent_count) is not int or opponent_count < 0:
-        raise ValueError("opponent_count must be a non-negative integer")
+    _require_nonneg_int(opponent_count, "opponent_count")
     return tuple(dict(PEST_TOKEN_SPEC) for _ in range(opponent_count))
 
 

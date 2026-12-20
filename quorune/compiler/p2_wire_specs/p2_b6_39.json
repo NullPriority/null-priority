@@ -1,0 +1,84 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b6-39-fertilids-favor",
+      "card_name": "Fertilid's Favor",
+      "face_name": "Fertilid's Favor",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Target player searches their library for a basic land card, puts it onto the battlefield tapped, then shuffles. Put two +1/+1 counters on up to one target artifact or creature."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b6-39-fertilids-favor-v1",
+          "effects": [
+            {
+              "op": "p2_b6_39_fertilids_favor",
+              "p2_b6_39_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-39",
+            "cr-122-1a",
+            "cr-608-2",
+            "cr-701-19",
+            "cr-701-20"
+          ],
+          "capability_deps": [
+            "spell.fertilids_favor.target_player_search_basic_and_counters"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via FertilidsFavorChoiceHandler, FertilidsFavorCountersChoiceHandler, FertilidsFavorLandChoiceHandler, and FertilidsFavorIntent: target player searches their library for a basic land card (may fail to find), puts it onto the battlefield tapped, then shuffles; puts two +1/+1 counters on up to one target artifact or creature."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b6-39-sunder-the-gateway",
+      "card_name": "Sunder the Gateway",
+      "face_name": "Sunder the Gateway",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Choose one —\n• Destroy target nontoken artifact or enchantment an opponent controls. Incubate 2.\n• Incubate 2, then transform an Incubator token you control."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b6-39-sunder-the-gateway-v1",
+          "effects": [
+            {
+              "op": "p2_b6_39_sunder_the_gateway",
+              "p2_b6_39_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-39",
+            "cr-608-2",
+            "cr-700-2",
+            "cr-701-7",
+            "cr-701-28",
+            "cr-701-51"
+          ],
+          "capability_deps": [
+            "spell.sunder_the_gateway.modal_destroy_or_transform_incubate"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via SunderTheGatewayChoiceHandler, SunderDestroyChoiceHandler, SunderTransformChoiceHandler, SunderDestroyAndIncubateIntent, SunderIncubateIntent, and SunderTransformIntent: modal spell to either destroy target nontoken artifact or enchantment an opponent controls and incubate 2, or incubate 2 then transform an Incubator token you control."
+        }
+      ]
+    }
+  ]
+}

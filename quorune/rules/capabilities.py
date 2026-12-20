@@ -379,6 +379,7 @@ MECHANIC_CAPABILITY_DEPENDENCIES: dict[str, tuple[str, ...]] = {
     'player-all-kind-counter-doubling': ('counter.producer.player_all_kind_doubling',),
     'paid-entry-copy-offspring': ('casting.additional.paid_entry_copy',),
     'paid-entry-copy-squad': ('casting.additional.squad_fixed_mana',),
+    'paid-entry-copy-squad-exile-gy': ('casting.additional.squad_exile_graveyard_cards',),
     'mana-source-counter-depletion': ('mana.activated.counter_depletion_result',),
     'commander-learn': ('keyword_action.learn.commander',),
     'half-current-player-life-loss': ('life.loss.half_current_player',),
@@ -743,6 +744,26 @@ def _strings(
     field: str,
     required: bool = False,
 ) -> tuple[str, ...]:
+    if type(value) is list:
+        length = len(value)
+        if not length:
+            if required:
+                raise CapabilityRegistryError(f"{field} must not be empty")
+            return ()
+        if length == 1:
+            item = value[0]
+            if type(item) is str and item.strip():
+                return (item,)
+        else:
+            valid = True
+            for item in value:
+                if type(item) is not str or not item.strip():
+                    valid = False
+                    break
+            if valid:
+                if len(set(value)) != length:
+                    raise CapabilityRegistryError(f"{field} must contain unique values")
+                return tuple(value)
     try:
         valid = isinstance(value, list) and all(map(str.strip, value))
     except TypeError:
@@ -852,18 +873,63 @@ class CapabilityRegistry:
                 self._capability_rows_exposed = True
         else:
             self._capabilities = capabilities
+        target_rows = self._registry_rows()
+        verified_rows = None
+        verified_manifest = None
+        manifest_checked: bool | None = None
+        active_sources = component_resolution._COMPONENT_SOURCES.get()
+        if (len(capability_rows) >= 64
+                and _owns_capability_rows(self)
+                and not vars(self).get("_capability_rows_exposed")
+                and (active_sources is None
+                     or not (active_sources.modules or active_sources.exports
+                             or active_sources.files or active_sources.containing_directories))
+                and _registry_preparation_policy() == _STOCK_REGISTRY_PREPARATION_POLICY):
+            from . import evidence as _evidence
+
+            if (_evidence._SOURCE_MANIFEST_TYPE is not None
+                    and getattr(_quorune_rules_native, "CapabilitySourceManifest", None) is _evidence._SOURCE_MANIFEST_TYPE
+                    and _evidence._SOURCE_MANIFEST_TYPE.matches is _evidence._SOURCE_MANIFEST_MATCHES):
+                entry = _evidence._DEFAULT_REGISTRY_BACKING_CACHE._entry
+                if (entry is not None
+                        and entry.verified_rows is not None
+                        and entry.backing.profiles == self._profiles
+                        and entry.root == component_resolution.component_source_root()):
+                    verified_rows = entry.verified_rows
+                    verified_manifest = entry.manifest
+        dumps_marshal = marshal.dumps
         for index, candidate in enumerate(capability_rows):
             if not isinstance(candidate, Mapping):
                 raise CapabilityRegistryError(
                     f"capabilities[{index}] must be an object"
                 )
+            if verified_rows is not None and type(candidate) is dict:
+                candidate_id = candidate.get("id")
+                expected_stamp = verified_rows.get(candidate_id) if type(candidate_id) is str else None
+                if expected_stamp is not None:
+                    if manifest_checked is None:
+                        manifest_checked = bool(verified_manifest.matches())
+                        if not manifest_checked:
+                            verified_rows = None
+                    if manifest_checked:
+                        try:
+                            matches_verified = dumps_marshal(candidate, 4) == expected_stamp
+                        except (TypeError, ValueError):
+                            matches_verified = False
+                        if matches_verified:
+                            if candidate_id in target_rows:
+                                raise CapabilityRegistryError(
+                                    f"Duplicate capability id: {candidate_id}"
+                                )
+                            target_rows[candidate_id] = dict(candidate)
+                            continue
             row = self._validate_capability(dict(candidate), index=index)
             capability_id = str(row["id"])
-            if capability_id in self._registry_rows():
+            if capability_id in target_rows:
                 raise CapabilityRegistryError(
                     f"Duplicate capability id: {capability_id}"
                 )
-            self._registry_rows()[capability_id] = row
+            target_rows[capability_id] = row
 
         self._aggregates: dict[str, tuple[str, ...]] = {}
         aggregate_rows = raw.get("aggregates")
@@ -995,7 +1061,7 @@ class CapabilityRegistry:
                 + ", ".join(unsupported_profiles)
             )
         unknown_evidence = sorted(
-            set(row["required_evidence"]) - set(EVIDENCE_FIELDS)
+            set(row["required_evidence"]) - EVIDENCE_FIELDS.keys()
         )
         if unknown_evidence:
             raise CapabilityRegistryError(
@@ -1197,7 +1263,7 @@ class CapabilityRegistry:
         )
         members = None
         state = vars(self)
-        if (_quorune_rules_native is not None and _owns_capability_rows(self) and type(profile) is str
+        if (_owns_capability_rows(self) and type(profile) is str
                 and not state.get("_capability_rows_exposed") and "_capabilities" not in state):
             members = resolve_native_capability_members(
                 self, requested_ids, profile, native_runtime=_quorune_rules_native,
@@ -1563,7 +1629,7 @@ def _registry_preparation_policy():
         frozenset(EVIDENCE_FIELDS.items()), frozenset(MINIMUM_TRUSTED_REGISTRY_EVIDENCE),
         frozenset(_REGISTRY_FIELDS), frozenset(_AGGREGATE_FIELDS),
         frozenset(_CAPABILITY_FIELDS), frozenset(_APPLICABILITY_FIELDS),
-        util._native_canonical_enabled, _json_decoder_policy(),
+        _json_decoder_policy(),
         component_resolution.component_resolution_policy(),
     )
 

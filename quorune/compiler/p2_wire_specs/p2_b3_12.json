@@ -1,0 +1,110 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b3-12-butterbur-bree-innkeeper",
+      "card_name": "Butterbur, Bree Innkeeper",
+      "face_name": "Butterbur, Bree Innkeeper",
+      "expected_node_count": 1,
+      "require_siblings_exact": true,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "At the beginning of your end step, if you don't control a Food, create a Food token."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "step.begin",
+          "event_condition": {
+            "all": [
+              {
+                "field": "player",
+                "op": "eq",
+                "value": "$source.controller"
+              },
+              {
+                "field": "step",
+                "op": "eq",
+                "value": "end_step"
+              }
+            ]
+          },
+          "template_id": "p2-b3-12-butterbur-end-step-food-v1",
+          "effects": [
+            {
+              "op": "p2_b3_12_butterbur_end_step_food",
+              "p2_b3_12_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b3-12",
+            "cr-513-1-end-step",
+            "cr-603-4-intervening-if",
+            "cr-111-10b-food-token"
+          ],
+          "capability_deps": [
+            "trigger.end_step.if_no_food_create_food",
+            "token.creation.fixed_definition",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ButterburEndStepFoodIntent and FOOD_TOKEN_CHARACTERISTICS; awaiting trust-prom promotion of trigger.end_step.if_no_food_create_food."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b3-12-call-for-aid",
+      "card_name": "Call for Aid",
+      "face_name": "Call for Aid",
+      "expected_node_count": 1,
+      "require_siblings_exact": true,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Gain control of all creatures target opponent controls until end of turn. Untap those creatures. They gain haste until end of turn. You can't attack that player this turn. You can't sacrifice those creatures this turn."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "target_schema": {
+            "categories": [
+              "player"
+            ],
+            "player_relation": "opponent",
+            "count": 1
+          },
+          "template_id": "p2-b3-12-call-for-aid-v1",
+          "effects": [
+            {
+              "op": "p2_b3_12_call_for_aid",
+              "p2_b3_12_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b3-12",
+            "cr-611-2a-until-end-of-turn",
+            "cr-613-1b-control-layer",
+            "cr-613-1f-ability-layer",
+            "cr-702-10-haste",
+            "cr-508-1c-attack-restriction",
+            "cr-701-17a-sacrifice-prohibition"
+          ],
+          "capability_deps": [
+            "spell.call_for_aid.mass_threaten_opponent_creatures",
+            "control.gain_until_end_of_turn",
+            "permanent.untap.effect",
+            "keyword.grant.haste_until_eot",
+            "combat.attack.restriction.player_during_next_turn",
+            "permanent.sacrifice.prohibition_until_eot"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via CallForAidIntent reusing gain_control_of_refs, set_permanent_tapped, Layer 6 haste, ResolvedNextTurnAttackRestriction, and ResolvedSacrificeProhibition; awaiting trust-prom promotion of spell.call_for_aid.mass_threaten_opponent_creatures."
+        }
+      ]
+    }
+  ]
+}

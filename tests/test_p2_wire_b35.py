@@ -7,22 +7,21 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_b35 import (
-    INCITE_REBELLION_CAPABILITY,
-    INCITE_REBELLION_CAPS,
-    INFERNAL_OFFERING_CAPABILITY,
-    INFERNAL_OFFERING_CAPS,
-    INTELLECTUAL_OFFERING_CAPABILITY,
-    INTELLECTUAL_OFFERING_CAPS,
-    INTET_THE_DREAMER_CAPABILITY,
-    INTET_THE_DREAMER_CAPS,
-    IXIDRON_CAPABILITY,
-    IXIDRON_CAPS,
-    KAALIA_OF_THE_VAST_CAPABILITY,
-    KAALIA_OF_THE_VAST_CAPS,
-    KEEN_DUELIST_CAPABILITY,
-    KEEN_DUELIST_CAPS,
-)
+# Constants migrated from retired quorune.compiler.p2_wire_b35 handlers to p2_wire_specs/sb_2.json.
+INCITE_REBELLION_CAPABILITY = 'spell.damage.each_player_and_their_creatures_equal_creature_count'
+INCITE_REBELLION_CAPS = ('damage.amount.positive', 'spell.damage.each_player_and_their_creatures_equal_creature_count')
+INFERNAL_OFFERING_CAPABILITY = 'spell.offering.choose_opponents_sacrifice_draw_sequential_reanimate'
+INFERNAL_OFFERING_CAPS = ('choice.affected_player.fixed_sacrifice', 'spell.offering.choose_opponents_sacrifice_draw_sequential_reanimate', 'zone.reanimate.fixed_target')
+INTELLECTUAL_OFFERING_CAPABILITY = 'spell.offering.choose_opponents_draw_three_untap_nonlands'
+INTELLECTUAL_OFFERING_CAPS = ('permanent.untap.effect', 'spell.offering.choose_opponents_draw_three_untap_nonlands')
+INTET_THE_DREAMER_CAPABILITY = 'trigger.combat_damage.pay_exile_top_face_down_linked_free_play'
+INTET_THE_DREAMER_CAPS = ('trigger.combat_damage.pay_exile_top_face_down_linked_free_play', 'trigger.event.normalized_public_action', 'trigger.placement.apnap', 'zone.exile.linked_library_face_down')
+IXIDRON_CAPABILITY = 'replacement.etb.turn_other_nontoken_creatures_face_down'
+IXIDRON_CAPS = ('replacement.etb.turn_other_nontoken_creatures_face_down', 'state_query.permanent.face_down_creature', 'zone.change.destination_replacement')
+KAALIA_OF_THE_VAST_CAPABILITY = 'trigger.attack_opponent.optional_angel_demon_dragon_hand_attacking'
+KAALIA_OF_THE_VAST_CAPS = ('trigger.attack_opponent.optional_angel_demon_dragon_hand_attacking', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
+KEEN_DUELIST_CAPABILITY = 'trigger.upkeep.mutual_reveal_top_cross_mana_value_life_loss_hand'
+KEEN_DUELIST_CAPS = ('library.reveal.top_mana_value_opponent_life', 'trigger.event.normalized_public_action', 'trigger.placement.apnap', 'trigger.upkeep.mutual_reveal_top_cross_mana_value_life_loss_hand')
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.p2_b35 import (

@@ -26,7 +26,12 @@ import re
 from typing import Any
 
 from ..replacement.immutable import FrozenMap
-from .p2_common import PERMANENT_TYPES, normalize_tokens as _normalize_tokens
+from .p2_common import (
+    PERMANENT_TYPES,
+    card_subtypes as _extract_subtypes,
+    primary_types as _extract_primary_types,
+)
+from .p2_common import is_permanent_type_line, mana_value_from_cost
 
 # ---------------------------------------------------------------------------
 # Card constants & capabilities
@@ -104,39 +109,12 @@ MOLE_MODULE_DEPENDENCIES = (
     "trigger.reflexive.mill_then_land_return",
 )
 
-_MANA_SYMBOL_RE = re.compile(r"\{([^}]+)\}")
-
-
-def _extract_primary_types(type_line: str) -> frozenset[str]:
-    left = type_line.split("—", 1)[0].split("-", 1)[0]
-    return _normalize_tokens(left.split())
-
-
-def _extract_subtypes(type_line: str) -> frozenset[str]:
-    if "—" in type_line:
-        right = type_line.split("—", 1)[1]
-    elif "-" in type_line:
-        right = type_line.split("-", 1)[1]
-    else:
-        return frozenset()
-    return _normalize_tokens(right.split())
-
-
 def _mana_cost_with_x_zero(mana_cost: str | None) -> tuple[str | None, int]:
     """Replace ``{X}`` with ``{0}`` (CR 107.3h / Irma ruling 2026-01-27) and return mana value."""
     if not mana_cost:
         return (None, 0)
     normalized = re.sub(r"\{X\}", "{0}", mana_cost, flags=re.IGNORECASE)
-    mv = 0
-    for symbol in _MANA_SYMBOL_RE.findall(normalized):
-        upper = symbol.strip().upper()
-        if upper.isdigit():
-            mv += int(upper)
-        elif upper == "X":
-            mv += 0
-        else:
-            mv += 1
-    return (normalized, mv)
+    return (normalized, mana_value_from_cost(normalized, hybrid_max=False))
 
 
 # ---------------------------------------------------------------------------
@@ -450,7 +428,7 @@ def eligible_mole_module_permanents(milled_cards: Sequence[Mapping[str, Any]]) -
     """Return permanent cards from among the cards milled by Mole Module."""
     eligible: list[dict[str, Any]] = []
     for card in milled_cards:
-        if _extract_primary_types(str(card.get("type_line", ""))) & PERMANENT_TYPES:
+        if is_permanent_type_line(str(card.get("type_line", ""))):
             eligible.append(dict(card))
     return tuple(eligible)
 

@@ -10,20 +10,19 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_flash_tricks import (
-    ABOLETH_SPAWN_DEPENDENCIES,
-    ABOLETH_SPAWN_NAME,
-    ABOLETH_SPAWN_TEMPLATE_ID,
-    ALMS_COLLECTOR_DEPENDENCIES,
-    ALMS_COLLECTOR_NAME,
-    ALMS_COLLECTOR_TEMPLATE_ID,
-    PORTAL_MAGE_NAME,
-    PORTAL_MAGE_REQUIRED_DEPENDENCIES,
-    PORTAL_MAGE_TEMPLATE_ID,
-    SEHTS_TIGER_DEPENDENCIES,
-    SEHTS_TIGER_NAME,
-    SEHTS_TIGER_TEMPLATE_ID,
-)
+# Constants migrated from retired quorune.compiler.p2_wire_flash_tricks to p2_wire_specs/sb_3.json.
+ABOLETH_SPAWN_DEPENDENCIES = ('trigger.copy.opponent_entering_creature_etb', 'trigger.effect.fixed_event', 'trigger.event.normalized_zone_change', 'trigger.placement.apnap')
+ABOLETH_SPAWN_NAME = 'Aboleth Spawn'
+ABOLETH_SPAWN_TEMPLATE_ID = 'aboleth-spawn-copy-opponent-etb-v1'
+ALMS_COLLECTOR_DEPENDENCIES = ('replacement.draw.opponent_multidraw_split',)
+ALMS_COLLECTOR_NAME = 'Alms Collector'
+ALMS_COLLECTOR_TEMPLATE_ID = 'alms-collector-multidraw-split-v1'
+PORTAL_MAGE_NAME = 'Portal Mage'
+PORTAL_MAGE_REQUIRED_DEPENDENCIES = ('combat.attack.defender', 'combat.attack.reselect_recipient', 'state_query.permanent.public_state_predicate', 'target.revalidate_resolution', 'trigger.effect.fixed_event', 'trigger.event.normalized_zone_change', 'trigger.placement.apnap')
+PORTAL_MAGE_TEMPLATE_ID = 'portal-mage-declare-attackers-reselect-v1'
+SEHTS_TIGER_DEPENDENCIES = ('protection.player.chosen_color_until_eot', 'trigger.effect.fixed_event', 'trigger.event.normalized_zone_change', 'trigger.placement.apnap')
+SEHTS_TIGER_NAME = "Seht's Tiger"
+SEHTS_TIGER_TEMPLATE_ID = 'sehts-tiger-protection-chosen-color-v1'
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import (
     CapabilityRegistry,

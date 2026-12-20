@@ -1,0 +1,90 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "graveyard-named-copy-exile-surgical-extraction",
+      "card_name": "Surgical Extraction",
+      "face_name": "Surgical Extraction",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Choose target card in a graveyard other than a basic land card. Search its owner's graveyard, hand, and library for any number of cards with the same name as that card and exile them. Then that player shuffles."
+          },
+          "node_index": 0,
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "template_id": "surgical-extraction-exile-named-copies-v1",
+          "effects": [
+            {
+              "op": "surgical_extraction_exile_named_copies",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "phyrexian-mana",
+            "graveyard-target",
+            "nonbasic-land-filter",
+            "search-graveyard-hand-library",
+            "exile-any-number-named-copies",
+            "shuffle-library",
+            "cr-107-4f-phyrexian-mana",
+            "cr-205-4c-basic-land",
+            "cr-608-2b-illegal-targets",
+            "cr-701-13a-exile",
+            "cr-701-23a-search",
+            "cr-701-24a-shuffle"
+          ],
+          "capability_deps": [
+            "spell.graveyard.exile_named_copies_from_gy_hand_library"
+          ],
+          "lowerable": true,
+          "reason": "Wired via SurgicalExtractionChoiceHandler: targets a nonbasic land card in a graveyard, privately searches its owner's graveyard, hand, and library for any number (0..N) of cards with the same name and exiles them, then that player shuffles; fizzles without searching or shuffling if the target is illegal; enforces Phyrexian {B/P} payment rules (cannot pay 2 life at <=1 life, MV 1, black color)."
+        }
+      ]
+    },
+    {
+      "handler_id": "soulbond-attack-block-gate-flowering-lumberknot",
+      "card_name": "Flowering Lumberknot",
+      "face_name": "Flowering Lumberknot",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "This creature can't attack or block unless it's paired with a creature with soulbond."
+          },
+          "node_index": 0,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "template_id": "flowering-lumberknot-soulbond-attack-block-gate-v1",
+          "effects": [
+            {
+              "op": "flowering_lumberknot_soulbond_attack_block_gate",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "soulbond",
+            "attack-restriction",
+            "block-restriction",
+            "paired-check",
+            "cr-508-1c-attack-restrictions",
+            "cr-509-1b-block-restrictions",
+            "cr-702-95a-soulbond"
+          ],
+          "capability_deps": [
+            "static.combat.attack_block_gate_paired_with_soulbond"
+          ],
+          "lowerable": true,
+          "reason": "Wired via FloweringLumberknotGateChoiceHandler: static combat restriction evaluated when attackers or blockers are declared; allows attacking/blocking only while paired with a creature that currently has soulbond, remains in combat if unpaired after declaration, and stays paired but blocked from attacking/blocking if the partner loses soulbond."
+        }
+      ]
+    }
+  ]
+}

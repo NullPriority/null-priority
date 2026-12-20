@@ -1,0 +1,112 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b6-01-slimy-piper",
+      "card_name": "Slimy Piper",
+      "face_name": "Slimy Piper",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever this creature attacks, it gets +1/+1 until end of turn. If you control four or more creatures, it gets +2/+2 and gains indestructible until end of turn instead."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "combat.attackers_declared",
+          "template_id": "p2-b6-01-slimy-piper-v1",
+          "effects": [
+            {
+              "op": "p2_b6_01_slimy_piper",
+              "p2_b6_01_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-01",
+            "cr-508-3a",
+            "cr-603-2",
+            "cr-613-1f",
+            "cr-613-4c",
+            "cr-702-12"
+          ],
+          "capability_deps": [
+            "trigger.attack.slimy_piper.self_pump_or_bigger_indestructible"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via SlimyPiperChoiceHandler and SlimyPiperAttackIntent: whenever Slimy Piper attacks, it gets +1/+1 until end of turn, or +2/+2 and indestructible until end of turn instead if its controller controls four or more creatures at resolution."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b6-01-battlefield-scavenger",
+      "card_name": "Battlefield Scavenger",
+      "face_name": "Battlefield Scavenger",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "You may exert this creature as it attacks."
+          },
+          "node_index": 0,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "continuous",
+          "template_id": "p2-b6-01-battlefield-scavenger-exert-v1",
+          "effects": [
+            {
+              "op": "p2_b6_01_battlefield_scavenger_exert",
+              "p2_b6_01_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-01",
+            "cr-508-1g",
+            "cr-701-43a",
+            "cr-701-43b"
+          ],
+          "capability_deps": [
+            "combat.attack.exert"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via BattlefieldScavengerExertChoiceHandler and BattlefieldScavengerExertIntent: optional attack exert marking the permanent so it won't untap during the exerting player's next untap step."
+        },
+        {
+          "match": {
+            "exact_material": "Whenever you exert a creature, you may discard a card. If you do, draw a card."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "permanent.exerted",
+          "template_id": "p2-b6-01-battlefield-scavenger-loot-v1",
+          "effects": [
+            {
+              "op": "p2_b6_01_battlefield_scavenger_loot",
+              "p2_b6_01_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-01",
+            "cr-603-2",
+            "cr-701-8",
+            "cr-701-43a",
+            "cr-121-1"
+          ],
+          "capability_deps": [
+            "trigger.battlefield_scavenger.exert_creature_may_rummage"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via BattlefieldScavengerLootChoiceHandler and BattlefieldScavengerLootIntent: whenever you exert a creature, you may discard a card from hand; if you do, draw a card."
+        }
+      ]
+    }
+  ]
+}

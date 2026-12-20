@@ -2,11 +2,25 @@ from __future__ import annotations
 
 """Closed compiler grammar for one fixed next-turn upkeep draw."""
 
+import copy
+import json
 from dataclasses import dataclass
-from . import regex_working_set as re
+from pathlib import Path
 from typing import Any, Mapping
 from _quorune_rules_native import native_same_turn_draw_text
+from . import regex_working_set as re
 from ..turn_creature_cast_draw_model import turn_creature_cast_draw_effect
+
+_SPEC = json.loads(
+    (Path(__file__).with_name("specs") / "cdata_4.json").read_text(encoding="utf-8")
+)["delayed_draw_templates"]
+_CONSTANTS = _SPEC["constants"]
+_PATTERNS = _SPEC["patterns"]
+FIXED_NEXT_TURN_DRAW_MECHANIC = _CONSTANTS["FIXED_NEXT_TURN_DRAW_MECHANIC"]
+FIXED_NEXT_TURN_DRAW_CAPABILITY = _CONSTANTS["FIXED_NEXT_TURN_DRAW_CAPABILITY"]
+FIXED_NEXT_TURN_DRAW_TEMPLATE = _CONSTANTS["FIXED_NEXT_TURN_DRAW_TEMPLATE"]
+_LABEL = _CONSTANTS["_LABEL"]
+_FIXED_NEXT_TURN_DRAW = re.compile(_PATTERNS["fixed_next_turn_draw"], re.IGNORECASE)
 
 
 def watched_combat_damage_draw_template(text):
@@ -14,11 +28,7 @@ def watched_combat_damage_draw_template(text):
         WATCHED_COMBAT_DRAW_MECHANIC, WATCHED_COMBAT_DRAW_TARGET, watched_combat_draw_effect,
     )
 
-    if re.fullmatch(
-        r"Choose target creature you control\. Whenever that creature deals combat damage "
-        r"to a player or planeswalker this turn, draw that many cards\.",
-        " ".join(text.split()), re.I,
-    ) is None:
+    if re.fullmatch(_PATTERNS["watched_combat_damage_draw"], " ".join(text.split()), re.I) is None:
         return None
     return ("watched-combat-damage-draw-this-turn-v1", (watched_combat_draw_effect(),),
             WATCHED_COMBAT_DRAW_TARGET, (WATCHED_COMBAT_DRAW_MECHANIC,))
@@ -28,25 +38,13 @@ def controlled_player_damage_token_template(text):
     from ..rules.controlled_combat_tokens import COMBAT_TOKEN_MECHANIC, COMBAT_TOKEN_TARGET, combat_token_effect
     from .token_templates import fixed_token_creation_effect_template
 
-    if re.fullmatch(
-        r"Choose target opponent\. Whenever a creature you control deals combat damage "
-        r"to that player this turn, create a tapped Treasure token\.",
-        " ".join(text.split()), re.I,
-    ) is None:
+    if re.fullmatch(_PATTERNS["controlled_player_damage_token"], " ".join(text.split()), re.I) is None:
         return None
     token = fixed_token_creation_effect_template("Create a tapped Treasure token.").effect
     return ("controlled-opponent-combat-token-this-turn-v1", (combat_token_effect(token),),
             COMBAT_TOKEN_TARGET, (COMBAT_TOKEN_MECHANIC, "cr-115-targets"))
 
 
-FIXED_NEXT_TURN_DRAW_MECHANIC = "fixed-next-turn-upkeep-draw"
-FIXED_NEXT_TURN_DRAW_CAPABILITY = "trigger.delayed.fixed_next_turn_draw"
-FIXED_NEXT_TURN_DRAW_TEMPLATE = "draw-controller-next-turn-upkeep-v1"
-_LABEL = "Draw at the beginning of the next turn's upkeep"
-_FIXED_NEXT_TURN_DRAW = re.compile(
-    r"Draw a card at the beginning of the next turn's upkeep\.?",
-    re.IGNORECASE,
-)
 def turn_creature_cast_draw_template(text):
     version = native_same_turn_draw_text(text)
     if version is None:
@@ -59,31 +57,7 @@ def turn_creature_cast_draw_template(text):
 def fixed_next_turn_upkeep_draw_effect() -> dict[str, Any]:
     """Return the canonical immutable delayed-trigger payload."""
 
-    return {
-        "op": "delayed_trigger",
-        "controller": "$controller",
-        "label": _LABEL,
-        "event": "step.begin",
-        "condition": {
-            "phase": "beginning",
-            "step": "upkeep",
-            "next_turn_after_sequence": "$turn_sequence",
-        },
-        "stack": {
-            "label": _LABEL,
-            "context": {
-                "dynamic_effects": [
-                    {
-                        "op": "draw",
-                        "player": "$controller",
-                        "count": 1,
-                        "private": True,
-                    }
-                ]
-            },
-        },
-        "once": True,
-    }
+    return copy.deepcopy(_SPEC["effect"])
 
 
 @dataclass(frozen=True, slots=True)

@@ -499,7 +499,7 @@ def resolve_suspend_upkeep_trigger(
                 expected_logical_object_id=card.logical_object_id,
             ),
         )
-        result = commit_counter_removal_effect(host, plan)
+        result = commit_counter_removal_effect(host, plan, actor=item.controller)
     except CounterRemovalError as exc:
         raise GameRuleError(str(exc)) from exc
     _finish_intrinsic_trigger(

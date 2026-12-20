@@ -1,0 +1,124 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b7-04-light-up-the-night",
+      "card_name": "Light Up the Night",
+      "face_name": "Light Up the Night",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Light Up the Night deals X damage to any target. It deals X plus 1 damage instead if that target is a creature or planeswalker."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b7-04-light-up-the-night-damage-v1",
+          "effects": [
+            {
+              "op": "p2_b7_04_light_up_the_night_damage",
+              "p2_b7_04_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-04",
+            "cr-107-3",
+            "cr-115-4",
+            "cr-120-1",
+            "cr-120-3",
+            "cr-608-2",
+            "cr-614-1a"
+          ],
+          "capability_deps": [
+            "spell.light_up_the_night.x_damage_plus_one_creature_or_planeswalker"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via LightUpTheNightDamageChoiceHandler and LightUpTheNightDamageIntent: deals X damage to any target, or X + 1 damage instead if that target is a creature or planeswalker."
+        },
+        {
+          "match": {
+            "exact_material": "Flashback—{3}{R}, Remove X loyalty counters from among planeswalkers you control. If you cast this spell this way, X can't be 0."
+          },
+          "node_index": 1,
+          "kind": "keyword_ability",
+          "active_zone": "all",
+          "event": "cast.cost",
+          "cost": {
+            "kind": "flashback",
+            "mana_cost": "{3}{R}",
+            "remove_loyalty_counters": "X",
+            "x_min": 1
+          },
+          "template_id": "p2-b7-04-light-up-the-night-flashback-v1",
+          "effects": [
+            {
+              "op": "p2_b7_04_light_up_the_night_flashback",
+              "p2_b7_04_version": 1,
+              "player": "$controller",
+              "mana_cost": "{3}{R}",
+              "x_min": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b7-04",
+            "flashback",
+            "cr-107-3",
+            "cr-118-8",
+            "cr-122-1h",
+            "cr-702-34a"
+          ],
+          "capability_deps": [
+            "keyword.light_up_the_night.flashback_remove_loyalty_counters"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via LightUpTheNightFlashbackChoiceHandler and LightUpTheNightFlashbackIntent: casts from graveyard by paying {3}{R} and removing X >= 1 loyalty counters from among planeswalkers you control, recording the CR 702.34a exile-on-leave-stack rider on PlayerState.stats."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b7-04-searing-blood",
+      "card_name": "Searing Blood",
+      "face_name": "Searing Blood",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Searing Blood deals 2 damage to target creature. When that creature dies this turn, Searing Blood deals 3 damage to the creature's controller."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b7-04-searing-blood-v1",
+          "effects": [
+            {
+              "op": "p2_b7_04_searing_blood",
+              "p2_b7_04_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-04",
+            "cr-115-1",
+            "cr-120-3",
+            "cr-603-7",
+            "cr-608-2",
+            "cr-700-4"
+          ],
+          "capability_deps": [
+            "spell.searing_blood.damage_and_delayed_die_trigger"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via SearingBloodChoiceHandler and SearingBloodIntent: deals 2 damage to target creature and installs a CR 603.7 delayed trigger on PlayerState.stats that deals 3 damage to that creature's controller when it dies this turn."
+        }
+      ]
+    }
+  ]
+}

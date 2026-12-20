@@ -2,15 +2,12 @@
 
 from __future__ import annotations
 
-from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..fixed_damage_set_model import (
     FixedDamageSetSpec, PermanentControllerRelation, PermanentDamageGroup,
     PlayerDamageGroup, PlayerDamageRelation,
 )
-from ..errors import GameRuleError
 from ..object_predicate import ObjectQuerySpec
-from ..replacement.immutable import FrozenMap
-from .effect_shape_walkers import nested_effects
+from .rdup_4_common import bind_ordinal_effects, ordinal_program_dependencies
 
 
 FIELD = "landfall_resolution_ordinal"
@@ -54,34 +51,26 @@ def branch_effects(ordinal: int) -> list[dict]:
 
 
 def program_dependencies(program):
-    if not any(FIELD in effect for effect in nested_effects((program.effects, program.handlers))):
-        return ()
-    if ((program.event, program.active_zone) != ("land.enter", "battlefield")
-            or FrozenMap(program.event_condition or {}) != FrozenMap(CONDITION)
-            or not isinstance(program.ability_id, str) or not program.ability_id.startswith("trigger:")
-            or program.handlers or program.trigger_limit is not None
-            or program.target_schema is not None or program.cost_schema is not None
-            or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
-            or tuple(program.effects) != (instruction(),) or type(program.effects[0][FIELD]) is not int):
-        raise ValueError("Landfall ordinal results require the original untargeted controlled land entry")
-    return DEPENDENCIES
+    return ordinal_program_dependencies(
+        program,
+        field=FIELD,
+        event="land.enter",
+        condition=CONDITION,
+        expected_instruction=instruction(),
+        dependencies=DEPENDENCIES,
+        error_message="Landfall ordinal results require the original untargeted controlled land entry",
+    )
 
 
 def bind_landfall_ordinal(host, item, effects, record_ordinal):
-    if not any(FIELD in effect for effect in nested_effects(effects)):
-        return None
-    program = host.semantics.get(item.semantic_key) if item.semantic_key else None
-    try:
-        required = program_dependencies(program) if program is not None else ()
-        if (not required or not set(required).issubset(program.capability_dependencies)
-                or not host.semantic_program_is_current_trusted(program)
-                or item.kind not in {"triggered_ability", "triggered_ability_copy"} or item.targets
-                or item.context.get("event") != "land.enter"
-                or item.context.get("to") != "battlefield"
-                or tuple(effects) != tuple(program.effects)
-                or type(effects[0][FIELD]) is not int):
-            raise ValueError("Landfall ordinal results lost their original ability or committed event")
-    except (TypeError, ValueError, KeyError) as exc:
-        raise GameRuleError(str(exc)) from exc
-
-    return branch_effects(record_ordinal(host, item))
+    return bind_ordinal_effects(
+        host,
+        item,
+        effects,
+        record_ordinal,
+        field=FIELD,
+        event="land.enter",
+        error_message="Landfall ordinal results lost their original ability or committed event",
+        program_dependencies_fn=program_dependencies,
+        branch_effects_fn=branch_effects,
+    )

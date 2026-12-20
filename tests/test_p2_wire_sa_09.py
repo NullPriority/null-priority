@@ -1,4 +1,4 @@
-"""Compiler wiring and Scryfall rulings tests for ``quorune/compiler/p2_wire_sa_09.py``."""
+"""Compiler wiring and Scryfall rulings tests for ``quorune/compiler/p2_wire_specs/sa_01_14.json``."""
 
 from __future__ import annotations
 from quorune.rules.capabilities import read_capability_registry_document
@@ -12,16 +12,15 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_sa_09 import (
-    BEST_CH1_TEMPLATE_ID,
-    BEST_CH3_TEMPLATE_ID,
-    BORG_QUEEN_TRIGGER_TEMPLATE_ID,
-    COMMUNICATOR_GRANT_TEMPLATE_ID,
-    GUARDIAN_RETURN_TEMPLATE_ID,
-    SINS_CH2_TEMPLATE_ID,
-    SINS_CH3_TEMPLATE_ID,
-    TPRING_FIGHT_TEMPLATE_ID,
-)
+# Inlined from declarative spec p2_wire_specs/sa_01_14.json
+BEST_CH1_TEMPLATE_ID = 'best-of-both-worlds-chapter-1-assimilate-v1'
+BEST_CH3_TEMPLATE_ID = 'best-of-both-worlds-chapter-3-flicker-v1'
+BORG_QUEEN_TRIGGER_TEMPLATE_ID = 'borg-queen-etb-attack-assimilate-v1'
+COMMUNICATOR_GRANT_TEMPLATE_ID = 'starfleet-communicator-attack-draw-lands-v1'
+GUARDIAN_RETURN_TEMPLATE_ID = 'guardian-of-forever-sacrifice-return-v1'
+SINS_CH2_TEMPLATE_ID = 'sins-of-the-father-chapter-2-v1'
+SINS_CH3_TEMPLATE_ID = 'sins-of-the-father-chapter-3-v1'
+TPRING_FIGHT_TEMPLATE_ID = 'tpring-kal-if-fee-fight-draw-v1'
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.p2_sa_09 import (

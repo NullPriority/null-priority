@@ -7,25 +7,72 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_sa_34 import (
-    HATEFUL_EIDOLON_CAPABILITY,
-    HATEFUL_EIDOLON_CAPS,
-    HERALD_OF_AMITY_CAPABILITY,
-    HERALD_OF_AMITY_CAPS,
-    INSPIRED_SKYPAINTER_CAPABILITY,
-    INSPIRED_SKYPAINTER_CAPS,
-    INTERMEDIATE_CHIROGRAPHY_L2_CAPABILITY,
-    INTERMEDIATE_CHIROGRAPHY_L2_CAPS,
-    INTERMEDIATE_CHIROGRAPHY_L3_CAPABILITY,
-    INTERMEDIATE_CHIROGRAPHY_L3_CAPS,
-    KILLIAN_ATTACK_CAPABILITY,
-    KILLIAN_ATTACK_CAPS,
-    KILLIAN_ETB_CAPABILITY,
-    KILLIAN_ETB_CAPS,
-    LEITMOTIF_CAST_CAPABILITY,
-    LEITMOTIF_CAST_CAPS,
-    LEITMOTIF_UNBLOCKABLE_CAPABILITY,
-    LEITMOTIF_UNBLOCKABLE_CAPS,
+# Migrated to quorune/compiler/p2_wire_specs/sa_29_42.json:
+HATEFUL_EIDOLON_CAPABILITY = 'trigger.dies.enchanted_creature_draw_per_controlled_aura'
+HATEFUL_EIDOLON_CAPS: tuple[str, ...] = (
+    'attachment.aura.simple_object',
+    'trigger.dies.enchanted_creature_draw_per_controlled_aura',
+    'trigger.event.normalized_zone_change',
+    'trigger.placement.apnap',
+    'zone.draw.library_to_hand',
+)
+HERALD_OF_AMITY_CAPABILITY = 'trigger.etb.exile_top_eight_may_cast_aura_free_rest_bottom_random'
+HERALD_OF_AMITY_CAPS: tuple[str, ...] = (
+    'attachment.aura.simple_object',
+    'trigger.etb.exile_top_eight_may_cast_aura_free_rest_bottom_random',
+    'trigger.event.normalized_zone_change',
+    'trigger.placement.apnap',
+    'zone.impulse_access.declared_count',
+)
+INSPIRED_SKYPAINTER_CAPABILITY = 'trigger.etb_and_token_combat_damage.become_prepared'
+INSPIRED_SKYPAINTER_CAPS: tuple[str, ...] = (
+    'card.preparation.fixed_entry_spell',
+    'card.preparation.source_result',
+    'trigger.etb_and_token_combat_damage.become_prepared',
+    'trigger.event.normalized_damage',
+    'trigger.event.normalized_zone_change',
+    'trigger.placement.apnap',
+)
+INTERMEDIATE_CHIROGRAPHY_L2_CAPABILITY = 'trigger.first_life_loss_each_turn.put_plus_one_counter_target_creature'
+INTERMEDIATE_CHIROGRAPHY_L2_CAPS: tuple[str, ...] = (
+    'permanent.class.fixed_lifecycle',
+    'trigger.event.normalized_life_loss',
+    'trigger.first_life_loss_each_turn.put_plus_one_counter_target_creature',
+    'trigger.placement.apnap',
+)
+INTERMEDIATE_CHIROGRAPHY_L3_CAPABILITY = 'trigger.end_step.if_modified_creature_died_create_inkling'
+INTERMEDIATE_CHIROGRAPHY_L3_CAPS: tuple[str, ...] = (
+    'combat.block.flying',
+    'permanent.class.fixed_lifecycle',
+    'token.creation.fixed_definition',
+    'trigger.end_step.if_modified_creature_died_create_inkling',
+    'trigger.placement.apnap',
+)
+KILLIAN_ATTACK_CAPABILITY = 'trigger.attack.enchanted_by_controlled_aura_draw_card'
+KILLIAN_ATTACK_CAPS: tuple[str, ...] = (
+    'attachment.aura.simple_object',
+    'trigger.attack.enchanted_by_controlled_aura_draw_card',
+    'trigger.placement.apnap',
+    'zone.draw.library_to_hand',
+)
+KILLIAN_ETB_CAPABILITY = 'trigger.enchantment_enters.tap_up_to_one_and_goad'
+KILLIAN_ETB_CAPS: tuple[str, ...] = (
+    'combat.goad.fixed_instruction',
+    'trigger.enchantment_enters.tap_up_to_one_and_goad',
+    'trigger.event.normalized_zone_change',
+    'trigger.placement.apnap',
+)
+LEITMOTIF_CAST_CAPABILITY = 'trigger.spell_cast.instant_or_sorcery_mv5_create_self_copy_token'
+LEITMOTIF_CAST_CAPS: tuple[str, ...] = (
+    'token.creation.fixed_copy',
+    'trigger.event.normalized_spell_cast',
+    'trigger.placement.apnap',
+    'trigger.spell_cast.instant_or_sorcery_mv5_create_self_copy_token',
+)
+LEITMOTIF_UNBLOCKABLE_CAPABILITY = 'activated.creatures_named_self_cant_be_blocked_this_turn'
+LEITMOTIF_UNBLOCKABLE_CAPS: tuple[str, ...] = (
+    'activated.creatures_named_self_cant_be_blocked_this_turn',
+    'continuous.resolution.source_optional_unblockable',
 )
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry

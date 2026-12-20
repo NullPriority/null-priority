@@ -7,22 +7,21 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_b42 import (
-    SHARED_TRAUMA_CAPABILITY,
-    SHARED_TRAUMA_CAPS,
-    SHIELD_BROKER_CAPABILITY,
-    SHIELD_BROKER_CAPS,
-    SILKGUARD_CAPABILITY,
-    SILKGUARD_CAPS,
-    SILVERQUILL_LECTURER_CAPABILITY,
-    SILVERQUILL_LECTURER_CAPS,
-    SLIPPERY_BOGBONDER_CAPABILITY,
-    SLIPPERY_BOGBONDER_CAPS,
-    SOLDIER_MILITARY_PROGRAM_CAPABILITY,
-    SOLDIER_MILITARY_PROGRAM_CAPS,
-    SPECTACULAR_SHOWDOWN_CAPABILITY,
-    SPECTACULAR_SHOWDOWN_CAPS,
-)
+# Constants migrated from retired quorune.compiler.p2_wire_b42 handlers to p2_wire_specs/sb_2.json.
+SHARED_TRAUMA_CAPABILITY = 'spell.join_forces.each_player_pay_mana_mill_total'
+SHARED_TRAUMA_CAPS = ('spell.join_forces.each_player_pay_mana_mill_total', 'zone.mill.fixed')
+SHIELD_BROKER_CAPABILITY = 'trigger.etb.noncommander_shield_counter_control_duration'
+SHIELD_BROKER_CAPS = ('continuous.control.fixed_owner_restoration', 'continuous.control.fixed_resolution', 'counter.producer.fixed_effect', 'trigger.etb.noncommander_shield_counter_control_duration', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
+SILKGUARD_CAPABILITY = 'spell.counters_x.modified_auras_equipment_hexproof_eot'
+SILKGUARD_CAPS = ('counter.producer.fixed_permanent_target_set_effect', 'spell.counters_x.modified_auras_equipment_hexproof_eot', 'target.protection.hexproof_permanent')
+SILVERQUILL_LECTURER_CAPABILITY = 'static.spell_grant.controlled_creatures_demonstrate'
+SILVERQUILL_LECTURER_CAPS = ('keyword.demonstrate.intrinsic', 'static.spell_grant.controlled_creatures_demonstrate', 'token.creation.fixed_copy', 'trigger.placement.apnap')
+SLIPPERY_BOGBONDER_CAPABILITY = 'trigger.etb.hexproof_counter_move_counters_from_controlled'
+SLIPPERY_BOGBONDER_CAPS = ('counter.producer.chosen_movement', 'counter.producer.fixed_effect', 'trigger.etb.hexproof_counter_move_counters_from_controlled', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
+SOLDIER_MILITARY_PROGRAM_CAPABILITY = 'trigger.begin_combat.modal_commander_both_soldier_token_or_buff'
+SOLDIER_MILITARY_PROGRAM_CAPS = ('choice.modal.commander_cast_both', 'counter.producer.fixed_permanent_target_set_effect', 'token.creation.fixed_definition', 'trigger.begin_combat.modal_commander_both_soldier_token_or_buff', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
+SPECTACULAR_SHOWDOWN_CAPABILITY = 'spell.overload.double_strike_counter_then_goad_added'
+SPECTACULAR_SHOWDOWN_CAPS = ('casting.alternative_cost.overload_fixed_mana', 'combat.goad.fixed_instruction', 'counter.producer.fixed_effect', 'spell.overload.double_strike_counter_then_goad_added')
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.p2_b42 import (

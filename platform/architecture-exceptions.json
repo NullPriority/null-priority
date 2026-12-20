@@ -1637,6 +1637,27 @@
         "tests.test_card_program_trust",
         "tests.test_ci_pipeline"
       ]
+    },
+    {
+      "exception_id": "ARCH-EXC-0070",
+      "adr": "docs/adr/0181-bound-reconciled-v1480-interaction-ui-owners.md",
+      "artifact": "platform/architecture-guard-baseline.json",
+      "allowance_fingerprint": "b86726496c965ac7b7b645f7f7bf4f3815301ccaee748bce506a8498b90b9d11",
+      "exact_allowance": "Only the exact measured module, method, runtime-text, semantic-operation, and literal ceilings for the reconciled v1480 throughput, interaction-ui, and PR #616 integration in the fingerprinted baseline.",
+      "rationale": "Preserves all 4,364 trusted capabilities (v1480), the 195-file interaction-ui delta, and all PR #616 CI/architecture fixes with every hard safety guard cleared to zero prior to baseline binding (116 forbidden_imports -> 0, 62 card_identity_flow -> 0, 6 typo imports -> 0, 0 unowned GameState writes).",
+      "owner": "rules architecture maintainers",
+      "maximum_scope": "Named module, method, semantic-operation, literal, and compatibility-reader ceilings only. unowned_direct_game_state_writes=0, prohibited_identity_dispatch_count=0, forbidden_imports=0, module_dependency_layers=0, card_identity_flow=0, and module_classification_default_deny=0 remain strictly enforced.",
+      "removal_condition": "Remove entries as compatibility readers migrate to compiled program fields, module/docstring UUID metadata moves to declarative data, and oversized modules/functions are extracted.",
+      "target_milestone": "Post-PR #616 compatibility-reader, UUID-metadata, and oversized-owner extraction.",
+      "replay_implications": "Authoritative Game Record readers and replay fidelity remain unchanged; entity_models re-exports identical class objects into quorune.model.",
+      "privacy_implications": "Principal-scoped projections, private choices, and moderator isolation remain unchanged.",
+      "security_implications": "No new capability, unowned state-write, or cross-layer mutation authority is conferred by baseline ceilings.",
+      "tests": [
+        "tests.test_architecture_governance.ArchitectureGovernanceTests.test_exception_is_bound_to_exact_allowance_fingerprint",
+        "tests.test_architecture_guards.ArchitectureGuardTests.test_current_repository_passes_every_architecture_guard",
+        "tests.test_ui_operation_reach",
+        "tests.test_enlist_rules"
+      ]
     }
   ]
 }

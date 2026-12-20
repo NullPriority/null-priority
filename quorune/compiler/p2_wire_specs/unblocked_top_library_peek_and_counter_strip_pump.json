@@ -1,0 +1,91 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "unblocked-top-library-peek-coral-fighters",
+      "card_name": "Coral Fighters",
+      "face_name": "Coral Fighters",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Whenever this creature attacks and isn't blocked, look at the top card of defending player's library. You may put that card on the bottom of that player's library."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.attacks_and_is_unblocked",
+          "template_id": "coral-fighters-unblocked-top-library-peek-v1",
+          "effects": [
+            {
+              "op": "coral_fighters_unblocked_top_library_peek",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "unblocked-attack-trigger",
+            "look-at-top-library",
+            "may-put-on-bottom",
+            "cr-401-1",
+            "cr-401-3",
+            "cr-509-1h",
+            "cr-603-2"
+          ],
+          "capability_deps": [
+            "trigger.unblocked_look_top_defending_library_may_bottom"
+          ],
+          "lowerable": true,
+          "reason": "Wired via CoralFightersChoiceHandler: triggers in declare blockers step whenever this creature is attacking and unblocked (including entering attacking), lets controller privately look at the top card of defending player's library and optionally put it on the bottom."
+        }
+      ]
+    },
+    {
+      "handler_id": "counter-strip-pump-hex-parasite",
+      "card_name": "Hex Parasite",
+      "face_name": "Hex Parasite",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "{X}{B/P}: Remove up to X counters from target permanent. For each counter removed this way, this creature gets +1/+0 until end of turn."
+          },
+          "node_index": 0,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": "activate",
+          "template_id": "hex-parasite-counter-strip-pump-v1",
+          "effects": [
+            {
+              "op": "hex_parasite_counter_strip_pump",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "phyrexian-mana-activation",
+            "variable-x-cost",
+            "remove-counters",
+            "pump-eot-per-counter-removed",
+            "cr-107-4f",
+            "cr-115-1c",
+            "cr-122-1",
+            "cr-514-2",
+            "cr-602-2",
+            "cr-608-2b",
+            "cr-613-4c"
+          ],
+          "capability_deps": [
+            "activated.phyrexian_x_remove_counters_pump_eot"
+          ],
+          "lowerable": true,
+          "reason": "Wired via HexParasiteChoiceHandler: {X}{B/P} removes up to X counters chosen across counter types on target permanent at resolution and gives Hex Parasite +1/+0 until end of turn for each counter actually removed."
+        }
+      ]
+    }
+  ]
+}

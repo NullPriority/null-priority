@@ -24,7 +24,7 @@ from ..keyword_abilities import (
 )
 from ..object_predicate import FACE_DOWN_CREATURE_QUERY_CAPABILITY, ObjectQuerySpec, PermanentStatePredicateSpec
 from ..rules.source_references import SourceReferenceSpec, source_self_permanent_pattern
-from .creature_subtypes import canonical_creature_subtype
+from ..creature_subtypes import canonical_creature_subtype
 from .collection_quantity_templates import collection_quantity, fixed_quantity_arithmetic, additive_quantity, public_card_quantity, named_collection_quantity
 from .noncreature_quantity_subtypes import noncreature_quantity_subtype_fields
 

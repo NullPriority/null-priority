@@ -418,6 +418,8 @@ def attack_transition_stack_items(engine: Any) -> tuple[Any, ...]:
             participant.object_id for participant in event.participants
         ],
     )
+    from .semantic_runtime.static_control_01_runtime import collect_nerd_rage_attack_triggers
+    stack_items.extend(collect_nerd_rage_attack_triggers(engine, event))
     return tuple(stack_items)
 
 

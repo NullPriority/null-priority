@@ -329,6 +329,10 @@ def _semantic_condition_actual(
         from .continuous_conditions import greatest_artifact_mana_value_condition
 
         return host._fixed_public_state_condition_holds(source, greatest_artifact_mana_value_condition())
+    if field == "controls_another_nontoken_pirate":
+        from .rules.p2_b1_w02 import controls_another_nontoken_pirate_on_engine
+
+        return controls_another_nontoken_pirate_on_engine(host, source, context.get("controller") or source.controller)
     if field in {EVOLVE_EVENT_CONDITION_FIELD, RENOWN_EVENT_CONDITION_FIELD,INCREMENT_CONDITION_FIELD,
                  'soulbond_self_entry_available', 'soulbond_other_entry_available'}:
         return _keyword_intervening_condition_actual(
