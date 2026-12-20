@@ -643,7 +643,7 @@ class P2Sb25BlinkEngineTests(unittest.TestCase):
         advance_active_player_sagas(engine, "A")
         _resolve_stack_with_choices(session)
         self.assertEqual(len(_alien_angel_tokens(engine, "A")), 1)
-        engine._check_state_based_actions()
+        engine._stabilize()
         self.assertEqual(blink.zone, "graveyard")
 
     def test_alien_angel_stops_being_creature_and_is_removed_from_combat(self) -> None:
@@ -699,7 +699,7 @@ class P2Sb25BlinkEngineTests(unittest.TestCase):
         self.assertEqual(engine.state.combat.blockers.get(angel.object_id, []), [])
 
         # Privacy sanity: library contents stay hidden from other seats.
-        proj = StateProjector(engine)
+        proj = StateProjector(engine.card_db, engine.state)
         victim = _add_card(engine, "Forest", seat="B", zone="library", ref="hidden-lib-b")
         self.assertFalse(proj._card_visible(victim, "pilot:A"))
         self.assertTrue(any(e.effect_id.startswith(BLINK_ANGEL_EFFECT_PREFIX) for e in engine.state.continuous_effects))
