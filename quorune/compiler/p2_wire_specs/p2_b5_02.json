@@ -1,0 +1,110 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b5-02-whirlpool-whelm",
+      "card_name": "Whirlpool Whelm",
+      "face_name": "Whirlpool Whelm",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Clash with an opponent, then return target creature to its owner's hand. If you win, you may put that creature on top of its owner's library instead."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b5-02-whirlpool-whelm-v1",
+          "effects": [
+            {
+              "op": "p2_b5_02_whirlpool_whelm",
+              "p2_b5_02_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-02",
+            "cr-608-2c",
+            "cr-701-29",
+            "cr-701-29b",
+            "cr-701-29c",
+            "cr-701-29d"
+          ],
+          "capability_deps": [
+            "spell.whirlpool_whelm.clash_bounce_or_top"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via WhirlpoolWhelmChoiceHandler, WhirlpoolWhelmIntent, WhirlpoolWhelmDestinationChoiceHandler, and WhirlpoolWhelmDestinationIntent: chooses target creature and clashes with an opponent (revealing top cards, placing each on top or bottom, comparing mana values per CR 701.29). Returns the creature to its owner's hand, or if the controller won the clash, optionally puts it on top of its owner's library instead."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b5-02-all-hallows-eve",
+      "card_name": "All Hallow's Eve",
+      "face_name": "All Hallow's Eve",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Exile All Hallow's Eve with two scream counters on it."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b5-02-all-hallows-eve-exile-v1",
+          "effects": [
+            {
+              "op": "p2_b5_02_all_hallows_eve_exile",
+              "p2_b5_02_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-02",
+            "cr-406-1",
+            "cr-400-7"
+          ],
+          "capability_deps": [
+            "spell.all_hallows_eve.exile_with_scream_counters"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via AllHallowsEveExileChoiceHandler and AllHallowsEveExileIntent: exiles All Hallow's Eve with two scream counters and tracks its CR 400.7-aware exile rider on PlayerState.stats."
+        },
+        {
+          "match": {
+            "exact_material": "At the beginning of your upkeep, if this card is exiled with a scream counter on it, remove a scream counter from it. If there are no more scream counters on it, put it into your graveyard and each player returns all creature cards from their graveyard to the battlefield."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "exile",
+          "event": "step.upkeep.begin",
+          "template_id": "p2-b5-02-all-hallows-eve-upkeep-v1",
+          "effects": [
+            {
+              "op": "p2_b5_02_all_hallows_eve_upkeep",
+              "p2_b5_02_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-02",
+            "cr-101-4",
+            "cr-400-7",
+            "cr-603-4"
+          ],
+          "capability_deps": [
+            "trigger.upkeep.all_hallows_eve_scream_mass_reanimate"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via AllHallowsEveUpkeepChoiceHandler and AllHallowsEveUpkeepIntent: at owner's upkeep, checks the intervening-if condition (card exiled with at least one scream counter per CR 603.4), removes a scream counter, and if none remain puts it into its owner's graveyard and returns all creature cards from each player's graveyard to the battlefield under their owners' control in APNAP order."
+        }
+      ]
+    }
+  ]
+}
