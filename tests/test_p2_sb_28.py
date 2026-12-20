@@ -39,7 +39,8 @@ from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
 from quorune.model import CardInstance, GameConfig, IdentitySnapshot
 from quorune.oracle_ir import compile_oracle_card
-from quorune.projection import StateProjector
+from quorune.continuous_effect_state import expire_end_of_turn_continuous_effects
+from quorune.projection import ProjectionCursor, StateProjector
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import (
     CapabilityRegistry,
@@ -91,14 +92,21 @@ _TARGET_ORACLE_IDS = (
 
 def _cloned_registry_with_sb28_trusted() -> CapabilityRegistry:
     raw = read_capability_registry_document(_REGISTRY_PATH)
-    tmpl = next(c for c in raw["capabilities"] if c["id"] == "zone.draw.library_to_hand")
+    tmpl = next(c for c in raw["capabilities"] if c["id"] == "token.creation.fixed_attacking_definition")
     for cap_id, deps in (
         (ENSNARED_MARA_CAPABILITY, list(ENSNARED_MARA_RUNTIME_DEPS)),
         (GREAT_INTELLIGENCE_CAPABILITY, list(GREAT_INTELLIGENCE_RUNTIME_DEPS)),
         (HUNTED_FAMILY_CAPABILITY, list(HUNTED_FAMILY_RUNTIME_DEPS)),
     ):
         row = copy.deepcopy(tmpl)
-        row.update(id=cap_id, dependencies=deps, status="trusted", blockers=[])
+        row.update(
+            id=cap_id,
+            dependencies=deps,
+            dependency_fail_closed_status="passed",
+            dependency_fail_closed_rationale="",
+            status="trusted",
+            blockers=[],
+        )
         raw["capabilities"].append(row)
     return CapabilityRegistry(raw)
 
@@ -162,6 +170,19 @@ def _build_session(db: CardDatabase, seed: int = 2801) -> tuple[CommanderSession
             res = session.act(principals[0], {"action_id": "keep"})
         else:
             break
+        if not res.ok:
+            break
+    # Advance to A's precombat main phase so sorcery-speed casts are legal.
+    for _ in range(24):
+        if engine.state.phase == "precombat_main" and engine.state.active_player == "A":
+            break
+        dec = session.state.pending_decision
+        if dec is None or dec.kind != "priority":
+            break
+        principals = session.pending_principals()
+        if not principals:
+            break
+        res = session.act(principals[0], {"action_id": "pass"})
         if not res.ok:
             break
     return session, trusted_reg
@@ -232,48 +253,71 @@ def _grant_mana(engine: CommanderEngine, seat: str, mana: dict[str, int]) -> Non
         pool[color] = pool.get(color, 0) + amount
 
 
-def _pass_priority_until_decision(session: CommanderSession, max_steps: int = 24) -> None:
+def _pass_priority_until_decision(session: CommanderSession, max_steps: int = 32) -> None:
+    from quorune.trigger_processing import begin_pending_trigger_batch
+
+    engine = session.engine
     for _ in range(max_steps):
+        if engine.state.pending_trigger_batches and (
+            engine.state.pending_decision is None or engine.state.pending_decision.kind == "priority"
+        ):
+            begin_pending_trigger_batch(engine)
+            if engine.state.pending_decision is not None and engine.state.pending_decision.kind != "priority":
+                return
+            engine._grant_priority(engine.state.active_player)
         dec = session.state.pending_decision
         if dec is None or dec.kind != "priority":
+            return
+        if not engine.state.stack and not engine.state.pending_trigger_batches:
             return
         principals = session.pending_principals()
         if not principals:
             return
         res = session.act(principals[0], {"action_id": "pass"})
         if not res.ok:
-            raise AssertionError(f"Failed to pass priority: {res.error}")
+            raise AssertionError(f"Failed to pass priority: {res.summary}")
+
+
+def _decision_payload(session: CommanderSession) -> tuple[str, dict]:
+    dec = session.state.pending_decision
+    assert dec is not None
+    seat = dec.actors[0]
+    return seat, dec.payload_by_actor[seat]
 
 
 def _choice_values(session: CommanderSession) -> list[str]:
     dec = session.state.pending_decision
     assert dec is not None
-    schema = dec.payload.get("choice_schema") or {}
-    if "legal_values" in schema:
-        return list(schema["legal_values"])
-    for action in dec.legal_actions:
+    _seat, payload = _decision_payload(session)
+    if "choice_schema" in payload and "legal_values" in payload["choice_schema"]:
+        return list(payload["choice_schema"]["legal_values"])
+    for action in payload.get("legal_actions", ()):
         cs = action.get("choice_schema") or {}
         if "legal_values" in cs:
             return list(cs["legal_values"])
-    raise AssertionError(f"No legal_values found in decision: {dec.kind} {dec.payload}")
+    raise AssertionError(f"No legal_values found in decision: {dec.kind} {payload}")
 
 
 def _choice_refs(session: CommanderSession) -> list[str]:
     dec = session.state.pending_decision
     assert dec is not None
-    schema = dec.payload.get("choice_schema") or {}
-    if "legal_refs" in schema:
-        return list(schema["legal_refs"])
-    for action in dec.legal_actions:
+    _seat, payload = _decision_payload(session)
+    if "choice_schema" in payload and "legal_refs" in payload["choice_schema"]:
+        return list(payload["choice_schema"]["legal_refs"])
+    for action in payload.get("legal_actions", ()):
         cs = action.get("choice_schema") or {}
         if "legal_refs" in cs:
             return list(cs["legal_refs"])
-    raise AssertionError(f"No legal_refs found in decision: {dec.kind} {dec.payload}")
+    if "choice" in payload and "legal_refs" in payload["choice"]:
+        return list(payload["choice"]["legal_refs"])
+    raise AssertionError(f"No legal_refs found in decision: {dec.kind} {payload}")
 
 
-def _submit_choice(session: CommanderSession, actor: str, payload: dict) -> None:
-    res = session.act(actor, payload)
-    assert res.ok, f"Choice submission failed for {actor} ({payload}): {res.error}"
+def _submit_choice(session: CommanderSession, seat: str, payload: dict) -> None:
+    principal = seat if seat.startswith("pilot:") else f"pilot:{seat}"
+    body = {"action_id": "choose", **payload}
+    res = session.act(principal, body)
+    assert res.ok, f"Choice submission failed for {principal} ({body}): {res.summary}"
 
 
 def _cast_spell(
@@ -283,19 +327,20 @@ def _cast_spell(
     *,
     targets: list[str] | None = None,
 ) -> None:
-    payload: dict = {"action_id": "cast_spell", "card": card.ref, "auto_pay": True}
+    principal = seat if seat.startswith("pilot:") else f"pilot:{seat}"
+    payload: dict = {"action_id": f"cast:{card.ref}", "pay": "auto"}
     if targets is not None:
         payload["targets"] = targets
-    res = session.act(seat, payload)
-    assert res.ok, f"Failed to cast {card.printed_name}: {res.error}"
+    res = session.act(principal, payload)
+    assert res.ok, f"Failed to cast {card.printed_name}: {res.summary}"
 
 
 class P2Sb28WireSpecAndRegistryTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.db = resolve_pinned_card_db()
+        cls.db = CardDatabase(resolve_pinned_card_db())
 
-    def test_compile_and_choice_registry_wiring(self) -> None:
+    def test_p2_sb_28_compile_and_choice_registry_wiring(self) -> None:
         choice_reg = default_semantic_choice_registry()
         for op, handler_id in (
             (ENSNARED_MARA_CHOICE_OP, ENSNARED_MARA_CHOICE_HANDLER_ID),
@@ -327,7 +372,7 @@ class P2Sb28WireSpecAndRegistryTests(unittest.TestCase):
 class P2Sb28EnsnaredByTheMaraTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.db = resolve_pinned_card_db()
+        cls.db = CardDatabase(resolve_pinned_card_db())
 
     def test_option_a_exile_until_nonland_and_free_cast_vs_option_b_damage_in_apnap(self) -> None:
         session, _ = _build_session(self.db, seed=2811)
@@ -349,40 +394,34 @@ class P2Sb28EnsnaredByTheMaraTests(unittest.TestCase):
         _pass_priority_until_decision(session)
 
         # Opponent B chooses first (APNAP: active A, opponents B, C, D)
-        self.assertEqual(session.pending_principals(), ("B",))
+        self.assertEqual(session.pending_principals(), ["pilot:B"])
         b_opts = _choice_values(session)
         self.assertTrue(b_opts[0].startswith("A."))
         _submit_choice(session, "B", {"value": b_opts[0]})
 
         # Before C chooses, A decides whether to cast B's exiled Grizzly Bears
-        self.assertEqual(session.pending_principals(), ("A",))
+        self.assertEqual(session.pending_principals(), ["pilot:A"])
         cast_opts = _choice_values(session)
         cast_choice = next(v for v in cast_opts if v.startswith("cast:"))
         _submit_choice(session, "A", {"value": cast_choice})
 
         # Now B's two Plains are in exile and Grizzly Bears is on stack under A's control
-        b_exile_names = [
-            eng.state.cards[oid].printed_name
-            for oid in eng.state.players["B"].zones["exile"]
-            if eng.state.cards[oid].owner == "B"
-        ]
-        # Note: exile zone is per-player; check all cards owned by B in exile
         b_owned_exile = [
             c.printed_name
             for c in eng.state.cards.values()
             if c.zone == "exile" and c.owner == "B"
         ]
         self.assertEqual(b_owned_exile.count("Plains"), 2)
-        self.assertTrue(any(item.controller == "A" and item.name == "Grizzly Bears" for item in eng.state.stack))
+        self.assertTrue(any(item.controller == "A" and "Grizzly Bears" in item.label for item in eng.state.stack))
 
         # Opponent C chooses Option B (top 4 exiled, total MV 8 damage)
-        self.assertEqual(session.pending_principals(), ("C",))
+        self.assertEqual(session.pending_principals(), ["pilot:C"])
         c_opts = _choice_values(session)
         _submit_choice(session, "C", {"value": c_opts[1]})
         self.assertEqual(eng.state.players["C"].life, c_life_before - 8)
 
         # Opponent D (empty library) chooses Option B (0 damage, no crash)
-        self.assertEqual(session.pending_principals(), ("D",))
+        self.assertEqual(session.pending_principals(), ["pilot:D"])
         d_opts = _choice_values(session)
         _submit_choice(session, "D", {"value": d_opts[1]})
         self.assertEqual(eng.state.players["D"].life, d_life_before)
@@ -412,16 +451,16 @@ class P2Sb28EnsnaredByTheMaraTests(unittest.TestCase):
 
         # B chooses A, then A declines -> Grizzly Bears remains in exile
         _submit_choice(session, "B", {"value": _choice_values(session)[0]})
-        self.assertEqual(session.pending_principals(), ("A",))
+        self.assertEqual(session.pending_principals(), ["pilot:A"])
         _submit_choice(session, "A", {"value": "decline"})
         self.assertTrue(
             any(c.zone == "exile" and c.printed_name == "Grizzly Bears" for c in eng.state.cards.values())
         )
 
         # C has only a land left -> chooses A, auto-continues cleanly to D
-        self.assertEqual(session.pending_principals(), ("C",))
+        self.assertEqual(session.pending_principals(), ["pilot:C"])
         _submit_choice(session, "C", {"value": _choice_values(session)[0]})
-        self.assertEqual(session.pending_principals(), ("D",))
+        self.assertEqual(session.pending_principals(), ["pilot:D"])
         _submit_choice(session, "D", {"value": _choice_values(session)[0]})
         _pass_priority_until_decision(session)
 
@@ -447,7 +486,7 @@ class P2Sb28EnsnaredByTheMaraTests(unittest.TestCase):
 class P2Sb28GreatIntelligencesPlanTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.db = resolve_pinned_card_db()
+        cls.db = CardDatabase(resolve_pinned_card_db())
 
     def test_draw_three_then_opponent_discards_three_private(self) -> None:
         session, _ = _build_session(self.db, seed=2821)
@@ -463,13 +502,13 @@ class P2Sb28GreatIntelligencesPlanTests(unittest.TestCase):
 
         # A drew 3 cards before B chooses
         self.assertEqual(len(eng.state.players["A"].zones["hand"]), a_hand_before + 3)
-        self.assertEqual(session.pending_principals(), ("B",))
+        self.assertEqual(session.pending_principals(), ["pilot:B"])
         _submit_choice(session, "B", {"value": _choice_values(session)[0]})
 
         # B has 4 cards -> actor-private ObjectChoice to discard exactly 3
-        self.assertEqual(session.pending_principals(), ("B",))
-        proj_c = StateProjector(eng.state, eng.card_db).project_for("C")
-        self.assertNotIn(b_cards[0].ref, str(proj_c.get("pending_decision") or ""))
+        self.assertEqual(session.pending_principals(), ["pilot:B"])
+        pkt_c = StateProjector(eng.card_db, eng.state).packet("pilot:C", ProjectionCursor())
+        self.assertNotIn(b_cards[0].ref, str(pkt_c.get("pending_decision") or ""))
         legal_refs = _choice_refs(session)
         self.assertEqual(len(legal_refs), 4)
         _submit_choice(session, "B", {"cards": legal_refs[:3]})
@@ -505,10 +544,10 @@ class P2Sb28GreatIntelligencesPlanTests(unittest.TestCase):
         _pass_priority_until_decision(session)
 
         _submit_choice(session, "B", {"value": _choice_values(session)[1]})
-        self.assertEqual(session.pending_principals(), ("A",))
+        self.assertEqual(session.pending_principals(), ["pilot:A"])
         # Verify B cannot see A's private hand choice refs
-        proj_b = StateProjector(eng.state, eng.card_db).project_for("B")
-        self.assertNotIn(angel.ref, str(proj_b.get("pending_decision") or ""))
+        pkt_b = StateProjector(eng.card_db, eng.state).packet("pilot:B", ProjectionCursor())
+        self.assertNotIn(angel.ref, str(pkt_b.get("pending_decision") or ""))
         legal_refs = _choice_refs(session)
         self.assertIn(angel.ref, legal_refs)
         _submit_choice(session, "A", {"cards": [angel.ref]})
@@ -535,7 +574,7 @@ class P2Sb28GreatIntelligencesPlanTests(unittest.TestCase):
 class P2Sb28HuntedByTheFamilyTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.db = resolve_pinned_card_db()
+        cls.db = CardDatabase(resolve_pinned_card_db())
 
     def test_option_a_becomes_1_1_white_human_loses_abilities_and_option_b_copies_in_apnap(self) -> None:
         session, _ = _build_session(self.db, seed=2831)
@@ -551,22 +590,22 @@ class P2Sb28HuntedByTheFamilyTests(unittest.TestCase):
         _pass_priority_until_decision(session)
 
         # B must choose before C (APNAP: active A -> B -> C -> D)
-        self.assertEqual(session.pending_principals(), ("B",))
+        self.assertEqual(session.pending_principals(), ["pilot:B"])
         b_opts = _choice_values(session)
         _submit_choice(session, "B", {"value": b_opts[0]})
 
         # Verify Serra Angel is now a 1/1 white Human creature with no abilities
         data = eng._effective_card_data(b_angel)
         card_types, subtypes, _ = eng._effective_type_parts(b_angel)
-        self.assertEqual(card_types, {"creature"})
-        self.assertEqual(subtypes, {"human"})
+        self.assertEqual(set(card_types), {"creature"})
+        self.assertEqual(set(subtypes), {"human"})
         self.assertEqual(set(data.get("colors") or ()), {"W"})
         self.assertEqual(eng._numeric_stat(b_angel.object_id, "power"), 1)
         self.assertEqual(eng._numeric_stat(b_angel.object_id, "toughness"), 1)
         self.assertEqual(list(data.get("keywords") or ()), [])
 
         # C chooses Option B -> A creates a token copy of Shivan Dragon
-        self.assertEqual(session.pending_principals(), ("C",))
+        self.assertEqual(session.pending_principals(), ["pilot:C"])
         c_opts = _choice_values(session)
         _submit_choice(session, "C", {"value": c_opts[1]})
         _pass_priority_until_decision(session)
@@ -588,7 +627,7 @@ class P2Sb28HuntedByTheFamilyTests(unittest.TestCase):
         _grant_mana(eng, "A", {"C": 5, "U": 2})
 
         # Own creature must be rejected
-        bad = session.act("A", {"action_id": "cast_spell", "card": hunted.ref, "auto_pay": True, "targets": [a_bear.ref]})
+        bad = session.act("pilot:A", {"action_id": f"cast:{hunted.ref}", "pay": "auto", "targets": [a_bear.ref]})
         self.assertFalse(bad.ok)
 
         # Zero targets is legal ("up to four") and resolves cleanly
@@ -613,11 +652,11 @@ class P2Sb28HuntedByTheFamilyTests(unittest.TestCase):
         self.assertEqual(eng._numeric_stat(b_angel.object_id, "power"), 3)
         self.assertEqual(eng._numeric_stat(b_angel.object_id, "toughness"), 3)
         # Clear end-of-turn continuous effects and verify ZONE_OBJECT persists
-        eng._expire_continuous_effects("until_end_of_turn")
+        expire_end_of_turn_continuous_effects(eng.state)
         self.assertEqual(eng._numeric_stat(b_angel.object_id, "power"), 3)
         self.assertEqual(eng._numeric_stat(b_angel.object_id, "toughness"), 3)
 
-    def test_deterministic_replay_hash(self) -> None:
+    def test_hunted_by_the_family_deterministic_replay_hash(self) -> None:
         hashes = []
         for _ in range(2):
             session, _ = _build_session(self.db, seed=2834)
