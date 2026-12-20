@@ -276,7 +276,7 @@ class TestDanseMacabreP2Sb133(unittest.TestCase):
         prep2 = handler.prepare(comp1.prepend_effects[0], ctx)
         self.assertIsNotNone(prep2.request)
         self.assertEqual(prep2.request.public_context["choosing_player"], "P3")
-        self.assertEqual(prep2.request.choice.candidates, (p3_bear.ref,))
+        self.assertEqual(prep2.request.choice.legal_refs, (p3_bear.ref,))
 
         comp2 = handler.complete(prep2.continuation_effect, {"sacrifice": [p3_bear.ref]}, ctx)
         self.assertEqual(len(comp2.intents), 1)
