@@ -132,7 +132,7 @@ class BaneOfTheLivingMorphXChoiceHandler:
             request=None,
             auto_continue=AutoContinue(reason="bane_of_the_living_morph_x_recorded"),
             continuation_effect=None,
-            intents=(intent,),
+            preparation_intents=(intent,),
         )
 
     def complete(
@@ -193,7 +193,7 @@ class BaneOfTheLivingTriggerChoiceHandler:
             request=None,
             auto_continue=AutoContinue(reason="bane_of_the_living_trigger_resolved"),
             continuation_effect=None,
-            intents=(intent,),
+            preparation_intents=(intent,),
         )
 
     def complete(
