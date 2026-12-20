@@ -87,6 +87,7 @@ class TillerOfFleshChoiceHandler:
     schema_version: int = 1
     capability_dependencies: tuple[str, ...] = (TILLER_OF_FLESH_CAPABILITY,)
     handler_id: str = TILLER_OF_FLESH_HANDLER_ID
+    rule_references: tuple[str, ...] = ("CR 603.1", "CR 701.53a")
 
     def prepare(
         self,
@@ -100,16 +101,16 @@ class TillerOfFleshChoiceHandler:
         trigger_spell_ref = str(effect.get("trigger_spell_ref") or "")
         return SemanticChoicePreparation(
             request=None,
+            preparation_intents=(
+                TillerOfFleshIncubateIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    amount=amount,
+                    trigger_spell_ref=trigger_spell_ref,
+                ),
+            ),
             auto_continue=AutoContinue(
                 reason=f"{TILLER_OF_FLESH_NAME}: mandatory incubate {amount}",
-                intents=(
-                    TillerOfFleshIncubateIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        amount=amount,
-                        trigger_spell_ref=trigger_spell_ref,
-                    ),
-                ),
             ),
             continuation_effect=FrozenMap({}),
         )
@@ -132,6 +133,7 @@ class AngelicInterventionChoiceHandler:
     schema_version: int = 1
     capability_dependencies: tuple[str, ...] = (ANGELIC_INTERVENTION_CAPABILITY,)
     handler_id: str = ANGELIC_INTERVENTION_HANDLER_ID
+    rule_references: tuple[str, ...] = ("CR 122.1", "CR 608.2", "CR 702.16")
 
     def prepare(
         self,
@@ -238,6 +240,7 @@ class AngelicInterventionQualityChoiceHandler:
     schema_version: int = 1
     capability_dependencies: tuple[str, ...] = (ANGELIC_INTERVENTION_CAPABILITY,)
     handler_id: str = ANGELIC_INTERVENTION_QUALITY_HANDLER_ID
+    rule_references: tuple[str, ...] = ("CR 122.1", "CR 608.2", "CR 702.16")
 
     def prepare(
         self,

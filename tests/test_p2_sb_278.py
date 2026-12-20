@@ -252,9 +252,9 @@ class TestP2Sb278(unittest.TestCase):
         prep = handler.prepare(sink, item, bound)
         self.assertIsNone(prep.request)
         self.assertIsNotNone(prep.auto_continue)
-        self.assertEqual(len(prep.auto_continue.intents), 1)
+        self.assertEqual(len(prep.preparation_intents), 1)
 
-        intent = prep.auto_continue.intents[0]
+        intent = prep.preparation_intents[0]
         self.assertIsInstance(intent, TillerOfFleshIncubateIntent)
         actor, created_refs = execute_creation_intent(sink, intent)
         self.assertEqual(actor, "p1")
