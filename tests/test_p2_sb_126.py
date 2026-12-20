@@ -172,7 +172,7 @@ class TestP2Sb126(unittest.TestCase):
         vamp1 = _make_card("o2", "c_vamp1", "Vampire Lacerator", "Creature — Vampire Warrior", controller="p1", power="2", toughness="2")
         vamp2 = _make_card("o3", "c_vamp2", "Tapped Vampire", "Creature — Vampire", controller="p1", tapped=True)
         non_vamp = _make_card("o4", "c_human", "Soldier", "Creature — Human Soldier", controller="p1")
-        opp_vamp = _make_card("o5", "c_opp_vamp", "Opp Vampire", "Creature — Vampire", controller="p2")
+        opp_vamp = _make_card("o5", "opp_vamp_ref", "Opp Vampire", "Creature — Vampire", controller="p2")
         sink = _FakeSink([target, vamp1, vamp2, non_vamp, opp_vamp])
 
         registry = default_semantic_choice_registry()

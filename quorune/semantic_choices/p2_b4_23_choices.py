@@ -281,7 +281,7 @@ class WillowduskChoiceHandler:
         "candidate_refs",
     )
     mutation_path: tuple[str, ...] = ("cards.counters",)
-    replay_fixture: str = "willowdusk-essence-seer-counters"
+    replay_fixture: str = "willowdusk_essence_seer_counters"
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_143",)
 
     def prepare(
