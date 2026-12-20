@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -218,7 +219,7 @@ class PublicQueryEffectAmountCompilerTests(unittest.TestCase):
             capability_profile='commander_review',trust_level='trusted')
         self.assertTrue(bind_card_program_runtime(trusted,capability_registry=self.capabilities,
             profile='commander_review')['strict_capability_ready'])
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         changed=copy.deepcopy(raw)
         next(row for row in changed['capabilities'] if row['id']=='quantity_expression.public_player_count').update(status='blocked',blockers=['public roster producer withdrawn'])
         self.assertNotEqual('exact',compile_oracle_card(record,capability_registry=CapabilityRegistry(changed)).status)
@@ -257,7 +258,7 @@ class PublicQueryEffectAmountCompilerTests(unittest.TestCase):
             text+' Then create copies of those tokens.',
         ):
             self.assertTrue(self.compile(query_amount_record(altered,suffix=363130008)).residuals,altered)
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         for cap in ('state_query.devotion.current',PUBLIC_QUERY_AMOUNT_CAPABILITY,'token.creation.fixed_definition'):
             changed=copy.deepcopy(raw)
             next(row for row in changed['capabilities'] if row['id']==cap).update(status='blocked',blockers=['counted token dependency withdrawal'])

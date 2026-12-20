@@ -1,4 +1,5 @@
 """Batch 11 Wave 2: Imperial Cosmographer, HYDRA Assault Robot, Goblin Swine-Rider."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -38,7 +39,7 @@ class Batch11Wave2Tests(InheritedNativeFixture, unittest.TestCase):
         cls.temporary.cleanup()
 
     def _assert_b11_w2_requires_capability(self, record, capability_id):
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         for entry in raw["capabilities"]:
             if entry["id"] == capability_id:
                 entry["status"] = "implemented"

@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """Native conditional Aura composition and complete-card rejection contrasts."""
 
@@ -143,7 +144,7 @@ class DeliveryInteractionBoundaryTests(unittest.TestCase):
         self.assertEqual(target.object_id, s.state.cards[c.object_id].attached_to)
         self.replay(s)
 
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         next(row for row in raw['capabilities'] if row['id'] == companion).update(
             status='blocked', blockers=['Withdraw the attached outcome restriction'],
         )

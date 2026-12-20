@@ -2,6 +2,7 @@
 Zero new capabilities; reuses damage.prevention.persistent_amount,
 zone.mill.fixed, and zone.change.destination_replacement.
 """
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 import json
@@ -52,7 +53,7 @@ class FamilyStaticP1MindskinnerTests(InheritedNativeFixture, unittest.TestCase):
         cls.temporary.cleanup()
 
     def _assert_mindskinner_requires_capability(self, record, capability_id):
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         for entry in raw["capabilities"]:
             if entry["id"] == capability_id:
                 entry["status"] = "implemented"

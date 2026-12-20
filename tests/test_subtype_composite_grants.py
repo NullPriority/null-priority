@@ -1,4 +1,5 @@
 """Pinned CR205.3d and 613.6: subtype additions coupled to exact quote children."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -77,7 +78,7 @@ class SubtypeCompositeGrantCompilerTests(unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
-        raw = json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations = read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         known = set(discover_tests(ROOT).values())
         for owner in (CAPABILITY, 'continuous.ability.fixed_composite_grant', 'continuous.ability.fixed_query_grant'):
@@ -303,7 +304,7 @@ class SubtypeCompositeGrantNativeTests(unittest.TestCase):
         self.assertIn("capability:undeclared_runtime_dependency:" + OTHER_CREATURES_FOOD_GRANT_CAPABILITY, result["blockers"])
 
         from quorune.rules.capabilities import CapabilityRegistry
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         for cap in (OTHER_CREATURES_FOOD_GRANT_CAPABILITY, CAPABILITY, "continuous.ability.fixed_query_grant"):
             with self.subTest(capability=cap):
                 blocked = deepcopy(raw)

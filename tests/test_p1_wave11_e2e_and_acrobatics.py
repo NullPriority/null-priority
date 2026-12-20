@@ -1,6 +1,7 @@
 """Wave 11: 4-player Commander E2E replay tests for Spreading Plague, Great Unclean One, Indulgent Tormentor."""
 
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 import os
@@ -46,7 +47,7 @@ PINNED_DB = Path(
 
 
 def _extended_registry() -> CapabilityRegistry:
-    raw = json.loads(Path(DEFAULT_CAPABILITY_REGISTRY).read_text(encoding="utf-8"))
+    raw = read_capability_registry_document(Path(DEFAULT_CAPABILITY_REGISTRY))
     existing = {row["id"] for row in raw["capabilities"]}
     entries = [
         (SP_CAP, ["105.4", "603.6a", "701.8a", "701.19c"], SP_DEPS, "quorune.rules.spreading_plague"),
@@ -84,12 +85,9 @@ def _extended_registry() -> CapabilityRegistry:
             "privacy_tests": ["test_p1_wave11_e2e_and_acrobatics"],
             "replay_tests": ["test_p1_wave11_e2e_and_acrobatics"],
         })
-    with tempfile.TemporaryDirectory() as tmp:
-        path = Path(tmp) / "caps.json"
-        path.write_text(json.dumps(raw), encoding="utf-8")
-        reg = CapabilityRegistry.from_path(path)
-        reg.mark_evidence_verified("0" * 64)
-        return reg
+    reg = CapabilityRegistry(raw)
+    reg.mark_evidence_verified("0" * 64)
+    return reg
 
 
 class Wave11FourPlayerE2EReplayTests(InheritedNativeFixture, unittest.TestCase):
@@ -149,15 +147,12 @@ class Wave11FourPlayerE2EReplayTests(InheritedNativeFixture, unittest.TestCase):
         return self._place_card(engine, name, seat=seat, zone=zone, ref=ref)
 
     def _registry_without(self, *cap_ids: str) -> CapabilityRegistry:
-        raw = json.loads(Path(DEFAULT_CAPABILITY_REGISTRY).read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(Path(DEFAULT_CAPABILITY_REGISTRY))
         excluded = set(cap_ids)
         raw["capabilities"] = [row for row in raw["capabilities"] if row["id"] not in excluded]
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "caps.json"
-            path.write_text(json.dumps(raw), encoding="utf-8")
-            reg = CapabilityRegistry.from_path(path)
-            reg.mark_evidence_verified(self.default_registry.evidence_fingerprint)
-            return reg
+        reg = CapabilityRegistry(raw)
+        reg.mark_evidence_verified(self.default_registry.evidence_fingerprint)
+        return reg
 
     def test_e2e_spreading_plague_four_player_replay(self):
         record = self.pinned_db.lookup("Spreading Plague", fuzzy=False)

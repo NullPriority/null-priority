@@ -1,4 +1,5 @@
 """Wave 2 unlocks for fam_tail_other: Putrid Warrior, Run Ashore, Silumgar Assassin."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -37,7 +38,7 @@ class FamTailWave2Tests(InheritedNativeFixture, unittest.TestCase):
         cls.temporary.cleanup()
 
     def _demoted_registry(self, capability_id):
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         for entry in raw["capabilities"]:
             if entry["id"] == capability_id:
                 entry["status"] = "implemented"

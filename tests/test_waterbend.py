@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from pathlib import Path
 from dataclasses import replace
@@ -384,7 +385,7 @@ class WaterbendRuntimeTests(unittest.TestCase):
     def test_waterbend_dependency_producer_payment_and_occurrence_mutants_are_killed(self):
         from unittest.mock import patch
         from quorune.rules.capabilities import CapabilityRegistry
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         with patch('quorune.compiler.spell_additional_cost_nodes.fixed_waterbend_additional_cost_template',return_value=None):
             self.assertNotEqual('exact',compile_oracle_card(record('As an additional cost to cast this spell, waterbend {2}.\nDraw two cards.','Sorcery'),capability_registry=self.registry).status)
         for dependency,text,kind in (('cost.waterbend.fixed','Waterbend {2}: Draw a card.','Creature'),

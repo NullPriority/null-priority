@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -319,7 +320,7 @@ class FixedCounterPlacementTargetSetCompilerTests(unittest.TestCase):
             "counter.placement.quantity_replacement",
             "target.revalidate_resolution",
         ):
-            value = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+            value = read_capability_registry_document(REGISTRY_PATH)
             dependency = next(
                 row
                 for row in value["capabilities"]
@@ -344,7 +345,7 @@ class FixedCounterPlacementTargetSetCompilerTests(unittest.TestCase):
             self.assertNotEqual("exact", ir.status)
             self.assertTrue(ir.material_residuals)
 
-        value = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        value = read_capability_registry_document(REGISTRY_PATH)
         dependency = next(
             row
             for row in value["capabilities"]

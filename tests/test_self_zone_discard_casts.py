@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR118.8/601.2: a paid self-zone method retains its own additional discard."""
 
@@ -240,7 +241,7 @@ class SelfZoneDiscardCastTests(unittest.TestCase):
             missing=replace(program,capability_dependencies=deps,capability_closure=self.registry.closure(deps,profile='commander_review').to_dict())
             bound=bind_semantic_program_runtime(missing,capability_registry=self.registry,profile='commander_review')
             self.assertFalse(bound['strict']);self.assertIn('capability:undeclared_runtime_dependency:'+cap,bound['blockers'])
-            raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+            raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
             next(row for row in raw['capabilities'] if row['id']==cap).update(status='blocked',blockers=['withdrawn paid self-zone authority'])
             for name in ('Alien Symbiosis',"Rona, Sheoldred's Faithful"):
                 self.assertNotEqual('exact',compile_oracle_card(self.db.lookup(name),capability_registry=CapabilityRegistry(raw),capability_profile='commander_review').status)

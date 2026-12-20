@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from dataclasses import replace
@@ -288,7 +289,7 @@ class FixedSpellCostReductionCompilerTests(unittest.TestCase):
         program=compile_card_program(database,_record(text,363160101),capability_registry=self.capabilities,
             capability_profile='commander_review',trust_level='trusted')
         self.assertTrue(bind_card_program_runtime(program,capability_registry=self.capabilities,profile='commander_review')['strict_capability_ready'])
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         altered=copy.deepcopy(raw)
         next(row for row in altered['capabilities'] if row['id']=='quantity_expression.public_characteristic_aggregate').update(status='blocked',blockers=['aggregate withdrawn'])
         self.assertNotEqual('exact',compile_oracle_card(_record(text,363160101),capability_registry=CapabilityRegistry(altered)).status)
@@ -313,7 +314,7 @@ class FixedSpellCostReductionCompilerTests(unittest.TestCase):
             text.replace('creature spells', 'As long as you have no cards in hand, creature spells'),
         ):
             self.assertIsNone(static_fixed_spell_cost_reduction_handler(altered))
-        raw = json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         for capability in (FIXED_SPELL_COST_REDUCTION_CAPABILITY_ID, 'continuous.characteristics.fixed_public_state'):
             altered = copy.deepcopy(raw)
             next(row for row in altered['capabilities'] if row['id']==capability).update(status='blocked', blockers=['conditional cost dependency withdrawal'])
@@ -802,7 +803,7 @@ class FixedSpellCostReductionCompilerTests(unittest.TestCase):
         self.assertEqual("exact", self.compile(text, 601_537_016).status)
         with mock.patch("quorune.compiler.chosen_type_cast_costs.chosen_type_spell_cost_handler", return_value=None):
             self.assertNotEqual("exact", self.compile(text, 601_537_017).status)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == CHOSEN_TYPE_CAST_COST_CAPABILITY).update(
             status="blocked", blockers=["Chosen type cost withdrawal witness"],
         )
@@ -2517,7 +2518,7 @@ class MinimumSpellPowerCostTests(InheritedNativeFixture, unittest.TestCase):
                 })
 
         capability_path = ROOT / "quorune/rules/capability-registry.json"
-        raw = json.loads(capability_path.read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(capability_path)
         capability = next(row for row in raw["capabilities"] if row["id"] == MINIMUM_SPELL_POWER_COST_CAPABILITY)
         capability.update(status="blocked", blockers=["Scoped price authority withdrawal witness"])
         withdrawn = CapabilityRegistry(raw)

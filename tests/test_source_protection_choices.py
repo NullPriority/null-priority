@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR608.2d/702.16: source-pinned temporary chosen-color protection."""
 
@@ -252,7 +253,7 @@ class SourceProtectionChoiceTests(unittest.TestCase):
             bound = bind_semantic_program_runtime(missing, capability_registry=self.registry, profile='commander_review')
             self.assertFalse(bound['strict'])
             self.assertIn('capability:undeclared_runtime_dependency:' + cap, bound['blockers'])
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         next(row for row in raw['capabilities'] if row['id'] == CAPABILITY).update(status='blocked', blockers=['withdrawn source protection'])
         self.assertNotEqual('exact', compile_oracle_card(self.db.lookup('Knight of Dawn'),
             capability_registry=CapabilityRegistry(raw), capability_profile='commander_review').status)

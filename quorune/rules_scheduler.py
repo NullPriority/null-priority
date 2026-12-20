@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any, Mapping, Sequence
 
 from .rule_conformance import static_test_identities
+from .rules.capabilities import read_capability_registry_document
 from .rules.component_resolution import implementation_component_resolves
 from .util import stable_json
 from .work_selection import (
@@ -694,7 +695,7 @@ def build_rules_dependency_queue_from_root(
         _load(repository / "rules" / "rule-index.json"),
         _load(repository / "rules" / "conformance-cases.json"),
         _load(repository / "platform" / "rules-subsystems.json"),
-        _load(
+        read_capability_registry_document(
             repository
             / "quorune"
             / "rules"

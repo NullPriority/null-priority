@@ -1,4 +1,5 @@
 """P1 Fire Lord Ozai {6}: exile top of each opponent's library; play one free until end of turn."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from contextlib import contextmanager
 from dataclasses import replace
@@ -26,7 +27,7 @@ from scripts.build_test_database import build_fixture_database
 
 
 def _extended_registry(default_registry):
-    raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+    raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
     raw["capabilities"] = [c for c in raw["capabilities"] if c["id"] != FREE_ONE_TURN_PLAY_CAPABILITY]
     raw["capabilities"].append({
         "id": FREE_ONE_TURN_PLAY_CAPABILITY,
@@ -114,7 +115,7 @@ class FamTailP1FireLordOzaiFreeOneTests(InheritedNativeFixture, unittest.TestCas
         rec = self.db.lookup("Fire Lord Ozai", fuzzy=False)
         ir_registered = compile_oracle_card(rec, capability_registry=self.registry, capability_profile="commander_review")
         self.assertEqual("exact", ir_registered.status, ir_registered.material_residuals)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         raw["capabilities"] = [c for c in raw["capabilities"] if c["id"] != FREE_ONE_TURN_PLAY_CAPABILITY]
         stripped = CapabilityRegistry(raw)
         stripped.mark_evidence_verified(self.registry.evidence_fingerprint)

@@ -1,4 +1,5 @@
 """Native casting and target validation for mana value limited by announced X."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 from pathlib import Path
@@ -314,10 +315,11 @@ class AuthenticatedCounterActivationTests(InheritedNativeFixture, unittest.TestC
         from quorune.rules.commander_entry_counter_riders import CAPABILITY as COMMANDER_RIDERS
         from quorune.rules.resolved_land_name import CAPABILITY as LAND_NAME_CHOICE, GRANT_CAPABILITY
 
+        from quorune.rules.capabilities import read_capability_registry_document
         path = ROOT / "quorune" / "rules" / "capability-registry.json"
         for name, capability in ((self.FOUNDRY, COMMANDER_RIDERS), (self.COURIER, ANNOUNCED_NAMED_COUNTER_CAPABILITY),
                                  (self.HAMLET, LAND_NAME_CHOICE), (self.HAMLET, GRANT_CAPABILITY)):
-            raw = json.loads(path.read_text(encoding="utf-8"))
+            raw = read_capability_registry_document(path)
             row, = (row for row in raw["capabilities"] if row["id"] == capability)
             row.update(status="blocked", blockers=["scoped original witness withdrawal"])
             withdrawn = CapabilityRegistry(raw)
@@ -621,7 +623,7 @@ class AnnouncedManaValueTargetTests(unittest.TestCase):
         front, = [node for node in face.nodes if node.event == "resolve"]
         self.assertIn(DISTINCT_GRAVEYARD_MANA_VALUE_CAPABILITY, front.capability_dependencies)
         self.assertEqual(front.text, face.oracle_text[front.span.start:front.span.end])
-        registry_value = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        registry_value = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in registry_value["capabilities"] if row["id"] == DISTINCT_GRAVEYARD_MANA_VALUE_CAPABILITY).update(
             status="blocked", blockers=["Distinct-value authority withdrawn"]
         )
@@ -860,7 +862,7 @@ class AnnouncedManaValueTargetTests(unittest.TestCase):
         for record in cases:
             result = compile_oracle_card(record, capability_registry=self.registry, capability_profile=PROFILE)
             self.assertNotEqual("exact", result.status)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         capability = next(row for row in raw["capabilities"] if row["id"] == ANNOUNCED_MANA_VALUE_TARGET_CAPABILITY)
         capability.update(status="blocked", blockers=["Announced target authority withdrawn."])
         registry = CapabilityRegistry(raw)

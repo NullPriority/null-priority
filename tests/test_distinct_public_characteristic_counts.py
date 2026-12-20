@@ -1,4 +1,5 @@
 """Distinct public characteristic values across applied effects and costs."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 import tempfile
@@ -69,7 +70,7 @@ class DistinctPublicCharacteristicCountTests(unittest.TestCase):
             hidden = 'Draw a card for each different mana value among ' + suffix + '.'
             self.assertNotEqual('exact', compile_oracle_card(record(hidden, 'Sorcery'),
                 capability_registry=registry, capability_profile='commander_review').status)
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         capability = next(row for row in raw['capabilities'] if row['id'] == DISTINCT_PUBLIC_CHARACTERISTIC_COUNT_CAPABILITY)
         capability.update(status='blocked', blockers=['Distinct public count capability mutation'])
         altered = CapabilityRegistry(raw)

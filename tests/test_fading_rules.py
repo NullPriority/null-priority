@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -79,7 +80,7 @@ class FadingCompilerTests(unittest.TestCase):
         for mutation in ({"amount": 2}, {"amount": True}, {"source": "$target.0"}, {"extra": 0}):
             self.assertFalse(fixed_self_counter_keyword_action_node_capabilities(**{**shape, "effects": ({**EFFECT, **mutation},)}))
         for cap in (CAP, "counter.removal.fixed_effect", "zone.change.destination_replacement", "trigger.placement.apnap"):
-            value = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+            value = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
             for row in value["capabilities"]:
                 if row["id"] == cap:
                     row.update(status="blocked", blockers=["independent owner unavailable"])

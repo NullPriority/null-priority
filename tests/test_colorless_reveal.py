@@ -115,8 +115,9 @@ class ColorlessRevealTests(paid.InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(saved, current_paid_reveal(game.engine, saved))
 
     def test_paid_exile_withdrawal_and_mutation(self):
+        from quorune.rules.capabilities import read_capability_registry_document
         from quorune.rules.paid_revealed_creature_results import COLORLESS_EXILE
-        raw = paid.json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         row = next(row for row in raw["capabilities"] if row["id"] == COLORLESS_EXILE)
         row.update(status="blocked", blockers=["Comparison withdrawn"])
         registry = paid.CapabilityRegistry(raw)

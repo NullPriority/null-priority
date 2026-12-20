@@ -1,4 +1,5 @@
 """Native activation, damage and replay for the original free one-point redirections."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -243,7 +244,7 @@ class FiniteDamageRedirectionTests(InheritedNativeFixture, unittest.TestCase):
                 self.test_a_redirection_is_consumed_once_and_protection_sees_its_new_recipient()
 
     def test_withholding_only_the_one_point_capability_preserves_other_exact_sources(self):
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         row = next(row for row in raw["capabilities"] if row["id"] == FINITE_DAMAGE_REDIRECTION_CAPABILITY)
         row.update(status="blocked", blockers=["One-point redirection evidence withdrawn"])
         registry = CapabilityRegistry(raw)
@@ -481,7 +482,7 @@ class GrantorFiniteDamageRedirectionTests(InheritedNativeFixture, unittest.TestC
         original = self.db.lookup("Martyrdom", fuzzy=False)
         wider = replace(original, oracle_text=original.oracle_text.replace("Only you may activate this ability.", "Any player may activate this ability."))
         self.assertNotEqual("exact", compile_oracle_card(wider, capability_registry=self.registry).status)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == GRANTOR_REDIRECTION_CAPABILITY).update(
             status="blocked", blockers=["grantor-only authority unavailable"],
         )

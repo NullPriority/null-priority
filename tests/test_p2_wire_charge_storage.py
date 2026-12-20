@@ -1,6 +1,7 @@
 """Compiler-wiring and Scryfall-ruling tests for the P2 ``p2-charge-ctr`` family."""
 
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 import os
@@ -84,7 +85,7 @@ _CAP_SPECS = (
 
 
 def _load_registry_doc() -> dict:
-    return json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+    return read_capability_registry_document(REGISTRY_PATH)
 
 
 def _synthetic_cap_entry(

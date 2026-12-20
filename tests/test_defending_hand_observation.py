@@ -1,4 +1,5 @@
 """Pinned CR 509.3c and 701.20e: one blocked attacker and one private look."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -217,7 +218,7 @@ class DefendingHandObservationTests(InheritedNativeFixture, unittest.TestCase):
         registry_path = ROOT / "quorune/rules/capability-registry.json"
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         discovered = set(discover_tests(ROOT).values())
-        source = json.loads(registry_path.read_bytes())
+        source = read_capability_registry_document(registry_path)
         for missing in (CAPABILITY, "effect.choice.optional_fixed", "trigger.event.normalized_public_action"):
             with self.subTest(missing=missing):
                 raw = deepcopy(source)

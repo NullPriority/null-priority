@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """Pinned CR 118.9/601.2/702.74 and complete MH2 Oracle/ruling sources."""
 from dataclasses import replace
@@ -137,7 +138,7 @@ class HandExileEvokeCompilerTests(unittest.TestCase):
             node=next(n for f in ir.faces for n in f.nodes if n.template_id=='fixed-hand-exile-evoke-v1')
             self.assertEqual(node.text,card.oracle_text[node.span.start:node.span.end])
             for missing in (HAND_EXILE_EVOKE_CAPABILITY,'casting.evoke.fixed_mana','casting.additional_cost.zone_change.fixed_exile'):
-                raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+                raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
                 next(r for r in raw['capabilities'] if r['id']==missing).update(status='blocked',blockers=['evoke cost authority withdrawn'])
                 registry=CapabilityRegistry(raw);registry.mark_evidence_verified(self.registry.evidence_fingerprint)
                 with self.subTest(name=name,missing=missing):

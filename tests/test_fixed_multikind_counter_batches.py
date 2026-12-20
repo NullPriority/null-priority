@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -346,7 +347,7 @@ class FixedCounterBatchCompilerTests(unittest.TestCase):
             with self.assertRaises(AssertionError):
                 exact()
 
-        value = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        value = read_capability_registry_document(REGISTRY_PATH)
         dependency = next(
             row
             for row in value["capabilities"]

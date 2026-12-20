@@ -1,4 +1,5 @@
 """CR508.2a/508.5: qualify one attacker, then retain its defender relation."""
+from quorune.rules.capabilities import read_capability_registry_document
 from unittest.mock import patch
 import unittest
 from quorune.compiler.qualified_attack_subjects import qualified_attack_binding_spec
@@ -382,7 +383,7 @@ class QualifiedAttackDefenderNativeTests(InheritedNativeFixture,unittest.TestCas
         from quorune.oracle_ir import register_generated_programs
         from quorune.card_programs.adapters import compile_best_available_card_program
         from quorune.card_programs import bind_card_program_runtime
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         doc=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json');known=set(discover_tests(ROOT).values())
         sacrifice='trigger.event.normalized_zone_change'
         for missing in ('trigger.event.qualified_attack_singular','resolution.event_player.fixed_result',sacrifice):

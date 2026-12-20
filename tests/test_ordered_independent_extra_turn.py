@@ -1,4 +1,5 @@
 """Native ordered resolution with independent permanent and player targets."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -262,7 +263,7 @@ class OrderedIndependentExtraTurnTests(InheritedNativeFixture, unittest.TestCase
         self.assertFalse(binding["strict"])
         self.assertIn("capability:undeclared_runtime_dependency:" + GROUPED_DESTROY_DRAW_TURN_CAPABILITY,
                       binding["blockers"])
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         affected, = (entry for entry in raw["capabilities"] if entry["id"] == GROUPED_DESTROY_DRAW_TURN_CAPABILITY)
         affected.update(status="blocked", blockers=["grouped resolution authority withdrawn"])
         registry = CapabilityRegistry(raw)

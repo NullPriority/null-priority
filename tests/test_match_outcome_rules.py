@@ -1,4 +1,5 @@
 """Native witnesses for live outcome restrictions and intervening upkeep wins."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -443,7 +444,7 @@ class MatchOutcomeRulesTests(InheritedNativeFixture, unittest.TestCase):
         ):
             with self.subTest(capability=capability):
                 original = self.db.lookup(name)
-                changed = json.loads(registry_path.read_bytes())
+                changed = read_capability_registry_document(registry_path)
                 next(row for row in changed["capabilities"] if row["id"] == capability).update(
                     status="blocked", blockers=["Withhold outcome behavior"],
                 )

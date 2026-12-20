@@ -1,4 +1,5 @@
 """Native witnesses for linked public exile and current Food activations."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 from hashlib import sha256
@@ -351,7 +352,7 @@ class LinkedExileActivationTests(InheritedNativeFixture, unittest.TestCase):
                                        capability_profile=profile, trust_level="trusted")
         bound = bind_card_program_runtime(program, capability_registry=self.registry, profile=profile)
         self.assertTrue(bound["strict_capability_ready"], bound["blockers"])
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == "zone.exile.linked_ability_pair").update(
             status="blocked", blockers=["test withdrawal"],
         )
@@ -496,7 +497,7 @@ class LinkedSelfExileActivationTests(InheritedNativeFixture, unittest.TestCase):
         from quorune.rules.linked_exile_activations import self_linked_activation_scope
 
         original = load_default_capability_registry()
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         for row in raw["capabilities"]:
             if row["id"] == LINKED_SELF_ACTIVATION_CAPABILITY:
                 row.update(status="blocked", blockers=["original self-link authority withdrawn"])

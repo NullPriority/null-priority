@@ -1,6 +1,7 @@
 """Tests for ``sa-13`` Commander precon batch wiring and rulings."""
 
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 import os
@@ -55,7 +56,7 @@ FRAGMENT_PATH = Path(
 
 def _registry_raw(base: CapabilityRegistry) -> dict[str, object]:
     reg_path = Path(__file__).resolve().parents[1] / "quorune" / "rules" / "capability-registry.json"
-    return json.loads(reg_path.read_text(encoding="utf-8"))
+    return read_capability_registry_document(reg_path)
 
 
 def _registry_with_fragment_caps(base: CapabilityRegistry) -> CapabilityRegistry:

@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 113.6f/117.1a/601.3: extra source zones retain ordinary casting rules."""
 
@@ -78,7 +79,7 @@ class SelfPublicZoneCompilerTests(unittest.TestCase):
                 capability_profile='commander_review')
             self.assertNotEqual('exact', ir.status)
             self.assertTrue(ir.material_residuals)
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         next(row for row in raw['capabilities'] if row['id'] == SELF_PUBLIC_ZONE_CAST_PERMISSION_CAPABILITY).update(
             status='blocked', blockers=['withdrawn'])
         ir = compile_oracle_card(record('You may cast this card from exile.', 'Creature — Human'),

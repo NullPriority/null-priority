@@ -1,4 +1,5 @@
 """Native linked public entry number and committed opponent casts."""
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -247,7 +248,7 @@ class EntryNumberCastTests(InheritedNativeFixture, unittest.TestCase):
         no_entry = replace(card, oracle_text="\n".join(card.oracle_text.splitlines()[::2]))
         residual = compile_oracle_card(no_entry, capability_registry=self.registry, capability_profile="commander_review")
         self.assertEqual([True, False], [node.exact for node in residual.faces[0].nodes])
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         for row in raw["capabilities"]:
             if row["id"] in {ENTRY_NUMBER_CAPABILITY, ENTRY_NUMBER_CAST_CAPABILITY}:
                 row.update(status="blocked", blockers=["withheld linked number authority"])

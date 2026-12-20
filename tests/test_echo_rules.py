@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import copy
 import json
@@ -185,7 +186,7 @@ class EchoCompilerTests(unittest.TestCase):
                 with self.assertRaises(EchoError):
                     FixedManaEchoSpec.from_dict(value)
 
-        registry = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        registry = read_capability_registry_document(REGISTRY_PATH)
         dependency = next(
             row
             for row in registry["capabilities"]

@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """Compiler wiring and Scryfall rulings tests for ``quorune/compiler/p2_wire_aura_flicker.py``."""
 
@@ -100,7 +101,7 @@ def _cap_entry(cap_id: str, dependencies: list[str] | None = None) -> dict[str, 
 
 
 def _build_registry(*, include_caps: tuple[str, ...] = _ALL_CAPS) -> CapabilityRegistry:
-    raw = json.loads(_REGISTRY_PATH.read_text(encoding="utf-8"))
+    raw = read_capability_registry_document(_REGISTRY_PATH)
     keep = set(include_caps)
     existing = [c for c in raw["capabilities"] if c["id"] not in set(_ALL_CAPS)]
     added = [_cap_entry(cid) for cid in _ALL_CAPS if cid in keep]

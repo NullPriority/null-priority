@@ -1,4 +1,5 @@
 """An optional temporary copy reads the exact original creature entry occurrence."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -207,7 +208,7 @@ class TemporaryOccurrenceCopyTests(InheritedNativeFixture, unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         next(row for row in raw["capabilities"] if row["id"] == CAPABILITY).update(
             status="blocked", blockers=["Scoped current or departure occurrence copy withdrawal"],
@@ -378,7 +379,7 @@ class TemporaryOccurrenceCopyTests(InheritedNativeFixture, unittest.TestCase):
         from scripts.update_capability_evidence import build_index, discover_tests
 
         capability = OCCURRENCE_COPY_RECIPIENT_CAPABILITY
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         next(row for row in raw["capabilities"] if row["id"] == capability).update(
             status="blocked", blockers=["Scoped occurrence token recipient withdrawal"],

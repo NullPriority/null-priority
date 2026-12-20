@@ -1,4 +1,5 @@
 """Native cast-linked copies count only the actually sacrificed creatures."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -56,7 +57,7 @@ class PaidSacrificeCopyTests(InheritedNativeFixture, unittest.TestCase):
                          ("draw a card and lose 1 life", "draw two cards and lose 1 life")):
             revised = replace(source, oracle_text=source.oracle_text.replace(old, new))
             self.assertNotEqual("exact", compile_oracle_card(revised, **options).status)
-        raw = json.loads(DEFAULT_CAPABILITY_REGISTRY.read_bytes())
+        raw = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
         target = next(row for row in raw["capabilities"] if row["id"] == CAPABILITY)
         target.update(status="blocked", blockers=["Test-only paid copy authority withdrawal"])
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")

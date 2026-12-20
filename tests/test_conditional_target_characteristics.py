@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 608.2b-c/h and 611.2c: same target, current trait, then a locked grant."""
 
@@ -110,7 +111,7 @@ class ConditionalTargetCharacteristicCompilerTests(unittest.TestCase):
         self.assertEqual("exact", self.compile(text).status)
         for dependency in ("continuous.resolution.temporary_target_interactions",
                            "resolution.effect_program.bound_references", "target.revalidate_resolution"):
-            raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+            raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
             next(row for row in raw["capabilities"] if row["id"] == dependency).update(
                 status="blocked", blockers=["conditional target owner withdrawn"])
             negative = CapabilityRegistry(raw)

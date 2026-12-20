@@ -1,4 +1,5 @@
 """CR508.4: a specified opponent restricts each token's destination."""
+from quorune.rules.capabilities import read_capability_registry_document
 import unittest
 from dataclasses import FrozenInstanceError
 
@@ -664,7 +665,7 @@ class PerOpponentTokenRegistrationTests(PerOpponentTokenNativeFixture,unittest.T
         from quorune.rules.evidence import validate_capability_evidence_index
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index,discover_tests
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         known=set(discover_tests(ROOT).values())
         for cap in ('token.creation.fixed_per_opponent_attacking_definition','token.creation.fixed_attacking_definition'):

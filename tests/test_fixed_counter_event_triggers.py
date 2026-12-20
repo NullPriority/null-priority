@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import FrozenInstanceError, replace
@@ -194,7 +195,7 @@ class FixedCounterEventTriggerCompilerTests(unittest.TestCase):
         from quorune.rules.capabilities import CapabilityRegistry
         text = 'Whenever a land card is put into your graveyard from anywhere, you gain 1 life.'
         card = record(text, 'Creature — Satyr Druid')
-        raw = json.loads(REGISTRY_PATH.read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(REGISTRY_PATH)
         cap = next(r for r in raw['capabilities'] if r['id'] == 'trigger.event.normalized_anywhere_graveyard')
         cap.update(status='blocked', blockers=['withdrawn graveyard destination producer'])
         withdrawn = CapabilityRegistry(raw)
@@ -235,7 +236,7 @@ class FixedCounterEventTriggerCompilerTests(unittest.TestCase):
         from quorune.rules.capabilities import CapabilityRegistry
         text = 'Whenever one or more cards leave your graveyard, put a +1/+1 counter on target creature you control.'
         card = record(text, 'Enchantment')
-        raw = json.loads(REGISTRY_PATH.read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(REGISTRY_PATH)
         cap = next(r for r in raw['capabilities'] if r['id'] == 'counter.producer.fixed_public_target_event')
         cap.update(status='blocked', blockers=['withdrawn public target-counter producer'])
         withdrawn = CapabilityRegistry(raw)
@@ -289,7 +290,7 @@ class FixedCounterEventTriggerCompilerTests(unittest.TestCase):
         from quorune.rules.capabilities import CapabilityRegistry
         text = 'Whenever another creature you control leaves the battlefield, put a +1/+1 counter on this creature.'
         card = record(text, 'Creature — Human Scout')
-        raw = json.loads(REGISTRY_PATH.read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(REGISTRY_PATH)
         capability = next(r for r in raw['capabilities'] if r['id'] == 'counter.producer.fixed_public_source_event')
         capability.update(status='blocked', blockers=['withdrawn public source-counter producer'])
         withdrawn = CapabilityRegistry(raw)
@@ -1440,7 +1441,7 @@ class FixedCounterEventTriggerCompilerTests(unittest.TestCase):
             "At the beginning of your upkeep, if you control an artifact, "
             "draw a card."
         )
-        registry = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        registry = read_capability_registry_document(REGISTRY_PATH)
         dependency = next(
             row
             for row in registry["capabilities"]
@@ -1702,9 +1703,7 @@ class FixedCounterEventTriggerCompilerTests(unittest.TestCase):
         )
         for text, type_line, capability_id, template_id in cases:
             with self.subTest(capability=capability_id):
-                registry = json.loads(
-                    REGISTRY_PATH.read_text(encoding="utf-8")
-                )
+                registry = read_capability_registry_document(REGISTRY_PATH)
                 dependency = next(
                     row
                     for row in registry["capabilities"]
@@ -1738,7 +1737,7 @@ class FixedCounterEventTriggerCompilerTests(unittest.TestCase):
         self,
     ):
         text = "At the beginning of your upkeep, draw a card."
-        registry = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        registry = read_capability_registry_document(REGISTRY_PATH)
         dependency = next(
             row
             for row in registry["capabilities"]
@@ -2015,7 +2014,7 @@ class FixedCounterEventTriggerCompilerTests(unittest.TestCase):
             "trigger.placement.apnap",
         ):
             with self.subTest(dependency=dependency_id):
-                registry = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+                registry = read_capability_registry_document(REGISTRY_PATH)
                 dependency = next(
                     row
                     for row in registry["capabilities"]
@@ -2574,7 +2573,7 @@ class FixedCounterEventTriggerCompilerTests(unittest.TestCase):
                     program, capability_registry=self.capabilities, profile="commander_review",
                 )["strict_capability_ready"])
 
-                raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+                raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
                 next(row for row in raw["capabilities"] if row["id"] == companion).update(
                     status="blocked", blockers=["Withdraw the represented counter companion"],
                 )
@@ -2833,7 +2832,7 @@ class FixedCounterEventTriggerCompilerTests(unittest.TestCase):
         )
         for card_name, dependency_id in cases:
             with self.subTest(card_name=card_name, dependency=dependency_id):
-                registry = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+                registry = read_capability_registry_document(REGISTRY_PATH)
                 dependency = next(
                     row
                     for row in registry["capabilities"]
@@ -2903,9 +2902,7 @@ class FixedCounterEventTriggerCompilerTests(unittest.TestCase):
         )
         for text, type_line, dependency_id, template_id in cases:
             with self.subTest(text=text, dependency=dependency_id):
-                registry = json.loads(
-                    REGISTRY_PATH.read_text(encoding="utf-8")
-                )
+                registry = read_capability_registry_document(REGISTRY_PATH)
                 dependency = next(
                     row
                     for row in registry["capabilities"]
@@ -2946,7 +2943,7 @@ class FixedCounterEventTriggerCompilerTests(unittest.TestCase):
             "trigger.placement.apnap",
         ):
             with self.subTest(dependency=dependency_id):
-                registry = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+                registry = read_capability_registry_document(REGISTRY_PATH)
                 dependency = next(
                     row
                     for row in registry["capabilities"]
@@ -3369,7 +3366,7 @@ class FixedCounterEventTriggerCompilerTests(unittest.TestCase):
         )
         for capability_id, text in cases:
             with self.subTest(capability_id=capability_id):
-                registry = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+                registry = read_capability_registry_document(REGISTRY_PATH)
                 dependency = next(
                     row
                     for row in registry["capabilities"]
@@ -3575,7 +3572,7 @@ class FixedCounterEventTriggerCompilerTests(unittest.TestCase):
 
     def test_fixed_multi_event_dependency_and_parser_mutant_fail_closed(self):
         text = "Whenever this creature enters or attacks, draw a card."
-        registry = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        registry = read_capability_registry_document(REGISTRY_PATH)
         dependency = next(
             row
             for row in registry["capabilities"]
@@ -3800,7 +3797,7 @@ class FixedCounterEventTriggerCompilerTests(unittest.TestCase):
                 self.assertTrue(ir.material_residuals)
 
     def test_public_action_event_capability_fails_closed(self):
-        registry = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        registry = read_capability_registry_document(REGISTRY_PATH)
         dependency = next(
             row
             for row in registry["capabilities"]
@@ -3859,7 +3856,7 @@ class FixedCounterEventTriggerCompilerTests(unittest.TestCase):
         )
         for capability_id, text, type_line in cases:
             with self.subTest(capability_id=capability_id):
-                registry = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+                registry = read_capability_registry_document(REGISTRY_PATH)
                 dependency = next(
                     row
                     for row in registry["capabilities"]
@@ -4158,7 +4155,7 @@ class FixedCounterEventTriggerCompilerTests(unittest.TestCase):
 
     def test_entry_return_capability_dependency_fails_closed(self):
         text = "When this land enters, return a land you control to its owner's hand."
-        value = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        value = read_capability_registry_document(REGISTRY_PATH)
         capability = next(
             row
             for row in value["capabilities"]

@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 import json
@@ -181,9 +182,7 @@ class FixedActivatedZoneChangeCostCompilerTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.temporary = tempfile.TemporaryDirectory()
         cls.db = focused_card_database(cls.temporary.name)
-        cls.registry_value = json.loads(
-            REGISTRY_PATH.read_text(encoding="utf-8")
-        )
+        cls.registry_value = read_capability_registry_document(REGISTRY_PATH)
         cls.capabilities = trusted_registry()
 
     @classmethod

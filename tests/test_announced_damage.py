@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -734,7 +735,7 @@ class AnnouncedDamageTests(unittest.TestCase):
             arbiter_resolution_effects((effect,))
         from quorune.rules.capabilities import CapabilityRegistry
 
-        without_owner = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        without_owner = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         without_owner["capabilities"] = [
             row for row in without_owner["capabilities"] if row["id"] != ALLOCATED_DAMAGE_RIDERS_CAPABILITY
         ]

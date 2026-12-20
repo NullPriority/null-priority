@@ -1,4 +1,5 @@
 """Aerith copies the dying incarnation's counters to the live legendary cohort."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -152,7 +153,7 @@ class SourceDeathLegendaryCountersTests(AttachmentDamageFixture, unittest.TestCa
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == DEATH_COUNTER_PLACEMENT_CAPABILITY).update(
             status="blocked", blockers=["Standalone death counter placement withdrawn"],
         )

@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import unittest
 from quorune.oracle_ir import compile_oracle_card
@@ -13,7 +14,7 @@ class SourceDamageDeathCompilerTests(unittest.TestCase):
         from quorune.rules.capabilities import CapabilityRegistry
         text = 'Whenever a creature dealt damage by this creature this turn dies, put a +1/+1 counter on this creature.'
         record = query_amount_record(text, suffix=365207002, type_line='Creature — Vampire')
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         next(r for r in raw['capabilities'] if r['id'] == 'trigger.event.source_damage_death_history').update(
             status='blocked', blockers=['History binding withdrawn'])
         self.assertNotEqual('exact', compile_oracle_card(record, capability_registry=CapabilityRegistry(raw)).status)

@@ -1,5 +1,6 @@
 
 """Native verification of shield counters tied to the selected copy's controller."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -154,7 +155,7 @@ class ControlledCopyEntryShieldTests(InheritedNativeFixture, unittest.TestCase):
         def compile(row, registry):
             return compile_oracle_card(row, capability_registry=registry, capability_profile="commander_review")
         self.assertEqual("exact", compile(source, self.registry).status)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         cap = next(r for r in raw["capabilities"] if r["id"] == CONTROLLED_COPY_SHIELD_CAPABILITY)
         cap.update(status="blocked", blockers=["Controlled copy shield withdrawn."])
         withdrawn = CapabilityRegistry(raw)

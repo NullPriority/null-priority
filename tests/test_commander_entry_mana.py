@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -157,7 +158,7 @@ class CommanderEntryManaTests(InheritedNativeFixture, unittest.TestCase):
                                          capability_profile="commander_review")
             self.assertTrue(result.material_residuals)
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == COMMANDER_ENTRY_COUNTER_MANA_CAPABILITY).update(
             status="blocked", blockers=["Commander entry mana withdrawal witness"],
         )

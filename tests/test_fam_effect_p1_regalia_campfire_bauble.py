@@ -4,6 +4,7 @@
 - Urza's Bauble (#70)
 """
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -40,7 +41,7 @@ DEFAULT_REGISTRY = load_default_capability_registry()
 
 
 def _build_extended_registry() -> CapabilityRegistry:
-    raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+    raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
     template = next(c for c in raw["capabilities"] if c["id"] == "zone.shuffle.whole_graveyard")
     new_entries = [
         {
@@ -155,7 +156,7 @@ class ThreeP1CompilerAndFailClosedTests(unittest.TestCase):
         cls.addClassCleanup(cls.db.close)
 
     def test_fameff_p1_default_registry_fails_closed_for_all_three(self) -> None:
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         excluded = {
             CONTROLLER_REDIRECTION_CAPABILITY,
             "zone.move.owned_commanders_and_shuffle_graveyard",

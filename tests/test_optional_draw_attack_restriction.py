@@ -1,4 +1,5 @@
 """Native proofs for optional draws and player-bound next-turn attack restrictions."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -810,7 +811,7 @@ class ApnapCounterGoadTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(is_closed_counter_attack_truce_program(replace(
             program, capability_dependencies=deps, capability_closure=closure)))
         from quorune.rules.capabilities import CapabilityRegistry
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == GOAD_CHOICE).update(
             status="blocked", blockers=["withdrawn"], dependency_fail_closed_status="not_run")
         result = bind_semantic_program_runtime(program, capability_registry=CapabilityRegistry(raw),

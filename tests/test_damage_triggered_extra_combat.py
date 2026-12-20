@@ -1,4 +1,5 @@
 """Native evidence for one source combat-damage untap and additional combat."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 import json
@@ -288,7 +289,7 @@ class DamageTriggeredExtraCombatTests(InheritedNativeFixture, unittest.TestCase)
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        registry_data = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        registry_data = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         known = set(discover_tests(ROOT).values())
         document = deepcopy(registry_data)
@@ -1304,7 +1305,7 @@ class EquippedFirstCombatPhaseTests(InheritedNativeFixture, unittest.TestCase):
                 compiled = compile_oracle_card(replace(record,oracle_text=other),**options)
                 self.assertFalse(any(EQUIPPED_FIRST_COMBAT_CAPABILITY in candidate.capability_dependencies
                                      for face in compiled.faces for candidate in face.nodes))
-        raw = json.loads((ROOT/'quorune/rules/capability-registry.json').read_bytes())
+        raw = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         raw['capabilities'] = [entry for entry in raw['capabilities'] if entry['id'] != EQUIPPED_FIRST_COMBAT_CAPABILITY]
         withheld = CapabilityRegistry(raw)
         withheld.mark_evidence_verified(self.registry.evidence_fingerprint)

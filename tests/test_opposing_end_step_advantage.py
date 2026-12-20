@@ -1,4 +1,5 @@
 """Independent current opposing-end-step creature and land checks with exact replay."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -61,7 +62,7 @@ class OpponentEndStepLossFreeCounterTests(InheritedNativeFixture, unittest.TestC
             DeckEntry("Cliff Aviary", 1, "commander"), DeckEntry("Windward Moor", 30),
         ], ["Cliff Aviary"])
         default = load_default_capability_registry()
-        raw = json.loads(capabilities.DEFAULT_CAPABILITY_REGISTRY.read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(capabilities.DEFAULT_CAPABILITY_REGISTRY)
         if default.capability(counter_capability) is not None:
             cls.registry = default
             without = [row for row in raw["capabilities"] if row["id"] != counter_capability]
@@ -489,7 +490,7 @@ class ControllerEndStepHandRefillTests(InheritedNativeFixture, unittest.TestCase
         build_fixture_database([fixture], db)
         cls.db = CardDatabase(db)
         cls.default_registry = load_default_capability_registry()
-        raw = json.loads(capability_owner.DEFAULT_CAPABILITY_REGISTRY.read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(capability_owner.DEFAULT_CAPABILITY_REGISTRY)
         if any(row["id"] == CAPABILITY for row in raw["capabilities"]):
             cls.registry = cls.default_registry
             without = [row for row in raw["capabilities"] if row["id"] != CAPABILITY]

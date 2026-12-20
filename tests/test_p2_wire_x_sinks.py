@@ -1,6 +1,7 @@
 """Compiler wiring and Scryfall rulings tests for ``quorune/compiler/p2_wire_x_sinks.py``."""
 
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -129,7 +130,7 @@ def _cap_entry(cap_id: str) -> dict[str, Any]:
 
 
 def _build_registry(*, include_caps: tuple[str, ...] = ALL_CAPABILITIES) -> CapabilityRegistry:
-    raw = json.loads(_REGISTRY_PATH.read_text(encoding="utf-8"))
+    raw = read_capability_registry_document(_REGISTRY_PATH)
     keep = set(include_caps)
     existing = [c for c in raw["capabilities"] if c["id"] not in set(ALL_CAPABILITIES)]
     added = [_cap_entry(cid) for cid in ALL_CAPABILITIES if cid in keep]

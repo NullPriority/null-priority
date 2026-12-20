@@ -1,4 +1,5 @@
 """CR 508.3b: one direct declaration, two ordered token instructions."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from collections import Counter
 import json
@@ -142,7 +143,7 @@ class AttachedPlayerAttackTokenNativeTests(InheritedNativeFixture, unittest.Test
                 qualified_attack_batch_runtime_dependencies(program)
         cap = "effect.choice.optional_fixed"
         record = self.db.lookup("Curse of Shallow Graves")
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         row = next(row for row in raw["capabilities"] if row["id"] == cap)
         row.update(status="blocked", blockers=["Withhold optional choice"])
         withheld = CapabilityRegistry(raw)
@@ -220,7 +221,7 @@ class AttachedPlayerAttackTokenNativeTests(InheritedNativeFixture, unittest.Test
         exact = compile_oracle_card(record, capability_registry=self.registry, capability_profile="commander_review")
         self.assertEqual("exact", exact.status, exact.material_residuals)
         self.assertIn(cap, {key for face in exact.faces for node in face.nodes for key in node.capability_closure})
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         row = next(row for row in raw["capabilities"] if row["id"] == cap)
         row.update(status="blocked", blockers=["Withhold the temporary modification"])
         withheld = CapabilityRegistry(raw)
@@ -300,7 +301,7 @@ class AttachedPlayerAttackTokenNativeTests(InheritedNativeFixture, unittest.Test
             self.assertIsNone(direct_player_attack_binding_spec(changed))
         for capability in (CAPABILITY, "permanent.tap_state.fixed_set"):
             self.assertIn(capability, DEPENDENCIES)
-            raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+            raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
             row = next(row for row in raw["capabilities"] if row["id"] == capability)
             row.update(status="blocked", blockers=["Untap authority withheld"])
             registry = CapabilityRegistry(raw)
@@ -312,7 +313,7 @@ class AttachedPlayerAttackTokenNativeTests(InheritedNativeFixture, unittest.Test
 
     def test_withdrawing_attacking_opponent_authority_blocks_whole_card(self):
         source = ROOT / "quorune/rules/capability-registry.json"
-        raw = json.loads(source.read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(source)
         row = next(row for row in raw["capabilities"] if row["id"] == ATTACKING_OPPONENT_TOKEN_CAPABILITY)
         row.update(status="blocked", blockers=["Attacking-opponent creation authority withheld"])
         registry = CapabilityRegistry(raw)

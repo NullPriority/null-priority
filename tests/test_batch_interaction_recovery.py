@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """Independent runtime composition and complete-card admission witnesses."""
 
@@ -250,7 +251,7 @@ class BatchInteractionRecoveryTests(unittest.TestCase):
                                     for cap in node.capability_dependencies}
                     self.assertTrue({companion, sibling} <= dependencies)
                     registry_path = ROOT / 'quorune/rules/capability-registry.json'
-                    raw = json.loads(registry_path.read_text(encoding='utf-8'))
+                    raw = read_capability_registry_document(registry_path)
                     next(row for row in raw['capabilities'] if row['id'] == companion).update(
                         status='blocked', blockers=['Withdraw the newly represented sibling'],
                     )

@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR608.2b/c/n: a printed self-exile instruction happens only on resolution."""
 
@@ -451,7 +452,7 @@ class SelfExileReturnSpellTests(unittest.TestCase):
         from quorune.oracle_ir import compile_oracle_card
         from scripts.update_capability_evidence import build_index,discover_tests
         cap='zone.exile.resolving_spell'
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         changed=deepcopy(raw);next(r for r in changed['capabilities'] if r['id']==cap).update(status='blocked',blockers=['withdrawn terminal spell exit owner'])
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         registry=CapabilityRegistry(changed);index=build_index(registry_value=changed,declaration_source=declarations,discovered_test_ids=set(discover_tests(ROOT).values()))

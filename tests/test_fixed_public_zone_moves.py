@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import copy
 from copy import deepcopy
@@ -336,11 +337,7 @@ class FixedPublicZoneMoveCompilerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.capabilities = load_default_capability_registry()
-        cls.registry_value = json.loads(
-            (ROOT / "quorune" / "rules" / "capability-registry.json").read_text(
-                encoding="utf-8"
-            )
-        )
+        cls.registry_value = read_capability_registry_document(ROOT / "quorune" / "rules" / "capability-registry.json")
 
     def compile(
         self,
@@ -3050,7 +3047,7 @@ class TargetedOwnerLibraryCompilerTests(unittest.TestCase):
                 ir = self.compile(body)
                 self.assertNotEqual("exact", ir.status)
                 self.assertTrue(ir.material_residuals)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == FIXED_OWNER_ZONE_MOVE_CAPABILITY).update(
             status="blocked", blockers=["owner library mover unavailable"])
         blocked = compile_oracle_card(card_record(text), capability_registry=CapabilityRegistry(raw), capability_profile="commander_review")

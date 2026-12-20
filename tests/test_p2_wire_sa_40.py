@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -89,7 +90,7 @@ _WIRED_CAP_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
 
 
 def _registry_with_fragment_caps() -> CapabilityRegistry:
-    raw = json.loads(_DEFAULT_REGISTRY_PATH.read_text(encoding="utf-8"))
+    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
     caps = list(raw["capabilities"])
     existing_ids = {entry["id"] for entry in caps}
     for card_name, cap_id, deps in _WIRED_CAP_SPECS:
@@ -236,7 +237,7 @@ class P2WireSA40CompilerTests(unittest.TestCase):
                     self.assertEqual(list(programs), [])
 
     def test_p2_wire_sa_40_untrusted_cap_fails_closed(self) -> None:
-        raw = json.loads(_DEFAULT_REGISTRY_PATH.read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
         caps = list(raw["capabilities"])
         caps.append(
             {
@@ -473,7 +474,7 @@ class P2WireSA40RulesTests(unittest.TestCase):
     def test_p2_wire_sa_40_fragment_consistency(self) -> None:
         frag = json.loads(_FRAGMENT_PATH.read_text(encoding="utf-8"))
         self.assertEqual(frag["status"], "ready-to-wire")
-        reg = json.loads(_DEFAULT_REGISTRY_PATH.read_text(encoding="utf-8"))
+        reg = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
         trusted = {c["id"] for c in reg["capabilities"] if c.get("status") == "trusted"}
         same_frag = {c["id"] for c in frag["capabilities"]}
         ri = json.loads(_RULE_INDEX_PATH.read_text(encoding="utf-8"))

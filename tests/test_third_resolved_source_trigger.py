@@ -1,4 +1,5 @@
 """An original death trigger's third completed resolution and separate optional fight."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -221,7 +222,7 @@ class ThirdResolvedSourceTriggerTests(InheritedNativeFixture, unittest.TestCase)
                          row.oracle_text.replace("another creature you control", "a creature you control"),
                          row.oracle_text + " Draw a card."):
             self.assertNotEqual("exact", compile_card(replace(row, oracle_text=modified), self.registry).status)
-        data = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        data = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         cap = next(x for x in data["capabilities"] if x["id"] == THIRD_SOURCE_TRIGGER_CAPABILITY)
         cap.update(status="blocked", blockers=["Withdraw the exact third-resolution fight authority."])
         registry = CapabilityRegistry(data)

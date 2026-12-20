@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 603.3a/109.5: public-event fixed sets retain the trigger controller."""
 
@@ -39,7 +40,7 @@ class PublicEventCounterSetCompilerTests(unittest.TestCase):
 
     def test_withdrawn_public_set_event_owner_prevents_promotion(self):
         from quorune.rules.capabilities import CapabilityRegistry
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(cap for cap in raw['capabilities'] if cap['id']=='counter.producer.fixed_public_set_event').update(
             status='blocked',blockers=['withdrawn'])
         ir=compile_oracle_card(record('Whenever equipped creature attacks, put a +1/+1 counter on each creature you control.','Artifact — Equipment'),

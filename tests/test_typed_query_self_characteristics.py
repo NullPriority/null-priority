@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -293,7 +294,7 @@ class TypedQuerySelfCharacteristicCompilerTests(unittest.TestCase):
         card=permanent('This creature gets +1/+1 for each creature you control and each creature card in your graveyard.',
                        suffix=388110)
         self.assertEqual('exact',compile_oracle_card(card,capability_registry=self.capabilities).status)
-        raw=json.loads((Path(__file__).parents[1]/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(Path(__file__).parents[1]/'quorune/rules/capability-registry.json')
         for row in raw['capabilities']:
             if row['id']==QUERY_CAPABILITY:row['status']='blocked';row['blockers']=['fixture dependency withdrawal']
         self.assertNotEqual('exact',compile_oracle_card(card,capability_registry=CapabilityRegistry(raw)).status)
@@ -683,9 +684,10 @@ class SelfCollectionQuantityRuntimeTests(unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
+        from quorune.rules.capabilities import read_capability_registry_document
         root = Path(__file__).parents[1]
         path = root / "quorune/rules/capability-registry.json"
-        raw = json.loads(path.read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(path)
         next(row for row in raw["capabilities"] if row["id"] == COMBAT_STATE_BASIC_LAND_COUNT_CAPABILITY).update(
             status="blocked", blockers=["Withhold the paired source and defender count"],
         )
@@ -761,10 +763,10 @@ class SelfCollectionQuantityRuntimeTests(unittest.TestCase):
     def test_defender_count_registry_withdrawal_and_lowering_omission_block_admission(self):
         from quorune.characteristic_fragments import ATTACKING_DEFENDER_LAND_COUNT_CAPABILITY
         from quorune.oracle_ir import compile_oracle_card
-        from quorune.rules.capabilities import CapabilityRegistry
+        from quorune.rules.capabilities import CapabilityRegistry, read_capability_registry_document
 
         path = Path(__file__).parents[1] / "quorune/rules/capability-registry.json"
-        raw = json.loads(path.read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(path)
         owner = next(row for row in raw["capabilities"] if row["id"] == ATTACKING_DEFENDER_LAND_COUNT_CAPABILITY)
         owner.update(status="blocked", blockers=["Test withdrawal of the current attacking defender quantity"])
         source = self.db.lookup("Generic Border Surveyor")

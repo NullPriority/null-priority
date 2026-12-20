@@ -1,4 +1,5 @@
 """Attack exile, Clue payment, exact links, and the live temporary copy."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -196,7 +197,7 @@ class LinkedClueCopyTests(InheritedNativeFixture, unittest.TestCase):
         self.assertIn(LINKED_CLUE_COPY_CAPABILITY, producer.capability_dependencies)
         self.assertIn(LINKED_CLUE_COPY_CAPABILITY, result.capability_dependencies)
         self.assertIsNone(result.target_schema)
-        data = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        data = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         row = next(row for row in data["capabilities"] if row["id"] == LINKED_CLUE_COPY_CAPABILITY)
         row.update(status="blocked", blockers=["Linked Clue copy authority withdrawn."])
         registry = CapabilityRegistry(data)

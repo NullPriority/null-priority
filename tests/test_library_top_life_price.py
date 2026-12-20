@@ -1,4 +1,5 @@
 """Exercise the selected cost through the ordinary four-seat action path."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -232,7 +233,7 @@ class LibraryTopLifePriceNativeTests(InheritedNativeFixture, unittest.TestCase):
             ))
             outcome = compile_oracle_card(changed, capability_registry=registry, capability_profile=self.profile)
             self.assertNotEqual("exact", outcome.status)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == LIBRARY_TOP_LIFE_ACTION_CAPABILITY).update(
             status="blocked", blockers=["life-priced library authority withdrawn"],
         )

@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR107.3/601.2f: current numeric qualifiers reduce payment, never announced X."""
 
@@ -193,7 +194,7 @@ class NumericCountSelfCostTests(unittest.TestCase):
                 bound = bind_semantic_program_runtime(missing, capability_registry=self.registry, profile='commander_review')
                 self.assertFalse(bound['strict'])
                 self.assertIn('capability:undeclared_runtime_dependency:'+cap, bound['blockers'])
-                raw = json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+                raw = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
                 next(r for r in raw['capabilities'] if r['id'] == cap).update(status='blocked', blockers=['withdrawn numeric price authority'])
                 ir = compile_oracle_card(self.db.lookup('Spectral Denial'), capability_registry=CapabilityRegistry(raw),
                     capability_profile='commander_review')

@@ -1,4 +1,5 @@
 """Copy-value semantics preserve historical absence and exact record hashes."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from pathlib import Path
@@ -651,7 +652,7 @@ class TokenCopyBatchNativeTests(InheritedNativeFixture, unittest.TestCase):
         from scripts.update_capability_evidence import build_index, discover_tests
         from test_controller_creature_keyword_absence import register_card
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         next(row for row in raw["capabilities"] if row["id"] == TOKEN_COPY_BATCH_CAPABILITY).update(
             status="blocked", blockers=["Scoped current copy batch withdrawal"],
@@ -823,7 +824,7 @@ class TokenCopyBatchNativeTests(InheritedNativeFixture, unittest.TestCase):
         from test_controller_creature_keyword_absence import register_card
 
         capability = ANNOUNCED_OPPONENT_COPY_BATCH_CAPABILITY
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         next(row for row in raw["capabilities"] if row["id"] == capability).update(
             status="blocked", blockers=["Scoped announced creature copy withdrawal"],
@@ -966,7 +967,7 @@ class TokenCopyBatchNativeTests(InheritedNativeFixture, unittest.TestCase):
         from test_controller_creature_keyword_absence import register_card
 
         capability = TOKEN_COPY_BATCH_CAPABILITY
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         next(row for row in raw["capabilities"] if row["id"] == capability).update(
             status="blocked", blockers=["Scoped overloaded copy batch withdrawal"],

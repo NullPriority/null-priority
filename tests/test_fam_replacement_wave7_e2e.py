@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 import os
@@ -51,19 +52,16 @@ PINNED_DB = Path(
 
 
 def _registry_without(*cap_ids: str) -> CapabilityRegistry:
-    raw = json.loads(Path(DEFAULT_CAPABILITY_REGISTRY).read_text(encoding="utf-8"))
+    raw = read_capability_registry_document(Path(DEFAULT_CAPABILITY_REGISTRY))
     excluded = set(cap_ids)
     raw["capabilities"] = [row for row in raw["capabilities"] if row["id"] not in excluded]
-    with tempfile.TemporaryDirectory() as tmp:
-        path = Path(tmp) / "caps.json"
-        path.write_text(json.dumps(raw), encoding="utf-8")
-        reg = CapabilityRegistry.from_path(path)
-        reg.mark_evidence_verified("0" * 64)
-        return reg
+    reg = CapabilityRegistry(raw)
+    reg.mark_evidence_verified("0" * 64)
+    return reg
 
 
 def _extended_caps() -> CapabilityRegistry:
-    raw = json.loads(Path(DEFAULT_CAPABILITY_REGISTRY).read_text(encoding="utf-8"))
+    raw = read_capability_registry_document(Path(DEFAULT_CAPABILITY_REGISTRY))
     specs = [
         (NONCAST_CREATURE_ENTRY_EXILE_CAPABILITY, ["111.6", "400.7", "608.2c", "614.1c", "614.12", "616.1"], ["zone.change.destination_replacement"]),
         (COSMIC_INTERVENTION_CAPABILITY, ["603.7", "614.1a", "614.15", "616.1"], ["zone.change.destination_replacement"]),
@@ -99,12 +97,9 @@ def _extended_caps() -> CapabilityRegistry:
                 "privacy_tests": ["test_repl7_eye_for_an_eye_live_damage_reflection"],
                 "replay_tests": ["test_repl7_eye_for_an_eye_live_damage_reflection"],
             })
-    with tempfile.TemporaryDirectory() as tmp:
-        path = Path(tmp) / "caps.json"
-        path.write_text(json.dumps(raw), encoding="utf-8")
-        reg = CapabilityRegistry.from_path(path)
-        reg.mark_evidence_verified("0" * 64)
-        return reg
+    reg = CapabilityRegistry(raw)
+    reg.mark_evidence_verified("0" * 64)
+    return reg
 
 
 def _add_card(session, db, name: str, *, owner: str, zone: str, ref: str) -> CardInstance:

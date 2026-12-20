@@ -1,4 +1,5 @@
 """Shared fixture/actions; deliberately not a unittest TestCase."""
+from quorune.rules.capabilities import read_capability_registry_document
 import json,tempfile
 from pathlib import Path
 from common import ROOT
@@ -62,7 +63,7 @@ class InheritedNativeFixture:
         self.assertEqual("exact", exact.status, exact.material_residuals)
         self.assertIn(capability, {key for face in exact.faces for node in face.nodes
                                    for key in node.capability_closure})
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         raw["capabilities"] = [entry for entry in raw["capabilities"] if entry["id"] != capability]
         withheld = CapabilityRegistry(raw)
         withheld.mark_evidence_verified(self.registry.evidence_fingerprint)
@@ -83,7 +84,7 @@ class InheritedNativeFixture:
         self.assertEqual("exact", before.status, before.material_residuals)
         self.assertIn(capability, {key for face in before.faces for node in face.nodes
                                    for key in node.capability_closure})
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         row = next(r for r in raw["capabilities"] if r["id"] == capability)
         self.assertEqual("trusted", row["status"])
         row.update(status="blocked", blockers=["Withheld in dependency test"])

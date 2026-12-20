@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 118.12/603.12: exact owned graveyard exile costs preserve result timing."""
 
@@ -96,7 +97,7 @@ class GraveyardExilePaymentCompilerTests(unittest.TestCase):
                     self.assertEqual(link=='When',node.target_schema is None)
                     self.assertIn('cost.exile.owned_graveyard_resolution',node.capability_dependencies)
         from quorune.rules.capabilities import CapabilityRegistry
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(cap for cap in raw['capabilities'] if cap['id']=='cost.exile.owned_graveyard_resolution').update(
             status='blocked',blockers=['withdrawn'])
         ir=compile_oracle_card(record(text,'Creature — Human'),capability_registry=CapabilityRegistry(raw),capability_profile='commander_review')

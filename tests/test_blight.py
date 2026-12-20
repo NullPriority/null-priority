@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 import json
@@ -640,7 +641,7 @@ class FixedBlightRuntimeTests(unittest.TestCase):
         self.assertEqual("exact", compile_with(self.registry).status)
         with patch("quorune.compiler.fixed_effect_payment_templates.fixed_blight_effect_template", return_value=None):
             self.assertTrue(compile_with(self.registry).material_residuals)
-        value = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        value = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         capability = next(row for row in value["capabilities"] if row["id"] == BLIGHT_CAPABILITY)
         capability.update(status="blocked", blockers=["test capability withdrawal"])
         registry = CapabilityRegistry(value)
@@ -653,7 +654,7 @@ class FixedBlightRuntimeTests(unittest.TestCase):
         return next((row for row in actions if row.get("source") == source.ref and row["id"].startswith("activate:")), None)
 
     def test_original_blight_activation_cost_closes_and_capability_withdrawal_blocks(self):
-        value = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        value = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         capability = next(row for row in value["capabilities"] if row["id"] == BLIGHT_ACTIVATION_COST_CAPABILITY)
         capability.update(status="blocked", blockers=["test activation cost capability withdrawal"])
         withdrawn = CapabilityRegistry(value)
@@ -874,7 +875,7 @@ class FixedBlightRuntimeTests(unittest.TestCase):
     def test_original_blight_casts_require_the_closed_price_capability(self):
         from quorune.compiler.spell_additional_cost_templates import fixed_alternative_additional_cost_template
 
-        registry = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        registry = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         capability = next(row for row in registry["capabilities"] if row["id"] == BLIGHT_CASTING_COST_CAPABILITY)
         capability.update(status="blocked", blockers=["test withdrawal"])
         withdrawn = CapabilityRegistry(registry)

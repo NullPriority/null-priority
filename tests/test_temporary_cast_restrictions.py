@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR101.2/601.2: resolution-created can't rules govern offers and acceptance."""
 
@@ -224,7 +225,7 @@ class TemporaryCastRestrictionTests(unittest.TestCase):
         from scripts.update_capability_evidence import build_index,discover_tests
         from quorune.oracle_ir import compile_oracle_card
         cap='casting.prohibition.resolution_until_end_of_turn'
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'));changed=deepcopy(raw)
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');changed=deepcopy(raw)
         next(r for r in changed['capabilities'] if r['id']==cap).update(status='blocked',blockers=['withdrawn temporary casting restriction owner'])
         registry=CapabilityRegistry(changed);declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         index=build_index(registry_value=changed,declaration_source=declarations,discovered_test_ids=set(discover_tests(ROOT).values()))

@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -258,7 +259,7 @@ class SuspendCompilerTests(unittest.TestCase):
             "trigger.placement.apnap",
             "zone.change.destination_replacement",
         ):
-            raw = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+            raw = read_capability_registry_document(REGISTRY_PATH)
             dependency = next(
                 row
                 for row in raw["capabilities"]

@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import copy
 from dataclasses import replace
@@ -949,7 +950,7 @@ class QualifiedDeclarationCompilerTests(unittest.TestCase):
                      "Target creature can't be blocked until the end of your next turn."):
             with self.subTest(body=body):
                 self.assertNotEqual("exact", self.compile("{1}: " + body).status)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == "target.permanent.characteristic_predicate").update(
             status="blocked", blockers=["numeric target authority unavailable"])
         blocked = compile_oracle_card(qualified_declaration_record(text), capability_registry=CapabilityRegistry(raw), capability_profile="commander_review")
@@ -1129,7 +1130,7 @@ class GroupDeclarationCompilerTests(unittest.TestCase):
         for text, capability in cases:
             with self.subTest(text=text):
                 self.assertEqual("exact", self.compile(text).status)
-                raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+                raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
                 next(row for row in raw["capabilities"] if row["id"] == capability).update(
                     status="blocked", blockers=["group declaration authority unavailable"])
                 blocked = compile_oracle_card(
@@ -1226,7 +1227,7 @@ class DetainCompilerTests(unittest.TestCase):
             text.replace("Until your next turn", "Until end of turn")))
         with patch.object(detain_templates, "_DIRECT_PROHIBITION", re.compile(r"(?!)")):
             self.assertNotEqual("exact", compile_oracle_card(record(text), capability_registry=registry).status)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         entry = next(row for row in raw["capabilities"] if row["id"] == DIRECT_PROHIBITION_CAPABILITY)
         entry.update(status="blocked", blockers=["Withdrawn for the printed prohibition test"])
         self.assertNotEqual("exact", compile_oracle_card(record(text), capability_registry=CapabilityRegistry(raw)).status)
@@ -1259,7 +1260,7 @@ class DetainCompilerTests(unittest.TestCase):
             self.assertNotEqual("exact", compile_oracle_card(record(text), capability_registry=registry).status)
         with patch.object(detain_templates, "_DETAIN_TARGET", re.compile(r"(?!)")):
             self.assertNotEqual("exact", compile_oracle_card(record(texts[0]), capability_registry=registry).status)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         row = next(value for value in raw["capabilities"] if value["id"] == DETAIN_CAPABILITY)
         row.update(status="blocked", blockers=["Withdrawn for Detain authority test"])
         self.assertNotEqual("exact", compile_oracle_card(record(texts[0]), capability_registry=CapabilityRegistry(raw)).status)

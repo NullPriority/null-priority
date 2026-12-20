@@ -1,4 +1,5 @@
 """A sealed paid creature fact feeds only represented fixed result slots."""
+from quorune.rules.capabilities import read_capability_registry_document
 import unittest
 from pathlib import Path
 import json
@@ -85,7 +86,7 @@ class ActivationPaidResultSlotCompilerTests(unittest.TestCase):
         node, = ir.faces[0].nodes
         owners = [c for c in node.capability_dependencies if c.startswith('token.creation.')]
         self.assertTrue(owners)
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         for owner in owners:
             changed = deepcopy(raw)
             next(r for r in changed['capabilities'] if r['id'] == owner).update(
@@ -315,7 +316,7 @@ class LandSubtypePairCompilerTests(unittest.TestCase):
         import re
         from quorune.rules.capabilities import CapabilityRegistry
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         capability = next(row for row in raw["capabilities"] if row["id"] == _PAIR_CAPABILITY)
         capability.update(status="blocked", blockers=["Test withdraws the subtype pair authority"])
         blocked = CapabilityRegistry(raw)

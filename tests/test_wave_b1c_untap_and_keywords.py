@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -26,7 +27,7 @@ def _load_registry():
     try:
         return load_default_capability_registry(), True
     except CapabilityEvidenceError:
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         return CapabilityRegistry(raw), False
 
 

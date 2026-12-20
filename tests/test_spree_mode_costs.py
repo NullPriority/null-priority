@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 702.172/601.2: selected Spree mode costs join the total casting cost."""
 
@@ -123,7 +124,7 @@ class SpreeModeCostCompilerTests(unittest.TestCase):
             cost['spree']['mode_costs'].update(change)
             self.assertFalse(capability_dependencies_for_node(effects=node.effects, target_schema=node.target_schema,
                 mechanic_ids=node.mechanics, cost_schema=cost))
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         for capability in (OWNER, 'choice.modal.fixed_nonrepeating'):
             changed = deepcopy(raw)
             next(row for row in changed['capabilities'] if row['id'] == capability).update(status='blocked', blockers=['Spree owner withdrawn'])

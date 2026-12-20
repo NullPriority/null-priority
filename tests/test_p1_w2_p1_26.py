@@ -4,6 +4,7 @@
 """
 
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -153,7 +154,7 @@ def _staged_capability_entries() -> list[dict]:
 
 
 def _augmented_registry() -> CapabilityRegistry:
-    raw = json.loads((ROOT / "quorune" / "rules" / "capability-registry.json").read_text(encoding="utf-8"))
+    raw = read_capability_registry_document(ROOT / "quorune" / "rules" / "capability-registry.json")
     raw["registry_version"] = int(raw["registry_version"]) + 1
     existing_ids = {entry["id"] for entry in raw["capabilities"]}
     for entry in _staged_capability_entries():

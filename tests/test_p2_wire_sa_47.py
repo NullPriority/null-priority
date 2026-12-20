@@ -1,6 +1,7 @@
 """Compiler wiring, fail-closed gating, and Scryfall ruling tests for Stage A ``sa-47``."""
 
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 import os
@@ -54,11 +55,7 @@ CANOPY_GARGANTUA_NAME = "Canopy Gargantuan"
 
 
 def _load_raw_registry() -> dict:
-    return json.loads(
-        (Path(__file__).resolve().parents[1] / "quorune/rules/capability-registry.json").read_text(
-            encoding="utf-8"
-        )
-    )
+    return read_capability_registry_document(Path(__file__).resolve().parents[1] / "quorune/rules/capability-registry.json")
 
 
 def _registry_with_fragment_caps(base: CapabilityRegistry) -> CapabilityRegistry:

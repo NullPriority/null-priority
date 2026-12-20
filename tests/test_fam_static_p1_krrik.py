@@ -6,6 +6,7 @@ is registered; verified end-to-end under a synthetic registry copy with live
 casting, K'rrik's +1/+1 cast trigger, activated ability payment, negative filters,
 life cap enforcement, and `replay(load=True)`.
 """
+from quorune.rules.capabilities import read_capability_registry_document
 
 from contextlib import contextmanager
 from copy import deepcopy
@@ -39,7 +40,7 @@ from scripts.build_test_database import build_fixture_database
 
 
 def _synthetic_krrik_registry(default_registry):
-    raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+    raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
     template_row = deepcopy(
         next(r for r in raw["capabilities"] if r["id"] == "casting.cost.optional_life_colored_reduction")
     )
@@ -121,7 +122,7 @@ class FamilyStaticP1KrrikTests(InheritedNativeFixture, unittest.TestCase):
             capability_profile="commander_review",
         )
         self.assertEqual("exact", default_ir.status, default_ir.material_residuals)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         raw["capabilities"] = [r for r in raw["capabilities"] if r["id"] != BLACK_PHYREXIAN_LIFE_CAPABILITY]
         stripped_reg = CapabilityRegistry(raw)
         stripped_reg.mark_evidence_verified(self.default_registry.evidence_fingerprint)

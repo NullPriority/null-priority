@@ -1,4 +1,5 @@
 """CR 601.2h/608.2h/707.10: results read the permanent actually paid."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -73,7 +74,7 @@ class PaidSacrificeCharacteristicTests(unittest.TestCase):
             with self.subTest(text=unsupported):
                 self.assertNotEqual("exact", compile_source(unsupported).status)
 
-        payload = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf8"))
+        payload = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         capability = next(row for row in payload["capabilities"] if row["id"] == PAID_SACRIFICE_CONDITION_CAPABILITY)
         capability.update(status="blocked", blockers=["withdrawn paid characteristic authority"])
         withdrawn = CapabilityRegistry(payload)
@@ -145,7 +146,7 @@ class PaidSacrificeCharacteristicTests(unittest.TestCase):
                 ))
         open_ended = "Target land becomes an artifact in addition to its other types until your next turn."
         self.assertNotEqual("exact", compile_oracle_card(record(open_ended), capability_registry=registry).status)
-        payload = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf8"))
+        payload = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         capability = next(row for row in payload["capabilities"] if row["id"] == TARGET_CARD_TYPE_ADDITION_CAPABILITY)
         capability.update(status="blocked", blockers=["withdrawn card type addition authority"])
         withdrawn = CapabilityRegistry(payload)
@@ -203,7 +204,7 @@ class PaidSacrificeCreatureStatTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertNotEqual('exact', compile_source(text).status)
 
-        payload = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf8'))
+        payload = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         cap = next(row for row in payload['capabilities'] if row['id'] == PAID_SACRIFICE_STAT_CAPABILITY)
         cap.update(status='blocked', blockers=['withdrawn paid snapshot authority'])
         withdrawn = CapabilityRegistry(payload)
@@ -264,7 +265,7 @@ class PaidSacrificeManaValueTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertNotEqual('exact', compile_source(text).status)
 
-        payload = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf8'))
+        payload = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         cap = next(row for row in payload['capabilities'] if row['id'] == PAID_SACRIFICE_MANA_VALUE_CAPABILITY)
         cap.update(status='blocked', blockers=['withdrawn paid mana value authority'])
         withdrawn = CapabilityRegistry(payload)

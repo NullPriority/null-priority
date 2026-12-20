@@ -3,6 +3,7 @@ Fail-closed under the default registry until `continuous.ability.hand_warp_grant
 is registered; tested end-to-end under a synthetic registry copy including live
 compiled_fixed_cast_lifecycle_specs and lifecycle_costs alternate-cost generation.
 """
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 import json
@@ -30,7 +31,7 @@ from scripts.build_test_database import build_fixture_database
 
 
 def _synthetic_warp_registry(default_registry):
-    raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+    raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
     template_row = deepcopy(
         next(r for r in raw["capabilities"] if r["id"] == "continuous.ability.hand_ninjutsu_grant")
     )
@@ -74,7 +75,7 @@ class FamilyStaticP1TannukTests(InheritedNativeFixture, unittest.TestCase):
 
     def test_fam_static_p1_tannuk_fail_closed_default_and_exact_with_cap(self):
         tannuk = self.db.lookup("Tannuk, Steadfast Second", fuzzy=False)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         raw["capabilities"] = [r for r in raw["capabilities"] if r["id"] != HAND_WARP_GRANT_CAPABILITY]
         stripped_registry = CapabilityRegistry(raw)
         stripped_registry.mark_evidence_verified(self.default_registry.evidence_fingerprint)

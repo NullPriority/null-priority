@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """Independent CR 608/611/613/702.16 contracts for temporary target effects.
 
@@ -116,7 +117,7 @@ class TemporaryTargetInteractionCompilerTests(unittest.TestCase):
         text='Target permanent you control gains protection from white until end of turn.'
         ir=self.compile(text)
         self.assertEqual('exact',ir.status,ir.to_dict())
-        raw=json.loads(REGISTRY_PATH.read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(REGISTRY_PATH)
         for row in raw['capabilities']:
             if row['id']=='protection.typed.debt':row['status']='blocked';row['blockers']=['fixture dependency withdrawal']
         self.assertNotEqual('exact',self.compile(text,registry=CapabilityRegistry(raw)).status)
@@ -254,7 +255,7 @@ class TemporaryTargetInteractionCompilerTests(unittest.TestCase):
         text = "Target creature gains protection from artifacts until end of turn."
         self.assertEqual("exact", self.compile(text).status)
         for capability in (CAPABILITY, "protection.typed.debt", "target.revalidate_resolution"):
-            raw = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+            raw = read_capability_registry_document(REGISTRY_PATH)
             row = next(r for r in raw["capabilities"] if r["id"] == capability)
             row.update(status="blocked", blockers=["focused dependency mutation"])
             registry = CapabilityRegistry(raw)

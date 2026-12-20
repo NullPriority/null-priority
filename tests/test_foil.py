@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 import json
@@ -240,7 +241,7 @@ class FoilTests(InheritedNativeFixture, unittest.TestCase):
             baseline = compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
         self.assertEqual(["spell_effect"], [row.kind for row in baseline.material_residuals])
         self.assertTrue(baseline.faces[0].nodes[1].exact)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == ISLAND_PAIR_DISCARD_CAPABILITY).update(
             status="blocked", blockers=["test withdrawal of the qualified discard payment"],
         )

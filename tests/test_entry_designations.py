@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import copy
 from collections import Counter
@@ -219,7 +220,7 @@ class EntryDesignationTests(unittest.TestCase):
                     capabilities = {cap for face in ir.faces for node in face.nodes for cap in node.capability_dependencies}
                     companion = "mana.triggered.source_chosen_color"
                     self.assertTrue({companion, "continuous.power_toughness.fixed_anthem"} <= capabilities)
-                    raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+                    raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
                     next(row for row in raw["capabilities"] if row["id"] == companion).update(
                         status="blocked", blockers=["Withdraw the chosen-color mana companion"],
                     )
@@ -236,7 +237,7 @@ class EntryDesignationTests(unittest.TestCase):
                     self.assertFalse(partial_binding["compatible_ready"])
 
     def test_entry_designation_dependency_and_compiler_mutations_fail_closed(self):
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         for row in raw["capabilities"]:
             if row["id"] == "zone.entry.public_designation":
                 row.update(status="blocked", blockers=["mutation removes entry designation owner"])

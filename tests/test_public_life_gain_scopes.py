@@ -1,4 +1,5 @@
 """Pinned CR119/608: fixed public life gain is one affected-player batch."""
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 from pathlib import Path
 import json
@@ -116,7 +117,7 @@ class PublicLifeGainCompilerTests(unittest.TestCase):
 
     def test_scope_capability_withdrawal_and_stripped_coverage_fail_closed(self):
         card=compiler_controls.fixture_card('Each player gains 4 life.')
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(row for row in raw['capabilities'] if row['id']==CAPABILITY).update(status='blocked',blockers=['scope withdrawn'])
         withdrawn=CapabilityRegistry(raw);withdrawn.mark_evidence_verified(self.registry.evidence_fingerprint)
         self.assertNotEqual('exact',compile_oracle_card(card,capability_registry=withdrawn,capability_profile='commander_review').status)

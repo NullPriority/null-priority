@@ -1,6 +1,7 @@
 """Compiler-wiring and Scryfall-ruling tests for ``quorune.compiler.p2_wire_b24_spell_util``."""
 
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -103,7 +104,7 @@ def _overlay_entry(cap_id: str) -> dict[str, object]:
 
 
 def _make_registry(tmpdir: Path, *, exclude: str | None = None) -> CapabilityRegistry:
-    base = json.loads(Path(DEFAULT_CAPABILITY_REGISTRY).read_text(encoding="utf-8"))
+    base = read_capability_registry_document(Path(DEFAULT_CAPABILITY_REGISTRY))
     by_id = {entry["id"]: entry for entry in base["capabilities"]}
     for cap_id in _ALL_CAPS:
         if cap_id == exclude:
@@ -117,9 +118,7 @@ def _make_registry(tmpdir: Path, *, exclude: str | None = None) -> CapabilityReg
     if exclude is not None:
         base["capabilities"] = [c for c in base["capabilities"] if c["id"] != exclude]
     tag = "all" if exclude is None else exclude.replace(".", "_")
-    out = tmpdir / f"registry_{tag}.json"
-    out.write_text(json.dumps(base, indent=2), encoding="utf-8")
-    registry = CapabilityRegistry.from_path(out)
+    registry = CapabilityRegistry(base)
     default_fp = load_default_capability_registry().evidence_fingerprint
     if default_fp is not None:
         registry.mark_evidence_verified(default_fp)

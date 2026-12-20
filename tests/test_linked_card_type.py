@@ -1,4 +1,5 @@
 """Strict native evidence for a source-linked card type and its actual blink."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -84,7 +85,7 @@ class LinkedCardTypeTests(InheritedNativeFixture, unittest.TestCase):
     def test_linked_card_type_withdrawal_and_compiler_omission_fail_closed(self):
         record = self.db.lookup(NAME)
         registry_path = ROOT / "quorune/rules/capability-registry.json"
-        raw = json.loads(registry_path.read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(registry_path)
         entry = next(row for row in raw["capabilities"] if row["id"] == CAPABILITY)
         entry.update(status="blocked", blockers=["Scoped card-type withdrawal witness"])
         withdrawn = CapabilityRegistry(raw)
@@ -408,7 +409,7 @@ class LinkedCardTypeProtectionTests(InheritedNativeFixture, unittest.TestCase):
                 changed = compile_oracle_card(replace(record, oracle_text=alternative), **options)
                 self.assertTrue(changed.material_residuals)
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         entry = next(row for row in raw["capabilities"] if row["id"] == PROTECTION_CAPABILITY)
         entry.update(status="blocked", blockers=["Withdrawal test"])
         withdrawn = CapabilityRegistry(raw)

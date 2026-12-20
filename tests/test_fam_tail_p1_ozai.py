@@ -1,4 +1,5 @@
 """Complete P1 Ozai, the Phoenix King and bonus Omnath, Locus of the Void (total unspent mana)."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -43,7 +44,7 @@ class FamTailP1OzaiTests(InheritedNativeFixture, unittest.TestCase):
         cls.temporary.cleanup()
 
     def _demoted_registry(self, capability_id):
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         for entry in raw["capabilities"]:
             if entry["id"] == capability_id:
                 entry["status"] = "implemented"

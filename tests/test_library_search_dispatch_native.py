@@ -1,4 +1,5 @@
 """Original optional numeric searches through their ordinary accepted actions."""
+from quorune.rules.capabilities import read_capability_registry_document
 import json,tempfile,unittest
 from pathlib import Path
 from common import ROOT
@@ -183,7 +184,7 @@ class LibrarySearchDispatchNativeTests(InheritedNativeFixture,unittest.TestCase)
         self.assertTrue(bind_card_program_runtime(
             program, capability_registry=self.registry, profile=profile,
         )["strict_capability_ready"])
-        registry_source = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        registry_source = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         contracted = deepcopy(registry_source)
         next(row for row in contracted["capabilities"]
              if row["id"] == SEARCHED_LAND_UNTAP_CAPABILITY).update(
@@ -1076,7 +1077,7 @@ class ArchivistSearchNativeTests(InheritedNativeFixture, unittest.TestCase):
         )):
             with self.assertRaisesRegex(ValueError, "original own-library event and result"):
                 opponent_library_search_runtime_dependencies(replace(trigger, effects=effects))
-        raw = json.loads(DEFAULT_CAPABILITY_REGISTRY.read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
         raw["capabilities"] = [row for row in raw["capabilities"] if row["id"] != OPPONENT_SEARCH_LIFE_DRAW_CAPABILITY]
         withdrawn = CapabilityRegistry(raw)
         withdrawn.mark_evidence_verified(self.registry.evidence_fingerprint)

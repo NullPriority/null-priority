@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """Compiler, fail-closed, live CommanderSession, and replay tests for Eye for an Eye (#107) and Mirror Strike (#133)."""
 
@@ -37,7 +38,7 @@ PINNED_DB = os.environ.get(
 
 
 def _registry_without(base: CapabilityRegistry, *missing_ids: str) -> CapabilityRegistry:
-    raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+    raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
     blocked = set(missing_ids)
     raw["capabilities"] = [row for row in raw["capabilities"] if row["id"] not in blocked]
     stripped = CapabilityRegistry(raw)

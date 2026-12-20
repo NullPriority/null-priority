@@ -1,4 +1,5 @@
 """Exact first-combat provenance and the complete set of current attackers."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 import tempfile
@@ -78,7 +79,7 @@ class HexplateWallbreakerTests(InheritedNativeFixture, unittest.TestCase):
         options = {"capability_profile": "commander_review"}
         original = compile_oracle_card(record, capability_registry=self.registry, **options)
         self.assertEqual("exact", original.status, original.material_residuals)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         raw["capabilities"] = [entry for entry in raw["capabilities"]
                                if entry["id"] != EQUIPPED_FIRST_COMBAT_ALL_ATTACKERS_CAPABILITY]
         withheld = CapabilityRegistry(raw)

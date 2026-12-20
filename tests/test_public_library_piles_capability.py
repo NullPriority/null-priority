@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from unittest import TestCase
@@ -62,7 +63,7 @@ class PublicLibraryPilesCapabilityTests(TestCase):
             PILE_CAPABILITY, "zone.change.destination_replacement", "zone.graveyard.ordered_simultaneous_arrival",
         ):
             with self.subTest(authority=authority):
-                document = json.loads(DEFAULT_CAPABILITY_REGISTRY.read_bytes())
+                document = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
                 entry = next(row for row in document["capabilities"] if row["id"] == authority)
                 entry.update(status="blocked", blockers=["Test withdraws reviewed authority"])
                 registry = CapabilityRegistry(document)

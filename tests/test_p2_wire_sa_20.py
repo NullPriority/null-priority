@@ -1,6 +1,7 @@
 """Compiler wiring, fail-closed gating, and rulings tests for Stage A ``sa-20``."""
 
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 import os
@@ -49,9 +50,7 @@ PROFILE = "commander_review"
 
 
 def _load_raw_registry() -> dict:
-    return json.loads(
-        Path("quorune/rules/capability-registry.json").read_text(encoding="utf-8")
-    )
+    return read_capability_registry_document(Path("quorune/rules/capability-registry.json"))
 
 
 def _registry_with_fragment_caps(base: CapabilityRegistry) -> CapabilityRegistry:

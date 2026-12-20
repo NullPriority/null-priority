@@ -1,4 +1,5 @@
 """Original Mosswort Bridge through native private choices and exact replay."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -470,7 +471,7 @@ class HideawayLinkedPlayTests(InheritedNativeFixture, unittest.TestCase):
     def _registry_without(self, *capability_ids):
         from quorune.rules.capabilities import CapabilityRegistry
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         excluded = set(capability_ids)
         while True:
             dependents = {

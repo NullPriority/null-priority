@@ -1,4 +1,5 @@
 """Capability-bound activated public permanent return and its suspended draw."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -92,7 +93,7 @@ class ScheduledPublicReturnTests(InheritedNativeFixture, unittest.TestCase):
             variant = replace(card, oracle_text=card.oracle_text.replace('each player', replacement))
             self.assertNotEqual('exact', compile_oracle_card(variant, capability_registry=self.registry,
                                                            capability_profile='commander_review').status)
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_bytes())
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         next(row for row in raw['capabilities'] if row['id'] == PUBLIC_PERMANENT_RETURN_CAPABILITY).update(
             status='blocked', blockers=['public return authority withdrawn'])
         registry = CapabilityRegistry(raw)

@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import unittest
 from dataclasses import replace
@@ -14,7 +15,7 @@ class RampageCompilerTests(unittest.TestCase):
         from quorune.rules.capabilities import CapabilityRegistry
         from unittest.mock import patch
         card = replace(query_amount_record('Rampage 2', suffix=365206002, type_line='Creature — Giant'), keywords=('Rampage',))
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         next(r for r in raw['capabilities'] if r['id'] == 'combat.trigger.rampage').update(status='blocked', blockers=['Rampage withdrawn'])
         self.assertNotEqual('exact', compile_oracle_card(card, capability_registry=CapabilityRegistry(raw)).status)
         for text in ('Rampage X', 'Rampage 0', 'Rampage 2 or 3'):

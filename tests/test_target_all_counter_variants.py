@@ -1,4 +1,5 @@
 """CR122/608 and original Hapatra/Omen rulings, with complete printed sources."""
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -110,7 +111,7 @@ class TargetAllCounterCompilerTests(unittest.TestCase):
             self.assertEqual(text[node.span.start:node.span.end], node.text)
             self.assertIn(required, node.capability_dependencies)
             for missing in (required, 'counter.removal.all_effect', 'target.revalidate_resolution'):
-                raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+                raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
                 next(r for r in raw['capabilities'] if r['id'] == missing).update(status='blocked', blockers=['all-counter authority withdrawn'])
                 registry = CapabilityRegistry(raw)
                 registry.mark_evidence_verified(self.registry.evidence_fingerprint)

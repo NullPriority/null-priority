@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -195,7 +196,7 @@ class ShadowbornApostleTests(InheritedNativeFixture, unittest.TestCase):
         with patch("quorune.compiler.activated_zone_change_costs._NAMED_SIX_CREATURE_COST", re.compile(r"(?!x)x")):
             omitted = compile_oracle_card(record, capability_registry=self.registry, capability_profile="commander_review")
         self.assertEqual(["cost"], [row.kind for row in omitted.material_residuals])
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == NAMED_SACRIFICE_CAPABILITY).update(
             status="blocked", blockers=["test withdrawal of exact named price"],
         )

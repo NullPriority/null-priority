@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 import os
@@ -128,7 +129,7 @@ def _load_temp_registry(
     add_caps: tuple[str, ...] = (),
     remove_caps: tuple[str, ...] = (),
 ) -> CapabilityRegistry:
-    raw = json.loads(Path(DEFAULT_CAPABILITY_REGISTRY).read_text(encoding="utf-8"))
+    raw = read_capability_registry_document(Path(DEFAULT_CAPABILITY_REGISTRY))
     remove_set = set(remove_caps)
     caps = [entry for entry in raw["capabilities"] if entry["id"] not in remove_set]
     existing_ids = {entry["id"] for entry in caps}
@@ -142,9 +143,7 @@ def _load_temp_registry(
             caps.append(_registry_entry(cap_id, _CAP_DEPS[cap_id]))
             existing_ids.add(cap_id)
     raw["capabilities"] = caps
-    out = tmp_dir / filename
-    out.write_text(json.dumps(raw, indent=2), encoding="utf-8")
-    reg = CapabilityRegistry.from_path(out)
+    reg = CapabilityRegistry(raw)
     reg.mark_evidence_verified(reg.fingerprint)
     return reg
 

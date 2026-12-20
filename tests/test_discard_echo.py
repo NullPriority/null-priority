@@ -1,4 +1,5 @@
 """Native private selection and sacrifice witnesses for one-card discard Echo."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -111,7 +112,7 @@ class DiscardEchoTests(InheritedNativeFixture, unittest.TestCase):
                 ).status)
 
     def test_discard_echo_dependency_and_compiler_omissions_withhold_exact_closure(self):
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == DISCARD_ECHO_CAPABILITY).update(
             status="blocked", blockers=["Withhold discard Echo"],
         )

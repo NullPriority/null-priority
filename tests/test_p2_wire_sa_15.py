@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -83,7 +84,7 @@ _WIRED_CAP_SPECS: tuple[tuple[str, str, tuple[str, ...], tuple[str, ...]], ...] 
 
 
 def _registry_with_fragment_caps(*, status: str = "trusted") -> CapabilityRegistry:
-    raw = json.loads(_DEFAULT_REGISTRY_PATH.read_text(encoding="utf-8"))
+    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
     caps = list(raw["capabilities"])
     existing_ids = {entry["id"] for entry in caps}
     for card_name, cap_id, deps, official_rules in _WIRED_CAP_SPECS:
@@ -135,7 +136,7 @@ def _registry_with_fragment_caps(*, status: str = "trusted") -> CapabilityRegist
 
 
 def _registry_without_cap(cap_id: str) -> CapabilityRegistry:
-    raw = json.loads(_DEFAULT_REGISTRY_PATH.read_text(encoding="utf-8"))
+    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
     caps = [entry for entry in raw["capabilities"] if entry["id"] != cap_id]
     existing_ids = {entry["id"] for entry in caps}
     for card_name, cid, deps, official_rules in _WIRED_CAP_SPECS:

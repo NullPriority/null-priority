@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -155,7 +156,7 @@ class FixedCounterKeywordCompilerTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temporary = tempfile.TemporaryDirectory()
         cls.db = focused_card_database(cls.temporary.name)
-        cls.registry_value = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        cls.registry_value = read_capability_registry_document(REGISTRY_PATH)
         cls.capabilities = load_default_capability_registry()
 
     @classmethod

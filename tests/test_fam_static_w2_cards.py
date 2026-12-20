@@ -1,6 +1,7 @@
 """Family D Wave 2: multi-sentence attached conditionals (Tenza, Godo's Maul)
 and creature-subtype dynamic cast-cost reduction (Sokka, Swordmaster).
 """
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -45,7 +46,7 @@ class FamilyStaticWave2Tests(InheritedNativeFixture, unittest.TestCase):
         cls.temporary.cleanup()
 
     def _assert_fam_static_w2_requires_capability(self, record, capability_id):
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         for entry in raw["capabilities"]:
             if entry["id"] == capability_id:
                 entry["status"] = "implemented"

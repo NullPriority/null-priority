@@ -1,4 +1,5 @@
 """PRW10: Gwenom, Remorseless (turn-duration library-top look + play + life-for-mana-value)."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -134,7 +135,7 @@ class GwenomRemorselessTests(InheritedNativeFixture, unittest.TestCase):
             self.assertIn(cap, trigger.capability_dependencies)
 
         # Fail-closed when library.action.top.mana_value_life is demoted.
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         for entry in raw["capabilities"]:
             if entry["id"] == "library.action.top.mana_value_life":
                 entry["status"] = "implemented"

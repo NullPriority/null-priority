@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import copy
 import json
@@ -116,7 +117,7 @@ class PublicActivationConditionCompilerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.registry = trusted_registry()
-        cls.registry_value = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        cls.registry_value = read_capability_registry_document(REGISTRY_PATH)
 
     def compile(self, text: str, *, suffix: int):
         record = condition_record(text, suffix=suffix)
@@ -1073,7 +1074,7 @@ class EndCombatActivationNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertIn(END_COMBAT_ACTIVATION_CAPABILITY, damage.capability_dependencies)
         self.assertNotIn(PUBLIC_ACTIVATION_FIELD, damage.cost)
         self.assertEqual('attacking', damage.target_schema['combat_state'])
-        raw = json.loads(capabilities.DEFAULT_CAPABILITY_REGISTRY.read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(capabilities.DEFAULT_CAPABILITY_REGISTRY)
         row, = [row for row in raw['capabilities'] if row['id'] == END_COMBAT_ACTIVATION_CAPABILITY]
         row.update(status='blocked', blockers=['standalone end-combat evidence withdrawn'])
         withdrawn = CapabilityRegistry(raw)

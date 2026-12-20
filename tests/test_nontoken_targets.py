@@ -1,4 +1,5 @@
 """Token exclusion is a conjunctive public predicate, independent of copied text."""
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -62,7 +63,7 @@ class NontokenTargetCompilerTests(unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from quorune.rules.evidence import validate_capability_evidence_index
         from scripts.update_capability_evidence import build_index, discover_tests
-        raw = json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(r for r in raw['capabilities'] if r['id'] == CAPABILITY).update(status='blocked', blockers=['predicate withdrawn'])
         withdrawn = CapabilityRegistry(raw)
         index = build_index(registry_value=raw,

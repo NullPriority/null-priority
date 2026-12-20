@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """Pinned CR 702.56: repeated additional payments and one copy trigger."""
 
@@ -79,7 +80,7 @@ class FixedReplicateModelCompilerTests(unittest.TestCase):
             self.assertNotEqual('exact', self.compile(self.record(cost=cost)).status)
         self.assertNotEqual('exact', self.compile(self.record(body='Invent an unrepresented sibling.')).status)
         self.assertNotEqual('exact', self.compile(self.record(type_line='Creature — Wizard', power='1', toughness='1')).status)
-        value = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        value = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         for cap in (REPLICATE_CAPABILITY, 'target.revalidate_resolution', 'trigger.placement.apnap'):
             changed = deepcopy(value)
             next(row for row in changed['capabilities'] if row['id'] == cap).update(status='blocked', blockers=['Replicate dependency withdrawn'])

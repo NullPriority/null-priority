@@ -1,4 +1,5 @@
 """Native delegated targeting with the original control exchange entrant."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -164,7 +165,7 @@ class EntryControlExchangeTests(InheritedNativeFixture, unittest.TestCase):
             self.assertNotEqual("exact", compile_oracle_card(replace(card, oracle_text=body),
                                                             capability_registry=self.registry,
                                                             capability_profile=self.profile).status)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == ENTRY_EXCHANGE_CAPABILITY).update(
             status="blocked", blockers=["entry exchange authority withdrawn"])
         registry = CapabilityRegistry(raw)

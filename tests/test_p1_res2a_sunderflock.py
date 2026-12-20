@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """Focused unit, fail-closed, and replay tests for Sunderflock (p1_res2 row 2)."""
 
@@ -33,7 +34,7 @@ PINNED_DB = os.environ.get(
 
 
 def _extended_registry(base: CapabilityRegistry) -> CapabilityRegistry:
-    raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+    raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
     template_cap = next(
         row for row in raw["capabilities"] if row["id"] == PUBLIC_STAT_AGGREGATE_CAPABILITY
     )
@@ -66,7 +67,7 @@ class SunderflockCompilerTests(unittest.TestCase):
             self.record, capability_registry=self.registry, capability_profile="commander_review",
         )
         self.assertEqual("exact", default_ir.status, default_ir.material_residuals)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         raw["capabilities"] = [
             row for row in raw["capabilities"] if row["id"] != CONTROLLED_SUBTYPE_MAXIMUM_MANA_VALUE_CAPABILITY
         ]

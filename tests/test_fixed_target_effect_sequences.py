@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -405,7 +406,7 @@ class FixedTargetEffectSequenceCompilerTests(unittest.TestCase):
                     ),
                 )
 
-        raw = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(REGISTRY_PATH)
         dependency = next(
             row
             for row in raw["capabilities"]
@@ -780,7 +781,7 @@ class FixedTargetEffectSequenceCompilerTests(unittest.TestCase):
         )
 
     def test_target_threaded_sequence_dependencies_fail_closed(self):
-        raw = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(REGISTRY_PATH)
         dependency = next(
             row
             for row in raw["capabilities"]

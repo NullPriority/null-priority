@@ -1,4 +1,5 @@
 """The granted combat damage ability keeps both draws when prevention is prohibited."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -148,7 +149,7 @@ class CombatPreventionDualDrawTests(InheritedNativeFixture, unittest.TestCase):
         from quorune.rules.capabilities import CapabilityRegistry
         from quorune.rules.combat_prevention_draw import CAPABILITY
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         item = next(row for row in raw["capabilities"] if row["id"] == CAPABILITY)
         item.update(status="blocked", blockers=["The granted combat draw owner is unavailable"])
         withheld = CapabilityRegistry(raw)

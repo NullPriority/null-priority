@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 from pathlib import Path
@@ -37,7 +38,7 @@ class PrototypeCompilerTests(unittest.TestCase):
             self.assertNotEqual('exact',compile_oracle_card(replace(query_record(text),keywords=('Prototype',)),capability_registry=registry).status)
         for values in ({'mana_cost':'{X}'},{'power':True},{'toughness':-1},{'schema_version':True}):
             with self.assertRaises(ValueError):PrototypeSpec(**{'mana_cost':'{1}{B}','power':1,'toughness':1,**values})
-        data=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        data=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(r for r in data['capabilities'] if r['id']=='casting.prototype.characteristics').update(status='blocked',blockers=['missing selected characteristic owner'])
         registry=CapabilityRegistry(data);registry.mark_evidence_verified('0'*64)
         self.assertNotEqual('exact',compile_oracle_card(replace(query_record('Prototype {1}{B} — 1/1'),keywords=('Prototype',)),capability_registry=registry).status)

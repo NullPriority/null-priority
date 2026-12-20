@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import ast
 from dataclasses import replace
@@ -41,7 +42,7 @@ REGISTRY_PATH = (
 
 
 def _registry_value() -> dict:
-    return json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+    return read_capability_registry_document(REGISTRY_PATH)
 
 
 def _lightning_bolt_record() -> CardRecord:
@@ -72,25 +73,25 @@ def _lightning_bolt_record() -> CardRecord:
 
 class CapabilityValidationSnapshotTests(unittest.TestCase):
     def test_fresh_batches_follow_default_registry_and_evidence_path_changes(self):
+        from copy import deepcopy
         from quorune.rules import capabilities, evidence
         from quorune.rules.evidence import _capability_validation_snapshot, CapabilityEvidenceError
-        from quorune.rules.evidence_storage import unpack_evidence_document
+        from quorune.rules.evidence_storage import read_evidence_document, write_evidence_document
 
-        registry_bytes = REGISTRY_PATH.read_bytes()
-        evidence_bytes = evidence.DEFAULT_CAPABILITY_EVIDENCE.read_bytes()
+        registry_doc = read_capability_registry_document(REGISTRY_PATH)
+        evidence_doc = read_evidence_document(evidence.DEFAULT_CAPABILITY_EVIDENCE)
         with TemporaryDirectory() as directory:
             root = Path(directory)
             valid_registry, changed_registry = root / "original-registry.json", root / "changed-registry.json"
             valid_evidence, changed_evidence = root / "original-evidence.json", root / "changed-evidence.json"
-            valid_registry.write_bytes(registry_bytes)
-            valid_evidence.write_bytes(evidence_bytes)
-            replacement = json.loads(registry_bytes)
+            capabilities.write_capability_registry_document(valid_registry, registry_doc)
+            write_evidence_document(valid_evidence, evidence_doc)
+            replacement = deepcopy(registry_doc)
             replacement["registry_version"] += 1
-            changed_registry.write_text(json.dumps(replacement), encoding="utf-8")
-            expected = unpack_evidence_document(json.loads(evidence_bytes))["fingerprint"].encode("ascii")
-            changed = evidence_bytes.replace(expected, b"0" * 64, 1)
-            self.assertNotEqual(evidence_bytes, changed)
-            changed_evidence.write_bytes(changed)
+            capabilities.write_capability_registry_document(changed_registry, replacement)
+            bad_evidence = deepcopy(evidence_doc)
+            bad_evidence["fingerprint"] = "0" * 64
+            write_evidence_document(changed_evidence, bad_evidence)
 
             def load(registry_path, evidence_path):
                 with patch.object(capabilities, "DEFAULT_CAPABILITY_REGISTRY", registry_path), patch.object(
@@ -111,22 +112,25 @@ class CapabilityValidationSnapshotTests(unittest.TestCase):
     def test_separate_batches_reread_same_metadata_registry_and_evidence_edits(self):
         from quorune.rules import capabilities, evidence
         from quorune.rules.evidence import _capability_validation_snapshot, CapabilityEvidenceError
+        from quorune.rules.evidence_storage import read_evidence_document, write_evidence_document
 
-        registry_text = REGISTRY_PATH.read_text(encoding="utf-8")
-        evidence_text = evidence.DEFAULT_CAPABILITY_EVIDENCE.read_text(encoding="utf-8")
+        registry_doc = read_capability_registry_document(REGISTRY_PATH)
+        evidence_doc = read_evidence_document(evidence.DEFAULT_CAPABILITY_EVIDENCE)
         with TemporaryDirectory() as directory:
             root = Path(directory)
             source = root / "registry.json"
             index = root / "evidence.json"
-            source.write_text(registry_text, encoding="utf-8")
-            index.write_text(evidence_text, encoding="utf-8")
+            capabilities.write_capability_registry_document(source, registry_doc)
+            write_evidence_document(index, evidence_doc)
+            registry_text = source.read_text(encoding="utf-8")
+            evidence_text = index.read_text(encoding="utf-8")
             with patch.object(capabilities, "DEFAULT_CAPABILITY_REGISTRY", source), patch.object(
                 evidence, "DEFAULT_CAPABILITY_EVIDENCE", index
             ):
                 with _capability_validation_snapshot():
                     load_default_capability_registry()
                 timestamp = source.stat().st_mtime_ns
-                version = str(json.loads(registry_text)["registry_version"])
+                version = str(registry_doc["registry_version"])
                 changed_version = version[:-1] + ("1" if version[-1] != "1" else "2")
                 changed, edits = re.subn(
                     rf'("registry_version"\s*:\s*){version}\b',
@@ -141,11 +145,9 @@ class CapabilityValidationSnapshotTests(unittest.TestCase):
                     with _capability_validation_snapshot():
                         load_default_capability_registry()
                 source.write_text(registry_text, encoding="utf-8")
-                from quorune.rules.evidence_storage import unpack_evidence_document
-                raw = unpack_evidence_document(json.loads(evidence_text))
                 timestamp = index.stat().st_mtime_ns
                 changed, edits = re.subn(
-                    rf'("fingerprint"\s*:\s*"){raw["fingerprint"]}"',
+                    rf'("fingerprint"\s*:\s*"){evidence_doc["fingerprint"]}"',
                     lambda match: match[1] + "0" * 64 + '"',
                     evidence_text, count=1,
                 )

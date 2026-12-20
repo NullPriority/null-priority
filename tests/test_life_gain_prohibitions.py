@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import FrozenInstanceError,replace
 from copy import deepcopy
@@ -300,8 +301,9 @@ class LifeGainProhibitionRuntimeTests(unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from scripts.update_capability_evidence import build_index, discover_tests
 
+        from quorune.rules.capabilities import read_capability_registry_document
         path = ROOT / 'quorune/rules/capability-registry.json'
-        raw = json.loads(path.read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(path)
         owner = 'damage.result.replacement_order'
         next(row for row in raw['capabilities'] if row['id'] == owner).update(
             status='blocked', blockers=['withdrawn life replacement order'], dependency_fail_closed_status='not_run',
@@ -473,7 +475,7 @@ class LifeGainProhibitionRuntimeTests(unittest.TestCase):
         from scripts.update_capability_evidence import build_index,discover_tests
         from quorune.oracle_ir import compile_oracle_card
         from quorune.life_gain_permission import LIFE_GAIN_PROHIBITION_CAPABILITY as CAP
-        raw = json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'));changed = deepcopy(raw)
+        raw = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');changed = deepcopy(raw)
         next(r for r in changed['capabilities'] if r['id'] == CAP).update(status='blocked',blockers=['withdrawn life-gain permission'],dependency_fail_closed_status='not_run')
         registry = CapabilityRegistry(changed)
         index = build_index(registry_value=changed,declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),discovered_test_ids=set(discover_tests(ROOT).values()))

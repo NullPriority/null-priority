@@ -1,6 +1,7 @@
 """Compiler wiring, fail-closed, generated_programs, and Scryfall ruling tests for p2_equip_token."""
 
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 import os
@@ -76,7 +77,7 @@ _CARD_DEPENDENCIES: dict[str, tuple[str, ...]] = {
 
 
 def _load_raw_registry() -> dict:
-    return json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+    return read_capability_registry_document(REGISTRY_PATH)
 
 
 def _build_reg_with_caps(base: CapabilityRegistry) -> CapabilityRegistry:

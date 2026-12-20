@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 118.12/122.2/400.7: resolution costs use the original source object."""
 
@@ -63,7 +64,7 @@ class FixedSourceCounterPaymentCompilerTests(unittest.TestCase):
 
     def test_withdrawn_counter_cost_capability_prevents_promotion(self):
         from quorune.rules.capabilities import CapabilityRegistry
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(cap for cap in raw['capabilities'] if cap['id']=='cost.counter.source_fixed_resolution').update(
             status='blocked',blockers=['withdrawn'])
         ir=compile_oracle_card(record('Whenever this creature attacks, you may remove a +1/+1 counter from it. If you do, draw a card.','Creature — Human'),

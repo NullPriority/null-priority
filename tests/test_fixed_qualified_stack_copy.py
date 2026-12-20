@@ -1,4 +1,5 @@
 """CR707.10: copied stack objects retain their source and paid choices."""
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 from copy import deepcopy
 from types import SimpleNamespace
@@ -234,7 +235,7 @@ class QualifiedStackCopyCompilerTests(unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
-        raw = json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8')); raw = deepcopy(raw)
+        raw = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json'); raw = deepcopy(raw)
         next(r for r in raw['capabilities'] if r['id'] == 'stack.copy.fixed_qualified_target').update(status='blocked', blockers=['owner withdrawn'])
         registry = CapabilityRegistry(raw); index = build_index(registry_value=raw,
             declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),
@@ -1096,7 +1097,7 @@ class QualifiedNonmanaActivationCompilerTests(unittest.TestCase):
         ):
             with self.subTest(text=text):
                 self.assertTrue(self.compile(text).material_residuals)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         record = next(row for row in raw["capabilities"] if row["id"] == _SCOPE_CAP)
         record.update(status="blocked", blockers=["Test withdraws qualified activation authority"])
         registry = CapabilityRegistry(raw)

@@ -1,4 +1,5 @@
 """CR110.4/205.3m: subtype permanents include kindred noncreatures, not instants."""
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -96,7 +97,7 @@ class PermanentSubtypeHandCompilerTests(unittest.TestCase):
 
  def test_query_capability_withdrawal_leaves_legacy_creature_entry_unchanged(self):
   from test_qualified_zone_event_queries import query_record
-  raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+  raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
   next(r for r in raw['capabilities'] if r['id']==CAPABILITY).update(status='blocked',blockers=['Permanent subtype query withdrawn'])
   registry=CapabilityRegistry(raw);registry.mark_evidence_verified(self.registry.evidence_fingerprint)
   for subject,exact in (('Goblin permanent',False),('Goblin creature',True),('Minotaur permanent',True)):

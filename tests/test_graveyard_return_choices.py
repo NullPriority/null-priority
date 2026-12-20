@@ -1,4 +1,5 @@
 """Optional graveyard returns choose current owned cards after mandatory mill."""
+from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
 import json
@@ -145,7 +146,7 @@ class OpponentReturnTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual("exact", exact.status, exact.material_residuals)
         closure = {key for face in exact.faces for node in face.nodes
                    for key in node.capability_closure}
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         known = set(discover_tests(ROOT).values())
         for cap in DEPENDENCIES:
@@ -369,7 +370,7 @@ class GraveyardReturnChoiceTests(unittest.TestCase):
                 self.assertIsNone(graveyard_return_choice_template(unsupported))
                 self.assertTrue(all(BOUNDED_BATTLEFIELD_RETURN_CAPABILITY not in node.capability_dependencies
                                     for face in rejected.faces for node in face.nodes))
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         discovered = set(discover_tests(ROOT).values())
         for missing in (BOUNDED_BATTLEFIELD_RETURN_CAPABILITY, "zone.mill.fixed"):
@@ -410,7 +411,7 @@ class GraveyardReturnChoiceTests(unittest.TestCase):
             'You may return two creature cards from your graveyard to your hand.',
             'You may return a creature card from a graveyard to your hand.'):
             self.assertIsNone(graveyard_return_choice_template(text))
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding="utf-8"))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(r for r in raw['capabilities'] if r['id']==CAPABILITY).update(status='blocked',blockers=['choice owner withdrawn'])
         blocked=CapabilityRegistry(raw)
         from quorune.rules.evidence import validate_capability_evidence_index

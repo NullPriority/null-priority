@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 608.2b-c/h, 611.2c, 614.15: choose one current-target result."""
 
@@ -109,7 +110,7 @@ class CurrentTargetReplacementCompilerTests(unittest.TestCase):
         self.assertEqual("exact", self.compile(text).status)
         for missing in ("resolution.effect.current_target_self_replacement", "resolution.effect.public_condition",
                         "target.revalidate_resolution", "continuous.resolution.fixed_characteristics_until_end_of_turn"):
-            raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+            raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
             next(row for row in raw["capabilities"] if row["id"] == missing).update(status="blocked", blockers=["owner withdrawn"])
             registry = CapabilityRegistry(raw);registry.mark_evidence_verified(self.registry.evidence_fingerprint)
             with self.subTest(missing=missing):self.assertNotEqual("exact", self.compile(text, registry).status)

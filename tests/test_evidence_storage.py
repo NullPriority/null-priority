@@ -9,7 +9,7 @@ import unittest
 
 from quorune.rules.evidence_storage import (
     EvidenceStorageError, evidence_document_text, pack_evidence_document,
-    read_evidence_document, unpack_evidence_document,
+    read_evidence_document, unpack_evidence_document, write_evidence_document,
 )
 from quorune.rules import evidence_storage
 
@@ -70,10 +70,19 @@ class EvidenceStorageTests(unittest.TestCase):
         for relative in ('platform/capability-evidence-declarations.json',
                          'quorune/rules/capability-evidence.json'):
             with self.subTest(path=relative):
-                value = read_evidence_document(root / relative)
-                text = evidence_document_text(value)
-                self.assertLessEqual(len(text.encode('utf-8')), MAX_SOURCE_BLOB_BYTES)
-                self.assertEqual(value, unpack_evidence_document(json.loads(text)))
+                manifest_path = root / relative
+                manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
+                self.assertEqual('sharded-v1', manifest['format'])
+                self.assertLessEqual(manifest_path.stat().st_size, MAX_SOURCE_BLOB_BYTES)
+                for entry in manifest['shards']:
+                    shard_path = manifest_path.parent / entry['path']
+                    self.assertLessEqual(shard_path.stat().st_size, MAX_SOURCE_BLOB_BYTES)
+                value = read_evidence_document(manifest_path)
+                self.assertEqual(manifest['declaration_count'], len(value['declarations']))
+                with tempfile.TemporaryDirectory() as directory:
+                    rebuilt = Path(directory) / 'evidence.json'
+                    write_evidence_document(rebuilt, value)
+                    self.assertEqual(value, read_evidence_document(rebuilt))
 
     def test_decoded_metadata_arrays_are_independent_across_rows_and_input(self):
         stored = pack_evidence_document(self.document())
@@ -132,14 +141,34 @@ class EvidenceStorageTests(unittest.TestCase):
         self.assertEqual(2, current['storage_schema_version'])
         self.assertEqual(expanded, unpack_evidence_document(current))
 
-    def test_flat_and_grouped_utf8_files_share_the_existing_expanded_interface(self):
+    def test_sharded_storage_round_trips_and_rejects_unsharded_or_corrupt_bundles(self):
         value = self.document()
         with tempfile.TemporaryDirectory() as directory:
-            flat, grouped = (Path(directory)/name for name in ('flat.json', 'grouped.json'))
+            root = Path(directory)
+            flat, grouped = (root / name for name in ('flat.json', 'grouped.json'))
             flat.write_text(json.dumps(value, ensure_ascii=False), encoding='utf-8')
             grouped.write_text(evidence_document_text(value), encoding='utf-8')
-            self.assertEqual(value, read_evidence_document(flat))
-            self.assertEqual(value, read_evidence_document(grouped))
+            for unsharded in (flat, grouped):
+                with self.assertRaisesRegex(EvidenceStorageError, 'sharded-v1'):
+                    read_evidence_document(unsharded)
+            sharded = root / 'evidence.json'
+            manifest = write_evidence_document(sharded, value, shard_count=2)
+            self.assertEqual('sharded-v1', manifest['format'])
+            self.assertEqual(2, manifest['shard_count'])
+            self.assertEqual(value, read_evidence_document(sharded))
+            shard_path = sharded.parent / manifest['shards'][0]['path']
+            original_shard = shard_path.read_text(encoding='utf-8')
+            shard_path.write_text(original_shard + '\n', encoding='utf-8', newline='\n')
+            with self.assertRaisesRegex(EvidenceStorageError, 'sha256 mismatch'):
+                read_evidence_document(sharded)
+            shard_path.unlink()
+            with self.assertRaises(FileNotFoundError):
+                read_evidence_document(sharded)
+            shard_path.write_text(original_shard, encoding='utf-8', newline='\n')
+            self.assertEqual(value, read_evidence_document(sharded))
+            empty = root / 'empty.json'
+            write_evidence_document(empty, {'schema_version': 1, 'declarations': []})
+            self.assertEqual({'schema_version': 1, 'declarations': []}, read_evidence_document(empty))
         self.assertEqual({'schema_version': 1, 'declarations': []},
             unpack_evidence_document(pack_evidence_document({'schema_version': 1, 'declarations': []})))
 
@@ -147,7 +176,7 @@ class EvidenceStorageTests(unittest.TestCase):
         value = self.document()
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory)/'evidence.json'
-            path.write_text(evidence_document_text(value), encoding='utf-8')
+            write_evidence_document(path, value, shard_count=1)
             evidence_storage._expanded_evidence_text.cache_clear()
             first = read_evidence_document(path)
             first['declarations'][0]['official_rule_ids'].clear()
@@ -157,24 +186,33 @@ class EvidenceStorageTests(unittest.TestCase):
             self.assertEqual(value, read_evidence_document(path))
             self.assertEqual(1, evidence_storage._expanded_evidence_text.cache_info().misses)
             self.assertEqual(2, evidence_storage._expanded_evidence_text.cache_info().hits)
-            self.assertEqual(2, evidence_storage._expanded_evidence_text.cache_info().maxsize)
+            self.assertEqual(16, evidence_storage._expanded_evidence_text.cache_info().maxsize)
 
     def test_same_size_and_timestamp_edits_and_malformed_data_cannot_reuse_expansion(self):
         value = self.document()
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory)/'evidence.json'
-            text = evidence_document_text(value)
-            path.write_text(text, encoding='utf-8')
-            before = path.stat()
+            manifest = write_evidence_document(path, value, shard_count=1)
+            shard_path = path.parent / manifest['shards'][0]['path']
+            text = shard_path.read_text(encoding='utf-8')
+            before = shard_path.stat()
             self.assertEqual(value, read_evidence_document(path))
             changed = text.replace('Distinct scope', 'Changed  scope')
             self.assertEqual(len(text), len(changed))
-            path.write_text(changed, encoding='utf-8')
-            os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
-            self.assertEqual(before.st_size, path.stat().st_size)
-            self.assertEqual(before.st_mtime_ns, path.stat().st_mtime_ns)
+            shard_path.write_text(changed, encoding='utf-8', newline='\n')
+            os.utime(shard_path, ns=(before.st_atime_ns, before.st_mtime_ns))
+            self.assertEqual(before.st_size, shard_path.stat().st_size)
+            self.assertEqual(before.st_mtime_ns, shard_path.stat().st_mtime_ns)
+            with self.assertRaisesRegex(EvidenceStorageError, 'sha256 mismatch'):
+                read_evidence_document(path)
+            import hashlib
+            manifest['shards'][0]['sha256'] = hashlib.sha256(changed.encode('utf-8')).hexdigest()
+            path.write_text(json.dumps(manifest), encoding='utf-8', newline='\n')
             self.assertEqual('Changed  scope', read_evidence_document(path)['declarations'][1]['applicability_note'])
-            path.write_text(text.replace('"storage_schema_version": 2', '"storage_schema_version": 9'), encoding='utf-8')
+            bad_shard = text.replace('"storage_schema_version": 2', '"storage_schema_version": 9')
+            manifest['shards'][0]['sha256'] = hashlib.sha256(bad_shard.encode('utf-8')).hexdigest()
+            shard_path.write_text(bad_shard, encoding='utf-8', newline='\n')
+            path.write_text(json.dumps(manifest), encoding='utf-8', newline='\n')
             with self.assertRaises(EvidenceStorageError):
                 read_evidence_document(path)
 

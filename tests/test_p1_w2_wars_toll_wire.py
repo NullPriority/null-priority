@@ -1,6 +1,7 @@
 """P1-22 end-to-end wiring tests for War's Toll front:n2 conditional all-or-nothing attack."""
 
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -45,7 +46,7 @@ PINNED_DB = Path(
 def _registry_without(*cap_ids: str) -> CapabilityRegistry:
     excluded = set(cap_ids)
     base = load_default_capability_registry()
-    raw = json.loads((ROOT / "quorune" / "rules" / "capability-registry.json").read_text(encoding="utf-8"))
+    raw = read_capability_registry_document(ROOT / "quorune" / "rules" / "capability-registry.json")
     raw["capabilities"] = [item for item in raw["capabilities"] if item["id"] not in excluded]
     registry = CapabilityRegistry(raw)
     registry.mark_evidence_verified(base.evidence_fingerprint or ("0" * 64))

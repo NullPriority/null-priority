@@ -3,6 +3,7 @@
 Each card builds on its shared typed owner and remains cleanly fail-closed under
 the default registry until the coordinator registers the three new capability IDs.
 """
+from quorune.rules.capabilities import read_capability_registry_document
 
 import copy
 import json
@@ -41,7 +42,7 @@ from scripts.build_test_database import build_fixture_database
 
 
 def _build_extended_registry(base_registry):
-    raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+    raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
     sample = next(
         row for row in raw["capabilities"]
         if row["id"] == "trigger.condition.controller_end_step_hand_refill"
@@ -141,7 +142,7 @@ class F5Pass2Tests(InheritedNativeFixture, unittest.TestCase):
         for name, capability, program_count in expected:
             with self.subTest(card=name):
                 record = self.db.lookup(name, fuzzy=False)
-                stripped_raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+                stripped_raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
                 stripped_raw["capabilities"] = [row for row in stripped_raw["capabilities"] if row["id"] != capability]
                 stripped_reg = CapabilityRegistry(stripped_raw)
                 stripped_reg.mark_evidence_verified(self.base_registry.evidence_fingerprint)

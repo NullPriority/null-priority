@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR608.2d: resolve one source-local ordinary keyword choice."""
 
@@ -469,7 +470,7 @@ class SourceKeywordChoiceTests(unittest.TestCase):
         self.private_replay(session, private)
 
     def test_withdrawn_choice_capability_keeps_original_sources_residual(self):
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         next(row for row in raw['capabilities'] if row['id'] == CAPABILITY).update(
             status='blocked', blockers=['withdrawn source choice authority'])
         registry = CapabilityRegistry(raw)

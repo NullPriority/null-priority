@@ -13,6 +13,7 @@ Covers:
 """
 
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 import unittest
@@ -79,7 +80,7 @@ def _echo_record(text: str, suffix: int) -> CardRecord:
 
 
 def _registry_with_variable_echo_trusted() -> CapabilityRegistry:
-    raw = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+    raw = read_capability_registry_document(REGISTRY_PATH)
     template = dict(
         next(
             row

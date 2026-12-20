@@ -1,4 +1,5 @@
 """Independent pinned target scope and creature exile outcome assertions."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import FrozenInstanceError
 import json
@@ -691,7 +692,7 @@ class TargetedGraveyardExileOutcomeNativeTests(InheritedNativeFixture, unittest.
             'Diregraf Scavenger', 'Soul-Shackled Zombie', 'Tymaret, Chosen from Death',
             'The Binding of the Titans', 'Raven Eagle', 'Ignis Scientia',
         }
-        registry_value = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        registry_value = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         declarations = read_evidence_document(ROOT / 'platform/capability-evidence-declarations.json')
         known = set(discover_tests(ROOT).values())
 

@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 702.27a/601.2h: optional typed nonmana prices precede Buyback resolution."""
 
@@ -516,7 +517,7 @@ class NonmanaBuybackCostTests(unittest.TestCase):
         from quorune.rules.capabilities import CapabilityRegistry
         from quorune.rules.evidence import validate_capability_evidence_index
         from scripts.update_capability_evidence import build_index, discover_tests
-        raw = json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(r for r in raw['capabilities'] if r['id'] == CAPABILITY).update(status='blocked', blockers=['withdrawn nonmana Buyback authority'])
         registry = CapabilityRegistry(raw)
         decl = read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')

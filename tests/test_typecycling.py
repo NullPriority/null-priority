@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 import json
@@ -122,9 +123,7 @@ class TypecyclingCompilerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.capabilities = load_default_capability_registry()
-        cls.registry_value = json.loads(
-            DEFAULT_CAPABILITY_REGISTRY.read_text(encoding="utf-8")
-        )
+        cls.registry_value = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
 
     def compile(
         self,

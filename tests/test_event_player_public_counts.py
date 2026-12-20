@@ -1,4 +1,5 @@
 """CR 608.2h: a sealed recipient and the ability controller's live count."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -86,7 +87,7 @@ class EventPlayerPublicCountCompilerTests(unittest.TestCase):
         self.assertIsNone(event_result_value_capabilities("damage", "amount", amount, committed_damage=True))
 
     def test_withdrawing_either_composed_owner_prevents_exact_admission(self):
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         for owner in ("resolution.event_player.fixed_result", PUBLIC_QUERY_AMOUNT_CAPABILITY):
             with self.subTest(owner=owner):
                 changed = deepcopy(raw)

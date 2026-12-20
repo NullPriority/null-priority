@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 import os
@@ -77,19 +78,16 @@ PINNED_DB = Path(
 
 
 def _registry_without(*cap_ids: str) -> CapabilityRegistry:
-    raw = json.loads(Path(DEFAULT_CAPABILITY_REGISTRY).read_text(encoding="utf-8"))
+    raw = read_capability_registry_document(Path(DEFAULT_CAPABILITY_REGISTRY))
     excluded = set(cap_ids)
     raw["capabilities"] = [row for row in raw["capabilities"] if row["id"] not in excluded]
-    with tempfile.TemporaryDirectory() as tmp:
-        path = Path(tmp) / "caps.json"
-        path.write_text(json.dumps(raw), encoding="utf-8")
-        reg = CapabilityRegistry.from_path(path)
-        reg.mark_evidence_verified("0" * 64)
-        return reg
+    reg = CapabilityRegistry(raw)
+    reg.mark_evidence_verified("0" * 64)
+    return reg
 
 
 def _extended_registry_with(specs: list[tuple[str, list[str], list[str]]]) -> CapabilityRegistry:
-    raw = json.loads(Path(DEFAULT_CAPABILITY_REGISTRY).read_text(encoding="utf-8"))
+    raw = read_capability_registry_document(Path(DEFAULT_CAPABILITY_REGISTRY))
     for cap_id, official_rules, dependencies in specs:
         if not any(row["id"] == cap_id for row in raw["capabilities"]):
             raw["capabilities"].append({
@@ -119,12 +117,9 @@ def _extended_registry_with(specs: list[tuple[str, list[str], list[str]]]) -> Ca
                 "privacy_tests": ["test_repl6_replacement_shield_lowering_fail_closed_and_exact"],
                 "replay_tests": ["test_repl6_replacement_shield_lowering_fail_closed_and_exact"],
             })
-    with tempfile.TemporaryDirectory() as tmp:
-        path = Path(tmp) / "caps.json"
-        path.write_text(json.dumps(raw), encoding="utf-8")
-        reg = CapabilityRegistry.from_path(path)
-        reg.mark_evidence_verified("0" * 64)
-        return reg
+    reg = CapabilityRegistry(raw)
+    reg.mark_evidence_verified("0" * 64)
+    return reg
 
 
 def _add_card_in_zone(session, db, name: str, owner: str, zone: str, ref: str) -> CardInstance:

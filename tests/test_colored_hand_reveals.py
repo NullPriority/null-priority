@@ -1,4 +1,5 @@
 """Pinned CR608.2/701.20: private current color subset, then public fixed result."""
+from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace,FrozenInstanceError
 from pathlib import Path
@@ -279,7 +280,7 @@ class ColoredRevealNativeTests(InheritedNativeFixture,unittest.TestCase):
         from quorune.rules.capabilities import CapabilityRegistry
         from quorune.rules.colored_hand_reveals import ACTIVATED_COLORED_REVEAL_CAPABILITY
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         owner = next(row for row in raw["capabilities"] if row["id"] == ACTIVATED_COLORED_REVEAL_CAPABILITY)
         owner.update(status="blocked", blockers=["Test withdrawal of the colored reveal activation frame"])
         withdrawn = CapabilityRegistry(raw)

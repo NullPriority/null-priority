@@ -1,5 +1,6 @@
 """Focused F3 Pass #6 tests for Samwise the Stouthearted, Terror of Towashi, and Uba Mask."""
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -49,7 +50,7 @@ REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
 
 
 def _uba_mask_test_registry(default_reg: CapabilityRegistry) -> CapabilityRegistry:
-    raw = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+    raw = read_capability_registry_document(REGISTRY_PATH)
     base = dict(
         next(row for row in raw["capabilities"] if row["id"] == "zone.draw.replacement.exile_top_turn_play")
     )
@@ -310,7 +311,7 @@ class F3Pass6CardsTests(InheritedNativeFixture, unittest.TestCase):
         # Exact under the registered default registry; fail-closed if the capability is removed.
         registered_ir = compile_oracle_card(record, capability_registry=self.registry, capability_profile=PROFILE)
         self.assertEqual("exact", registered_ir.status, registered_ir.material_residuals)
-        stripped_raw = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        stripped_raw = read_capability_registry_document(REGISTRY_PATH)
         stripped_raw["capabilities"] = [row for row in stripped_raw["capabilities"] if row["id"] != LINKED_DRAW_EXILE_PLAY_CAPABILITY]
         stripped_reg = CapabilityRegistry(stripped_raw)
         stripped_reg.mark_evidence_verified(self.registry.evidence_fingerprint)

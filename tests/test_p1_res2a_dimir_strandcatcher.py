@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """Focused unit, fail-closed, and replay tests for Dimir Strandcatcher (p1_res2 row 6)."""
 
@@ -42,7 +43,7 @@ PINNED_DB = os.environ.get(
 
 
 def _extended_registry(base: CapabilityRegistry) -> CapabilityRegistry:
-    raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+    raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
     tmpl = next(
         row for row in raw["capabilities"] if row["id"] == "quantity_expression.opponents_attacked_this_turn"
     )
@@ -73,7 +74,7 @@ class DimirStrandcatcherCompilerTests(unittest.TestCase):
             self.record, capability_registry=self.registry, capability_profile="commander_review",
         )
         self.assertEqual("exact", default_ir.status, default_ir.material_residuals)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         raw["capabilities"] = [row for row in raw["capabilities"] if row["id"] != BEING_ATTACKED_CAPABILITY]
         stripped = CapabilityRegistry(raw)
         stripped.mark_evidence_verified(self.registry.evidence_fingerprint)

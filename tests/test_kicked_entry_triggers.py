@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -67,7 +68,7 @@ class KickedEntryCompilerTests(unittest.TestCase):
         import json
         from test_fixed_optional_mana_payment_triggers import payment_record
         from quorune.rules.capabilities import CapabilityRegistry
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         record = payment_record('When this creature enters, if it was kicked, draw a card.')
         for dependency in ('trigger.entry.fixed_kicked_result', 'casting.kicker.fixed_mana', 'trigger.event.normalized_zone_change', 'trigger.placement.apnap'):
             blocked = deepcopy(raw); row = next(r for r in blocked['capabilities'] if r['id'] == dependency)
@@ -278,7 +279,7 @@ class KickedEntryActionTests(unittest.TestCase):
         with self.assertRaises(KickerError):
             positive_generic_kicker_runtime_dependencies(replace(program, active_zone='graveyard'))
 
-        registry = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        registry = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         row = next(row for row in registry['capabilities'] if row['id'] == 'casting.kicker.fixed_mana')
         row.update(status='blocked', blockers=['Kicker prerequisite omitted'])
         invalid = compile_oracle_card(record, capability_registry=CapabilityRegistry(registry), capability_profile='commander_review')
@@ -535,7 +536,7 @@ class KickedEntryActionTests(unittest.TestCase):
         for dependency in ('casting.kicker.positive_generic_x', 'continuous.control.fixed_resolution',
                            'attachment.action.targeted_equipment', 'quantity_expression.source_entry_x'):
             with self.subTest(dependency=dependency):
-                raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+                raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
                 row = next(row for row in raw['capabilities'] if row['id'] == dependency)
                 row.update(status='blocked', blockers=['Required Skydiver behavior omitted'])
                 pending = compile_oracle_card(record, capability_registry=CapabilityRegistry(raw),

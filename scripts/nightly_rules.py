@@ -349,14 +349,15 @@ def analyze(report):
     print("Checking pinned inventory and reviews", flush=True)
     validation = verify_rules_corpus(ROOT)
     errors.extend(validation["errors"])
-    for path in [ROOT / "quorune/rules/capability-registry.json",
-                 ROOT / "quorune/rules/capability-evidence.json",
-                 ROOT / "platform/capability-evidence-declarations.json",
-                 *sorted((ROOT / "rules/conformance-reviews").glob("*.json"))]:
+    from quorune.rules.capabilities import read_capability_registry_document
+    for path in sorted((ROOT / "rules/conformance-reviews").glob("*.json")):
         read(path)
+    read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
+    read_evidence_document(ROOT / "quorune/rules/capability-evidence.json")
+    read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
     print("Reconciling evidence declarations", flush=True)
     expected = build_index(
-        registry_value=read(ROOT / "quorune/rules/capability-registry.json"),
+        registry_value=read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json"),
         declaration_source=read_evidence_document(ROOT / "platform/capability-evidence-declarations.json"),
         discovered_test_ids=set(discover_tests(ROOT).values()),
     )

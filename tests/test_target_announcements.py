@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from types import SimpleNamespace
 from copy import deepcopy
@@ -26,7 +27,7 @@ class TargetAnnouncementTests(unittest.TestCase):
         import json
         from test_fixed_optional_mana_payment_triggers import payment_record
         from quorune.rules.capabilities import CapabilityRegistry
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         record = payment_record('Whenever this creature becomes the target of a spell or ability, you lose 1 life.')
         for id in ('trigger.event.normalized_target_announcement', 'trigger.placement.apnap', 'target.revalidate_resolution'):
             value = deepcopy(raw); cap = next(r for r in value['capabilities'] if r['id'] == id)

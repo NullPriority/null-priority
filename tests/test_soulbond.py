@@ -1,5 +1,6 @@
 """Independent pinned CR 702.95 pairing and complete source contracts."""
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -47,7 +48,7 @@ class SoulbondCompilerTests(unittest.TestCase):
         record = replace(query_record(text), keywords=('Soulbond',))
         caps = load_default_capability_registry()
         self.assertEqual('exact', compile_oracle_card(record, capability_registry=caps).status)
-        raw = json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         for cid in ('pairing.soulbond','continuous.soulbond.paired_grant'):
             changed = deepcopy(raw)
             next(row for row in changed['capabilities'] if row['id'] == cid).update(status='blocked', blockers=['omitted Soulbond owner'])

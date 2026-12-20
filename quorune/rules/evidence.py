@@ -346,11 +346,13 @@ class _VerifiedEvidenceFingerprintCache:
         from .capabilities import _json_decoder_policy
 
         path = Path(path)
-        source = path.read_bytes()
+        manifest_bytes, shard_entries = evidence_storage._read_evidence_bundle(path)
         functions = (
             validate_capability_evidence_index, _checked_evidence_declarations, _exact_fields, _verified_strings,
             _strings, _hash, component_resolution.decode_utf8_source,
             stable_json, evidence_storage.unpack_evidence_document,
+            evidence_storage._read_evidence_bundle, evidence_storage._decode_evidence_bundle,
+            evidence_storage._parse_evidence_manifest, evidence_storage._resolve_shard_path,
             hashlib.sha256, type(registry).capabilities,
             type(registry).profiles.fget, type(registry).fingerprint.fget,
         )
@@ -361,16 +363,21 @@ class _VerifiedEvidenceFingerprintCache:
             frozenset(MINIMUM_TRUSTED_EVIDENCE), frozenset(_INDEX_FIELDS),
             frozenset(_DECLARATION_FIELDS), type(registry), _json_decoder_policy(),
         )
+        content_digest = hashlib.sha256(manifest_bytes)
+        for rel_path, shard_bytes in shard_entries:
+            content_digest.update(rel_path.encode('utf-8'))
+            content_digest.update(b'\0')
+            content_digest.update(hashlib.sha256(shard_bytes).digest())
         key = (str(path.resolve()), registry.fingerprint,
-               hashlib.sha256(source).hexdigest(), policy)
+               content_digest.hexdigest(), policy)
         with self._lock:
             if key in self._entries:
                 self._entries.move_to_end(key)
                 return self._entries[key]
             # Validate the same captured bytes that established identity; a
             # second path read could certify different content under this key.
-            value = evidence_storage.unpack_evidence_document(
-                json.loads(component_resolution.decode_utf8_source(source))
+            value = evidence_storage._decode_evidence_bundle(
+                manifest_bytes, shard_entries, use_cache=False,
             )
             fingerprint = validate_capability_evidence_index(value, registry=registry, _owns_document=True)
             self._entries[key] = fingerprint
@@ -385,7 +392,7 @@ _DEFAULT_EVIDENCE_FINGERPRINT_CACHE = _VerifiedEvidenceFingerprintCache()
 @dataclass(frozen=True, slots=True)
 class _PreparedRegistry:
     path: Path
-    source: bytes
+    source: tuple[bytes, tuple[tuple[str, bytes], ...]]
     root: Path
     manifest: Any
     backing: _NormalizedRegistryBacking
@@ -417,7 +424,8 @@ class _VerifiedRegistryBackingCache:
             return registry_type.from_path(registry_path)
 
         path = Path(registry_path).absolute()
-        source = path.read_bytes()
+        manifest_bytes, shard_entries = capabilities._read_capability_registry_bundle(path)
+        source = (manifest_bytes, shard_entries)
         root = component_resolution.component_source_root()
         with self._lock:
             entry = self._entry
@@ -428,7 +436,7 @@ class _VerifiedRegistryBackingCache:
             return registry_type._from_normalized_backing(entry.backing)
 
         with component_resolution._component_source_snapshot(capture_bytes=True) as sources:
-            registry = registry_type._from_registry_text(component_resolution.decode_utf8_source(source))
+            registry = registry_type._from_registry_bundle(manifest_bytes, shard_entries)
         if sources.source_bytes is not None and capabilities._registry_preparation_policy() == stock_policy:
             manifest = _SOURCE_MANIFEST_TYPE(
                 list(sources.containing_directories.items()), list(sources.files.items()), list(sources.source_bytes.items()),

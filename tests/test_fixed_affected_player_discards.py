@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -53,7 +54,7 @@ def focused_database(directory: str) -> CardDatabase:
 
 
 def current_capabilities() -> CapabilityRegistry:
-    value = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+    value = read_capability_registry_document(REGISTRY_PATH)
     registry = CapabilityRegistry(value)
     registry.mark_evidence_verified("0" * 64)
     return registry
@@ -323,7 +324,7 @@ class FixedAffectedPlayerDiscardCompilerTests(unittest.TestCase):
             self.assertNotEqual("exact", self.compile(text, type_line="Creature — Test").status)
         with patch("quorune.compiler.affected_player_discard_templates.standalone_controller_discard_effect_template", return_value=None):
             self.assertNotEqual("exact", self.compile("Discard two cards.").status)
-        value = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        value = read_capability_registry_document(REGISTRY_PATH)
         next(row for row in value["capabilities"] if row["id"] == FIXED_AFFECTED_PLAYER_DISCARD_CAPABILITY)["status"] = "blocked"
         registry = CapabilityRegistry(value)
         registry.mark_evidence_verified("0" * 64)
@@ -408,7 +409,7 @@ class FixedAffectedPlayerDiscardCompilerTests(unittest.TestCase):
 
     def test_target_discard_dependency_fails_closed(self):
         text = "Target opponent discards two cards."
-        value = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        value = read_capability_registry_document(REGISTRY_PATH)
         dependency = next(
             row
             for row in value["capabilities"]

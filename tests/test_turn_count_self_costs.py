@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR601.2f/700.4: source spell prices use complete public turn counts."""
 
@@ -224,7 +225,7 @@ class TurnCountSelfCostTests(unittest.TestCase):
                 bound = bind_semantic_program_runtime(missing, capability_registry=self.registry, profile='commander_review')
                 self.assertFalse(bound['strict'])
                 self.assertIn('capability:undeclared_runtime_dependency:' + cap, bound['blockers'])
-                raw = json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+                raw = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
                 next(x for x in raw['capabilities'] if x['id'] == cap).update(status='blocked', blockers=['withdrawn counted self cost'])
                 for name in NAMES:
                     self.assertNotEqual('exact', compile_oracle_card(self.db.lookup(name),

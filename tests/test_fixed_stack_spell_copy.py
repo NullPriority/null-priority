@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """Pinned CR 707.10/115.7d: one stack spell copy with optional new targets."""
 
@@ -79,7 +80,7 @@ class FixedStackSpellCopyModelCompilerTests(unittest.TestCase):
                 'Copy target instant or sorcery spell.'):
             self.assertNotEqual('exact', self.compile(self.record(text)).status)
         self.assertNotEqual('exact', self.compile(self.record(self.record().oracle_text + '\nInvent an unrepresented sibling.')).status)
-        registry = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        registry = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         for capability in (STACK_SPELL_COPY_CAPABILITY, 'target.revalidate_resolution'):
             changed = deepcopy(registry)
             next(row for row in changed['capabilities'] if row['id'] == capability).update(status='blocked', blockers=['Copy owner withdrawn'])

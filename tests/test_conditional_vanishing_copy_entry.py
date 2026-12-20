@@ -1,4 +1,5 @@
 """Native evidence for a retained conditional copy of the Vanishing lifecycle."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -244,7 +245,7 @@ class ConditionalVanishingCopyEntryTests(InheritedNativeFixture, unittest.TestCa
         with self.assertRaises(ValueError):
             TokenCopyRecipeSpec(origin="target", exception=spec.exception)
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         cap = next(row for row in raw["capabilities"] if row["id"] == CONDITIONAL_VANISHING_COPY_CAPABILITY)
         cap.update(status="blocked", blockers=["Conditional copy authority withdrawn."])
         withdrawn = CapabilityRegistry(raw)

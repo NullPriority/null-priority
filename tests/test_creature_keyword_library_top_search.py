@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """Exact pinned entry trigger and actor-private creature keyword top search."""
 
@@ -143,7 +144,7 @@ class CreatureKeywordLibraryTopSearchTests(InheritedNativeFixture, unittest.Test
             self.assertNotEqual("exact", changed.status)
 
     def test_regenerated_owner_withdrawal_leaves_existing_defender_transport(self):
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         withdrawn = deepcopy(raw)
         row = next(entry for entry in withdrawn["capabilities"] if entry["id"] == CREATURE_KEYWORD_TOP_SEARCH_CAPABILITY)
         row.update(status="blocked", blockers=["Test withdraws creature-keyword top search authority"])

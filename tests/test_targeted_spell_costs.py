@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from pathlib import Path
 import json,tempfile,unittest
@@ -352,7 +353,7 @@ class TargetedSpellCostRuntimeTests(unittest.TestCase):
         text='Spells your opponents cast that target this creature cost {2} more to cast.'
         with patch('quorune.compiler.targeted_spell_costs.targeted_spell_cost_template',return_value=None):
             self.assertNotEqual('exact',compile_oracle_card(record(text,'Creature'),capability_registry=self.registry).status)
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         for dependency in ('casting.cost.targeted_fixed_generic','casting.cost.modifier.fixed_query','target.revalidate_resolution'):
             changed=json.loads(json.dumps(raw));next(c for c in changed['capabilities'] if c['id']==dependency).update(status='blocked',blockers=['Targetedspellcostdependencyomitted'])
             self.assertNotEqual('exact',compile_oracle_card(record(text,'Creature'),capability_registry=CapabilityRegistry(changed)).status)

@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import copy
 from copy import deepcopy
@@ -38,7 +39,7 @@ FIXTURE_PATH = ROOT / "tests" / "fixtures" / "fixed-target-reanimation-cards.jso
 
 def trusted_registry(value: dict | None = None) -> CapabilityRegistry:
     registry = CapabilityRegistry(
-        value or json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        value or read_capability_registry_document(REGISTRY_PATH)
     )
     registry.mark_evidence_verified("0" * 64)
     return registry
@@ -75,7 +76,7 @@ def card_record(
 
 class FixedTargetReanimationCompilerTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.registry_value = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        self.registry_value = read_capability_registry_document(REGISTRY_PATH)
         self.capabilities = trusted_registry(self.registry_value)
 
     def compile(self, text: str, *, type_line: str = "Sorcery", capabilities=None):
@@ -848,7 +849,7 @@ class FixedTargetReanimationSetCompilerTests(unittest.TestCase):
             'battlefield_controller':'actor','battlefield_tapped':False},dict(node.effects[0]))
         self.assertEqual(3,node.target_schema['up_to'])
         self.assertEqual(1,node.target_schema['mana_value_max'])
-        raw=json.loads(REGISTRY_PATH.read_text(encoding='utf8'))
+        raw=read_capability_registry_document(REGISTRY_PATH)
         for dependency in ('zone.reanimate.fixed_target_set','zone.reanimate.fixed_target',
                            'resolution.effect.fixed_homogeneous_target_set','zone.change.destination_replacement'):
             changed=deepcopy(raw);row=next(row for row in changed['capabilities'] if row['id']==dependency)
@@ -1273,7 +1274,7 @@ class SourcePowerReanimationNativeTests(InheritedNativeFixture, unittest.TestCas
         record = self.db.lookup("Smile at Death", fuzzy=False)
         ir = compile_oracle_card(record, capability_registry=self.registry, capability_profile="commander_review")
         self.assertEqual("exact", ir.status, ir.material_residuals)
-        raw = json.loads(REGISTRY_PATH.read_bytes())
+        raw = read_capability_registry_document(REGISTRY_PATH)
         capability = next(row for row in raw["capabilities"]
                           if row["id"] == RETURNED_CREATURE_COUNTER_CAPABILITY)
         capability.update(status="blocked", blockers=["The committed returned creature counters were withheld"])

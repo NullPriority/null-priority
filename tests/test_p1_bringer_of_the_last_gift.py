@@ -1,5 +1,6 @@
 """Compiler, fail-closed, runtime, and replay tests for Bringer of the Last Gift (P1)."""
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -28,7 +29,7 @@ DEFAULT_REGISTRY = load_default_capability_registry()
 
 
 def _build_extended_registry() -> CapabilityRegistry:
-    raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+    raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
     template = next(c for c in raw["capabilities"] if c["id"] == "zone.shuffle.whole_graveyard")
     entry = {
         "id": MASS_SAC_REANIMATE_PRIOR_CAPABILITY,
@@ -90,7 +91,7 @@ class BringerCompilerTests(unittest.TestCase):
             rec, capability_registry=DEFAULT_REGISTRY, capability_profile="commander_review",
         )
         self.assertEqual(default_ir.status, "exact", [(r.kind, r.text) for f in default_ir.faces for r in f.residuals])
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         raw["capabilities"] = [c for c in raw["capabilities"] if c["id"] != MASS_SAC_REANIMATE_PRIOR_CAPABILITY]
         stripped = CapabilityRegistry(raw)
         stripped.mark_evidence_verified(DEFAULT_REGISTRY.evidence_fingerprint)

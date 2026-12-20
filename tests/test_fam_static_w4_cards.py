@@ -2,6 +2,7 @@
 for Ezio, Brash Novice (exact) + Warden of the Inner Sky, Hero of Bretagard,
 and Gavel of the Righteous static abilities.
 """
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -46,7 +47,7 @@ class FamilyStaticWave4Tests(InheritedNativeFixture, unittest.TestCase):
         cls.temporary.cleanup()
 
     def _assert_fam_static_w4_requires_capability(self, record, capability_id):
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         for entry in raw["capabilities"]:
             if entry["id"] == capability_id:
                 entry["status"] = "implemented"

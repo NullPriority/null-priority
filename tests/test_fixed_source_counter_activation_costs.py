@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 import json
@@ -85,7 +86,7 @@ def focused_database(directory: str) -> CardDatabase:
 class FixedSourceCounterCostCompilerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.registry_value = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        cls.registry_value = read_capability_registry_document(REGISTRY_PATH)
         cls.capabilities = trusted_registry()
 
     def compile(self, record: CardRecord, *, registry=None):

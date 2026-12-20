@@ -1,4 +1,5 @@
 """Resolve the original's single public reveal and mandatory destination."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -68,7 +69,7 @@ class RevealedLandOrHandTests(InheritedNativeFixture, unittest.TestCase):
         with patch("quorune.compiler.revealed_library_top_templates._native.native_public_reveal_template",
                    return_value=None):
             self.assertNotEqual("exact", compile_with(self.registry).status)
-        raw = json.loads(DEFAULT_CAPABILITY_REGISTRY.read_bytes())
+        raw = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
         row = next(entry for entry in raw["capabilities"] if entry["id"] == REVEALED_LAND_OR_HAND_CAPABILITY)
         row.update(status="blocked", blockers=["Withdraw the exact land-or-hand placement"])
         unresolved = compile_with(CapabilityRegistry(raw))

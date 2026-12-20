@@ -1,4 +1,5 @@
 """Madame Null, Power Broker: optional pay life equal to entrant power for +1/+1 counters."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -78,7 +79,7 @@ class MadameNullP1Tests(InheritedNativeFixture, unittest.TestCase):
 
         for cap_id in ("life.change.effect", "counter.producer.fixed_effect"):
             with self.subTest(withdrawn=cap_id):
-                raw = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+                raw = read_capability_registry_document(REGISTRY_PATH)
                 entry = next(row for row in raw["capabilities"] if row["id"] == cap_id)
                 entry["status"] = "blocked"
                 entry["blockers"] = ["withdrawal check"]

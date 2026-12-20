@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 import gzip
@@ -108,7 +109,7 @@ class BatchedSupportMeasurementTests(unittest.TestCase):
         with self.assertRaises(ValueError):self.run_probe(base,stale,records)
         stale=deepcopy(current);stale['capability_registry_fingerprint']='unrelated'
         with self.assertRaises(ValueError):self.run_probe(base,stale,records)
-        cap=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        cap=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         for row in cap['capabilities']:
             if row['id']=='permanent.destroy.umbra_armor':row.update(status='blocked',blockers=['independent owner unavailable'])
         blocked=CapabilityRegistry(cap)

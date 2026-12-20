@@ -1,4 +1,5 @@
 """P1-3 slice tests: Olivia, Crimson Bride & Cosmic Intervention."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -98,7 +99,7 @@ class OliviaCrimsonBrideP1Tests(InheritedNativeFixture, unittest.TestCase):
         # Capability withdrawal fails closed.
         for cap_id in (ATTACKING_CARD_ENTRY_CAPABILITY, STATE_TRIGGER_CAPABILITY):
             with self.subTest(withdrawn=cap_id):
-                raw = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+                raw = read_capability_registry_document(REGISTRY_PATH)
                 entry = next(row for row in raw["capabilities"] if row["id"] == cap_id)
                 entry["status"] = "blocked"
                 entry["blockers"] = ["withdrawal check"]
@@ -224,7 +225,7 @@ class CosmicInterventionP1Tests(InheritedNativeFixture, unittest.TestCase):
         )
 
         # Capability withdrawal fails closed.
-        raw = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(REGISTRY_PATH)
         entry = next(row for row in raw["capabilities"] if row["id"] == COSMIC_INTERVENTION_CAPABILITY)
         entry["status"] = "blocked"
         entry["blockers"] = ["withdrawal check"]

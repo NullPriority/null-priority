@@ -1,4 +1,5 @@
 """Pinned Discover eligibility and resumable procedure contracts."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 import unittest
 from inherited_composition_fixture import InheritedNativeFixture
@@ -82,7 +83,7 @@ class DiscoverTreasureValueTests(unittest.TestCase):
         registry = load_default_capability_registry()
         self.assertEqual('exact', compile_oracle_card(source, capability_registry=registry,
             capability_profile='commander_review').status)
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_bytes())
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         row = next(row for row in raw['capabilities'] if row['id'] == capability)
         row.update(status='blocked', blockers=['The discovered-card result was withdrawn'])
         withdrawn = CapabilityRegistry(raw)
@@ -120,7 +121,7 @@ class DiscoverValueTests(unittest.TestCase):
                 self.assertNotEqual('exact', compile_oracle_card(record(changed), capability_registry=registry).status)
         with patch.object(discover_templates, '_TARGETED_QUALIFIED_SCAN', re.compile(r'(?!)')):
             self.assertNotEqual('exact', compile_oracle_card(record(text), capability_registry=registry).status)
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         row = next(row for row in raw['capabilities'] if row['id'] == QUALIFIED_SCAN_CAPABILITY)
         row.update(status='blocked', blockers=['Withheld for supplier-boundary test'])
         self.assertNotEqual('exact', compile_oracle_card(record(text), capability_registry=CapabilityRegistry(raw)).status)
@@ -158,7 +159,7 @@ class DiscoverValueTests(unittest.TestCase):
         ir = compile_oracle_card(source, capability_registry=registry)
         self.assertEqual('exact', ir.status, ir.material_residuals)
         self.assertIn(NONLAND_SCAN_CAPABILITY, ir.faces[0].nodes[0].capability_dependencies)
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         owner = next(row for row in raw['capabilities'] if row['id'] == NONLAND_SCAN_CAPABILITY)
         owner.update(status='blocked', blockers=['Withdrawn for focused mutation'])
         disabled = compile_oracle_card(source, capability_registry=CapabilityRegistry(raw))
@@ -271,7 +272,7 @@ class DiscoverValueTests(unittest.TestCase):
             capability_profile='commander_review').status)
         for text in ('Discover X.','Discover 3 twice.','Discover 3, then exile the discovered card.'):
             self.assertIsNone(discover_effect_template(text))
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         for dependency in ('library.discover.controller','casting.permission.one_shot_exile_without_mana'):
             changed=deepcopy(raw);cap=next(row for row in changed['capabilities'] if row['id']==dependency)
             cap['status']='blocked';cap['blockers']=['Withdrawn for focused mutation']
@@ -301,7 +302,7 @@ class VariableDiscoverValueTests(unittest.TestCase):
         source=replace(query_record('When this creature dies, you may discover X, where X is its toughness.'),power='0',toughness='3')
         registry=load_default_capability_registry()
         self.assertEqual('exact',compile_oracle_card(source,capability_registry=registry,capability_profile='commander_review').status)
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         for dependency in (DECLARED_AMOUNT_CAPABILITY,SCALAR_AMOUNT_CAPABILITY):
             changed=deepcopy(raw);cap=next(row for row in changed['capabilities'] if row['id']==dependency)
             cap['status']='blocked';cap['blockers']=['Withdrawn for variable Discover mutation']
@@ -2936,7 +2937,7 @@ class EtaliNonlandExileAndPoisonTests(InheritedNativeFixture, unittest.TestCase)
             self.assertTrue(bound["strict_capability_ready"], bound["blockers"])
 
         for capability, face in ((EACH_NONLAND_EXILE_CAST_CAPABILITY, front), (COMBAT_DAMAGE_POISON_CAPABILITY, back)):
-            raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+            raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
             row = next(row for row in raw["capabilities"] if row["id"] == capability)
             row.update(status="blocked", blockers=["Scoped Etali capability withdrawal"])
             withdrawn = CapabilityRegistry(raw)

@@ -1,4 +1,5 @@
 """Native evidence for intrinsic prevention and its scaled life result."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 from pathlib import Path
@@ -207,7 +208,7 @@ class IntrinsicNoncombatPreventionLifeGainTests(InheritedNativeFixture, unittest
         card = self.db.lookup(ORIGINAL, fuzzy=False)
         control = compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
         self.assertEqual("exact", control.status, control.material_residuals)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         row = next(value for value in raw["capabilities"] if value["id"] == NONCOMBAT_PREVENTION_LIFE_GAIN_CAPABILITY)
         row.update(status="blocked", blockers=["Intrinsic prevention authority withdrawn"])
         rejected = compile_oracle_card(card, capability_registry=CapabilityRegistry(raw),

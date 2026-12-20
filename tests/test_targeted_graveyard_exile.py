@@ -1,4 +1,5 @@
 """Independent affected-player choices for public graveyard exile."""
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import FrozenInstanceError, replace
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -533,7 +534,7 @@ class TargetedGraveyardExileNativeTests(InheritedNativeFixture, unittest.TestCas
         from quorune.oracle_ir import register_generated_programs
         from quorune.card_programs.adapters import compile_best_available_card_program
         from quorune.card_programs import bind_card_program_runtime
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         doc = read_evidence_document(ROOT / 'platform/capability-evidence-declarations.json')
         known = set(discover_tests(ROOT).values())
         def binding(name, registry):

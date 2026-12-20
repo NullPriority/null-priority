@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import FrozenInstanceError
@@ -125,7 +126,7 @@ class EmblemCapabilityClosureTests(unittest.TestCase):
         registry = load_default_capability_registry()
         ring = record('The Ring tempts you.', 'Instant')
         self.assertEqual('exact', compile_oracle_card(ring, capability_registry=registry).status)
-        raw = json.loads((root / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(root / 'quorune/rules/capability-registry.json')
         next(row for row in raw['capabilities'] if row['id'] == 'object.emblem.creation').update(
             status='blocked', blockers=['omitted immutable emblem creation owner'])
         changed = CapabilityRegistry(raw)

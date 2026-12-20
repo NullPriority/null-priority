@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -185,7 +186,7 @@ class FixedRecruitRuntimeTests(unittest.TestCase):
         from quorune.errors import GameRuleError
 
         row = self.db.lookup("Surveyor of the Reed Banks")
-        raw = json.loads((Path(__file__).parents[1] / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(Path(__file__).parents[1] / "quorune/rules/capability-registry.json")
         denied = next(capability for capability in raw["capabilities"] if capability["id"] == CAPABILITY)
         denied.update(status="blocked", blockers=["Recruit capability withheld for review"])
         unavailable = CapabilityRegistry(raw)
@@ -306,7 +307,7 @@ class FixedRecruitRuntimeTests(unittest.TestCase):
         row = self.db.lookup("West Ditch Watch")
         exact = compile_oracle_card(row, capability_registry=self.registry, capability_profile="commander_review")
         self.assertEqual("exact", exact.status, exact.to_dict())
-        raw = json.loads((Path(__file__).parents[1] / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(Path(__file__).parents[1] / "quorune/rules/capability-registry.json")
         raw["capabilities"] = [item for item in raw["capabilities"] if item["id"] != capability]
         raw["aggregates"] = [item for item in raw["aggregates"] if capability not in item["capabilities"]]
         untrusted = CapabilityRegistry(raw)
@@ -722,7 +723,7 @@ class FixedControllerEffectSequenceCompilerTests(unittest.TestCase):
                     {**effect,'_connive_stage':'draw'}):
             self.assertEqual((),fixed_connive_node_capabilities(effects=(bad,),target_schema=None,mechanic_ids=node.mechanics))
         from quorune.rules.capabilities import CapabilityRegistry
-        raw=json.loads((Path(__file__).parents[1]/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(Path(__file__).parents[1]/'quorune/rules/capability-registry.json')
         blocked=deepcopy(raw)
         for row in blocked['capabilities']:
             if row['id']==CONNIVE_CAPABILITY:row['status']='blocked';row['blockers']=['test dependency withdrawal']

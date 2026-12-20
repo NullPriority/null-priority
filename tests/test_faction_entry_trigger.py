@@ -1,4 +1,5 @@
 """Native faction choices and exact Brotherhood and Enclave outcomes."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 from hashlib import file_digest
@@ -356,7 +357,7 @@ class FactionEntryTriggerTests(InheritedNativeFixture, unittest.TestCase):
         self.assertIn(RAD_CAPABILITY, self.registry.capability(FACTION_RAD_CAPABILITY)["dependencies"])
         self.assertTrue(self.registry.closure((RAD_CAPABILITY,), profile=PROFILE).trusted)
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         rad = next(row for row in raw["capabilities"] if row["id"] == RAD_CAPABILITY)
         rad.update(status="blocked", blockers=["Test withdrawal of inherent rad authority"])
         withdrawn = CapabilityRegistry(raw)

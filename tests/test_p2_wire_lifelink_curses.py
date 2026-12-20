@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -49,7 +50,7 @@ def _load_fragment() -> dict:
 
 def _build_registry_with_caps(*, exclude: str | None = None) -> tuple[CapabilityRegistry, tempfile.TemporaryDirectory]:
     tmp = tempfile.TemporaryDirectory()
-    base = json.loads(REPO_REGISTRY.read_text(encoding="utf-8"))
+    base = read_capability_registry_document(REPO_REGISTRY)
     fragment = _load_fragment()
     caps_list = base["capabilities"]
     by_id = {entry["id"]: entry for entry in caps_list} if isinstance(caps_list, list) else caps_list
@@ -99,9 +100,7 @@ def _build_registry_with_caps(*, exclude: str | None = None) -> tuple[Capability
             caps_list[cid] = trusted_entry
 
     base["capabilities"] = caps_list
-    out_path = Path(tmp.name) / "capability-registry.json"
-    out_path.write_text(json.dumps(base, indent=2), encoding="utf-8")
-    registry = CapabilityRegistry.from_path(out_path)
+    registry = CapabilityRegistry(base)
     default_reg = load_default_capability_registry()
     if default_reg.evidence_fingerprint is not None:
         registry.mark_evidence_verified(default_reg.evidence_fingerprint)

@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -39,7 +40,7 @@ PINNED_DB = Path(
 
 
 def _registry_downgrading(capability_id: str) -> CapabilityRegistry:
-    raw = json.loads(Path(DEFAULT_CAPABILITY_REGISTRY).read_text(encoding="utf-8"))
+    raw = read_capability_registry_document(Path(DEFAULT_CAPABILITY_REGISTRY))
     found = False
     for entry in raw["capabilities"]:
         if entry["id"] == capability_id:
@@ -47,10 +48,7 @@ def _registry_downgrading(capability_id: str) -> CapabilityRegistry:
             found = True
     if not found:
         raise AssertionError(f"Unknown capability {capability_id}")
-    with tempfile.TemporaryDirectory() as tmp:
-        path = Path(tmp) / "caps.json"
-        path.write_text(json.dumps(raw), encoding="utf-8")
-        return CapabilityRegistry.from_path(path)
+    return CapabilityRegistry(raw)
 
 
 class ReplacementFamilyWave3Tests(unittest.TestCase):

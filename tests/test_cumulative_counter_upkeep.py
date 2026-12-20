@@ -1,4 +1,5 @@
 """Independent CR702.24 per-cost choices and noncollapsed counter placements."""
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 import unittest
 from quorune.cumulative_counter_upkeep import CounterPlacementCostSpec,CumulativeCounterUpkeepSpec,compile_counter_cumulative_upkeep
@@ -186,7 +187,7 @@ class CumulativeCounterUpkeepCompilerTests(unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index,discover_tests
         from test_cumulative_upkeep_counter_placement import cumulative_record
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'));declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json');known=set(discover_tests(ROOT).values())
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json');known=set(discover_tests(ROOT).values())
         for cap in ('cost.counter.placement_resolution','counter.producer.cumulative_upkeep_counter_costs'):
             changed=deepcopy(raw);next(r for r in changed['capabilities'] if r['id']==cap).update(status='blocked',blockers=['counter cost owner withdrawn'])
             reg=CapabilityRegistry(changed);index=build_index(registry_value=changed,declaration_source=declarations,discovered_test_ids=known);reg.mark_evidence_verified(validate_capability_evidence_index(index,registry=reg))

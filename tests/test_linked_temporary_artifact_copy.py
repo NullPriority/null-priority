@@ -1,4 +1,5 @@
 """Native checks for the chosen-type temporary artifact copy."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -181,7 +182,7 @@ class LinkedTemporaryArtifactCopyTests(InheritedNativeFixture, unittest.TestCase
         self.assertEqual("exact", exact.status, exact.material_residuals)
         node, = [n for face in exact.faces for n in face.nodes if n.event == "activate"]
         self.assertIn(TEMPORARY_ARTIFACT_COPY_CAPABILITY, node.capability_dependencies)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         capability = next(row for row in raw["capabilities"] if row["id"] == TEMPORARY_ARTIFACT_COPY_CAPABILITY)
         capability.update(status="blocked", blockers=["Artifact copy exception withdrawn."])
         withdrawn = CapabilityRegistry(raw)

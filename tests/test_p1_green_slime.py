@@ -1,4 +1,5 @@
 """Green Slime: counter artifact/enchantment ability and destroy that permanent."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -106,7 +107,7 @@ class GreenSlimeP1Tests(InheritedNativeFixture, unittest.TestCase):
         # Fail-closed capability withdrawal.
         for cap_id in (ABILITY_SOURCE_INFORMATION_CAPABILITY, "permanent.destroy.effect"):
             with self.subTest(withdrawn=cap_id):
-                raw = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+                raw = read_capability_registry_document(REGISTRY_PATH)
                 entry = next(row for row in raw["capabilities"] if row["id"] == cap_id)
                 entry["status"] = "blocked"
                 entry["blockers"] = ["withdrawal check"]

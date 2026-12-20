@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import copy
 import json
@@ -699,7 +700,7 @@ class CountedLibrarySearchTests(unittest.TestCase):
             malformed = copy.deepcopy(effect)
             malformed[field] = value
             self.assertEqual((), fixed_counted_library_search_node_capabilities(effects=(malformed,), target_schema=None, mechanic_ids=template.compiled()[3]))
-        registry_data = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        registry_data = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         row = next(row for row in registry_data["capabilities"] if row["id"] == CAPABILITY)
         row["status"] = "blocked"
         row["blockers"] = ["Deliberately blocked owner"]

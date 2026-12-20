@@ -1,4 +1,5 @@
 """P1 slice W18: Nightmare Unmaking (hand-size power comparison mass exile modal)."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -52,7 +53,7 @@ class NightmareUnmakingTests(InheritedNativeFixture, unittest.TestCase):
         cls.temporary.cleanup()
 
     def _assert_requires_capability(self, record, capability_id):
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         for entry in raw["capabilities"]:
             if entry["id"] == capability_id:
                 entry["status"] = "implemented"

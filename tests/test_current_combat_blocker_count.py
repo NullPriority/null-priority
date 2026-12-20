@@ -1,4 +1,5 @@
 """Native blockers, live combat changes, source incarnation, and replay."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -123,7 +124,7 @@ class CurrentCombatBlockerCountTests(InheritedNativeFixture, unittest.TestCase):
                 self.test_live_blocker_count_changes_until_resolution_and_stays_fixed_afterward()
 
     def test_the_result_requires_the_source_trigger_and_the_named_capability(self):
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         capability = blocker_rule.CURRENT_BLOCKER_COUNT_CAPABILITY
         row = next(row for row in raw["capabilities"] if row["id"] == capability)
         row.update(status="blocked", blockers=["Current blocker count evidence withdrawn"])

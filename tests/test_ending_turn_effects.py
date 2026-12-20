@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 724.1 and 514 through native resolution and the canonical cleanup owner."""
 
@@ -234,7 +235,7 @@ class EndingTurnEffectTests(InheritedNativeFixture, unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == FIXED_END_TURN_CAPABILITY).update(
             status="blocked", blockers=["The exact turn-ending owner was withdrawn"],
             dependency_fail_closed_status="not_run",

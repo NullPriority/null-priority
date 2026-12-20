@@ -1,4 +1,5 @@
 """Native checks for announced counters on a selected copy entry."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -166,7 +167,7 @@ class AnnouncedXCopyEntryTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual("exact",compile(source,self.registry).status)
         unpriced=replace(source,mana_cost=source.mana_cost.replace("{X}",""))
         self.assertNotEqual("exact",compile(unpriced,self.registry).status)
-        raw=json.loads((ROOT/"quorune/rules/capability-registry.json").read_bytes())
+        raw=read_capability_registry_document(ROOT/"quorune/rules/capability-registry.json")
         cap=next(row for row in raw["capabilities"] if row["id"]==ANNOUNCED_X_COPY_COUNTER_CAPABILITY)
         cap.update(status="blocked",blockers=["Copy-entry X owner withdrawn."])
         withdrawn=CapabilityRegistry(raw)

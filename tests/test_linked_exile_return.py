@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 400.7j/603.7c: follow the exiled incarnation, never a reused card ID."""
 
@@ -203,7 +204,7 @@ class LinkedExileReturnCompilerTests(unittest.TestCase):
         from quorune.rules.capabilities import CapabilityRegistry
         import json
         from pathlib import Path
-        value = json.loads((Path(__file__).parents[1] / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        value = read_capability_registry_document(Path(__file__).parents[1] / "quorune/rules/capability-registry.json")
         for dependency in ("target.revalidate_resolution", "zone.change.destination_replacement", "trigger.placement.apnap"):
             changed = deepcopy(value)
             next(row for row in changed["capabilities"] if row["id"] == dependency)["status"] = "blocked"

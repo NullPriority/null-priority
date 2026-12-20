@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -317,7 +318,7 @@ class CounterTargetPredicateCompilerTests(unittest.TestCase):
         )
         exact = self.compile(text)
         self.assertEqual("exact", exact.status)
-        registry_value = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        registry_value = read_capability_registry_document(REGISTRY_PATH)
         capability = next(
             row
             for row in registry_value["capabilities"]
@@ -334,7 +335,7 @@ class CounterTargetPredicateCompilerTests(unittest.TestCase):
             "Put a +1/+1 counter on target creature with a +1/+1 counter on it."
         )
         self.assertEqual("exact", self.compile(text).status)
-        registry_value = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        registry_value = read_capability_registry_document(REGISTRY_PATH)
         capability = next(
             row
             for row in registry_value["capabilities"]

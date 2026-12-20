@@ -1,4 +1,5 @@
 """Damage, locked incarnations, and ordinary graveyard replacement authority."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -44,7 +45,7 @@ class DamageDeathExileTests(unittest.TestCase):
                      spell.replace('exile it instead', 'return it to hand instead')):
             with self.subTest(text=text):
                 self.assertNotEqual('exact', compile_source(text).status)
-        payload = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf8'))
+        payload = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         next(row for row in payload['capabilities'] if row['id'] == DAMAGE_DEATH_EXILE_CAPABILITY).update(
             status='blocked', blockers=['withdrawn replacement authority'])
         withdrawn = CapabilityRegistry(payload)

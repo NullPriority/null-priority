@@ -1,6 +1,7 @@
 """Tests for P2 face-registry wiring of Deathtouch saboteurs & copy engines."""
 
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import copy
 import hashlib
@@ -80,10 +81,8 @@ WIRED_CARD_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
 
 
 def _write_registry(tmpdir: Path, filename: str, payload: dict) -> CapabilityRegistry:
-    path = tmpdir / filename
     raw = json.dumps(payload)
-    path.write_text(raw, encoding="utf-8")
-    registry = CapabilityRegistry.from_path(path)
+    registry = CapabilityRegistry(payload)
     registry.mark_evidence_verified(hashlib.sha256(raw.encode("utf-8")).hexdigest())
     return registry
 
@@ -126,7 +125,7 @@ def _make_cap_entry(cap_id: str, dependencies: tuple[str, ...]) -> dict:
 
 
 def _build_temp_registries(tmpdir: Path) -> tuple[CapabilityRegistry, dict[str, CapabilityRegistry]]:
-    base = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+    base = read_capability_registry_document(REGISTRY_PATH)
     with_payload = copy.deepcopy(base)
     caps_list = with_payload["capabilities"]
     by_id = {entry["id"]: idx for idx, entry in enumerate(caps_list)}

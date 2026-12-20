@@ -1,6 +1,7 @@
 """Wave 12 P1 heavyweights: Slaughter the Strong, Command the Dreadhorde, Hostile Negotiations."""
 
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 import os
@@ -54,7 +55,7 @@ PINNED_DB = Path(
 
 
 def _extended_registry() -> CapabilityRegistry:
-    raw = json.loads(Path(DEFAULT_CAPABILITY_REGISTRY).read_text(encoding="utf-8"))
+    raw = read_capability_registry_document(Path(DEFAULT_CAPABILITY_REGISTRY))
     existing = {row["id"] for row in raw["capabilities"]}
     for cap_id, rules, deps, mod in (
         (STS_CAP, ["101.4", "608.2c", "701.14a"], STS_DEPS, "quorune.rules.slaughter_the_strong"),
@@ -90,12 +91,9 @@ def _extended_registry() -> CapabilityRegistry:
             "privacy_tests": ["test_p1_wave12_heavyweights"],
             "replay_tests": ["test_p1_wave12_heavyweights"],
         })
-    with tempfile.TemporaryDirectory() as tmp:
-        path = Path(tmp) / "caps.json"
-        path.write_text(json.dumps(raw), encoding="utf-8")
-        reg = CapabilityRegistry.from_path(path)
-        reg.mark_evidence_verified("0" * 64)
-        return reg
+    reg = CapabilityRegistry(raw)
+    reg.mark_evidence_verified("0" * 64)
+    return reg
 
 
 def _cont(handler, eff, actor="A"):
@@ -183,14 +181,11 @@ class Wave12HeavyweightsTests(InheritedNativeFixture, unittest.TestCase):
         return card
 
     def test_default_fails_closed_and_extended_compiles_exact(self):
-        raw = json.loads(Path(DEFAULT_CAPABILITY_REGISTRY).read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(Path(DEFAULT_CAPABILITY_REGISTRY))
         excluded = {STS_CAP, CTD_CAP, HN_CAP}
         raw["capabilities"] = [row for row in raw["capabilities"] if row["id"] not in excluded]
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "caps.json"
-            path.write_text(json.dumps(raw), encoding="utf-8")
-            stripped = CapabilityRegistry.from_path(path)
-            stripped.mark_evidence_verified(self.default_registry.evidence_fingerprint)
+        stripped = CapabilityRegistry(raw)
+        stripped.mark_evidence_verified(self.default_registry.evidence_fingerprint)
         for name, expected_cap in (
             ("Slaughter the Strong", STS_CAP),
             ("Command the Dreadhorde", CTD_CAP),

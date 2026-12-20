@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 701.48/903.11: Learn is an optional rummage in Commander."""
 
@@ -110,7 +111,7 @@ class CommanderLearnCompilerTests(unittest.TestCase):
             self.assertFalse(capability_dependencies_for_node(effects=(effect,), target_schema=None, mechanic_ids=node.mechanics))
 
     def test_learn_discard_and_draw_owner_withdrawals_prevent_complete_admission(self):
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         for owner in (CAPABILITY, 'choice.affected_player.fixed_discard', 'zone.draw.library_to_hand'):
             changed = deepcopy(raw)
             next(row for row in changed['capabilities'] if row['id'] == owner).update(status='blocked', blockers=['Learn owner withdrawn'])

@@ -1,4 +1,5 @@
 """Pinned CR 615/701.27: live negative subtypes and resolution-time transformation."""
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -218,7 +219,7 @@ class SubtypeCombatFogRuntimeTests(unittest.TestCase):
         s=self.start(789040);source=self.add(s.engine,'Moonmist',zone='hand')
         programs=s.engine.semantics.programs_for_oracle(source.oracle_id)
         program=next(p for p in programs if any(e.get('op')=='transform' for e in p.effects))
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(c for c in raw['capabilities'] if c['id']==CAPABILITY).update(status='blocked',blockers=['Fixed subtype transform withdrawn'])
         registry=CapabilityRegistry(raw);registry.mark_evidence_verified(self.registry.evidence_fingerprint)
         for candidate in (program,replace(program,coverage=(),capability_dependencies=(),capability_closure=None)):
@@ -302,7 +303,7 @@ class SubtypeCombatFogCompilerTests(unittest.TestCase):
                 text.replace('other than Werewolves and Wolves','other than target creature')):
             self.assertNotEqual('exact',compile_oracle_card(self.record(bad),capability_registry=self.registry).status)
     def test_transform_dependency_withdrawal_keeps_plain_subtype_prevention_supported(self):
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(c for c in raw['capabilities'] if c['id']==CAPABILITY).update(status='blocked',blockers=['Subtype transform withdrawn'])
         registry=CapabilityRegistry(raw);registry.mark_evidence_verified(self.registry.evidence_fingerprint)
         for text,exact in (('Transform all Humans.',False),('Prevent all combat damage that would be dealt this turn by non-Elf creatures.',True)):

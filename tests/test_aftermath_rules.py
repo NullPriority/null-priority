@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 from pathlib import Path
 import json,tempfile,unittest
@@ -53,7 +54,7 @@ class AftermathCompilerTests(unittest.TestCase):
         self.assertNotEqual('exact',ir.status)
 
     def test_zone_cast_dependency_omission_blocks_aftermath_half(self):
-        value=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        value=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         row=next(c for c in value['capabilities'] if c['id']=='casting.lifecycle.fixed_zone_cast');row['status']='blocked';row['blockers']=['omitted-zone-cast-owner']
         registry=CapabilityRegistry(value);registry.mark_evidence_verified('0'*64)
         self.assertNotEqual('exact',compile_oracle_card(self.db.by_oracle_id('16da9e4b-c6ee-4e70-8653-31ca147f3b01'),capability_registry=registry).status)

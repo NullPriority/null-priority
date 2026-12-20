@@ -1,4 +1,5 @@
 """Native proof for the mandatory own-graveyard return and mana-value life loss."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -185,7 +186,7 @@ class OwnedGraveyardReanimationLifeTests(InheritedNativeFixture, unittest.TestCa
                 changed = compile_oracle_card(replace(card, oracle_text=text), capability_registry=self.registry,
                                               capability_profile=profile)
                 self.assertNotEqual("exact", changed.status)
-        raw = deepcopy(json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes()))
+        raw = deepcopy(read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json"))
         authority = next(row for row in raw["capabilities"] if row["id"] == FIXED_NON_DRAGON_REANIMATION_CAPABILITY)
         authority.update(status="blocked", blockers=["Withhold non-Dragon graveyard selection"])
         registry = CapabilityRegistry(raw)

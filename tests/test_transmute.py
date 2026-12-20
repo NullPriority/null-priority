@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -145,7 +146,7 @@ class TransmuteCompilerTests(unittest.TestCase):
                             ('selector',{'mana_value':{'equal':2}})):
             effect={**transmute_search_effect(),field:value}
             self.assertFalse(transmute_node_capabilities(effects=(effect,),target_schema=None,mechanic_ids=('transmute',)))
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         for dependency in (TRANSMUTE_CAPABILITY,'activation.source_zone_change.fixed','zone.change.destination_replacement'):
             value=json.loads(json.dumps(raw));row=next(r for r in value['capabilities'] if r['id']==dependency)
             row.update(status='blocked',blockers=['Transmute dependency witness']);registry=CapabilityRegistry(value)

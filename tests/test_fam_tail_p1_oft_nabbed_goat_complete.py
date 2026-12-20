@@ -1,4 +1,5 @@
 """Complete P1 Oft-Nabbed Goat: opponents-only steal + LKI -1/-1 counter death draw/drain."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from contextlib import contextmanager
 from dataclasses import replace
@@ -21,7 +22,7 @@ from scripts.build_test_database import build_fixture_database
 
 
 def _extended_registry(default_registry):
-    raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+    raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
     raw["capabilities"] = [c for c in raw["capabilities"] if c["id"] != CAPABILITY]
     raw["capabilities"].append({
         "id": CAPABILITY,
@@ -100,7 +101,7 @@ class FamTailP1OftNabbedGoatCompleteTests(InheritedNativeFixture, unittest.TestC
         rec = self.db.lookup("Oft-Nabbed Goat", fuzzy=False)
         ir_registered = compile_oracle_card(rec, capability_registry=self.registry, capability_profile="commander_review")
         self.assertEqual("exact", ir_registered.status, ir_registered.material_residuals)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         raw["capabilities"] = [c for c in raw["capabilities"] if c["id"] != CAPABILITY]
         stripped = CapabilityRegistry(raw)
         stripped.mark_evidence_verified(self.registry.evidence_fingerprint)

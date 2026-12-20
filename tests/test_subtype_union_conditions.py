@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR109.2/601.2e: current controlled tapped subtype unions count objects once."""
 
@@ -244,7 +245,7 @@ class SubtypeUnionConditionTests(unittest.TestCase):
             deps=tuple(c for c in program.capability_dependencies if c!=cap)
             missing=replace(program,capability_dependencies=deps,capability_closure=self.registry.closure(deps,profile='commander_review').to_dict())
             self.assertFalse(bind_semantic_program_runtime(missing,capability_registry=self.registry,profile='commander_review')['strict'])
-            raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+            raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
             next(row for row in raw['capabilities'] if row['id']==cap).update(status='blocked',blockers=['withdrawn subtype union condition authority'])
             self.assertNotEqual('exact',compile_oracle_card(self.db.lookup('The Indomitable'),capability_registry=CapabilityRegistry(raw),capability_profile='commander_review').status)
 

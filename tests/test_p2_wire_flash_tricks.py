@@ -1,6 +1,7 @@
 """Compiler-wiring and Scryfall-ruling tests for ``quorune.compiler.p2_wire_flash_tricks``."""
 
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -57,7 +58,7 @@ PROFILE = "commander_review"
 
 
 def _make_trusted_registry(tmpdir: Path) -> CapabilityRegistry:
-    base = json.loads(Path(DEFAULT_CAPABILITY_REGISTRY).read_text(encoding="utf-8"))
+    base = read_capability_registry_document(Path(DEFAULT_CAPABILITY_REGISTRY))
     by_id = {entry["id"]: entry for entry in base["capabilities"]}
 
     additions = [
@@ -99,9 +100,7 @@ def _make_trusted_registry(tmpdir: Path) -> CapabilityRegistry:
             base["capabilities"].append(entry)
             by_id[cap_id] = entry
 
-    out = tmpdir / "registry_with_caps.json"
-    out.write_text(json.dumps(base, indent=2), encoding="utf-8")
-    registry = CapabilityRegistry.from_path(out)
+    registry = CapabilityRegistry(base)
     default_fp = load_default_capability_registry().evidence_fingerprint
     if default_fp is not None:
         registry.mark_evidence_verified(default_fp)
@@ -109,7 +108,7 @@ def _make_trusted_registry(tmpdir: Path) -> CapabilityRegistry:
 
 
 def _make_registry_without(tmpdir: Path, removed_cap: str) -> CapabilityRegistry:
-    base = json.loads(Path(DEFAULT_CAPABILITY_REGISTRY).read_text(encoding="utf-8"))
+    base = read_capability_registry_document(Path(DEFAULT_CAPABILITY_REGISTRY))
     additions = [
         (ABOLETH_SPAWN_CAPABILITY, ["trigger.event.normalized_zone_change", "trigger.placement.apnap", "trigger.effect.fixed_event"]),
         (ALMS_COLLECTOR_CAPABILITY, []),
@@ -150,9 +149,7 @@ def _make_registry_without(tmpdir: Path, removed_cap: str) -> CapabilityRegistry
                 }
             )
     base["capabilities"] = [c for c in base["capabilities"] if c["id"] != removed_cap]
-    out = tmpdir / f"registry_without_{removed_cap.replace('.', '_')}.json"
-    out.write_text(json.dumps(base, indent=2), encoding="utf-8")
-    registry = CapabilityRegistry.from_path(out)
+    registry = CapabilityRegistry(base)
     default_fp = load_default_capability_registry().evidence_fingerprint
     if default_fp is not None:
         registry.mark_evidence_verified(default_fp)

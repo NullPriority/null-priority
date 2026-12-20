@@ -1,4 +1,5 @@
 """A real paid-creature cast seals its private upper bound through replay."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -53,7 +54,7 @@ class PaidCreatureLibrarySearchTests(InheritedNativeFixture, unittest.TestCase):
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         current = read_evidence_document(ROOT / "quorune/rules/capability-evidence.json")
         known_tests = {row["test_id"] for row in current["declarations"]}
-        raw = json.loads(DEFAULT_CAPABILITY_REGISTRY.read_bytes())
+        raw = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
         row = next(row for row in raw["capabilities"] if row["id"] == CAPABILITY)
         row.update(status="blocked", blockers=["Test-only result authority withdrawal"])
         registry = CapabilityRegistry(raw)

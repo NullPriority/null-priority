@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -105,7 +106,7 @@ class AsUnblockedAssignmentModelTests(unittest.TestCase):
         from quorune.rules.capabilities import CapabilityRegistry
         from quorune.oracle_ir import compile_oracle_card
         from test_qualified_zone_event_queries import query_record
-        value=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        value=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         for row in value['capabilities']:
             if row['id']=='combat.damage.assignment.as_unblocked':row.update(status='blocked',blockers=['independent assignment owner unavailable'])
         registry=CapabilityRegistry(value)

@@ -1,4 +1,5 @@
 """The original Matzalantli activation and its independent reverse-face mana."""
+from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from pathlib import Path
 import json
@@ -186,7 +187,7 @@ class PermanentTypeActivationTests(InheritedNativeFixture, unittest.TestCase):
         exact = compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
         self.assertEqual("exact", exact.status)
         self.assertIn(GRAVEYARD_PERMANENT_TYPES_CAPABILITY, exact.faces[0].nodes[1].capability_dependencies)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         blocked = deepcopy(raw)
         capability = next(row for row in blocked["capabilities"] if row["id"] == GRAVEYARD_PERMANENT_TYPES_CAPABILITY)
         capability.update(status="blocked", blockers=["withdrawn in the closed authority test"])

@@ -3,6 +3,7 @@
 End-to-end typed compiler + runtime handler, fail-closed under the default
 registry until `continuous.ability.artifact_equipment_conversion_grant` is registered.
 """
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 import json
@@ -25,7 +26,7 @@ from scripts.build_test_database import build_fixture_database
 
 
 def _synthetic_registry(default_registry):
-    raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+    raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
     template_row = deepcopy(
         next(r for r in raw["capabilities"] if r["id"] == "continuous.ability.fixed_subtype_composite_grant")
     )
@@ -77,7 +78,7 @@ class FamilyStaticWave5Tests(unittest.TestCase):
 
     def test_fam_static_w5_all_four_equipment_cards_fail_closed_default_and_exact_with_cap(self):
         expected_cap_blocker = f"capability:missing:{ARTIFACT_EQUIPMENT_CONVERSION_CAPABILITY}"
-        stripped_raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        stripped_raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         stripped_raw["capabilities"] = [
             r for r in stripped_raw["capabilities"] if r["id"] != ARTIFACT_EQUIPMENT_CONVERSION_CAPABILITY
         ]

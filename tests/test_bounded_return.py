@@ -1,4 +1,5 @@
 """Bounded public return choices with pinned entry-trigger originals."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 import json
@@ -76,7 +77,7 @@ class BoundedReturnCompilerTests(unittest.TestCase):
 
     def test_bounded_return_requires_its_declared_capability(self):
         registry = load_default_capability_registry()
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         owner = next(row for row in raw["capabilities"] if row["id"] == CONTROLLED_RETURN_CAPABILITY)
         owner.update(status="blocked", blockers=["Withdraw bounded return authority"])
         altered = CapabilityRegistry(raw)

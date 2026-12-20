@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 import unittest
@@ -331,7 +332,7 @@ class BattlefieldTargetReductionRuntimeTests(unittest.TestCase):
         from quorune.card_programs.binding import bind_semantic_program_runtime
         from quorune.semantics import SemanticRegistry
         cap = 'casting.cost.battlefield_target_generic_reduction'
-        raw = json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations = read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         value = deepcopy(raw); next(c for c in value['capabilities'] if c['id'] == cap).update(status='blocked', blockers=['withdrawn battlefield target reduction'])
         registry = CapabilityRegistry(value)

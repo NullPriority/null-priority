@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json,unittest
@@ -579,7 +580,7 @@ class DevourRuntimeTests(unittest.TestCase):
         from quorune.oracle_ir import compile_oracle_card
         from quorune.rules.capabilities import CapabilityRegistry
         from test_granted_skulk import record
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         for dependency in ('zone.entry.devour','counter.placement.quantity_replacement','zone.change.destination_replacement','trigger.event.normalized_zone_change','trigger.placement.apnap'):
             changed=json.loads(json.dumps(raw));next(r for r in changed['capabilities'] if r['id']==dependency).update(status='blocked',blockers=['Devour dependency omitted'])
             self.assertNotEqual('exact',compile_oracle_card(record('Devour 2','Creature'),capability_registry=CapabilityRegistry(changed)).status)

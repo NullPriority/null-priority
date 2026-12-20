@@ -1,6 +1,7 @@
 """Compiler-wiring and Scryfall-ruling tests for the Stage A ``sa-53`` family."""
 
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 import os
@@ -97,7 +98,7 @@ _CAP_SPECS = (
 
 
 def _registry_with_sa_53_caps(*, exclude: str | None = None) -> CapabilityRegistry:
-    payload = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+    payload = read_capability_registry_document(REGISTRY_PATH)
     entries = list(payload["capabilities"])
     for cap_id, deps, rules, summary, comp in _CAP_SPECS:
         if cap_id == exclude:

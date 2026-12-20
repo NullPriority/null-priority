@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import copy
 import json
@@ -196,7 +197,7 @@ class FixedSourceCharacteristicCompilerTests(unittest.TestCase):
         compiled = self.compile(text)
         self.assertEqual("exact", compiled.status, compiled.material_residuals)
         self.assertIn("combat.block.landwalk.basic_type", compiled.faces[0].nodes[0].capability_dependencies)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == "combat.block.landwalk.basic_type").update(
             status="blocked", blockers=["basic landwalk consumer unavailable"])
         blocked = compile_oracle_card(record(text), capability_registry=CapabilityRegistry(raw), capability_profile="commander_review")
@@ -1336,7 +1337,7 @@ class FixedSourceCharacteristicRuntimeTests(unittest.TestCase):
     def test_fixed_animation_dependency_blocking_and_current_target_revalidation(self):
         # Exact-source capability failure is distinct from a legal target
         # becoming illegal after the cast has committed.
-        blocked=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        blocked=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         row=next(value for value in blocked['capabilities'] if value['id']==SOURCE_CAPABILITY)
         row['status']='blocked';row['blockers']=['bounded dependency witness']
         from quorune.rules.capabilities import CapabilityRegistry
@@ -2097,7 +2098,7 @@ class FixedBaseSubtypeNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(bound["strict"], bound)
         self.assertIn("capability:undeclared_runtime_dependency:" + FIXED_SUBTYPE_BASE_CAPABILITY, bound["blockers"])
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         for dependency in (FIXED_SUBTYPE_BASE_CAPABILITY, "continuous.resolution.fixed_characteristics_until_end_of_turn",
                            "continuous.resolution.fixed_source_characteristics_until_end_of_turn"):
             with self.subTest(dependency=dependency):

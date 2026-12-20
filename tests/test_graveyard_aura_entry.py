@@ -1,4 +1,5 @@
 """Native witnesses for event-bound, untargeted graveyard Aura entry."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -124,7 +125,7 @@ class GraveyardAuraEntryTests(InheritedNativeFixture, unittest.TestCase):
 
     def test_withdrawal_and_changed_source_scope_leave_the_aura_residual(self):
         card = self.db.lookup(AURAS[0], fuzzy=False)
-        value = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        value = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in value["capabilities"] if row["id"] == GRAVEYARD_AURA_ENTRY_CAPABILITY).update(
             status="blocked", blockers=["Withhold the graveyard attachment owner"],
         )

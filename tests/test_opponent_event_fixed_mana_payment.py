@@ -1,4 +1,5 @@
 """Original opposing payers and controller-owned unpaid results through real actions."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -108,7 +109,7 @@ class OpponentEventFixedManaPaymentTests(InheritedNativeFixture, unittest.TestCa
                                 for face in card.faces))
                 self.assertNotEqual("exact", compile_oracle_card(changed, capability_registry=self.registry,
                     capability_profile=PROFILE).status)
-        raw = json.loads((ROOT/"quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT/"quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"]==OPPONENT_SOURCE_POWER_MANA_CAPABILITY).update(
             status="blocked", blockers=["Source-power price owner withdrawn"])
         withdrawn = CapabilityRegistry(raw)

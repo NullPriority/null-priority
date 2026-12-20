@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """Independent CR 109.2/603.2/603.6/603.10 qualified zone-event contract.
 
@@ -140,7 +141,7 @@ class QualifiedZoneEventCompilerTests(unittest.TestCase):
     def test_qualified_zone_dependencies_and_parser_mutation_fail_closed(self):
         text = "Whenever another legendary creature you control enters, you gain 1 life."
         self.assertEqual("exact", self.compile(text).status)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         for dependency in ("trigger.event.qualified_zone_change", "trigger.event.normalized_zone_change", "trigger.placement.apnap"):
             mutated = deepcopy(raw)
             row = next(r for r in mutated["capabilities"] if r["id"] == dependency)
@@ -200,7 +201,7 @@ class QualifiedZoneEventCompilerTests(unittest.TestCase):
         self.assertEqual("exact", compiled.status)
         outer = next(n for f in compiled.faces for n in f.nodes if n.event == "permanent.enter")
         self.assertIn("trigger.event.qualified_zone_change", outer.capability_dependencies)
-        raw = json.loads((ROOT/"quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT/"quorune/rules/capability-registry.json")
         row = next(r for r in raw["capabilities"] if r["id"] == "trigger.event.qualified_zone_change")
         row.update(status="blocked", blockers=["constructed missing subscription owner"])
         self.assertNotEqual("exact", self.compile(text, registry=CapabilityRegistry(raw)).status)

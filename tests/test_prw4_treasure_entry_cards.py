@@ -1,4 +1,5 @@
 """CR 400.7d: Hired Hexblade and Jaded Sell-Sword read sealed Treasure-paid entry facts."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -144,7 +145,7 @@ class TreasureEntryCardTests(InheritedNativeFixture, TestCase):
 
                 # Fail-closed when required capabilities are demoted or undeclared.
                 for cap in (TREASURE_CAP, SOURCE_ENTRY_CAST_CAPABILITY):
-                    raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+                    raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
                     for entry in raw["capabilities"]:
                         if entry["id"] == cap:
                             entry["status"] = "implemented"

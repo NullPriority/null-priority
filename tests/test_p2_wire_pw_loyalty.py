@@ -1,6 +1,7 @@
 """Compiler wiring and Scryfall-rulings tests for ``quorune.compiler.p2_wire_pw_loyalty``."""
 
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 import os
@@ -33,7 +34,7 @@ def _load_db() -> CardDatabase:
 
 
 def _registry_with_fragment_caps_trusted() -> CapabilityRegistry:
-    raw = json.loads(_DEFAULT_REGISTRY_PATH.read_text(encoding="utf-8"))
+    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
     caps = list(raw.get("capabilities", []))
     by_id = {entry["id"]: idx for idx, entry in enumerate(caps)}
 
@@ -84,7 +85,7 @@ def _registry_with_fragment_caps_trusted() -> CapabilityRegistry:
 
 def _registry_without_fragment_caps() -> CapabilityRegistry:
     default_reg = load_default_capability_registry()
-    raw = json.loads(_DEFAULT_REGISTRY_PATH.read_text(encoding="utf-8"))
+    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
     excluded = set(wire.WIRED_CAPABILITY_IDS)
     raw["capabilities"] = [entry for entry in raw.get("capabilities", []) if entry.get("id") not in excluded]
     reg = CapabilityRegistry(raw)

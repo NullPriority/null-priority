@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 613.1f/613.7: a live static removal permits later keyword grants."""
 
@@ -136,7 +137,7 @@ class StaticKeywordRemovalRuntimeTests(unittest.TestCase):
         from quorune.preflight import card_semantic_status
         from quorune.rules.capabilities import CapabilityRegistry
         session=self.session(730104)
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         for name in ('Gravity Sphere','Mystic Decree'):
             source=self.add(session.engine,name,zone='hand')
             self.assertTrue(self.binding(session,source)['strict_capability_ready'])

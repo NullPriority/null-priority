@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -199,7 +200,7 @@ class CascadeCompilerTests(unittest.TestCase):
             "trigger.placement.apnap",
         ):
             with self.subTest(dependency=dependency_id):
-                value = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+                value = read_capability_registry_document(REGISTRY_PATH)
                 dependency = next(
                     row for row in value["capabilities"] if row["id"] == dependency_id
                 )
@@ -1754,7 +1755,7 @@ class AsCastManaValueRuntimeTests(InheritedNativeFixture, unittest.TestCase):
         with patch("quorune.compiler.scalar_effect_amounts._matches_other_cast_mana_damage", return_value=False):
             with self.assertRaises(AssertionError):
                 verify()
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         row = next(record for record in raw["capabilities"] if record["id"] == OTHER_CAST_MANA_VALUE_CAPABILITY)
         row.update(status="blocked", blockers=["committed mana-value history withdrawn"])
         unavailable = CapabilityRegistry(raw)

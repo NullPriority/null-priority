@@ -1,4 +1,5 @@
 """Whole-face admission for an Aura with a linked graveyard return."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -67,7 +68,7 @@ class LinkedGraveyardAuraCompilerTests(unittest.TestCase):
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         discovered = set(discover_tests(ROOT).values())
         for capability in (LINKED_GRAVEYARD_AURA_CAPABILITY, "attachment.aura.typed_restriction"):
-            raw = json.loads(DEFAULT_CAPABILITY_REGISTRY.read_bytes())
+            raw = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
             affected = next(row for row in raw["capabilities"] if row["id"] == capability)
             affected.update(status="blocked", blockers=["Test-only withdrawal"])
             registry = CapabilityRegistry(raw)

@@ -1,4 +1,5 @@
 """Native modal creature counts and scoped player-target revalidation."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -237,7 +238,7 @@ class ModalCreatureCountTests(InheritedNativeFixture, unittest.TestCase):
             with self.assertRaises(ValueError):
                 TargetPlayerQueryAmountSpec.from_dict(forged)
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         cap = next(row for row in raw["capabilities"] if row["id"] == TARGET_PLAYER_CREATURE_TOKENS_CAPABILITY)
         cap.update(status="blocked", blockers=["withheld target-player creature token authority"])
         registry = CapabilityRegistry(raw)

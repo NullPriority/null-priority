@@ -1,4 +1,5 @@
 """Actual destruction results create simultaneous tokens for the former controllers."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from collections import Counter
 from copy import deepcopy
@@ -253,7 +254,7 @@ class DestructionControllerTokenTests(InheritedNativeFixture, unittest.TestCase)
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         known = set(discover_tests(ROOT).values())
         document = deepcopy(raw)

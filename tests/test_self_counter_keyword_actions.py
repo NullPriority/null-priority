@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -247,7 +248,7 @@ class FixedSelfCounterKeywordCompilerTests(unittest.TestCase):
         )
 
     def test_compiler_dependencies_fail_closed(self):
-        payload = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        payload = read_capability_registry_document(REGISTRY_PATH)
         for dependency in (
             "counter.placement.quantity_replacement",
             "permanent.designation.monstrous",

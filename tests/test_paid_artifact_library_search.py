@@ -1,4 +1,5 @@
 """A paid artifact's pre-move mana value bounds one private library entry."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -318,7 +319,7 @@ class PaidArtifactLibrarySearchTests(InheritedNativeFixture, unittest.TestCase):
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         known_tests = set(discover_tests(ROOT).values())
         for dependency in (PAID_ARTIFACT_SEARCH_CAPABILITY, "activation.selected_zone_change.fixed"):
-            raw = json.loads(DEFAULT_CAPABILITY_REGISTRY.read_bytes())
+            raw = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
             affected = next(row for row in raw["capabilities"] if row["id"] == dependency)
             affected.update(status="blocked", blockers=["Test-only authority withdrawal"])
             registry = CapabilityRegistry(raw)

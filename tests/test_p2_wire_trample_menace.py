@@ -1,6 +1,7 @@
 """Exact compiler wiring, fail-closed, and Scryfall ruling tests for p2-trample-men."""
 
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 import os
@@ -148,7 +149,7 @@ EXPECTED_RULINGS_COUNTS: dict[str, int] = {
 
 
 def _registry_with_caps(base: CapabilityRegistry) -> CapabilityRegistry:
-    raw = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+    raw = read_capability_registry_document(REGISTRY_PATH)
     caps: list[dict[str, object]] = raw["capabilities"]
     by_id = {entry["id"]: entry for entry in caps}
 
@@ -225,7 +226,7 @@ def _registry_with_caps(base: CapabilityRegistry) -> CapabilityRegistry:
 
 def _registry_without(base: CapabilityRegistry, *cap_ids: str) -> CapabilityRegistry:
     removed = set(cap_ids)
-    raw = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+    raw = read_capability_registry_document(REGISTRY_PATH)
     raw["capabilities"] = [entry for entry in raw["capabilities"] if entry.get("id") not in removed]
     for entry in raw["capabilities"]:
         deps = entry.get("dependencies")

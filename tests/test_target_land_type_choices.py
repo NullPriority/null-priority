@@ -1,4 +1,5 @@
 """Temporary basic-land-type choices, admission boundaries and native behavior."""
+from quorune.rules.capabilities import read_capability_registry_document
 from raw_semantic_program import raw_semantic_program
 from quorune.errors import GameRuleError
 import unittest
@@ -231,7 +232,7 @@ class TargetLandTypeCompilerTests(unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index,discover_tests
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         base='continuous.basic_land_type.fixed_setting'
         next(r for r in raw['capabilities'] if r['id']==base).update(status='blocked',blockers=['Withheld type-setting kernel'])
         registry=CapabilityRegistry(raw);index=build_index(registry_value=raw,
@@ -301,7 +302,7 @@ class TargetLandTypeNativeTests(InheritedNativeFixture,unittest.TestCase):
         from quorune.rules.capabilities import CapabilityRegistry
         from quorune.target_land_type_model import NEXT_UNTAP_LAND_TYPE_CAPABILITY
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         owner = next(row for row in raw["capabilities"] if row["id"] == NEXT_UNTAP_LAND_TYPE_CAPABILITY)
         owner.update(status="blocked", blockers=["Test withdrawal of the recipient untap duration"])
         source = self.db.lookup("Generic Step Cartographer")
@@ -430,7 +431,7 @@ class TargetLandTypeNativeTests(InheritedNativeFixture,unittest.TestCase):
         from quorune.rules.capabilities import CapabilityRegistry
         from test_granted_skulk import record
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         owner = next(row for row in raw["capabilities"] if row["id"] == SOURCE_EXIT_LAND_TYPE_CAPABILITY)
         owner.update(status="blocked", blockers=["Test withdrawal of the battlefield exit owner"])
         profile = "commander_review"
@@ -1174,7 +1175,7 @@ class FixedTargetLandTypeCompilerTests(unittest.TestCase):
         from scripts.update_capability_evidence import build_index, discover_tests
         from test_granted_skulk import record
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         discovered = set(discover_tests(ROOT).values())
         profile = "commander_review"
@@ -1261,7 +1262,7 @@ class FixedTargetLandTypeCompilerTests(unittest.TestCase):
         self.assertEqual("exact", compile_oracle_card(
             pair, capability_registry=load_default_capability_registry(), capability_profile=profile,
         ).status)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == LIMITED_TARGET_LAND_TYPE_CAPABILITY).update(
             status="blocked", blockers=["Test withdrawal of the exact pair owner"],
         )
@@ -1413,7 +1414,7 @@ class FixedTargetLandTypeCompilerTests(unittest.TestCase):
         profile = "commander_review"
         self.assertEqual("exact", compile_oracle_card(presence, capability_registry=load_default_capability_registry(),
                              capability_profile=profile).status)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == SOURCE_PRESENT_LAND_TYPE_CAPABILITY).update(
             status="blocked", blockers=["Test withdrawal of the actual source duration owner"],
         )
@@ -1547,7 +1548,7 @@ class FixedTargetLandTypeCompilerTests(unittest.TestCase):
         self.assertEqual("exact", compile_oracle_card(
             sequence, capability_registry=load_default_capability_registry(), capability_profile=profile,
         ).status)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == DEATH_LAND_EXILE_CAPABILITY).update(
             status="blocked", blockers=["Test withdrawal of the complete death result"],
         )
@@ -1615,7 +1616,7 @@ class ControlledLandTypeChoiceNativeTests(InheritedNativeFixture, unittest.TestC
 
         with self.assertRaisesRegex(GameRuleError, 'registered sacrifice activation'):
             arbiter_resolution_effects(({'op': 'choose_option', 'options': [{'effects': list(choice.effects)}]},))
-        raw = json.loads(capabilities.DEFAULT_CAPABILITY_REGISTRY.read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(capabilities.DEFAULT_CAPABILITY_REGISTRY)
         row, = [row for row in raw['capabilities'] if row['id'] == CONTROLLED_LAND_TYPE_CHOICE_CAPABILITY]
         row.update(status='blocked', blockers=['controlled land choice authority withdrawn'])
         registry = CapabilityRegistry(raw)

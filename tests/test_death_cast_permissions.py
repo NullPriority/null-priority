@@ -1,4 +1,5 @@
 """Pinned qualified death-cast permissions use departure facts, never current zones."""
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import FrozenInstanceError,replace
 import unittest
 from quorune.death_cast_permission_model import DeathCastPermissionSpec
@@ -491,7 +492,7 @@ class QualifiedDeathPermissionWithdrawalTests(DeathCastPermissionFixture,unittes
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index,discover_tests
         from quorune.oracle_ir import compile_oracle_card
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         known=set(discover_tests(ROOT).values());names={'Ebondeath, Dracolich','Undead Sprinter'}
         cases={'condition.history.qualified_death_exclusion':names,

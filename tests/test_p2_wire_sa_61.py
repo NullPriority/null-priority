@@ -1,6 +1,7 @@
 """Compiler wiring, fail-closed gating, and Scryfall ruling tests for Stage A sa-61."""
 
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 import os
@@ -48,7 +49,7 @@ PROFILE = "commander_review"
 
 def _load_raw_registry() -> dict:
     src = Path(__file__).resolve().parents[1] / "quorune" / "rules" / "capability-registry.json"
-    return json.loads(src.read_text(encoding="utf-8"))
+    return read_capability_registry_document(src)
 
 
 def _promote_entry(template: dict, entry: dict) -> dict:

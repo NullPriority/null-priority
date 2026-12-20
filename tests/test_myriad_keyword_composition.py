@@ -1,4 +1,5 @@
 """CR702.116b: each printed Myriad instance survives keyword composition."""
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 import unittest
 from quorune.oracle_ir import compile_oracle_card
@@ -55,7 +56,7 @@ class MyriadKeywordCompositionCompilerTests(unittest.TestCase):
             with self.subTest(text=text):
                 record=replace(query_record(text),type_line='Creature — Squirrel',keywords=('Flying','Myriad'))
                 self.assertNotEqual('exact',compile_oracle_card(record,capability_registry=registry).status)
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding="utf-8"))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(c for c in raw['capabilities'] if c['id']=='combat.entry.lifecycle.fixed_public').update(
             status='blocked',blockers=['Myriad lifecycle owner withdrawn'])
         blocked=CapabilityRegistry(raw)
@@ -202,7 +203,7 @@ class TriggeredTokenMovementProtectionTests(InheritedNativeFixture, unittest.Tes
         self.assertEqual('exact',report.status,report.material_residuals)
         node, = report.faces[0].nodes
         self.assertIn(CAPABILITY,node.capability_dependencies)
-        raw = json.loads((ROOT/'quorune/rules/capability-registry.json').read_bytes())
+        raw = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         raw['capabilities'] = [entry for entry in raw['capabilities'] if entry['id'] != CAPABILITY]
         denied = CapabilityRegistry(raw)
         denied.mark_evidence_verified(self.registry.evidence_fingerprint)

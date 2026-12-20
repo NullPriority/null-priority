@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -239,7 +240,7 @@ class SunburstCompilerAndModelTests(unittest.TestCase):
                 )
 
     def test_sunburst_dependencies_and_compiler_runtime_mutations_fail_closed(self):
-        value = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        value = read_capability_registry_document(REGISTRY_PATH)
         dependency = next(
             row
             for row in value["capabilities"]

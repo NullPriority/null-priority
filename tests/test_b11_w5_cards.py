@@ -1,4 +1,5 @@
 """Batch 11 Wave 5: Spectral Prison, Crystallization (Aura target announcement generalization)."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -43,7 +44,7 @@ class Batch11Wave5Tests(InheritedNativeFixture, unittest.TestCase):
             target_card.attachments.append(aura.object_id)
 
     def _assert_b11w5_requires_capability(self, record, capability_id):
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         for entry in raw["capabilities"]:
             if entry["id"] == capability_id:
                 entry["status"] = "implemented"

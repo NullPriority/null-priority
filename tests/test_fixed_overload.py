@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """Pinned CR 702.96: the paid text variant is target-free and resolves live."""
 
@@ -125,7 +126,7 @@ class FixedOverloadModelCompilerTests(unittest.TestCase):
         self.assertIsNotNone(normal.target_schema)
         self.assertIsNone(paid.target_schema)
         self.assertNotEqual(normal.effects, paid.effects)
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         for cap in (OVERLOAD_CAPABILITY, 'damage.amount.positive', 'target.revalidate_resolution'):
             changed = deepcopy(raw)
             next(row for row in changed['capabilities'] if row['id'] == cap).update(status='blocked', blockers=['Overload body owner withdrawn'])
@@ -156,7 +157,7 @@ class FixedOverloadModelCompilerTests(unittest.TestCase):
                 self.assertTrue(self.compile(replace(record, oracle_text=record.oracle_text.replace(before, after))).material_residuals)
         with mock.patch("quorune.compiler.public_exile_followup_templates._exile_land_search_compensation", return_value=None):
             self.assertTrue(self.compile(record).material_residuals)
-        raw = json.loads(DEFAULT_CAPABILITY_REGISTRY.read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
         row = next(item for item in raw["capabilities"] if item["id"] == EXILE_LAND_SEARCH_CAPABILITY)
         row.update(status="blocked", blockers=["test exile-controller search capability withdrawal"])
         withdrawn = CapabilityRegistry(raw)

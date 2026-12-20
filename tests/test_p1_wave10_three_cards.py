@@ -1,6 +1,7 @@
 """Wave 10 P1 card tests: Spreading Plague, Great Unclean One, Indulgent Tormentor."""
 
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 import os
@@ -51,7 +52,7 @@ PINNED_DB = Path(
 
 
 def _extended_registry(entries: list[tuple[str, list[str], tuple[str, ...], str]]) -> CapabilityRegistry:
-    raw = json.loads(Path(DEFAULT_CAPABILITY_REGISTRY).read_text(encoding="utf-8"))
+    raw = read_capability_registry_document(Path(DEFAULT_CAPABILITY_REGISTRY))
     existing = {row["id"] for row in raw["capabilities"]}
     for cap_id, rules, deps, module in entries:
         if cap_id in existing:
@@ -83,12 +84,9 @@ def _extended_registry(entries: list[tuple[str, list[str], tuple[str, ...], str]
             "privacy_tests": ["test_p1_wave10_three_cards"],
             "replay_tests": ["test_p1_wave10_three_cards"],
         })
-    with tempfile.TemporaryDirectory() as tmp:
-        path = Path(tmp) / "caps.json"
-        path.write_text(json.dumps(raw), encoding="utf-8")
-        reg = CapabilityRegistry.from_path(path)
-        reg.mark_evidence_verified("0" * 64)
-        return reg
+    reg = CapabilityRegistry(raw)
+    reg.mark_evidence_verified("0" * 64)
+    return reg
 
 
 def _obj(ref: str, logical_id: str, controller: str, *, types=("creature",), colors=()):
@@ -133,14 +131,11 @@ class Wave10ThreeP1CardsTests(unittest.TestCase):
         cls.db.close()
 
     def test_default_registry_fails_closed_for_all_three_cards(self):
-        raw = json.loads(Path(DEFAULT_CAPABILITY_REGISTRY).read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(Path(DEFAULT_CAPABILITY_REGISTRY))
         excluded = {SP_CAPABILITY, GUO_CAPABILITY, IT_CAPABILITY}
         raw["capabilities"] = [row for row in raw["capabilities"] if row["id"] not in excluded]
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "caps.json"
-            path.write_text(json.dumps(raw), encoding="utf-8")
-            stripped_registry = CapabilityRegistry.from_path(path)
-            stripped_registry.mark_evidence_verified(self.default_registry.evidence_fingerprint)
+        stripped_registry = CapabilityRegistry(raw)
+        stripped_registry.mark_evidence_verified(self.default_registry.evidence_fingerprint)
         for name, expected_cap in (
             ("Spreading Plague", SP_CAPABILITY),
             ("Great Unclean One", GUO_CAPABILITY),

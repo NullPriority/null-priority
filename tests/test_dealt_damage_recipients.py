@@ -1,4 +1,5 @@
 """CR120/603.7: the damaged creature and damage source have distinct roles."""
+from quorune.rules.capabilities import read_capability_registry_document
 import unittest
 import json
 from types import SimpleNamespace
@@ -134,7 +135,7 @@ class DealtDamageRecipientTests(unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index,discover_tests
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding="utf-8"))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(c for c in raw['capabilities'] if c['id']=='trigger.event.damage_permanent_recipient').update(status='blocked',blockers=['recipient authority withdrawn'])
         registry=CapabilityRegistry(raw);index=build_index(registry_value=raw,
             declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),discovered_test_ids=set(discover_tests(ROOT).values()))
@@ -207,7 +208,7 @@ class DamagedCreatureExileCompilerTests(unittest.TestCase):
         from scripts.update_capability_evidence import build_index, discover_tests
 
         text = 'Whenever this creature deals combat damage to a creature, exile that creature.'
-        original = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        original = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         raw = deepcopy(original)
         next(row for row in raw['capabilities'] if row['id'] == DAMAGED_CREATURE_EXILE_CAPABILITY).update(
             status='blocked', blockers=['damaged creature exile authority withdrawn'],

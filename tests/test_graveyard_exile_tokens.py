@@ -1,4 +1,5 @@
 """Independent contracts for fixed creature tokens following graveyard exile."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -513,7 +514,7 @@ class GraveyardExileTokenNativeTests(InheritedNativeFixture, unittest.TestCase):
         from quorune.semantics import SemanticRegistry
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        registry_data = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        registry_data = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         declarations = read_evidence_document(ROOT / 'platform/capability-evidence-declarations.json')
         known = set(discover_tests(ROOT).values())
         profile = 'commander_review'

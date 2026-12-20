@@ -1,5 +1,6 @@
 """CR105.2/611.2c/611.3: current negative colors and locked resolution sets."""
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import itertools
@@ -25,7 +26,7 @@ import test_scalar_mill_wording as controls
 
 class PublicNegativeColorModelTests(unittest.TestCase):
     def test_withdrawn_negative_color_query_capability_keeps_original_residual(self):
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(r for r in raw['capabilities'] if r['id']=='state_query.permanent.negative_color').update(
             status='blocked',blockers=['withdrawn current negative-color authority'])
         ir=compile_oracle_card(record('Nonwhite creatures get -1/-1.','Enchantment'),

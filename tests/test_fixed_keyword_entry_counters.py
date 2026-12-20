@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -219,7 +220,7 @@ class FixedKeywordEntryCompilerTests(unittest.TestCase):
         for name in (
             "Graft Entry Fixture",
         ):
-            value = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+            value = read_capability_registry_document(REGISTRY_PATH)
             for capability in value["capabilities"]:
                 if capability["id"] == "counter.lifecycle.graft":
                     capability.update(status="blocked", blockers=["counter movement owner unavailable"])
@@ -239,7 +240,7 @@ class FixedKeywordEntryCompilerTests(unittest.TestCase):
 
     def test_fixed_keyword_entry_dependency_and_compiler_mutations_fail_closed(self):
         record = self.db.lookup("Graft Entry Fixture")
-        value = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        value = read_capability_registry_document(REGISTRY_PATH)
         dependency = next(
             row
             for row in value["capabilities"]
@@ -358,7 +359,7 @@ class FixedKeywordEntryCompilerTests(unittest.TestCase):
                 )
                 self.assertTrue(ir.material_residuals)
 
-        value = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        value = read_capability_registry_document(REGISTRY_PATH)
         dependency = next(
             row
             for row in value["capabilities"]
@@ -612,7 +613,7 @@ class FixedKeywordEntryCompilerTests(unittest.TestCase):
                 )
                 self.assertTrue(ir.material_residuals)
 
-        value = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        value = read_capability_registry_document(REGISTRY_PATH)
         dependency = next(
             row
             for row in value["capabilities"]

@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 702.157: repeated fees, sealed count, simultaneous token entries."""
 
@@ -48,7 +49,7 @@ class SquadCompilerTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertNotEqual('exact', compile_oracle_card(squad_record(text),
                     capability_registry=registry, capability_profile='commander_review').status)
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         for owner in (CAPABILITY, 'casting.additional.paid_entry_copy', 'token.creation.fixed_copy'):
             changed = deepcopy(raw)
             next(row for row in changed['capabilities'] if row['id'] == owner).update(status='blocked', blockers=['Squad owner withdrawn'])

@@ -1,4 +1,5 @@
 """Clue sacrifice and the original source's independent optional target."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -143,7 +144,7 @@ class SourceOptionalCreatureUnblockableTests(InheritedNativeFixture, unittest.Te
         trigger, = (n for n in ir.faces[0].nodes if n.event == "permanent.sacrificed")
         self.assertEqual(1, trigger.target_schema["up_to"])
         self.assertIn(SOURCE_OPTIONAL_UNBLOCKABLE_CAPABILITY, trigger.capability_dependencies)
-        value = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        value = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         cap = next(r for r in value["capabilities"] if r["id"] == SOURCE_OPTIONAL_UNBLOCKABLE_CAPABILITY)
         cap.update(status="blocked", blockers=["Source and optional creature declaration authority withdrawn."])
         registry = CapabilityRegistry(value)

@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """Pinned CR 400.7/603.6a/608.2c-d: one private choice, one entry batch."""
 
@@ -92,7 +93,7 @@ class PrivateHandCollectionCompilerTests(unittest.TestCase):
         self.assertEqual("exact", self.compile(text).status)
         for dependency in (PRIVATE_HAND_COLLECTION_CAPABILITY, "zone.change.destination_replacement",
                            "attachment.aura.typed_restriction"):
-            raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+            raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
             row = next(row for row in raw["capabilities"] if row["id"] == dependency)
             row.update(status="blocked", blockers=["private collection dependency withdrawn"])
             registry = CapabilityRegistry(raw)
@@ -165,7 +166,7 @@ class PrivateHandCollectionCompilerTests(unittest.TestCase):
         for dependency in (COMMITTED_SACRIFICE_HAND_ENTRY_CAPABILITY, PRIVATE_HAND_TYPE_SLOTS_CAPABILITY,
                            "choice.affected_player.fixed_sacrifice", "zone.draw.library_to_hand"):
             with self.subTest(dependency=dependency):
-                raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+                raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
                 row = next(row for row in raw["capabilities"] if row["id"] == dependency)
                 row.update(status="blocked", blockers=["withdrawn for the private entry dependency witness"])
                 registry = CapabilityRegistry(raw)

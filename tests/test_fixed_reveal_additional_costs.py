@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from pathlib import Path
 from copy import deepcopy
@@ -185,7 +186,7 @@ class FixedRevealCostRuntimeTests(unittest.TestCase):
         with patch('quorune.compiler.spell_additional_cost_templates._fixed_alternative_leaf_template',return_value=None):
             ir=compile_oracle_card(record(CLAUSE+'\nDraw a card.','Sorcery'),capability_registry=self.registry)
             self.assertNotEqual('exact',ir.status)
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(c for c in raw['capabilities'] if c['id']==REVEAL_ADDITIONAL_COST_CAPABILITY).update(status='blocked',blockers=['Reveal cost omitted'])
         self.assertNotEqual('exact',compile_oracle_card(record(CLAUSE+'\nDraw a card.','Sorcery'),capability_registry=CapabilityRegistry(raw)).status)
         with patch('quorune.rules.casting.reveal_costs.begin_stack_cost_hand_reveal',return_value=None):

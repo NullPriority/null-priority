@@ -1,4 +1,5 @@
 """CR 121 and 504. The draw-step trigger settles exact private hand objects."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -442,7 +443,7 @@ class SylvanLibraryTests(InheritedNativeFixture, TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         record, = (row for row in raw["capabilities"] if row["id"] == DRAW_STEP_SETTLEMENT_CAPABILITY)
         record.update(status="blocked", blockers=["withdraw the draw-step settlement authority"])
         registry = CapabilityRegistry(raw)

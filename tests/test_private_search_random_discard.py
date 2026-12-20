@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """Pinned Gamble detection and real private-search and cold-replay witnesses."""
 
@@ -278,7 +279,7 @@ class PrivateSearchRandomDiscardTests(InheritedNativeFixture, TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import DECLARATIONS_PATH, build_index, discover_tests
 
-        value = json.loads(DEFAULT_CAPABILITY_REGISTRY.read_bytes())
+        value = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
         row = next(item for item in value["capabilities"] if item["id"] == RANDOM_DISCARD_CAPABILITY)
         row.update(status="blocked", blockers=["Withhold the existing seeded random-discard owner"])
         unavailable = CapabilityRegistry(value)

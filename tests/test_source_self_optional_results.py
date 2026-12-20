@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 603.5: source-self optional results choose targets before resolution."""
 
@@ -218,7 +219,7 @@ class SourceSelfOptionalCompilerTests(unittest.TestCase):
                     effects=({**effect, **change},), target_schema=None, mechanic_ids=template.mechanics))
         self.assertEqual((), fixed_source_characteristics_node_capabilities(
             effects=(effect,), target_schema={'count': 1}, mechanic_ids=template.mechanics))
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         next(row for row in raw['capabilities'] if row['id'] == 'trigger.event.block_pair_counterpart').update(
             status='blocked', blockers=['Counterpart authority withdrawn'])
         registry = CapabilityRegistry(raw)

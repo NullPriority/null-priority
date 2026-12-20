@@ -1,4 +1,5 @@
 """CR614/616/730: pre-move subject scope remains independent of destination."""
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import asdict,FrozenInstanceError
 from types import SimpleNamespace
 import json,unittest
@@ -190,7 +191,7 @@ class GraveyardExileCompilerTests(unittest.TestCase):
     def test_withdrawing_new_scope_or_its_producer_does_not_widen_legacy_counter_handler(self):
         with patch('quorune.compiler.graveyard_exile_templates.graveyard_exile_template',return_value=None):
             self.assertNotEqual('exact',compile_oracle_card(compiler_controls._replacement_fixture(TEXTS[0]),capability_registry=self.registry).status)
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(x for x in raw['capabilities'] if x['id']==CAP).update(status='blocked',blockers=['Qualified subject withdrawn'])
         registry=CapabilityRegistry(raw);registry.mark_evidence_verified(self.registry.evidence_fingerprint)
         self.assertNotEqual('exact',compile_oracle_card(compiler_controls._replacement_fixture(TEXTS[0]),capability_registry=registry).status)

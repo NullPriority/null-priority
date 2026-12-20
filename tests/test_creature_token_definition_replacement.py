@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """Exact controller-scoped creature token definition replacement."""
 
@@ -243,7 +244,7 @@ class CreatureTokenDefinitionReplacementTests(InheritedNativeFixture, unittest.T
         from scripts.update_capability_evidence import build_index, discover_tests
 
         record = self.db.lookup(ORIGINAL)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == CREATURE_TOKEN_DEFINITION_CAPABILITY).update(
             status="blocked", blockers=["Controller token definition owner withdrawn"],
         )

@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """Fixed Emerge reduces total generic cost after increases (CR 702.119)."""
 
@@ -148,7 +149,7 @@ class FixedEmergeCompilerTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertNotEqual('exact', self.compile(text).status)
         self.assertNotEqual('exact', self.compile(type_line='Land').status)
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         for capability in (EMERGE_CAPABILITY, 'casting.additional_cost.fixed_sacrifice'):
             value = deepcopy(raw)
             next(r for r in value['capabilities'] if r['id'] == capability).update(status='blocked', blockers=['owner omitted'])

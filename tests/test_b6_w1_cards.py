@@ -1,4 +1,5 @@
 """Batch 6 Wave 1: Roalesk, Rotating Fireplace, Elder Dragon War, and Time Beetle."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -34,7 +35,7 @@ class Batch6Wave1Tests(InheritedNativeFixture, unittest.TestCase):
         )
 
     def _assert_requires_status_capability(self, record, capability):
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         for entry in raw["capabilities"]:
             if entry["id"] == capability:
                 entry["status"] = "implemented"

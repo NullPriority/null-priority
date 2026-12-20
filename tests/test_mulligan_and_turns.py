@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import unittest
 
@@ -476,7 +477,7 @@ class SerumPowderTests(unittest.TestCase):
         for capability in (MULLIGAN_REDRAW_CAPABILITY, "zone.change.destination_replacement",
                            "zone.draw.library_to_hand"):
             with self.subTest(withdrawn=capability):
-                raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+                raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
                 next(row for row in raw["capabilities"] if row["id"] == capability).update(
                     status="blocked", blockers=["Capability withdrawn in admission witness"],
                 )

@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """Focused unit, fail-closed, and replay tests for Currency Converter (p1_res2 row 5)."""
 
@@ -31,7 +32,7 @@ PINNED_DB = os.environ.get(
 
 
 def _extended_registry(base: CapabilityRegistry) -> CapabilityRegistry:
-    raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+    raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
     t1 = next(row for row in raw["capabilities"] if row["id"] == "zone.exile.own_discard_occurrence")
     t2 = next(row for row in raw["capabilities"] if row["id"] == "zone.exile.linked_ability_pair")
     cc_ids = {LINKED_DISCARD_EXILE_CAPABILITY, LINKED_EXILE_TOKEN_CAPABILITY}
@@ -69,7 +70,7 @@ class CurrencyConverterCompilerTests(unittest.TestCase):
             self.record, capability_registry=self.registry, capability_profile="commander_review",
         )
         self.assertEqual("exact", default_ir.status, default_ir.material_residuals)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         cc_ids = {LINKED_DISCARD_EXILE_CAPABILITY, LINKED_EXILE_TOKEN_CAPABILITY}
         raw["capabilities"] = [row for row in raw["capabilities"] if row["id"] not in cc_ids]
         stripped = CapabilityRegistry(raw)

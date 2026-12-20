@@ -7,6 +7,7 @@ behavior, and official Scryfall rulings edge cases for all five ``p2-fly-etb`` c
 """
 
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 import os
@@ -155,7 +156,7 @@ def _make_trusted_entry(cap_id: str, spec: dict[str, object]) -> dict[str, objec
 
 
 def _load_temp_registry(*, include_caps: set[str], omit_caps: set[str] = frozenset()) -> CapabilityRegistry:
-    raw = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+    raw = read_capability_registry_document(REGISTRY_PATH)
     caps = raw["capabilities"]
     filtered = [entry for entry in caps if entry.get("id") not in omit_caps and entry.get("id") not in include_caps]
     for cap_id in sorted(include_caps):
@@ -166,7 +167,7 @@ def _load_temp_registry(*, include_caps: set[str], omit_caps: set[str] = frozens
         json.dump(raw, tmp)
         tmp_path = Path(tmp.name)
     try:
-        reg = CapabilityRegistry.from_path(tmp_path)
+        reg = CapabilityRegistry(raw)
         reg.mark_evidence_verified("0" * 64)
         return reg
     finally:

@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 import json
@@ -56,7 +57,7 @@ def focused_database(directory: str) -> CardDatabase:
 
 
 def current_capabilities() -> CapabilityRegistry:
-    value = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+    value = read_capability_registry_document(REGISTRY_PATH)
     registry = CapabilityRegistry(value)
     registry.mark_evidence_verified("0" * 64)
     return registry
@@ -125,7 +126,7 @@ class FixedAffectedPlayerSacrificeCompilerTests(unittest.TestCase):
                                       name='Unrepresented payment choice', type_line='Sorcery',
                                       oracle_id_suffix=701_021_912)
         self.assertNotEqual('exact', self.compile(open_price).status)
-        value = json.loads(REGISTRY_PATH.read_text(encoding='utf-8'))
+        value = read_capability_registry_document(REGISTRY_PATH)
         owner = next(row for row in value['capabilities'] if row['id'] == APNAP_OBJECT_PAYMENT_CAPABILITY)
         owner.update(status='blocked', blockers=['Withdrawn for focused mutation'])
         self.assertNotEqual('exact', self.compile(source, registry=CapabilityRegistry(value)).status)
@@ -262,7 +263,7 @@ class FixedAffectedPlayerSacrificeCompilerTests(unittest.TestCase):
             "zone.change.destination_replacement",
         ):
             with self.subTest(dependency=dependency_id):
-                value = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+                value = read_capability_registry_document(REGISTRY_PATH)
                 row = next(
                     item
                     for item in value["capabilities"]

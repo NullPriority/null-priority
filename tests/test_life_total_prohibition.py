@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """The controller's settled life total uses the same authority as payment and damage."""
 
@@ -368,7 +369,7 @@ class LifeTotalProhibitionTests(InheritedNativeFixture, unittest.TestCase):
         from scripts.update_capability_evidence import build_index, discover_tests
 
         source = self.db.lookup(ORIGINAL)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == LIFE_TOTAL_PROHIBITION_CAPABILITY).update(
             status="blocked", blockers=["The scoped life total prohibition has been withdrawn"])
         registry = CapabilityRegistry(raw)

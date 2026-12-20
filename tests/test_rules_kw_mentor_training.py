@@ -1,6 +1,7 @@
 """Generic CR 702.134c (Mentor) & CR 702.149c (Training) listener tests."""
 
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import copy
 import hashlib
@@ -62,7 +63,7 @@ def _augmented_registry() -> CapabilityRegistry:
         / "rules"
         / "capability-registry.json"
     )
-    raw = json.loads(reg_path.read_text(encoding="utf-8"))
+    raw = read_capability_registry_document(reg_path)
     for cap_id, rules, summary, components, test_ids in (
         (
             CAP_MENTORS,
@@ -417,7 +418,7 @@ class KwMentorTrainingCompilerAndModelTests(unittest.TestCase):
     def _registry_without_kw_mt(self, *cap_ids: str) -> CapabilityRegistry:
         from pathlib import Path
         reg_path = Path(__file__).resolve().parents[1] / "quorune" / "rules" / "capability-registry.json"
-        raw = json.loads(reg_path.read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(reg_path)
         raw["capabilities"] = [c for c in raw["capabilities"] if c["id"] not in set(cap_ids)]
         registry = CapabilityRegistry(raw)
         registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)

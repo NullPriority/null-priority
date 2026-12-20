@@ -1,4 +1,5 @@
 """An untargeted tapped land return reads the graveyard after native Surveil."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -171,7 +172,7 @@ class CombatSurveilLandReturnTests(InheritedNativeFixture, unittest.TestCase):
                 different = compile_oracle_card(wrong, **options)
                 self.assertFalse(any(TAPPED_LAND_RETURN_CAPABILITY in n.capability_dependencies
                                      for face in different.faces for n in face.nodes))
-        registry_raw = json.loads(DEFAULT_CAPABILITY_REGISTRY.read_bytes())
+        registry_raw = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
         row = next(row for row in registry_raw["capabilities"] if row["id"] == TAPPED_LAND_RETURN_CAPABILITY)
         row.update(status="blocked", blockers=["Test-only withdrawal of untargeted tapped land choice"])
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")

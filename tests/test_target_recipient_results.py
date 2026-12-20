@@ -1,4 +1,5 @@
 """CR 608.2h: target controller, immutable owner and spell controller differ."""
+from quorune.rules.capabilities import read_capability_registry_document
 from contextlib import nullcontext
 from copy import deepcopy
 from dataclasses import replace
@@ -116,7 +117,7 @@ class TargetRecipientModelCompilerTests(unittest.TestCase):
             else:mechanics.remove('fixed-target-recipient-result')
             with self.subTest(mutation=mutation),self.assertRaises(ValueError):
                 closed_effect_program_runtime_dependencies(replace(probe, effects=effects, coverage=mechanics))
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         for missing in (CAP,OWNER_CAP,'permanent.destroy.effect'):
             changed=deepcopy(raw);next(row for row in changed['capabilities'] if row['id']==missing).update(status='blocked',blockers=['Owner withdrawn'])
             self.assertNotEqual('exact',self.compile('Destroy target creature. Its owner gains 4 life.',registry=CapabilityRegistry(changed)).status)

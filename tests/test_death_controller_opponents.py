@@ -1,4 +1,5 @@
 """Printed named-counter death results distinguish owner, last controller, and observer."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -346,7 +347,7 @@ class AttackingDepartureBranchTests(InheritedNativeFixture, unittest.TestCase):
             with self.subTest(body=body):
                 changed = replace(source, oracle_text=body)
                 self.assertNotEqual('exact', compile_oracle_card(changed, **options).status)
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_bytes())
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         raw['capabilities'] = [entry for entry in raw['capabilities'] if entry['id'] != ATTACKING_DEATH_BRANCH_CAPABILITY]
         withheld = CapabilityRegistry(raw)
         withheld.mark_evidence_verified(self.registry.evidence_fingerprint)

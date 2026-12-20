@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 import unittest
@@ -162,7 +163,7 @@ class IndestructibleCompilerTests(unittest.TestCase):
         )
         for dependency_id in dependency_ids:
             with self.subTest(dependency_id=dependency_id):
-                value = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+                value = read_capability_registry_document(REGISTRY_PATH)
                 dependency = next(
                     row
                     for row in value["capabilities"]

@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 import json
@@ -332,7 +333,7 @@ class FixedZoneChangeAdditionalCostCompilerTests(unittest.TestCase):
             )
 
     def test_unsupported_cost_preserves_result_dependency_blockers(self):
-        value = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        value = read_capability_registry_document(REGISTRY_PATH)
         dependency = next(
             row
             for row in value["capabilities"]
@@ -443,7 +444,7 @@ class FixedZoneChangeAdditionalCostCompilerTests(unittest.TestCase):
             "trigger.event.normalized_zone_change",
             "zone.change.destination_replacement",
         ):
-            value = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+            value = read_capability_registry_document(REGISTRY_PATH)
             dependency = next(
                 row
                 for row in value["capabilities"]

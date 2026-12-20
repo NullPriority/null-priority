@@ -1,4 +1,5 @@
 """Cast-conditioned player protection and source-current burden results."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 from hashlib import sha256
@@ -81,7 +82,7 @@ class CastEntryPlayerProtectionTests(InheritedNativeFixture, unittest.TestCase):
             nearby = replace(card, oracle_text=card.oracle_text.replace("if you cast it, ", clause))
             self.assertNotEqual("exact", compile_oracle_card(nearby, **options).status)
         for dependency in (CAST_ENTRY_PROTECTION_CAPABILITY, SOURCE_ENTRY_CAST_CAPABILITY):
-            raw = json.loads(DEFAULT_CAPABILITY_REGISTRY.read_bytes())
+            raw = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
             raw["capabilities"] = self.registry.capabilities()
             row = next(row for row in raw["capabilities"] if row["id"] == dependency)
             row.update(status="blocked", blockers=["Test control withdraws this sole dependency"])

@@ -1,4 +1,5 @@
 """Normal command, targeting, and replay witnesses for a revealed creature result."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from pathlib import Path
@@ -198,7 +199,7 @@ class RevealUntilReflexiveTests(unittest.TestCase):
                 capability_profile='commander_review').status)
 
         files = ROOT / 'quorune/rules'
-        registry_source = read_evidence_document(files / 'capability-registry.json')
+        registry_source = read_capability_registry_document(files / 'capability-registry.json')
         declarations = read_evidence_document(ROOT / 'platform/capability-evidence-declarations.json')
         test_ids = set(discover_tests(ROOT).values())
         for capability in (REVEAL_UNTIL_REFLEXIVE_CAPABILITY, 'target.revalidate_resolution'):

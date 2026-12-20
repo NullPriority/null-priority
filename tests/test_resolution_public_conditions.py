@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import copy
 import json
@@ -287,7 +288,7 @@ class ResolutionPublicConditionCompilerTests(unittest.TestCase):
         condition = fixed_public_state_condition('you control a creature with power 4 or greater', source_name='Fixture')
         self.assertEqual(5, condition.schema_version)
         self.assertEqual(condition, FixedPublicStateConditionSpec.from_dict(condition.to_dict()))
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         row = next(c for c in raw['capabilities'] if c['id'] == 'condition.creature.fixed_numeric_exists')
         row.update(status='blocked', blockers=['Independent numeric-condition dependency mutation'])
         from quorune.rules.capabilities import CapabilityRegistry

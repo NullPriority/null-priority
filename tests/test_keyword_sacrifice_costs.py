@@ -1,4 +1,5 @@
 """Current keyword-qualified payment uses effective creature abilities."""
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 from types import SimpleNamespace
 import unittest
@@ -304,7 +305,7 @@ class KeywordSacrificeBindingTests(KeywordSacrificeNativeFixture,unittest.TestCa
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index,discover_tests
         from quorune.oracle_ir import compile_oracle_card
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         document=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json');known=set(discover_tests(ROOT).values())
         for cap in ('activation.selected_zone_change.fixed_keyword','activation.selected_zone_change.fixed'):
             value=deepcopy(raw);next(c for c in value['capabilities'] if c['id']==cap).update(status='blocked',blockers=['withdrawn selected keyword cost authority'])

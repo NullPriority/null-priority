@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """Focused unit, fail-closed, and replay tests for Zimone, Infinite Analyst (p1_res2 row 4)."""
 
@@ -34,7 +35,7 @@ FIXTURE_JSON = ROOT / "tests" / "fixtures" / "p1-res2a-cards.json"
 
 
 def _zimone_extended_registry(base: CapabilityRegistry) -> CapabilityRegistry:
-    raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+    raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
     t1 = next(row for row in raw["capabilities"] if row["id"] == "casting.cost.modifier.minimum_spell_power")
     t2 = next(row for row in raw["capabilities"] if row["id"] == "trigger.event.qualified_spell_ordinal")
     drop = {FIRST_X_COST_STATIC_CAPABILITY, FIRST_X_COST_TRIGGER_CAPABILITY}
@@ -60,7 +61,7 @@ class ZimoneInfiniteAnalystCompilerTests(unittest.TestCase):
             self.record, capability_registry=self.registry, capability_profile="commander_review",
         )
         self.assertEqual("exact", registered_ir.status, registered_ir.material_residuals)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         drop = {FIRST_X_COST_STATIC_CAPABILITY, FIRST_X_COST_TRIGGER_CAPABILITY}
         raw["capabilities"] = [row for row in raw["capabilities"] if row["id"] not in drop]
         stripped = CapabilityRegistry(raw)

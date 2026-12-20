@@ -1,4 +1,5 @@
 """A source attack counts committed distinct discarding players."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -136,7 +137,7 @@ class ControllerExperienceCharacteristicTests(InheritedNativeFixture, unittest.T
             with self.assertRaises(SemanticNodeError):
                 handler.validate({**shape, **invalid})
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         row, = [value for value in raw["capabilities"] if value["id"] == CAPABILITY]
         row.update(status="blocked", blockers=["withdrawn scoped experience proof"])
         withdrawn = CapabilityRegistry(raw)
@@ -329,7 +330,7 @@ class ControllerExperienceCharacteristicTests(InheritedNativeFixture, unittest.T
             (self.PRISM, EXPERIENCE_CAST_THRESHOLD), (self.PRISM, EXPERIENCE_CAST_COST_CAPABILITY),
             (self.CAPTAIN, EXPERIENCE_TEAM),
         ):
-            raw = json.loads(path.read_bytes())
+            raw = read_capability_registry_document(path)
             row, = [value for value in raw["capabilities"] if value["id"] == capability]
             row.update(status="blocked", blockers=["scoped experience ability withdrawn"])
             withdrawn = CapabilityRegistry(raw)
@@ -714,7 +715,7 @@ class ExperienceCompoundActivationTests(InheritedNativeFixture, unittest.TestCas
         self.assertEqual('exact', compiled.status, compiled.material_residuals)
         ability, = compiled.faces[0].nodes
         self.assertIn(EXPERIENCE_DRAW_DAMAGE_CAPABILITY, ability.capability_dependencies)
-        raw = json.loads(capabilities.DEFAULT_CAPABILITY_REGISTRY.read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(capabilities.DEFAULT_CAPABILITY_REGISTRY)
         row, = [r for r in raw['capabilities'] if r['id'] == EXPERIENCE_DRAW_DAMAGE_CAPABILITY]
         row.update(status='blocked', blockers=['experience compound effect authority withdrawn'])
         registry = capabilities.CapabilityRegistry(raw)
@@ -800,7 +801,7 @@ class CombatCastExperienceNativeTests(InheritedNativeFixture, unittest.TestCase)
         self.assertIn(COMBAT_CAST_EXPERIENCE_CAPABILITY, clauses[3].capability_dependencies)
         for capability, withdrawn_line in ((EXPERIENCE_FIREBENDING_CAPABILITY, 2), (COMBAT_CAST_EXPERIENCE_CAPABILITY, 3)):
             with self.subTest(capability=capability):
-                raw = json.loads(capabilities.DEFAULT_CAPABILITY_REGISTRY.read_text(encoding='utf-8'))
+                raw = read_capability_registry_document(capabilities.DEFAULT_CAPABILITY_REGISTRY)
                 row, = [entry for entry in raw['capabilities'] if entry['id'] == capability]
                 row.update(status='blocked', blockers=['exact experience authority withdrawn'])
                 registry = capabilities.CapabilityRegistry(raw)

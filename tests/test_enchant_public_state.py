@@ -1,4 +1,5 @@
 """Independent CR205.4c/700.9/702.5 expectations for state-qualified Enchant."""
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import FrozenInstanceError
 import json
 import unittest
@@ -456,7 +457,7 @@ class EnchantPublicStateNativeTests(InheritedNativeFixture, unittest.TestCase):
         from quorune.card_programs.adapters import compile_best_available_card_program
         from quorune.card_programs import bind_card_program_runtime
         from quorune.enchant_public_state_model import ENCHANT_PUBLIC_STATE_CAPABILITY as cap
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         doc = read_evidence_document(ROOT / 'platform/capability-evidence-declarations.json'); known = set(discover_tests(ROOT).values())
         def ready(name, registry):
             card = self.db.lookup(name); semantics = SemanticRegistry()

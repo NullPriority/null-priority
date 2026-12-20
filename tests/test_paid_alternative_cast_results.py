@@ -1,4 +1,5 @@
 """Pinned CR601.2b/702.117/707.10: paid alternative is a distinct sealed fact."""
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import FrozenInstanceError,replace
 from unittest.mock import patch
 import json,unittest
@@ -171,7 +172,7 @@ class PaidAlternativeCompilerChoiceTests(unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index,discover_tests
         from test_qualified_zone_event_queries import query_record
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         known=set(discover_tests(ROOT).values())
         control=replace(query_record('Draw a card.'),type_line='Sorcery',power=None,toughness=None)

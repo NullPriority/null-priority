@@ -1,4 +1,5 @@
 """Pinned CR608.2b/h/105.2/305.6: target's current public board, separate recipient."""
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import FrozenInstanceError,replace
 import json,unittest
 from quorune.characteristic_fragments import CharacteristicQuantitySpec as Quantity,CharacteristicQuantityScope as Scope,CharacteristicQuantityReduction as Reduction
@@ -377,7 +378,7 @@ class TargetPlayerPublicQueryNativeTests(InheritedNativeFixture,unittest.TestCas
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index,discover_tests
         from test_bound_effect_programs import record
-        original=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        original=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         discovered=set(discover_tests(ROOT).values())
         for cap in (CAP,'quantity_expression.public_query_effect_amount'):

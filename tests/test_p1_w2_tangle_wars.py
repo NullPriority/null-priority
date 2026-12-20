@@ -1,4 +1,5 @@
 """P1-11 slice: Tangle Wire (dynamic upkeep fade-counter multi-tap) and War's Toll (opponent land-mana-tap)."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -43,7 +44,7 @@ PINNED_DB = Path(
 def _registry_without(*cap_ids: str) -> CapabilityRegistry:
     excluded = set(cap_ids)
     base = load_default_capability_registry()
-    raw = json.loads((ROOT / "quorune" / "rules" / "capability-registry.json").read_text(encoding="utf-8"))
+    raw = read_capability_registry_document(ROOT / "quorune" / "rules" / "capability-registry.json")
     raw["capabilities"] = [item for item in raw["capabilities"] if item["id"] not in excluded]
     registry = CapabilityRegistry(raw)
     registry.mark_evidence_verified(base.evidence_fingerprint or ("0" * 64))

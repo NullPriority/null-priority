@@ -318,7 +318,8 @@ class PaidManaResolutionTests(unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from scripts.update_capability_evidence import build_index,discover_tests
         from quorune.card_programs.binding import bind_semantic_program_runtime
-        path=ROOT/'quorune/rules/capability-registry.json';baseline=json.loads(path.read_text(encoding='utf-8'))
+        from quorune.rules.capabilities import read_capability_registry_document
+        path=ROOT/'quorune/rules/capability-registry.json';baseline=read_capability_registry_document(path)
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         known=set(discover_tests(ROOT).values())
         def verified(raw):
@@ -326,7 +327,7 @@ class PaidManaResolutionTests(unittest.TestCase):
             registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry));return registry
         self.assertEqual('exact',compile_oracle_card(self.db.lookup('Searing Barrage'),capability_registry=verified(baseline),capability_profile='commander_review').status)
         for cap in ('resolution.effect.paid_mana_condition','casting.payment.mana_unit_counts','resolution.effect.public_condition','resolution.target_controller_information'):
-            raw=json.loads(path.read_text(encoding='utf-8'));next(r for r in raw['capabilities'] if r['id']==cap).update(status='blocked',blockers=['withdrawn paid-result authority'])
+            raw=read_capability_registry_document(path);next(r for r in raw['capabilities'] if r['id']==cap).update(status='blocked',blockers=['withdrawn paid-result authority'])
             ir=compile_oracle_card(self.db.lookup('Searing Barrage'),capability_registry=verified(raw),capability_profile='commander_review')
             self.assertNotEqual('exact',ir.status)
             blockers=[b for r in ir.material_residuals for b in r.blockers]

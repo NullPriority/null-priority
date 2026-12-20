@@ -1,4 +1,5 @@
 """CR118.7a/601.2f: locked next-eligible-spell discounts, never preview consumption."""
+from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
 import json
@@ -90,7 +91,7 @@ class NextSpellCostModelTests(unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index,discover_tests
         for owner in ('casting.cost.next_eligible_spell_reduction','casting.cost.modifier.fixed_query'):
-            raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+            raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
             next(r for r in raw['capabilities'] if r['id']==owner).update(status='blocked',blockers=['next-cost owner withdrawn'])
             registry=CapabilityRegistry(raw);index=build_index(registry_value=raw,
                 declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),discovered_test_ids=set(discover_tests(ROOT).values()))

@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -526,7 +527,7 @@ class FixedCounterPlacementCompilerTests(unittest.TestCase):
                         mechanic_ids=template.mechanics,
                     )
                 )
-        value = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        value = read_capability_registry_document(REGISTRY_PATH)
         dependency = next(
             row
             for row in value["capabilities"]
@@ -602,7 +603,7 @@ class FixedCounterPlacementCompilerTests(unittest.TestCase):
             self.assertIn(required, node.capability_dependencies)
             with self.assertRaises(ValueError):
                 paired_planeswalker_loyalty_dependencies({**stored, PAIRED_PLANESWALKER_LOYALTY_FIELD: True})
-        raw = json.loads(REGISTRY_PATH.read_bytes())
+        raw = read_capability_registry_document(REGISTRY_PATH)
         capability = next(item for item in raw["capabilities"] if item["id"] == PAIRED_ALL_PLANESWALKERS_CAPABILITY)
         capability.update(status="blocked", blockers=["Withdraw all-planeswalker member scope"])
         scoped_registry = CapabilityRegistry(raw)

@@ -1,6 +1,7 @@
 """Unit and wiring tests for Stage A ``sa-39``."""
 
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -55,7 +56,7 @@ FRAGMENT_PATH = Path(
 
 
 def _registry_with_sa39_caps(*, exclude: str | None = None) -> CapabilityRegistry:
-    raw = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+    raw = read_capability_registry_document(REGISTRY_PATH)
     fragment = json.loads(FRAGMENT_PATH.read_text(encoding="utf-8"))
     existing = {c["id"] for c in raw["capabilities"]}
     for cap in fragment["capabilities"]:
@@ -95,7 +96,7 @@ def _registry_with_sa39_caps(*, exclude: str | None = None) -> CapabilityRegistr
 
 
 def _base_registry_without(cap_id: str) -> CapabilityRegistry:
-    raw = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+    raw = read_capability_registry_document(REGISTRY_PATH)
     raw["capabilities"] = [c for c in raw["capabilities"] if c["id"] != cap_id]
     return CapabilityRegistry(raw)
 

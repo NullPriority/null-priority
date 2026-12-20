@@ -1,4 +1,5 @@
 """Committed opponent deaths exile the victim without conditioning subtype counters."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 import json
@@ -76,7 +77,7 @@ class OpponentDeathExileCountersTests(InheritedNativeFixture, unittest.TestCase)
         self.replay(game, load=True)
 
     def test_patron_death_exile_dependencies_fail_closed(self):
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         owner = next(row for row in raw["capabilities"] if row["id"] == OPPONENT_DEATH_EXILE_COUNTER_CAPABILITY)
         for capability in (owner["id"], *owner["dependencies"]):
             with self.subTest(capability=capability):

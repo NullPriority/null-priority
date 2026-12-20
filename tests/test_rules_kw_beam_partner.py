@@ -4,6 +4,7 @@ Every test method is uniquely prefixed ``test_kw_bp_``.
 """
 
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import copy
 import os
@@ -166,7 +167,7 @@ class RulesKwBeamMeUpTests(unittest.TestCase):
         from pathlib import Path
 
         base_reg = load_default_capability_registry()
-        raw_without = json.loads((Path(__file__).resolve().parents[1] / "quorune" / "rules" / "capability-registry.json").read_text(encoding="utf-8"))
+        raw_without = read_capability_registry_document(Path(__file__).resolve().parents[1] / "quorune" / "rules" / "capability-registry.json")
         raw_without["capabilities"] = [c for c in raw_without["capabilities"] if c["id"] != BEAM_ME_UP_CAPABILITY_ID]
         reg_without = CapabilityRegistry(raw_without, _owns_document=True)
         reg_without.mark_evidence_verified(base_reg._evidence_fingerprint)
@@ -213,7 +214,7 @@ class RulesKwBeamMeUpTests(unittest.TestCase):
         from pathlib import Path
 
         base_reg = load_default_capability_registry()
-        raw_without = json.loads((Path(__file__).resolve().parents[1] / "quorune" / "rules" / "capability-registry.json").read_text(encoding="utf-8"))
+        raw_without = read_capability_registry_document(Path(__file__).resolve().parents[1] / "quorune" / "rules" / "capability-registry.json")
         raw_without["capabilities"] = [c for c in raw_without["capabilities"] if c["id"] != BEAM_ME_UP_CAPABILITY_ID]
         reg_without = CapabilityRegistry(raw_without, _owns_document=True)
         reg_without.mark_evidence_verified(base_reg._evidence_fingerprint)

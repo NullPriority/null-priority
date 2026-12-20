@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """Focused unit, fail-closed, and replay tests for Rottenmouth Viper (p1_res2 row 1)."""
 
@@ -32,7 +33,7 @@ FIXTURE_JSON = ROOT / "tests" / "fixtures" / "p1-res2a-cards.json"
 
 
 def _viper_extended_registry(base: CapabilityRegistry) -> CapabilityRegistry:
-    raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+    raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
     t1 = next(row for row in raw["capabilities"] if row["id"] == "casting.additional_cost.optional_creature_sacrifice_credit")
     t2 = next(row for row in raw["capabilities"] if row["id"] == "counter.producer.fixed_effect")
     drop = {NONLAND_SACRIFICE_CREDIT_CAPABILITY, BLIGHT_PUNISHER_CAPABILITY}
@@ -58,7 +59,7 @@ class RottenmouthViperCompilerTests(unittest.TestCase):
             self.record, capability_registry=self.registry, capability_profile="commander_review",
         )
         self.assertEqual("exact", registered_ir.status, registered_ir.material_residuals)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         drop = {NONLAND_SACRIFICE_CREDIT_CAPABILITY, BLIGHT_PUNISHER_CAPABILITY}
         raw["capabilities"] = [row for row in raw["capabilities"] if row["id"] not in drop]
         stripped = CapabilityRegistry(raw)

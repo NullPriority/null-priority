@@ -1,4 +1,5 @@
 """Independent CR702.144a stage/copy/actor boundaries; live integration remains pending."""
+from quorune.rules.capabilities import read_capability_registry_document
 import unittest
 import json
 from copy import deepcopy
@@ -423,7 +424,7 @@ class DemonstrateRegistrationTests(DemonstrateNativeFixture,unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index,discover_tests
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         document=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         known=set(discover_tests(ROOT).values())
         for cap in ('keyword.demonstrate.intrinsic','stack.copy.cast_event_spell'):
@@ -655,7 +656,7 @@ class HealingTechniqueWithdrawalTests(DemonstrateNativeFixture,unittest.TestCase
         from quorune.rules.evidence import validate_capability_evidence_index
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index,discover_tests
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         doc=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json');known=set(discover_tests(ROOT).values())
         for cap in ('quantity_expression.graveyard_target_mana_value','quantity_expression.scalar_effect_amount',
                 'card.return.own_graveyard_to_owner_hand','target.revalidate_resolution','zone.exile.resolving_spell','life.change.effect'):

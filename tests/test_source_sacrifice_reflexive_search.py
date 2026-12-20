@@ -1,4 +1,5 @@
 """A performed self-entry sacrifice queues an independently interactable search."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -246,7 +247,7 @@ class MillLandReturnReflexiveCompilerTests(unittest.TestCase):
     def test_mill_child_rejects_changed_ownership_and_withdrawn_capability(self):
         from quorune.rules.capabilities import CapabilityRegistry
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         row = next(row for row in raw["capabilities"] if row["id"] == _LAND_REFLEXIVE_CAPABILITY)
         row.update(status="blocked", blockers=["The test has withheld the committed Mill authority"])
         withheld = CapabilityRegistry(raw)

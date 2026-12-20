@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 702.16n exemptions belong to one protection instance and one Aura."""
 
@@ -138,7 +139,7 @@ class AttachedProtectionExceptionTests(unittest.TestCase):
         from quorune.card_programs.binding import bind_semantic_program_runtime
         from quorune.oracle_ir import compile_oracle_card
         cap='protection.attachment.source_aura_exception'
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         known=set(discover_tests(ROOT).values())
         def verified(value):

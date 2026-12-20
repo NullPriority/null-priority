@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -1468,7 +1469,7 @@ class ExperienceWardNativeTests(unittest.TestCase):
         from quorune.rules.capabilities import CapabilityRegistry
 
         registry = Path(__file__).resolve().parents[1] / "quorune/rules/capability-registry.json"
-        without_authority = json.loads(registry.read_bytes())
+        without_authority = read_capability_registry_document(registry)
         without_authority["capabilities"] = [
             row for row in without_authority["capabilities"] if row["id"] != WARD_EXPERIENCE_CAPABILITY
         ]

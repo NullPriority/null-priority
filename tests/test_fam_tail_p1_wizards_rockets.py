@@ -1,4 +1,5 @@
 """P1 Wizard's Rockets: {X}, {T}, Sacrifice self for X mana in any combination of colors."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from contextlib import contextmanager
 from dataclasses import replace
@@ -30,7 +31,7 @@ from scripts.build_test_database import build_fixture_database
 
 
 def _extended_registry(default_registry):
-    raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+    raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
     raw["capabilities"] = [c for c in raw["capabilities"] if c["id"] != CAPABILITY]
     raw["capabilities"].append({
         "id": CAPABILITY,
@@ -146,7 +147,7 @@ class FamTailP1WizardsRocketsTests(InheritedNativeFixture, unittest.TestCase):
         rec = self.db.lookup("Wizard's Rockets", fuzzy=False)
         default_ir = compile_oracle_card(rec, capability_registry=self.registry, capability_profile="commander_review")
         self.assertEqual("exact", default_ir.status, default_ir.material_residuals)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         raw["capabilities"] = [c for c in raw["capabilities"] if c["id"] != CAPABILITY]
         stripped = CapabilityRegistry(raw)
         stripped.mark_evidence_verified(self.registry.evidence_fingerprint)

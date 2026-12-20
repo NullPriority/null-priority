@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 import tempfile
@@ -23,7 +24,7 @@ class RuleConformanceTests(unittest.TestCase):
         from scripts.rule_owner_audit import OwnerIndex
 
         root = Path(__file__).resolve().parents[1]
-        registry = json.loads((root / "quorune/rules/capability-registry.json").read_bytes())
+        registry = read_capability_registry_document(root / "quorune/rules/capability-registry.json")
         capabilities = registry["capabilities"]
         self.assertTrue(capabilities)
         index = OwnerIndex(root)

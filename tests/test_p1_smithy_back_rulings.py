@@ -13,6 +13,7 @@ Official Scryfall rulings (oracle_id=32af5f7b-a970-484a-9aff-226749551d32, 2023-
 """
 
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 import os
@@ -67,7 +68,7 @@ SMITHY_NAME = "Thousand Moons Smithy // Barracks of the Thousand"
 
 
 def _registry_with_smithy_back_fragment() -> CapabilityRegistry:
-    raw_base = json.loads((ROOT / "quorune" / "rules" / "capability-registry.json").read_text(encoding="utf-8"))
+    raw_base = read_capability_registry_document(ROOT / "quorune" / "rules" / "capability-registry.json")
     raw_frag = json.loads(FRAGMENT_PATH.read_text(encoding="utf-8"))
     raw_base["capabilities"] = [*raw_base["capabilities"], *raw_frag["capabilities"]]
     reg = CapabilityRegistry(raw_base)

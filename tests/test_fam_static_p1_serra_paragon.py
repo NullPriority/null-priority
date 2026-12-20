@@ -8,6 +8,7 @@ permanent spell cast, shared once-per-turn enforcement, negative filters,
 controller-at-departure CR 603.3a, non-graveyard departures, LKI exile skip
 with unconditional +2 life gain, and `replay(load=True)`.
 """
+from quorune.rules.capabilities import read_capability_registry_document
 
 from contextlib import contextmanager
 from copy import deepcopy
@@ -42,7 +43,7 @@ from scripts.build_test_database import build_fixture_database
 
 
 def _synthetic_serra_registry(default_registry):
-    raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+    raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
     template_row = deepcopy(
         next(r for r in raw["capabilities"] if r["id"] == "casting.permission.source_graveyard_permanent_types")
     )
@@ -124,7 +125,7 @@ class FamilyStaticP1SerraParagonTests(InheritedNativeFixture, unittest.TestCase)
             capability_profile="commander_review",
         )
         self.assertEqual("exact", default_ir.status, default_ir.material_residuals)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         raw["capabilities"] = [r for r in raw["capabilities"] if r["id"] != TURN_CAST_SERRA_CAPABILITY]
         stripped_reg = CapabilityRegistry(raw)
         stripped_reg.mark_evidence_verified(self.default_registry.evidence_fingerprint)

@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -82,7 +83,7 @@ class PhasingRuntimeTests(unittest.TestCase):
         return [action for action in action_rows if action["id"].startswith(f"activate:{card.ref}:")]
 
     def test_printed_phasing_requires_its_declared_lifecycle(self):
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         capability = next(row for row in raw["capabilities"] if row["id"] == PHASING_CAPABILITY)
         capability.update(status="blocked", blockers=["test Phasing withdrawal"])
         withdrawn = CapabilityRegistry(raw)
@@ -1048,7 +1049,7 @@ class FixedDirectPhaseOutNativeTests(InheritedNativeFixture, unittest.TestCase):
         profile = "commander_review"
         cards = [self.db.lookup(name, fuzzy=False)
                  for name in ("Rainbow Efreet", "Reality Ripple", "Crystal Golem", "Shock")]
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         discovered = set(discover_tests(ROOT).values())
 

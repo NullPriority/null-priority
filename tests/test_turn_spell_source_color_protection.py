@@ -1,4 +1,5 @@
 """Native source-color rule effects for current spells and controlled creatures."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -170,7 +171,7 @@ class TurnSpellSourceColorProtectionTests(InheritedNativeFixture, unittest.TestC
         ):
             changed = replace(record, oracle_text=record.oracle_text.replace(old, new, 1))
             self.assertNotEqual("exact", compile_oracle_card(changed, capability_registry=self.registry).status)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         row = next(row for row in raw["capabilities"] if row["id"] == TURN_SPELL_SOURCE_COLOR_PROTECTION_CAPABILITY)
         row.update(status="blocked", blockers=["source-color protection withdrawn"])
         self.assertNotEqual("exact", compile_oracle_card(record, capability_registry=CapabilityRegistry(raw)).status)

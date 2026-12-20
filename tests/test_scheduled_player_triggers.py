@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from pathlib import Path
 from types import SimpleNamespace
@@ -78,7 +79,7 @@ class ScheduledPlayerTriggerCompilerTests(unittest.TestCase):
 
         record=query_record("At the beginning of each player's draw step, that player draws an additional card.")
         for capability in ('trigger.event.scheduled_player_result','zone.draw.library_to_hand'):
-            raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+            raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
             next(row for row in raw['capabilities'] if row['id']==capability).update(
                 status='blocked',blockers=['draw-step authority omitted'])
             self.assertNotEqual('exact',compile_oracle_card(record,
@@ -764,7 +765,7 @@ class ManaVaultTriggerTests(InheritedNativeFixture, unittest.TestCase):
                 mutated = compile_oracle_card(replace(card, oracle_text=card.oracle_text.replace(old, new)), **options)
                 self.assertFalse(any(TAPPED_DRAW_SOURCE_DAMAGE_CAPABILITY in node.capability_dependencies
                                      for face in mutated.faces for node in face.nodes))
-        data = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        data = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         capability = next(row for row in data["capabilities"] if row["id"] == TAPPED_DRAW_SOURCE_DAMAGE_CAPABILITY)
         capability.update(status="blocked", blockers=["tapped draw status withdrawn"])
         withdrawn = CapabilityRegistry(data)

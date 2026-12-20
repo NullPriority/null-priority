@@ -14,6 +14,7 @@ from quorune.bulk import (
     compare_database_sources, database_metadata, fetch_bulk_manifest, source_timestamp,
 )
 from quorune.carddb import SCHEMA_VERSION, file_sha256
+from quorune.rules.capabilities import read_capability_registry_document
 from quorune.rules_corpus import (
     _download, compare_rule_indexes, locate_official_rules_txt,
     parse_comprehensive_rules, rules_version,
@@ -186,7 +187,7 @@ def staged_impact(directory):
         raise ValueError("missing or damaged staged rules")
     index = read(ROOT / "rules/rule-index.json")
     cases = read(ROOT / "rules/conformance-cases.json")
-    registry = read(ROOT / "quorune/rules/capability-registry.json")
+    registry = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
     if any(doc["source_sha256"] != index["source_sha256"] for doc in (cases, registry)):
         raise ValueError("mixed review and registry pins")
     current = parse_comprehensive_rules(

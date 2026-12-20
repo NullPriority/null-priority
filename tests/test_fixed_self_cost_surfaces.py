@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 from pathlib import Path
@@ -83,7 +84,7 @@ class FixedSelfCostSurfaceCompilerTests(unittest.TestCase):
         for field,value in (('schema_version',True),('unknown',1),('event','damage')):
             with self.subTest(field=field),self.assertRaises(SemanticNodeError):
                 SelfSpellCostReductionHandler().validate({**descriptor,field:value})
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(r for r in raw['capabilities'] if r['id']==CAP).update(status='blocked',blockers=['Self cost omission'])
         self.assertNotEqual('exact',compile_oracle_card(record(TEXT,'Creature'),
             capability_registry=CapabilityRegistry(raw)).status)

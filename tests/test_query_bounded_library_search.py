@@ -1,4 +1,5 @@
 """Pinned search count is resolved once, then shared by private offer and command."""
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -150,7 +151,7 @@ class QueryBoundSearchCompilerTests(unittest.TestCase):
         text=PREFIX+'the number of lands you control'+BF
         with patch('quorune.compiler.query_bound_search_templates.query_bound_library_search_template',return_value=None):
             self.assertNotEqual('exact',compile_oracle_card(compiler_controls.record(text),capability_registry=self.registry).status)
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(c for c in raw['capabilities'] if c['id']==CAP).update(status='blocked',blockers=['query bound withdrawn'])
         registry=CapabilityRegistry(raw);registry.mark_evidence_verified(self.registry.evidence_fingerprint)
         self.assertNotEqual('exact',compile_oracle_card(compiler_controls.record(text),capability_registry=registry).status)
@@ -375,7 +376,7 @@ class QueryBoundSearchRuntimeTests(unittest.TestCase):
         self.assertIsNone(query_bound_library_search_template(text.replace('more', 'fewer')))
         with self.assertRaises(ValueError):
             QueryBoundLibrarySearchSpec.from_effect({**spec.effect(), 'selector':template().effect()['selector']})
-        raw = json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(c for c in raw['capabilities'] if c['id']==CAP).update(status='blocked', blockers=['withdrawn'])
         registry = CapabilityRegistry(raw)
         registry.mark_evidence_verified(self.registry.evidence_fingerprint)

@@ -3,6 +3,7 @@
 - Ghost Vacuum (#26)
 """
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -41,7 +42,7 @@ DEFAULT_REGISTRY = load_default_capability_registry()
 
 
 def _build_extended_registry() -> CapabilityRegistry:
-    raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+    raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
     template = next(c for c in raw["capabilities"] if c["id"] == "zone.shuffle.whole_graveyard")
     new_entries = [
         {
@@ -149,7 +150,7 @@ class TwoP1DarettiVacuumCompilerTests(unittest.TestCase):
         cls.addClassCleanup(cls.db.close)
 
     def test_fameff_p1_daretti_vacuum_default_registry_fails_closed(self) -> None:
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         excluded = {MULTI_ZONE_ARTIFACT_COPY_CAPABILITY, GHOST_VACUUM_CAPABILITY}
         raw["capabilities"] = [c for c in raw["capabilities"] if c["id"] not in excluded]
         stripped_reg = CapabilityRegistry(raw)

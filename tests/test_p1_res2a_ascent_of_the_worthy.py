@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """Focused unit, fail-closed, and replay tests for Ascent of the Worthy (p1_res2 row 10)."""
 
@@ -33,7 +34,7 @@ PINNED_DB = os.environ.get(
 
 
 def _extended_registry(base: CapabilityRegistry) -> CapabilityRegistry:
-    raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+    raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
     t1 = next(row for row in raw["capabilities"] if row["id"] == "damage.redirection.controller_scope_until_cleanup")
     t2 = next(row for row in raw["capabilities"] if row["id"] == "zone.reanimate.fixed_target")
     aw_ids = {CREATURE_REDIRECTION_NEXT_TURN_CAPABILITY, REANIMATE_FLYING_ANGEL_WARRIOR_CAPABILITY}
@@ -71,7 +72,7 @@ class AscentOfTheWorthyCompilerTests(unittest.TestCase):
             self.record, capability_registry=self.registry, capability_profile="commander_review",
         )
         self.assertEqual("exact", default_ir.status, default_ir.material_residuals)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         aw_ids = {CREATURE_REDIRECTION_NEXT_TURN_CAPABILITY, REANIMATE_FLYING_ANGEL_WARRIOR_CAPABILITY}
         raw["capabilities"] = [row for row in raw["capabilities"] if row["id"] not in aw_ids]
         stripped = CapabilityRegistry(raw)

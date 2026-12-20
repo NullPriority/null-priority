@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import unittest
 from dataclasses import replace
@@ -31,7 +32,7 @@ class LiveBattlefieldQuantityCompilerTests(unittest.TestCase):
         import json
         from common import ROOT
         from quorune.rules.capabilities import CapabilityRegistry
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         next(row for row in raw['capabilities'] if row['id'] == 'quantity_expression.live_battlefield_count').update(
             status='blocked', blockers=['Current battlefield producer withdrawn'])
         card = query_amount_record('Draw a card for each attacking creature.', suffix=365200199)

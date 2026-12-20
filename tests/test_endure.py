@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from dataclasses import replace
@@ -139,7 +140,7 @@ class SourceEndureRuntimeTests(unittest.TestCase):
         self.assertEqual("exact", compile_with(self.registry).status)
         with patch("quorune.compiler.endure_templates.fixed_endure_effect_template", return_value=None):
             self.assertTrue(compile_with(self.registry).material_residuals)
-        value = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        value = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         required = next(row for row in value["capabilities"] if row["id"] == "counter.placement.quantity_replacement")
         required.update(status="blocked", blockers=["test capability withdrawal"])
         registry = CapabilityRegistry(value)

@@ -1,4 +1,5 @@
 """Native own-turn pricing by current battlefield creature power."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -245,7 +246,7 @@ class ControlledCreaturePowerCostTests(InheritedNativeFixture, unittest.TestCase
         self.assertIn("capability:undeclared_runtime_dependency:" + CONTROLLED_CREATURE_POWER_COUNT_CAPABILITY,
                       binding["blockers"])
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         row, = (entry for entry in raw["capabilities"] if entry["id"] == CONTROLLED_CREATURE_POWER_COUNT_CAPABILITY)
         row.update(status="blocked", blockers=["withdrawn controlled creature power count"])
         registry = CapabilityRegistry(raw)

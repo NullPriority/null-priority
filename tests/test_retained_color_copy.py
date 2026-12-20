@@ -1,4 +1,5 @@
 """Native retained-color entry, triggered targeting, and copy history evidence."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -260,7 +261,7 @@ class RetainedColorCopyTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual("intrinsic-entry-copy-v14", parent.template_id)
         self.assertEqual("step.begin", quoted.event)
         self.assertEqual(1, quoted.target_schema["count"])
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         cap = next(row for row in raw["capabilities"] if row["id"] == RETAINED_COLOR_COPY_CAPABILITY)
         cap.update(status="blocked", blockers=["Retained color copy authority withdrawn."])
         withdrawn = CapabilityRegistry(raw)

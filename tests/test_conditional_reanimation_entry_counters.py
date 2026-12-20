@@ -1,4 +1,5 @@
 """Pinned cast and entry boundaries for conditional reanimation counters."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 import json
@@ -88,7 +89,7 @@ class ConditionalEntryCounterCompilerTests(unittest.TestCase):
                 self.assertNotEqual("exact", compile_oracle_card(record(unsupported, "Sorcery"), capability_registry=registry).status)
 
     def test_withdrawing_either_new_owner_preserves_the_legacy_return(self):
-        original = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        original = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         known = set(discover_tests(ROOT).values())
         for owner, text, kind in (

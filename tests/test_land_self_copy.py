@@ -1,4 +1,5 @@
 """Native and replay evidence for a permanent land copy and its copiable activation."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -187,7 +188,7 @@ class LandSelfCopyTests(InheritedNativeFixture, unittest.TestCase):
             mutated = replace(card, oracle_text=card.oracle_text.replace(old, new))
             self.assertFalse(any(node.template_id == LAND_SELF_COPY_TEMPLATE
                                  for node in compile_card(mutated, self.registry).faces[0].nodes))
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         entry = next(row for row in raw["capabilities"] if row["id"] == LAND_SELF_COPY_CAPABILITY)
         entry.update(status="blocked", blockers=["Land copy authority withdrawn."])
         removed = CapabilityRegistry(raw)

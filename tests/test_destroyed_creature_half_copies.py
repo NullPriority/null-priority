@@ -1,4 +1,5 @@
 """Copy the real dying creature from its sealed battlefield snapshot."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -709,7 +710,7 @@ class VaultbornTyrantNativeTests(InheritedNativeFixture, unittest.TestCase):
 
         record = self.db.lookup('Vaultborn Tyrant')
         self.assertEqual('exact', compile_oracle_card(record, capability_registry=self.registry).status)
-        source = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_bytes())
+        source = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         row = next(cap for cap in source['capabilities'] if cap['id'] == SOURCE_DEATH_COPY_CAPABILITY)
         row.update(status='blocked', blockers=['death-copy authority withdrawn'])
         registry = CapabilityRegistry(source)

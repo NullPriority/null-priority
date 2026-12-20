@@ -1,4 +1,5 @@
 """Optional player results preserve target, chooser and affected-player roles."""
+from quorune.rules.capabilities import read_capability_registry_document
 from pathlib import Path
 import json,tempfile,unittest
 from unittest.mock import patch
@@ -47,7 +48,7 @@ class OptionalPlayerResultCompilerTests(unittest.TestCase):
             index=build_index(registry_value=value,declaration_source=declarations,discovered_test_ids=known)
             result.mark_evidence_verified(validate_capability_evidence_index(index,registry=result))
             return result
-        original=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        original=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         self.assertEqual('exact',compile_oracle_card(optional_record(text,type_line='Creature'),capability_registry=verified(original)).status)
         for missing in (FIXED_OPTIONAL_EFFECT_CAPABILITY,'choice.affected_player.fixed_discard','target.revalidate_resolution'):
             raw=deepcopy(original)

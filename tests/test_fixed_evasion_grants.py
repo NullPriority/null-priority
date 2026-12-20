@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -41,7 +42,7 @@ class FixedEvasionGrantCompilerTests(unittest.TestCase):
                      'Creatures you control have landwalk of the chosen type.','Enchanted creature has snow nonbasic landwalk.'):
             self.assertIsNone(fixed_query_keyword_grant_handler(text) if text.startswith('Creatures')
                               else attached_fixed_characteristics_handler(text))
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         for keyword,cap in (('forestwalk','combat.block.landwalk.basic_type'),('horsemanship','combat.block.horsemanship')):
             value=json.loads(json.dumps(raw))
             next(c for c in value['capabilities'] if c['id']==cap).update(status='blocked',blockers=['evasion owner unavailable'])
