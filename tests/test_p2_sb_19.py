@@ -229,14 +229,15 @@ def _push_program_item(
         p for p in engine.semantics.programs_for_oracle(oracle_id)
         if any(isinstance(e, dict) and e.get("op") == op for e in p.effects)
     )
+    stack_ref = engine._next_ref("S")
     item = StackItem(
-        ref=engine._next_ref("S"),
+        stack_id=stack_ref,
+        ref=stack_ref,
         kind=kind,
         controller=controller,
         label=label,
         semantic_key=prog.key,
         source_object_id=source.object_id if source is not None else None,
-        source_ref=source.ref if source is not None else None,
         targets=list(targets),
         context={
             "currently_resolving": True,
@@ -257,6 +258,7 @@ def _resolve_top_item(engine: CommanderEngine) -> object:
     raw = dict(prog.effects[0])
     bound_pair = _bind_original_occurrence_result(engine, item, raw)
     bound = bound_pair[1] if bound_pair is not None else raw
+    source_card = engine.state.cards.get(item.source_object_id) if item.source_object_id else None
     ctx = ReadOnlyHandlerContext.from_sequences(
         actor=item.controller,
         default_reason=item.label,
@@ -266,8 +268,8 @@ def _resolve_top_item(engine: CommanderEngine) -> object:
         source=SemanticSourceContext(
             stack_ref=item.ref,
             object_id=item.source_object_id,
-            logical_object_id=None,
-            card_ref=item.source_ref,
+            logical_object_id=source_card.logical_object_id if source_card is not None else None,
+            card_ref=source_card.ref if source_card is not None else None,
         ),
     )
     plan = default_semantic_handler_registry().lower(bound, ctx)
@@ -356,7 +358,7 @@ class P2Sb19ImmortalObligationEngineTests(unittest.TestCase):
     def test_reanimates_with_duty_counter_goad_and_combat_restrictions(self) -> None:
         session, _ = _build_session(self.db, 2026122191)
         engine = session.engine
-        bear_rec = self.db.by_name("Grizzly Bears")
+        bear_rec = self.db.lookup("Grizzly Bears")
         target = _attach_card(engine, bear_rec, "B", "graveyard", ref="B-gy-bear")
         a_creature = _attach_card(engine, bear_rec, "A", "battlefield", ref="A-attacker")
         c_creature = _attach_card(engine, bear_rec, "C", "battlefield", ref="C-attacker")
@@ -408,7 +410,7 @@ class P2Sb19ImmortalObligationEngineTests(unittest.TestCase):
     def test_removing_duty_counter_ends_goad_and_restrictions(self) -> None:
         session, _ = _build_session(self.db, 2026122192)
         engine = session.engine
-        bear_rec = self.db.by_name("Grizzly Bears")
+        bear_rec = self.db.lookup("Grizzly Bears")
         target = _attach_card(engine, bear_rec, "B", "graveyard", ref="B-gy-bear")
         a_creature = _attach_card(engine, bear_rec, "A", "battlefield", ref="A-attacker")
         _push_program_item(
@@ -438,7 +440,7 @@ class P2Sb19ImmortalObligationEngineTests(unittest.TestCase):
     def test_prevented_duty_counter_prevents_obligation(self) -> None:
         session, _ = _build_session(self.db, 2026122193)
         engine = session.engine
-        bear_rec = self.db.by_name("Grizzly Bears")
+        bear_rec = self.db.lookup("Grizzly Bears")
         target = _attach_card(engine, bear_rec, "B", "graveyard", ref="B-gy-bear")
         a_creature = _attach_card(engine, bear_rec, "A", "battlefield", ref="A-attacker")
 
@@ -489,8 +491,8 @@ class P2Sb19InnocuousResearcherEngineTests(unittest.TestCase):
         session, _ = _build_session(self.db, 2026122194)
         engine = session.engine
         researcher = _attach_card(engine, self.db.by_oracle_id(INNOCUOUS_RESEARCHER_ORACLE_ID), "A", "battlefield")
-        bear_rec = self.db.by_name("Grizzly Bears")
-        forest_rec = self.db.by_name("Forest")
+        bear_rec = self.db.lookup("Grizzly Bears")
+        forest_rec = self.db.lookup("Forest")
         # 2 nonlands (A, B) + 2 lands (C, D) => 2 Clues for A, and each player draws 1 card.
         _attach_card(engine, bear_rec, "A", "library", ref="A-top")
         _attach_card(engine, bear_rec, "B", "library", ref="B-top")
@@ -514,7 +516,7 @@ class P2Sb19InnocuousResearcherEngineTests(unittest.TestCase):
             engine.state.stack.pop()
             clues = [
                 c for c in engine.state.cards.values()
-                if c.zone == "battlefield" and c.controller == "A" and c.printed_name == "Clue"
+                if c.zone == "battlefield" and c.controller == "A" and c.printed_name == "Clue Token"
             ]
             self.assertEqual(len(clues), 2)
             for seat in engine.seats:
@@ -530,7 +532,7 @@ class P2Sb19InnocuousResearcherEngineTests(unittest.TestCase):
         session, _ = _build_session(self.db, 2026122195)
         engine = session.engine
         researcher = _attach_card(engine, self.db.by_oracle_id(INNOCUOUS_RESEARCHER_ORACLE_ID), "A", "battlefield")
-        forest_rec = self.db.by_name("Forest")
+        forest_rec = self.db.lookup("Forest")
         for seat in engine.seats:
             _attach_card(engine, forest_rec, seat, "library", ref=f"{seat}-top-land")
         _push_program_item(
@@ -545,13 +547,13 @@ class P2Sb19InnocuousResearcherEngineTests(unittest.TestCase):
         )
         _resolve_top_item(engine)
         engine.state.stack.pop()
-        clues = [c for c in engine.state.cards.values() if c.zone == "battlefield" and c.printed_name == "Clue"]
+        clues = [c for c in engine.state.cards.values() if c.zone == "battlefield" and c.printed_name == "Clue Token"]
         self.assertEqual(len(clues), 0)
 
     def test_end_step_accept_untaps_all_lands_and_blocks_casting_until_next_turn(self) -> None:
         session, _ = _build_session(self.db, 2026122196)
         engine = session.engine
-        forest_rec = self.db.by_name("Forest")
+        forest_rec = self.db.lookup("Forest")
         l1 = _attach_card(engine, forest_rec, "A", "battlefield", tapped=True, ref="A-land-1")
         l2 = _attach_card(engine, forest_rec, "A", "battlefield", tapped=True, ref="A-land-2")
         b_land = _attach_card(engine, forest_rec, "B", "battlefield", tapped=True, ref="B-land-1")
@@ -594,7 +596,7 @@ class P2Sb19InnocuousResearcherEngineTests(unittest.TestCase):
     def test_end_step_decline_leaves_lands_tapped_and_casting_open(self) -> None:
         session, _ = _build_session(self.db, 2026122197)
         engine = session.engine
-        l1 = _attach_card(engine, self.db.by_name("Forest"), "A", "battlefield", tapped=True, ref="A-land-1")
+        l1 = _attach_card(engine, self.db.lookup("Forest"), "A", "battlefield", tapped=True, ref="A-land-1")
         handler = default_semantic_choice_registry().handler_for_operation(INNOCUOUS_END_STEP_OP)
         continuation = type("Cont", (), {"effect": {"player": "A"}, "stack_ref": "S1"})()
         completion = handler.complete(continuation, {"choice": "decline"}, engine)
@@ -640,7 +642,7 @@ class P2Sb19KaustEngineTests(unittest.TestCase):
         session, _ = _build_session(self.db, 2026122199)
         engine = session.engine
         kaust = _attach_card(engine, self.db.by_oracle_id(KAUST_ORACLE_ID), "A", "battlefield", ref="A-kaust")
-        face_down = _attach_card(engine, self.db.by_name("Grizzly Bears"), "A", "battlefield", ref="A-morph", face_down=True)
+        face_down = _attach_card(engine, self.db.lookup("Grizzly Bears"), "A", "battlefield", ref="A-morph", face_down=True)
         ZoneTransitionOwner(engine).turn_face_up(face_down, viewers=tuple(engine.seats))
         engine._log(
             "A",
@@ -676,7 +678,7 @@ class P2Sb19KaustEngineTests(unittest.TestCase):
         session, _ = _build_session(self.db, 2026122200)
         engine = session.engine
         kaust = _attach_card(engine, self.db.by_oracle_id(KAUST_ORACLE_ID), "A", "battlefield", ref="A-kaust")
-        bear = _attach_card(engine, self.db.by_name("Grizzly Bears"), "A", "battlefield", ref="A-bear")
+        bear = _attach_card(engine, self.db.lookup("Grizzly Bears"), "A", "battlefield", ref="A-bear")
         self.assertFalse(source_was_turned_face_up_this_turn(engine, bear.object_id))
         before_hand = len(engine.state.players["A"].zones["hand"])
         _push_program_item(
@@ -704,7 +706,7 @@ class P2Sb19KaustEngineTests(unittest.TestCase):
         session, _ = _build_session(self.db, 2026122201)
         engine = session.engine
         kaust = _attach_card(engine, self.db.by_oracle_id(KAUST_ORACLE_ID), "A", "battlefield", ref="A-kaust")
-        face_down = _attach_card(engine, self.db.by_name("Grizzly Bears"), "A", "battlefield", ref="A-morph", face_down=True)
+        face_down = _attach_card(engine, self.db.lookup("Grizzly Bears"), "A", "battlefield", ref="A-morph", face_down=True)
         damage_seq = engine.state.event_sequence
         # Turn face up AFTER combat damage (Scryfall 2024-02-02).
         ZoneTransitionOwner(engine).turn_face_up(face_down, viewers=tuple(engine.seats))
@@ -745,7 +747,7 @@ class P2Sb19KaustEngineTests(unittest.TestCase):
         session, _ = _build_session(self.db, 2026122202)
         engine = session.engine
         kaust = _attach_card(engine, self.db.by_oracle_id(KAUST_ORACLE_ID), "A", "battlefield", ref="A-kaust")
-        attacker = _attach_card(engine, self.db.by_name("Grizzly Bears"), "A", "battlefield", ref="A-att", face_down=True)
+        attacker = _attach_card(engine, self.db.lookup("Grizzly Bears"), "A", "battlefield", ref="A-att", face_down=True)
         commit_engine_attack_declaration(
             engine,
             controller="A",
@@ -770,7 +772,7 @@ class P2Sb19KaustEngineTests(unittest.TestCase):
         session, _ = _build_session(self.db, 2026122203)
         engine = session.engine
         kaust = _attach_card(engine, self.db.by_oracle_id(KAUST_ORACLE_ID), "A", "battlefield", ref="A-kaust")
-        idle = _attach_card(engine, self.db.by_name("Grizzly Bears"), "A", "battlefield", ref="A-idle", face_down=True)
+        idle = _attach_card(engine, self.db.lookup("Grizzly Bears"), "A", "battlefield", ref="A-idle", face_down=True)
         _push_program_item(
             engine,
             oracle_id=KAUST_ORACLE_ID,
