@@ -452,6 +452,7 @@ def default_semantic_handler_registry() -> SemanticHandlerRegistry:
     from .p2_b2_06_runtime import P2_B2_06_HANDLERS
     from .p2_b2_04_runtime import P2_B2_04_HANDLERS
     from .p2_b2_11_runtime import CultOfSkaroAttackHandler, CyberConversionHandler
+    from .p2_b2_15_runtime import P2_B2_15_HANDLERS
     registry = SemanticHandlerRegistry(
         (
             *P2_B2_04_HANDLERS,
@@ -470,6 +471,7 @@ def default_semantic_handler_registry() -> SemanticHandlerRegistry:
             *P2_B2_03_HANDLERS,
             CultOfSkaroAttackHandler(),
             CyberConversionHandler(),
+            *P2_B2_15_HANDLERS,
             GraveyardRecyclingHandler(),
             LookRandomHandCardHandler(),
             AnnouncedUnblockablePower2Handler(),

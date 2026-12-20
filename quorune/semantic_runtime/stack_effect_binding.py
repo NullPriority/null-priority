@@ -364,6 +364,16 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             return item, bind_cyber_conversion(host, item, raw_effect)
         if raw_effect.get("op") == DAY_OF_THE_MOON_OP:
             return item, bind_day_of_the_moon_chapter(host, item, raw_effect)
+        from .p2_b2_15_runtime import (
+            RASSILON_UPKEEP_OP,
+            RENEGADE_SILENT_END_STEP_OP,
+            bind_rassilon_upkeep,
+            bind_renegade_silent_end_step,
+        )
+        if raw_effect.get("op") == RASSILON_UPKEEP_OP:
+            return item, bind_rassilon_upkeep(host, item, raw_effect)
+        if raw_effect.get("op") == RENEGADE_SILENT_END_STEP_OP:
+            return item, bind_renegade_silent_end_step(host, item, raw_effect)
     except (TypeError, ValueError, KeyError) as exc:
         raise SemanticNodeError(str(exc)) from exc
     return None

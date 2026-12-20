@@ -19,9 +19,10 @@ from .p2_b2_03_runtime import P2_B2_03_INTENT_TYPES, execute_p2_b2_03_intent
 from .p2_b2_06_runtime import P2_B2_06_INTENT_TYPES, execute_p2_b2_06_intent
 from .p2_b2_04_runtime import P2_B2_04_INTENT_TYPES, execute_p2_b2_04_intent
 from .p2_b2_11_runtime import P2_B2_11_INTENT_TYPES, execute_p2_b2_11_intent
+from .p2_b2_15_runtime import P2_B2_15_INTENT_TYPES, execute_p2_b2_15_intent
 
 
-CREATION_INTENT_TYPES = (*COMMAND_OBJECT_INTENT_TYPES, *P2_B1_W06_INTENT_TYPES, *P2_B1_W02_INTENT_TYPES, *P2_B1_18_INTENT_TYPES, *P2_B1_W05_INTENT_TYPES, *P2_B1_13_INTENT_TYPES, *P2_B1_15_INTENT_TYPES, *P2_B1_14_INTENT_TYPES, *P2_B1_25_INTENT_TYPES, *P2_B2_03_INTENT_TYPES, *P2_B2_06_INTENT_TYPES, *P2_B2_04_INTENT_TYPES, *P2_B2_11_INTENT_TYPES)
+CREATION_INTENT_TYPES = (*COMMAND_OBJECT_INTENT_TYPES, *P2_B1_W06_INTENT_TYPES, *P2_B1_W02_INTENT_TYPES, *P2_B1_18_INTENT_TYPES, *P2_B1_W05_INTENT_TYPES, *P2_B1_13_INTENT_TYPES, *P2_B1_15_INTENT_TYPES, *P2_B1_14_INTENT_TYPES, *P2_B1_25_INTENT_TYPES, *P2_B2_03_INTENT_TYPES, *P2_B2_06_INTENT_TYPES, *P2_B2_04_INTENT_TYPES, *P2_B2_11_INTENT_TYPES, *P2_B2_15_INTENT_TYPES)
 
 
 def execute_creation_intent(sink,intent):
@@ -49,6 +50,8 @@ def execute_creation_intent(sink,intent):
         return execute_p2_b2_04_intent(sink, intent)
     if isinstance(intent, P2_B2_11_INTENT_TYPES):
         return execute_p2_b2_11_intent(sink, intent)
+    if isinstance(intent, P2_B2_15_INTENT_TYPES):
+        return execute_p2_b2_15_intent(sink, intent)
     if isinstance(intent,IncubateIntent):
         from ..incubate_execution import execute_incubate_intent
         return intent.controller,execute_incubate_intent(sink,intent)
