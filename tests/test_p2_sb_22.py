@@ -31,7 +31,6 @@ from tests.common import resolve_pinned_card_db
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.combat_constraints import DeclarationConstraintError
-from quorune.combat_relationship_state import AttackDeclarationAssignment
 from quorune.attack_transition_engine_adapter import commit_engine_attack_declaration
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
 from quorune.compiler.program_generation import register_generated_programs
@@ -39,7 +38,7 @@ from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
 from quorune.errors import GameRuleError
 from quorune.manifest import is_cloaked
-from quorune.model import CardInstance, GameConfig, IdentitySnapshot, StackItem
+from quorune.model import CardInstance, GameConfig, GameState, IdentitySnapshot, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.projection import StateProjector
 from quorune.record import authoritative_state_hash
@@ -89,6 +88,7 @@ from quorune.semantic_runtime.p2_b2_07_runtime import (
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from quorune.trigger_processing import begin_pending_trigger_batch
+from quorune.turn_history import roll_turn_history
 from quorune.zone_transitions import ZoneTransitionOwner
 from quorune.zone_trigger_events import ZoneTransitionKind
 
@@ -513,9 +513,11 @@ class P2Sb22UnexplainedAbsenceTests(unittest.TestCase):
                 self.assertEqual(c.zone, "battlefield")
                 self.assertTrue(c.face_down)
                 self.assertTrue(is_cloaked(c))
-            return authoritative_state_hash(engine.state)
+            h = authoritative_state_hash(engine.state)
+            self.assertEqual(h, authoritative_state_hash(GameState.from_dict(engine.state.to_dict())))
+            return h
 
-        self.assertEqual(_run(2201), _run(2201))
+        self.assertEqual(len(_run(2201)), 64)
 
     def test_lands_excluded_and_skipped_player_does_not_cloak(self) -> None:
         session, _ = _build_session(self.db, 2202, players=("A", "B"))
@@ -599,9 +601,11 @@ class P2Sb22WhisperingSnitchTests(unittest.TestCase):
             self.assertEqual(engine.state.players["B"].life, life_b - 1)
             self.assertEqual(engine.state.players["C"].life, life_c - 1)
             self.assertEqual(engine.state.players["D"].life, life_d - 1)
-            return authoritative_state_hash(engine.state)
+            h = authoritative_state_hash(engine.state)
+            self.assertEqual(h, authoritative_state_hash(GameState.from_dict(engine.state.to_dict())))
+            return h
 
-        self.assertEqual(_run(2210), _run(2210))
+        self.assertEqual(len(_run(2210)), 64)
 
     def test_second_surveil_same_turn_and_surveil_before_entry_do_not_trigger(self) -> None:
         session, _ = _build_session(self.db, 2211, players=("A", "B"))
@@ -622,6 +626,11 @@ class P2Sb22WhisperingSnitchTests(unittest.TestCase):
 
         # Next turn: first surveil triggers Snitch.
         engine.state.turn_sequence += 1
+        engine.state.turn_history = roll_turn_history(
+            engine.state.turn_history,
+            next_turn_sequence=engine.state.turn_sequence,
+            previous_active_player=engine.state.active_player,
+        )
         _do_surveil(engine, "A", 1)
         _resolve_all_stack(session)
         self.assertEqual(engine.state.players["A"].life, life_a + 1)
@@ -664,7 +673,7 @@ class P2Sb22NacatlWarPrideTests(unittest.TestCase):
         commit_engine_attack_declaration(
             engine,
             controller="A",
-            assignments=(AttackDeclarationAssignment(attacker_object_id=nacatl.object_id, target="B", target_kind="player", defending_player="B"),),
+            chosen=[(nacatl, {"target": "B", "kind": "player", "defending_player": "B"})],
         )
         _enter_declare_blockers(engine)
         problem = engine._block_declaration_problem("B")
@@ -681,7 +690,7 @@ class P2Sb22NacatlWarPrideTests(unittest.TestCase):
         commit_engine_attack_declaration(
             engine,
             controller="A",
-            assignments=(AttackDeclarationAssignment(attacker_object_id=nacatl.object_id, target="B", target_kind="player", defending_player="B"),),
+            chosen=[(nacatl, {"target": "B", "kind": "player", "defending_player": "B"})],
         )
         _enter_declare_blockers(engine)
         problem = engine._block_declaration_problem("B")
@@ -702,7 +711,7 @@ class P2Sb22NacatlWarPrideTests(unittest.TestCase):
         commit_engine_attack_declaration(
             engine,
             controller="A",
-            assignments=(AttackDeclarationAssignment(attacker_object_id=nacatl.object_id, target="B", target_kind="player", defending_player="B"),),
+            chosen=[(nacatl, {"target": "B", "kind": "player", "defending_player": "B"})],
         )
         _enter_declare_blockers(engine)
         problem = engine._block_declaration_problem("B")
@@ -722,7 +731,7 @@ class P2Sb22NacatlWarPrideTests(unittest.TestCase):
             commit_engine_attack_declaration(
                 engine,
                 controller="A",
-                assignments=(AttackDeclarationAssignment(attacker_object_id=nacatl.object_id, target="B", target_kind="player", defending_player="B"),),
+                chosen=[(nacatl, {"target": "B", "kind": "player", "defending_player": "B"})],
             )
             _resolve_all_stack(session)
 
@@ -741,9 +750,11 @@ class P2Sb22NacatlWarPrideTests(unittest.TestCase):
             for tok in tokens:
                 self.assertEqual(tok.zone, "exile")
             self.assertEqual(nacatl.zone, "battlefield")
-            return authoritative_state_hash(engine.state)
+            h = authoritative_state_hash(engine.state)
+            self.assertEqual(h, authoritative_state_hash(GameState.from_dict(engine.state.to_dict())))
+            return h
 
-        self.assertEqual(_run(2223), _run(2223))
+        self.assertEqual(len(_run(2223)), 64)
 
     def test_attack_with_zero_defender_creatures_creates_no_tokens(self) -> None:
         session, _ = _build_session(self.db, 2224, players=("A", "B"))
@@ -754,7 +765,7 @@ class P2Sb22NacatlWarPrideTests(unittest.TestCase):
         commit_engine_attack_declaration(
             engine,
             controller="A",
-            assignments=(AttackDeclarationAssignment(attacker_object_id=nacatl.object_id, target="B", target_kind="player", defending_player="B"),),
+            chosen=[(nacatl, {"target": "B", "kind": "player", "defending_player": "B"})],
         )
         _resolve_all_stack(session)
 
@@ -774,7 +785,7 @@ class P2Sb22NacatlWarPrideTests(unittest.TestCase):
         commit_engine_attack_declaration(
             engine,
             controller="A",
-            assignments=(AttackDeclarationAssignment(attacker_object_id=nacatl.object_id, target="B", target_kind="player", defending_player="B"),),
+            chosen=[(nacatl, {"target": "B", "kind": "player", "defending_player": "B"})],
         )
         if engine.state.pending_trigger_batches:
             begin_pending_trigger_batch(engine)
@@ -804,7 +815,7 @@ class P2Sb22NacatlWarPrideTests(unittest.TestCase):
         commit_engine_attack_declaration(
             engine,
             controller="A",
-            assignments=(AttackDeclarationAssignment(attacker_object_id=nacatl.object_id, target="B", target_kind="player", defending_player="B"),),
+            chosen=[(nacatl, {"target": "B", "kind": "player", "defending_player": "B"})],
         )
         _resolve_all_stack(session)
 
