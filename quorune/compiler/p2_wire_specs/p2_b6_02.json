@@ -1,0 +1,84 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b6-02-recruitment-officer",
+      "card_name": "Recruitment Officer",
+      "face_name": "Recruitment Officer",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "{3}{W}: Look at the top four cards of your library. You may reveal a creature card with mana value 3 or less from among them and put it into your hand. Put the rest on the bottom of your library in a random order."
+          },
+          "node_index": 0,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": "activate",
+          "template_id": "p2-b6-02-recruitment-officer-v1",
+          "effects": [
+            {
+              "op": "p2_b6_02_recruitment_officer",
+              "p2_b6_02_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-02",
+            "cr-400-7",
+            "cr-602-2",
+            "cr-608-2",
+            "cr-701-16",
+            "cr-701-20"
+          ],
+          "capability_deps": [
+            "activated.recruitment_officer.look_four_reveal_creature_mv_le_3_to_hand"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via RecruitmentOfficerChoiceHandler and RecruitmentOfficerIntent: look at top four cards of controller's library, optionally reveal a creature card with mana value 3 or less and put it into hand, and put the rest on the bottom in a deterministic random order."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b6-02-bleed-dry",
+      "card_name": "Bleed Dry",
+      "face_name": "Bleed Dry",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Target creature gets -13/-13 until end of turn. If that creature would die this turn, exile it instead."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b6-02-bleed-dry-v1",
+          "effects": [
+            {
+              "op": "p2_b6_02_bleed_dry",
+              "p2_b6_02_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-02",
+            "cr-400-7",
+            "cr-608-2",
+            "cr-613-4c",
+            "cr-614-1a"
+          ],
+          "capability_deps": [
+            "spell.bleed_dry.minus_13_13_and_die_replacement_exile"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via BleedDryChoiceHandler and BleedDryIntent: gives target creature -13/-13 until end of turn and installs a CR 614.1a / CR 400.7 death replacement rider on PlayerState.stats to exile it instead if it would die this turn."
+        }
+      ]
+    }
+  ]
+}
