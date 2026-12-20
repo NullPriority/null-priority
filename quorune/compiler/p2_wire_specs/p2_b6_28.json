@@ -1,0 +1,86 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b6-28-glorfindel-dauntless-rescuer",
+      "card_name": "Glorfindel, Dauntless Rescuer",
+      "face_name": "Glorfindel, Dauntless Rescuer",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever you scry, choose one and Glorfindel gets +1/+1 until end of turn.\n\u2022 Glorfindel must be blocked this turn if able.\n\u2022 Glorfindel can't be blocked by more than one creature each combat this turn."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "scry",
+          "template_id": "p2-b6-28-glorfindel-dauntless-rescuer-v1",
+          "effects": [
+            {
+              "op": "p2_b6_28_glorfindel_dauntless_rescuer",
+              "p2_b6_28_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-28",
+            "cr-509-1b",
+            "cr-509-1c",
+            "cr-603-2",
+            "cr-613-4c",
+            "cr-700-2",
+            "cr-701-18"
+          ],
+          "capability_deps": [
+            "triggered.glorfindel_dauntless_rescuer.scry_modal_pump_and_evasion"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via GlorfindelDauntlessRescuerChoiceHandler and GlorfindelDauntlessRescuerIntent: whenever the controller scries, chooses whether Glorfindel must be blocked this turn if able or can't be blocked by more than one creature each combat this turn, and gives Glorfindel +1/+1 until end of turn."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b6-28-gorbag-of-minas-morgul",
+      "card_name": "Gorbag of Minas Morgul",
+      "face_name": "Gorbag of Minas Morgul",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever a Goblin or Orc you control deals combat damage to a player, you may sacrifice it. When you do, choose one \u2014\n\u2022 Draw a card.\n\u2022 Create a Treasure token."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "damage.combat_to_player",
+          "template_id": "p2-b6-28-gorbag-of-minas-morgul-v1",
+          "effects": [
+            {
+              "op": "p2_b6_28_gorbag_of_minas_morgul",
+              "p2_b6_28_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-28",
+            "cr-111-10a",
+            "cr-603-2",
+            "cr-603-12",
+            "cr-700-2",
+            "cr-701-17"
+          ],
+          "capability_deps": [
+            "triggered.gorbag_of_minas_morgul.goblin_or_orc_combat_damage_sac_modal"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via GorbagOfMinasMorgulChoiceHandler, GorbagModeChoiceHandler, and GorbagOfMinasMorgulIntent: whenever a Goblin or Orc the controller controls deals combat damage to a player, offers to sacrifice it; when sacrificed, chooses to either draw a card or create a Treasure token."
+        }
+      ]
+    }
+  ]
+}
