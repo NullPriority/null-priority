@@ -874,6 +874,7 @@ def reset_card_after_zone_change(
     retained_annotation_keys = {
         "object_characteristics",
         "token_characteristics",
+        "p2_b2_20_chosen_color",
     }
     from .rules.name_stickers import PLACEMENTS
     from .zone_transition_model import PUBLIC_ZONES

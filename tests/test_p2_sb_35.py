@@ -261,11 +261,13 @@ def _attach_card(
     ref: str | None = None,
     is_commander: bool = False,
     is_token: bool = False,
+    commander_designation_id: str | None = None,
 ) -> CardInstance:
     if not hasattr(engine, "_p2_sb35_seq"):
         engine._p2_sb35_seq = 0  # type: ignore[attr-defined]
     engine._p2_sb35_seq += 1  # type: ignore[attr-defined]
-    object_id = f"sb35obj{engine._p2_sb35_seq:08d}"  # type: ignore[attr-defined]
+    seq = engine._p2_sb35_seq  # type: ignore[attr-defined]
+    object_id = f"sb35obj{seq:08d}"
     safe_name = re.sub(r"[^a-z0-9]+", "-", record.name.lower()).strip("-")
     card_ref = ref or f"{seat}-{safe_name}-{object_id[:6]}"
     is_public = zone in {"battlefield", "graveyard", "exile", "command", "stack"}
@@ -279,6 +281,11 @@ def _attach_card(
         controller=seat,
         zone=zone,
         is_commander=is_commander,
+        commander_designation_id=(
+            commander_designation_id
+            if commander_designation_id is not None
+            else (f"commander:{seat}:2" if is_commander else None)
+        ),
         is_token=is_token,
         known_to=list(engine.seats) if is_public else [seat],
         revealed_to=list(engine.seats) if is_public else [],
@@ -495,9 +502,10 @@ class P2Sb35BillPottsEngineTests(unittest.TestCase):
         return card, item, event
 
     def test_bill_potts_copies_instant_targeting_only_bill_with_optional_retarget(self) -> None:
+        from quorune.model import GameState
         from quorune.replacement.immutable import FrozenMap
 
-        def _run(seed: int, new_target_mode: str) -> tuple[str, list[str], str]:
+        def _run(seed: int, new_target_mode: str) -> tuple[str, list[str], str, str]:
             session, _ = _build_session(self.db, seed)
             engine = session.engine
             bill = _add_card(engine, BILL_POTTS_ORACLE_ID, seat="A", zone="battlefield", by_oid=True, ref="bill-a")
@@ -535,17 +543,19 @@ class P2Sb35BillPottsEngineTests(unittest.TestCase):
             self.assertEqual(copied.controller, "A")
             # Public visibility across all seats.
             self.assertEqual(set(copied.visibility), set(engine.seats))
-            return copied.kind, list(copied.targets), authoritative_state_hash(engine.state)
+            h_live = authoritative_state_hash(engine.state)
+            h_roundtrip = authoritative_state_hash(GameState.from_dict(engine.state.to_dict()))
+            return copied.kind, list(copied.targets), h_live, h_roundtrip
 
-        kind_keep, targets_keep, h1 = _run(3501, "keep")
-        _, _, h1_repeat = _run(3501, "keep")
+        kind_keep, targets_keep, h1, h1_rt = _run(3501, "keep")
         self.assertEqual(kind_keep, "spell_copy")
         self.assertEqual(targets_keep, ["bill-a"])
-        self.assertEqual(h1, h1_repeat)
+        self.assertEqual(h1, h1_rt)
 
-        kind_ret, targets_ret, h2 = _run(3502, "retarget")
+        kind_ret, targets_ret, h2, h2_rt = _run(3502, "retarget")
         self.assertEqual(kind_ret, "spell_copy")
         self.assertEqual(targets_ret, ["bear-b"])
+        self.assertEqual(h2, h2_rt)
         self.assertNotEqual(h1, h2)
 
     def test_bill_potts_copies_activated_ability_and_survives_original_departure(self) -> None:
@@ -734,7 +744,9 @@ class P2Sb35ClaraOswaldEngineTests(unittest.TestCase):
         cls.db = CardDatabase(resolve_pinned_card_db())
 
     def test_clara_pregame_color_applies_across_zones_and_commander_identity(self) -> None:
-        def _run(color: str) -> tuple[dict[str, list[str]], frozenset[str], str]:
+        from quorune.model import GameState
+
+        def _run(color: str) -> tuple[dict[str, list[str]], frozenset[str], str, str]:
             session, _ = _build_session(self.db, 3510)
             engine = session.engine
             clara = _add_card(
@@ -751,7 +763,13 @@ class P2Sb35ClaraOswaldEngineTests(unittest.TestCase):
             zone_colors: dict[str, list[str]] = {}
             zone_colors["command"] = list(engine._effective_card_data(clara)["colors"])
             for zone in ("battlefield", "graveyard", "exile", "hand", "library"):
-                zto.move_card(clara.object_id, zone, controller="A", reason=f"check {zone}")
+                zto.move_card(
+                    clara.object_id,
+                    zone,
+                    controller="A",
+                    replacement_selections=(None,) if zone in {"hand", "library"} else (),
+                    reason=f"check {zone}",
+                )
                 zone_colors[zone] = list(engine._effective_card_data(clara)["colors"])
             zto.remove_from_zone(clara)
             zto.reset_zone_change(clara, "stack")
@@ -760,18 +778,20 @@ class P2Sb35ClaraOswaldEngineTests(unittest.TestCase):
             clara.revealed_to = list(engine.seats)
             zone_colors["stack"] = list(engine._effective_card_data(clara)["colors"])
             ident = clara_effective_commander_identity(engine.state, engine.card_db, "A")
-            return zone_colors, ident, authoritative_state_hash(engine.state)
+            return (
+                zone_colors,
+                ident,
+                authoritative_state_hash(engine.state),
+                authoritative_state_hash(GameState.from_dict(engine.state.to_dict())),
+            )
 
         for color in ("W", "U", "B", "R", "G"):
-            zone_colors, ident, h = _run(color)
+            zone_colors, ident, h, h_rt = _run(color)
             for zone, colors in zone_colors.items():
                 self.assertEqual(colors, [color], f"Clara color in {zone} should be [{color}]")
             self.assertIn(color, ident)
             self.assertEqual(len(h), 64)
-
-        _, _, h_a = _run("U")
-        _, _, h_b = _run("U")
-        self.assertEqual(h_a, h_b)
+            self.assertEqual(h, h_rt)
 
     def test_clara_pregame_color_rejects_noncommander_invalid_double_set_and_copies(self) -> None:
         session, _ = _build_session(self.db, 3511)
@@ -811,10 +831,15 @@ class P2Sb35ClaraOswaldEngineTests(unittest.TestCase):
 
         # Face-down commander Clara is colorless; turning face-up restores chosen color.
         zto = ZoneTransitionOwner(engine)
-        zto.move_card(clara_cmd.object_id, "battlefield", controller="A", reason="enter")
-        clara_cmd.face_down = True
+        zto.move_card(clara_cmd.object_id, "graveyard", controller="A", reason="to graveyard")
+        zto.move_card(
+            clara_cmd.object_id, "battlefield", controller="A",
+            effect_face_down=True, reason="enter face down",
+        )
+        self.assertTrue(clara_cmd.face_down)
         self.assertEqual(list(engine._effective_card_data(clara_cmd)["colors"]), [])
-        clara_cmd.face_down = False
+        zto.turn_face_up(clara_cmd, viewers=tuple(engine.seats))
+        self.assertFalse(clara_cmd.face_down)
         self.assertEqual(list(engine._effective_card_data(clara_cmd)["colors"]), ["G"])
 
     def test_clara_doubles_controlled_doctor_triggers_only(self) -> None:
@@ -1010,12 +1035,14 @@ class P2Sb35IanChestertonEngineTests(unittest.TestCase):
         with self.assertRaises(CommanderPairingError):
             validate_commander_pair(self.db, sem, (ian_rec, self.db.lookup("Grizzly Bears")))
 
-        # Verify state privacy & replay hash consistency.
+        # Verify state privacy & replay round-trip hash consistency.
+        from quorune.model import GameState
+
         s1, _ = _build_session(self.db, 3523)
-        s2, _ = _build_session(self.db, 3523)
         _add_card(s1.engine, IAN_CHESTERTON_ORACLE_ID, seat="A", zone="battlefield", by_oid=True, ref="ian-a")
-        _add_card(s2.engine, IAN_CHESTERTON_ORACLE_ID, seat="A", zone="battlefield", by_oid=True, ref="ian-a")
-        self.assertEqual(authoritative_state_hash(s1.engine.state), authoritative_state_hash(s2.engine.state))
+        h_live = authoritative_state_hash(s1.engine.state)
+        h_roundtrip = authoritative_state_hash(GameState.from_dict(s1.engine.state.to_dict()))
+        self.assertEqual(h_live, h_roundtrip)
         proj = StateProjector(s1.engine.card_db, s1.engine.state)
         ian_card = next(c for c in s1.engine.state.cards.values() if c.ref == "ian-a")
         self.assertTrue(proj._card_visible(ian_card, "pilot:A"))
