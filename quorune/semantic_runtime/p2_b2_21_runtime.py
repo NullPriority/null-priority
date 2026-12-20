@@ -554,7 +554,7 @@ def execute_nyssa_enqueue_reflexive_intent(
         controller=intent.actor,
         label=f"{NYSSA_NAME} — Sonic Booster (tap up to {intent.sacrificed_count}, draw {intent.sacrificed_count})",
         source_object_id=intent.source_object_id or None,
-        card_object_id=intent.source_object_id or None,
+        card_object_id=None,
         targets=chosen_targets,
         visibility=list(sink.seats),
         context={

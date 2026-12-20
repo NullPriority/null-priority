@@ -291,7 +291,7 @@ def _pass_all_priority_p2_sb_37(session: CommanderSession, max_steps: int = 24) 
         dec = session.state.pending_decision
         if dec is None or dec.kind != "priority":
             break
-        if not session.state.stack and not session.state.pending_triggers:
+        if not session.state.stack and not session.state.pending_trigger_batches:
             break
         principals = session.pending_principals()
         if not principals:
@@ -322,18 +322,34 @@ def _round_trip_hash_p2_sb_37(engine: CommanderEngine) -> str:
     return h1
 
 
+def _make_pairing_registry_p2_sb_37(db: CardDatabase) -> SemanticRegistry:
+    reg = load_default_capability_registry()
+    sem = SemanticRegistry()
+    records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS] + [db.lookup(_DOCTOR_NAME)]
+    register_generated_programs(
+        db,
+        sem,
+        records,
+        trust_level="trusted",
+        capability_registry=reg,
+        capability_profile="commander_duel",
+    )
+    return sem
+
+
 def _assert_doctors_companion_pairing_p2_sb_37(
     test_case: unittest.TestCase,
     db: CardDatabase,
     companion_name: str,
 ) -> None:
+    sem = _make_pairing_registry_p2_sb_37(db)
     companion = db.lookup(companion_name)
     doctor = db.lookup(_DOCTOR_NAME)
     non_doctor = db.lookup(_NON_DOCTOR_NAME)
-    res_ok = validate_commander_pair(companion, doctor)
-    test_case.assertTrue(res_ok)
+    pair = validate_commander_pair(db, sem, (companion, doctor))
+    test_case.assertEqual(len(pair), 2)
     with test_case.assertRaises(CommanderPairingError):
-        validate_commander_pair(companion, non_doctor)
+        validate_commander_pair(db, sem, (companion, non_doctor))
 
 
 class P2Sb37WireSpecAndFragmentTests(unittest.TestCase):
@@ -454,7 +470,7 @@ class P2Sb37LeelaEngineTests(unittest.TestCase):
         dispatch_card_draw_event(eng, CardDrawEvent("A", 2, in_own_draw_step=True, draw_step_ordinal=2))
         # Controller A's off-step draw -> NO trigger
         dispatch_card_draw_event(eng, CardDrawEvent("A", 3, in_own_draw_step=False, draw_step_ordinal=None))
-        self.assertEqual(len(eng.state.pending_triggers), 0)
+        self.assertEqual(len(eng.state.pending_trigger_batches), 0)
         self.assertEqual(len(eng.state.stack), 0)
         self.assertEqual(leela.counters.get("+1/+1", 0), 0)
 
@@ -484,6 +500,8 @@ class P2Sb37LeelaEngineTests(unittest.TestCase):
         _attach_card_p2_sb_37(eng, self.db.lookup("Plains"), "A", "hand", suffix="secret_a")
 
         dispatch_card_draw_event(eng, CardDrawEvent("C", 1, in_own_draw_step=False, draw_step_ordinal=None))
+        begin_pending_trigger_batch(eng)
+        _pass_all_priority_p2_sb_37(session)
         dispatch_card_draw_event(eng, CardDrawEvent("D", 2, in_own_draw_step=True, draw_step_ordinal=2))
         begin_pending_trigger_batch(eng)
         _pass_all_priority_p2_sb_37(session)
@@ -523,7 +541,7 @@ class P2Sb37NyssaEngineTests(unittest.TestCase):
             controller=nyssa.controller,
             label=f"{NYSSA_NAME} — Sonic Booster",
             source_object_id=nyssa.object_id,
-            card_object_id=nyssa.object_id,
+            card_object_id=None,
             semantic_key=f"{NYSSA_ORACLE_ID}:trigger:front:n2",
             visibility=list(eng.seats),
             context={
@@ -713,7 +731,7 @@ class P2Sb37PeriBrownEngineTests(unittest.TestCase):
         helper = _attach_card_p2_sb_37(eng, self.db.lookup(_WHITE_CREATURE_NAME), "A", "battlefield", suffix="helper")
         helper.entered_battlefield_turn_sequence = eng.state.turn_sequence
         saga_card = _attach_card_p2_sb_37(eng, saga_rec, "A", "hand", suffix="saga1")
-        _add_mana_p2_sb_37(eng, "A", GENERIC=1)
+        _add_mana_p2_sb_37(eng, "A", C=1)
         _refresh_priority_p2_sb_37(session, "A")
 
         self.assertTrue(peri_brown_grants_convoke(eng, "A", saga_rec))
