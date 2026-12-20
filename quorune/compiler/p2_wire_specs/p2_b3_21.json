@@ -1,0 +1,153 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b3-21-emergent-woodwurm",
+      "card_name": "Emergent Woodwurm",
+      "face_name": "Emergent Woodwurm",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Backup 3"
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "permanent.enter",
+          "event_condition": {
+            "field": "card",
+            "op": "eq",
+            "value": "$source.ref"
+          },
+          "target_schema": {
+            "zones": [
+              "battlefield"
+            ],
+            "categories": [
+              "permanent"
+            ],
+            "types_any": [
+              "creature"
+            ],
+            "count": 1
+          },
+          "template_id": "p2-b3-21-emergent-woodwurm-backup-v1",
+          "effects": [
+            {
+              "op": "p2_b3_21_woodwurm_backup",
+              "p2_b3_21_version": 1,
+              "amount": 3
+            }
+          ],
+          "mechanics": [
+            "p2-b3-21",
+            "backup",
+            "cr-702-165a-backup",
+            "cr-122-1a-plus-one-counters",
+            "cr-613-1f-ability-layer"
+          ],
+          "capability_deps": [
+            "trigger.keyword.backup",
+            "trigger.emergent_woodwurm.backup_grant",
+            "counter.producer.fixed_effect",
+            "target.revalidate_resolution"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via WoodwurmBackupIntent placing three +1/+1 counters and granting the Emergent Woodwurm attack trigger until end of turn when targeting another creature; awaiting trust-prom promotion of trigger.emergent_woodwurm.backup_grant."
+        },
+        {
+          "match": {
+            "exact_material": "Whenever this creature attacks, look at the top X cards of your library, where X is its power. You may put a permanent card with mana value X or less from among them onto the battlefield. Put the rest on the bottom of your library in a random order."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.attacks",
+          "event_condition": {
+            "field": "card",
+            "op": "eq",
+            "value": "$source.ref"
+          },
+          "template_id": "p2-b3-21-emergent-woodwurm-attack-v1",
+          "effects": [
+            {
+              "op": "p2_b3_21_woodwurm_attack",
+              "p2_b3_21_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b3-21",
+            "cr-508-1-attack-trigger",
+            "cr-701-13-look-at-top",
+            "cr-202-3-mana-value",
+            "cr-401-4-bottom-random-order"
+          ],
+          "capability_deps": [
+            "trigger.emergent_woodwurm.attack_look_put_permanent",
+            "trigger.event.normalized_self_attack",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via WoodwurmAttackChoiceHandler and WoodwurmAttackCommitIntent; awaiting trust-prom promotion of trigger.emergent_woodwurm.attack_look_put_permanent."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b3-21-excise-the-imperfect",
+      "card_name": "Excise the Imperfect",
+      "face_name": "Excise the Imperfect",
+      "expected_node_count": 1,
+      "require_siblings_exact": true,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Exile target nonland permanent. Its controller incubates X, where X is its mana value."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "target_schema": {
+            "zones": [
+              "battlefield"
+            ],
+            "categories": [
+              "permanent"
+            ],
+            "exclude_types": [
+              "land"
+            ],
+            "count": 1
+          },
+          "template_id": "p2-b3-21-excise-the-imperfect-v1",
+          "effects": [
+            {
+              "op": "p2_b3_21_excise_the_imperfect",
+              "p2_b3_21_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b3-21",
+            "cr-701-10-exile",
+            "cr-701-53a-incubate",
+            "cr-111-10i-incubator-token",
+            "cr-202-3-mana-value"
+          ],
+          "capability_deps": [
+            "spell.excise_the_imperfect.exile_and_incubate_mv",
+            "token.creation.incubate",
+            "token.creation.defined_transforming",
+            "counter.producer.effect_entry",
+            "target.revalidate_resolution"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ExciseTheImperfectIntent reusing execute_incubate_intent and IncubateIntent; awaiting trust-prom promotion of spell.excise_the_imperfect.exile_and_incubate_mv."
+        }
+      ]
+    }
+  ]
+}
