@@ -63,7 +63,7 @@ _SPEC_PATH = _ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b3_32.json"
 
 
 def _make_deck(name: str, commander: str, extras: list[tuple[str, int]] | None = None) -> DeckDefinition:
-    entries = [DeckEntry(commander, 1, "commanders")]
+    entries = [DeckEntry(commander, 1, "commander")]
     remaining = 99
     for card_name, qty in (extras or []):
         entries.append(DeckEntry(card_name, qty, "mainboard"))
@@ -166,8 +166,8 @@ class P2Sb92WireAndRegistryTests(unittest.TestCase):
 
         # Verify choice handlers & intent types are registered.
         registry = default_semantic_choice_registry()
-        self.assertIsInstance(registry.handler_for(ANRAKYR_OP), AnrakyrAttackChoiceHandler)
-        self.assertIsInstance(registry.handler_for(CHAOS_MUTATION_OP), ChaosMutationChoiceHandler)
+        self.assertIsInstance(registry.handler_for_operation(ANRAKYR_OP), AnrakyrAttackChoiceHandler)
+        self.assertIsInstance(registry.handler_for_operation(CHAOS_MUTATION_OP), ChaosMutationChoiceHandler)
         self.assertIn(AnrakyrCastArtifactIntent, CREATION_INTENT_TYPES)
         self.assertIn(ChaosMutationIntent, CREATION_INTENT_TYPES)
         self.assertEqual(P2_B3_32_OPS, frozenset({ANRAKYR_OP, CHAOS_MUTATION_OP}))
