@@ -415,7 +415,7 @@ class P2Sb52EngineTests(unittest.TestCase):
         self.assertEqual(engine.state.cards[wall.object_id].attacking, "B")
         self.assertEqual(engine.state.combat.attackers[wall.object_id], "B")
 
-        expire_end_of_turn_continuous_effects(engine)
+        expire_end_of_turn_continuous_effects(engine.state)
         self.assertEqual(engine.state.cards[wall.object_id].controller, "B")
 
     def test_shuttle_steal_does_not_declare_attacker_p2_sb_52(self) -> None:
