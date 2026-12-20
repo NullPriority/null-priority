@@ -440,6 +440,11 @@ def trigger_planeswalk_action(
         },
     )
     engine.state.stack.append(item)
+    if (
+        engine.state.pending_decision is not None
+        and engine.state.pending_decision.kind == "priority"
+    ):
+        engine.permissions.close_decision()
     engine._begin_semantic_choice(
         item=item,
         effect=effect,

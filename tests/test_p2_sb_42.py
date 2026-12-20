@@ -347,6 +347,11 @@ def _resolve_pending_tegan_trigger(session: CommanderSession, item: StackItem) -
     engine = session.engine
     item.context["currently_resolving"] = True
     engine.state.stack.append(item)
+    if (
+        engine.state.pending_decision is not None
+        and engine.state.pending_decision.kind == "priority"
+    ):
+        engine.permissions.close_decision()
     engine._continue_resolution(
         stack_ref=item.ref,
         effects=[{"op": TEGAN_JOVANKA_OP, "p2_b2_22_version": 1}],
@@ -384,8 +389,7 @@ def _stamp_layer_effect(
     sublayer: str,
     operation: ContinuousOperation,
 ) -> None:
-    seq = int(getattr(engine.state, "continuous_effect_sequence", 0)) + 1
-    setattr(engine.state, "continuous_effect_sequence", seq)
+    seq = engine._next_zone_timestamp()
     commit_continuous_effect(
         engine.state,
         ContinuousEffect(
