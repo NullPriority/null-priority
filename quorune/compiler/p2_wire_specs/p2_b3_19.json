@@ -1,0 +1,158 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b3-19-travel-through-caradhras",
+      "card_name": "Travel Through Caradhras",
+      "face_name": "Travel Through Caradhras",
+      "expected_node_count": 2,
+      "require_siblings_exact": true,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Council's dilemma \u2014 Starting with you, each player votes for Redhorn Pass or Mines of Moria. For each Redhorn Pass vote, search your library for a basic land card and put it onto the battlefield tapped. If you search your library this way, shuffle. For each Mines of Moria vote, return a card from your graveyard to your hand."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b3-19-travel-through-caradhras-vote-v1",
+          "effects": [
+            {
+              "op": "p2_b3_19_travel_through_caradhras_vote",
+              "p2_b3_19_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-19",
+            "cr-701-38-voting",
+            "cr-701-19-search",
+            "cr-701-20-shuffle",
+            "councils-dilemma"
+          ],
+          "capability_deps": [
+            "spell.travel_through_caradhras.councils_dilemma_vote",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via TravelThroughCaradhrasVoteChoiceHandler and TravelThroughCaradhrasSearchIntent/ReturnIntent; awaiting trust-prom promotion of spell.travel_through_caradhras.councils_dilemma_vote."
+        },
+        {
+          "match": {
+            "exact_material": "Exile Travel Through Caradhras."
+          },
+          "node_index": 1,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b3-19-travel-through-caradhras-exile-v1",
+          "effects": [
+            {
+              "op": "p2_b3_19_travel_through_caradhras_exile",
+              "p2_b3_19_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-19",
+            "cr-608-2-resolution",
+            "cr-406-exile"
+          ],
+          "capability_deps": [
+            "spell.travel_through_caradhras.exile_self"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via TravelThroughCaradhrasExileIntent; awaiting trust-prom promotion of spell.travel_through_caradhras.exile_self."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b3-19-azors-gateway",
+      "card_name": "Azor's Gateway",
+      "face_name": "Azor's Gateway",
+      "expected_node_count": 1,
+      "require_siblings_exact": true,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "{1}, {T}: Draw a card, then exile a card from your hand. If cards with five or more different mana values are exiled with Azor's Gateway, you gain 5 life, untap Azor's Gateway, and transform it."
+          },
+          "node_index": 0,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": "activate",
+          "preserve_fields": [
+            "cost"
+          ],
+          "template_id": "p2-b3-19-azors-gateway-activate-v1",
+          "effects": [
+            {
+              "op": "p2_b3_19_azors_gateway_activate",
+              "p2_b3_19_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-19",
+            "cr-602-activated-abilities",
+            "cr-607-2a-linked-abilities",
+            "cr-701-28-transform",
+            "cr-121-draw"
+          ],
+          "capability_deps": [
+            "activated.azors_gateway.draw_exile_transform",
+            "zone.draw.library_to_hand",
+            "life.change.effect",
+            "permanent.untap.effect"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via AzorsGatewayChoiceHandler and AzorsGatewayDrawIntent/ExileResolveIntent; awaiting trust-prom promotion of activated.azors_gateway.draw_exile_transform."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b3-19-sanctum-of-the-sun",
+      "card_name": "Sanctum of the Sun",
+      "face_name": "Sanctum of the Sun",
+      "expected_node_count": 1,
+      "require_siblings_exact": true,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "{T}: Add X mana of any one color, where X is your life total."
+          },
+          "node_index": 0,
+          "kind": "mana_ability",
+          "active_zone": "battlefield",
+          "event": "activate",
+          "preserve_fields": [
+            "cost"
+          ],
+          "template_id": "p2-b3-19-sanctum-of-the-sun-mana-v1",
+          "effects": [
+            {
+              "op": "p2_b3_19_sanctum_of_the_sun_mana",
+              "p2_b3_19_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-19",
+            "cr-605-1a-mana-abilities",
+            "cr-106-mana"
+          ],
+          "capability_deps": [
+            "mana.activated.sanctum_of_the_sun_life_mana",
+            "mana.activated.fixed_output"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via SanctumOfTheSunManaChoiceHandler and SanctumOfTheSunManaIntent; awaiting trust-prom promotion of mana.activated.sanctum_of_the_sun_life_mana."
+        }
+      ]
+    }
+  ]
+}
