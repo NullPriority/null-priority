@@ -200,7 +200,6 @@ def _seed_card(
         zone=zone,
         oracle_id=record.oracle_id,
         printed_name=record.name,
-        logical_object_id=f"log-{object_id}",
         counters=dict(counters or {}),
         known_to=list(engine.seats) if is_public else [owner],
         revealed_to=list(engine.seats) if is_public else [],
@@ -268,7 +267,11 @@ class TestP2Sb54(unittest.TestCase):
         trusted_reg = _cloned_registry_with_sb54_trusted()
         for oid in _TARGET_ORACLE_IDS:
             rec = self.db.by_oracle_id(oid)
-            ir = compile_oracle_card(rec, capabilities=trusted_reg)
+            ir = compile_oracle_card(
+                rec,
+                capability_registry=trusted_reg,
+                capability_profile="commander_review",
+            )
             self.assertTrue(ir.faces)
             ops = {
                 str(e.get("op"))
@@ -363,7 +366,7 @@ class TestP2Sb54(unittest.TestCase):
     def test_otherworldly_escort_destroy_requires_damage_history_p2_sb_54(self) -> None:
         session, _ = _build_session(self.db, seed=5404)
         engine = session.engine
-        creature_rec = self.db.by_name("Isamaru, Hound of Konda")
+        creature_rec = self.db.lookup("Isamaru, Hound of Konda")
         attacker = _seed_card(
             engine,
             object_id="atk-1",
@@ -444,7 +447,7 @@ class TestP2Sb54(unittest.TestCase):
             object_id="basic-plains-1",
             owner="A",
             zone="library",
-            record=self.db.by_name("Plains"),
+            record=self.db.lookup("Plains"),
         )
         _push_resolving_item(
             engine,
@@ -478,7 +481,7 @@ class TestP2Sb54(unittest.TestCase):
     def test_lunar_hatchling_escape_cost_and_replay_hash_p2_sb_54(self) -> None:
         session, _ = _build_session(self.db, seed=5406)
         engine = session.engine
-        plains_rec = self.db.by_name("Plains")
+        plains_rec = self.db.lookup("Plains")
         lunar = _seed_card(
             engine,
             object_id="lunar-1",

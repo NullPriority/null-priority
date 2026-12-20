@@ -139,8 +139,8 @@ def _current_resolving_item(
 
 
 def _subtypes_of_type_line(type_line: str) -> tuple[str, ...]:
-    _, _, subtypes = type_parts(type_line)
-    return tuple(subtypes)
+    _, subtypes, _ = type_parts(type_line)
+    return tuple(sorted(subtypes))
 
 
 def is_spirit_type_line(type_line: str) -> bool:
@@ -150,8 +150,8 @@ def is_spirit_type_line(type_line: str) -> bool:
 
 def escort_spirit_detective_type_line(type_line: str) -> str:
     """Return ``type_line`` with creature subtypes replaced by Spirit Detective (CR 205.1a)."""
-    supertypes, card_types, _ = type_parts(type_line)
-    left = [*(s.title() for s in supertypes), *(t.title() for t in card_types)]
+    card_types, _, supertypes = type_parts(type_line)
+    left = [*(s.title() for s in sorted(supertypes)), *(t.title() for t in sorted(card_types))]
     if not left:
         left = ["Creature"]
     return f"{' '.join(left)} — Spirit Detective"
@@ -159,13 +159,13 @@ def escort_spirit_detective_type_line(type_line: str) -> str:
 
 def is_basic_land_card(card_type_line: str) -> bool:
     """Return True if ``card_type_line`` is a basic land (CR 205.4a)."""
-    supertypes, card_types, _ = type_parts(card_type_line)
+    card_types, _, supertypes = type_parts(card_type_line)
     return "basic" in {s.casefold() for s in supertypes} and "land" in {t.casefold() for t in card_types}
 
 
 def is_land_card(card_type_line: str) -> bool:
     """Return True if ``card_type_line`` has the land card type."""
-    _, card_types, _ = type_parts(card_type_line)
+    card_types, _, _ = type_parts(card_type_line)
     return "land" in {t.casefold() for t in card_types}
 
 
@@ -210,7 +210,7 @@ def escort_legal_destroy_targets(engine_or_state: Any, controller: str) -> list[
     for card in state.cards.values():
         if card.zone != "battlefield" or getattr(card, "phased_out", False):
             continue
-        _, card_types, _ = type_parts(_effective_type_line(engine_or_state, card))
+        card_types, _, _ = type_parts(_effective_type_line(engine_or_state, card))
         if "creature" not in {t.casefold() for t in card_types}:
             continue
         if not escort_target_dealt_damage_to_player(state, card, controller):
@@ -489,7 +489,7 @@ def _execute_escort_destroy(sink: Any, intent: OtherworldlyEscortDestroyIntent) 
     ):
         return {"destroyed": False, "reason": "target_missing"}
 
-    _, card_types, _ = type_parts(_effective_type_line(sink, card))
+    card_types, _, _ = type_parts(_effective_type_line(sink, card))
     if "creature" not in {t.casefold() for t in card_types}:
         return {"destroyed": False, "reason": "not_creature"}
 
