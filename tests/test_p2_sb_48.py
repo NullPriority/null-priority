@@ -245,10 +245,10 @@ def _attach_card(
         owner=seat,
         controller=seat,
         zone=zone,
-        object_kind="token" if is_token else "card",
-        known_to=set(engine.seats) if is_public else {seat},
-        revealed_to=set(engine.seats) if is_public else set(),
-        entered_battlefield_turn_sequence=engine.state.turn_sequence if zone == "battlefield" else None,
+        is_token=is_token,
+        known_to=list(engine.seats) if is_public else [seat],
+        revealed_to=list(engine.seats) if is_public else [],
+        entered_battlefield_turn_sequence=max(0, engine.state.turn_sequence - 1) if zone == "battlefield" else None,
         zone_timestamp=engine._next_zone_timestamp(),
     )
     engine.state.cards[object_id] = card
@@ -275,16 +275,30 @@ def _grant_mana(engine: CommanderEngine, seat: str, mana: dict[str, int]) -> Non
 
 
 def _refresh_priority(session: CommanderSession, seat: str) -> None:
-    if session.state.pending_decision is None:
-        session.engine._issue_priority(seat)
+    eng = session.engine
+    if eng.state.pending_decision is not None and eng.state.pending_decision.kind == "priority":
+        eng.permissions.close_decision()
+        eng.state.pending_decision = None
+    eng.state.priority_player = seat
+    eng._issue_priority(seat)
 
 
 def _pass_priority_until_decision(session: CommanderSession, max_steps: int = 80) -> None:
+    from quorune.trigger_processing import begin_pending_trigger_batch
+
+    eng = session.engine
     for _ in range(max_steps):
+        if eng.state.pending_trigger_batches and (
+            eng.state.pending_decision is None or eng.state.pending_decision.kind == "priority"
+        ):
+            begin_pending_trigger_batch(eng)
+            if eng.state.pending_decision is not None and eng.state.pending_decision.kind != "priority":
+                return
+            eng._grant_priority(eng.state.active_player)
         dec = session.state.pending_decision
-        if dec is None:
+        if dec is None or dec.kind != "priority":
             return
-        if dec.kind != "priority":
+        if not eng.state.stack and not eng.state.pending_trigger_batches:
             return
         principals = session.pending_principals()
         if not principals:
@@ -297,8 +311,17 @@ def _pass_priority_until_decision(session: CommanderSession, max_steps: int = 80
 def _choice_legal_refs(session: CommanderSession) -> list[str]:
     dec = session.state.pending_decision
     assert dec is not None
-    seat = session.pending_principals()[0]
-    return list(dec.payload_by_actor[seat]["legal_actions"][0]["choice_schema"]["legal_refs"])
+    seat = dec.actors[0]
+    payload = dec.payload_by_actor[seat]
+    if "choice_schema" in payload and "legal_refs" in payload["choice_schema"]:
+        return list(payload["choice_schema"]["legal_refs"])
+    for action in payload.get("legal_actions", ()):
+        cs = action.get("choice_schema") or {}
+        if "legal_refs" in cs:
+            return list(cs["legal_refs"])
+    if "choice" in payload and "legal_refs" in payload["choice"]:
+        return list(payload["choice"]["legal_refs"])
+    raise AssertionError(f"No legal_refs found in decision: {dec.kind} {payload}")
 
 
 def _submit_choice(session: CommanderSession, seat: str, payload: dict) -> None:
@@ -598,7 +621,7 @@ class P2Sb48RegenerationsRestoredTests(unittest.TestCase):
         self.assertEqual(eng.state.players["A"].life, start_life + 1)
         self.assertEqual(regen.zone, "battlefield")
         self.assertEqual(regen.counters.get("time", 0), 7)
-        self.assertFalse(eng.state.turn_queue, "No extra turn while time counters remain")
+        self.assertFalse(eng.state.extra_turns, "No extra turn while time counters remain")
 
     def test_regenerations_last_counter_exiles_and_grants_extra_turn_p2_sb_48(self) -> None:
         session, _ = _build_session(self.db, seed=4811)
@@ -627,7 +650,7 @@ class P2Sb48RegenerationsRestoredTests(unittest.TestCase):
         self.assertEqual(eng.state.players["A"].life, start_life + 1)
         self.assertEqual(regen.zone, "exile")
         self.assertTrue(
-            any(entry.player == "A" and entry.is_extra for entry in eng.state.turn_queue),
+            any(entry.player == "A" and entry.extra for entry in eng.state.extra_turns),
             "Exiling Regenerations Restored with 0 time counters must schedule an extra turn for A",
         )
 
@@ -656,7 +679,7 @@ class P2Sb48RegenerationsRestoredTests(unittest.TestCase):
         self.assertEqual(regen.zone, "graveyard")
         self.assertEqual(eng.state.players["A"].life, start_life + 1)
         self.assertFalse(
-            any(entry.is_extra for entry in eng.state.turn_queue),
+            any(entry.extra for entry in eng.state.extra_turns),
             "No extra turn if Regenerations Restored was sacrificed before its trigger resolved",
         )
 
@@ -685,7 +708,7 @@ class P2Sb48RegenerationsRestoredTests(unittest.TestCase):
         self.assertEqual(eng.state.players["A"].life, start_life + 1)
         self.assertEqual(regen.zone, "battlefield")
         self.assertEqual(regen.counters.get("time", 0), 1)
-        self.assertFalse(any(entry.is_extra for entry in eng.state.turn_queue))
+        self.assertFalse(any(entry.extra for entry in eng.state.extra_turns))
 
     def test_regenerations_deterministic_replay_hash_p2_sb_48(self) -> None:
         session, _ = _build_session(self.db, seed=4814)
