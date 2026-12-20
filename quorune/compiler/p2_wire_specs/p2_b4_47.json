@@ -1,0 +1,112 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b4-47-karmic-justice",
+      "card_name": "Karmic Justice",
+      "face_name": "Karmic Justice",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever a spell or ability an opponent controls destroys a noncreature permanent you control, you may destroy target permanent that opponent controls."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "permanent.destroyed",
+          "template_id": "p2-b4-47-karmic-justice-trigger-v1",
+          "effects": [
+            {
+              "op": "p2_b4_47_karmic_justice_trigger",
+              "p2_b4_47_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-47",
+            "cr-400-7",
+            "cr-603-2",
+            "cr-603-5",
+            "cr-603-10a",
+            "cr-701-7"
+          ],
+          "capability_deps": [
+            "trigger.permanent_destroyed.karmic_justice_destroy_opponent_permanent"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via KarmicJusticeChoiceHandler and KarmicJusticeDestroyIntent: triggers whenever a spell or ability controlled by an opponent destroys a noncreature permanent controlled by Karmic Justice's controller (including Karmic Justice itself via CR 603.10a lookback), allowing the controller to optionally destroy target permanent controlled by that specific opponent."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b4-47-seal-of-the-guildpact",
+      "card_name": "Seal of the Guildpact",
+      "face_name": "Seal of the Guildpact",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "As this artifact enters, choose two colors."
+          },
+          "node_index": 0,
+          "kind": "replacement_effect",
+          "active_zone": "all",
+          "event": "zone.change",
+          "template_id": "p2-b4-47-seal-of-the-guildpact-choose-colors-v1",
+          "effects": [
+            {
+              "op": "p2_b4_47_seal_choose_colors",
+              "p2_b4_47_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-47",
+            "cr-105-1",
+            "cr-400-7",
+            "cr-614-1c",
+            "cr-614-12"
+          ],
+          "capability_deps": [
+            "replacement.seal_of_the_guildpact.choose_two_colors"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via SealOfTheGuildpactChooseColorsChoiceHandler and SealOfTheGuildpactChooseColorsIntent: as Seal of the Guildpact enters the battlefield, controller chooses two distinct colors from W/U/B/R/G recorded on both annotations and CR 400.7-aware PlayerState.stats keyed by (source_ref, source_object_id)."
+        },
+        {
+          "match": {
+            "exact_material": "Each spell you cast costs {1} less to cast for each of the chosen colors it is."
+          },
+          "node_index": 1,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "continuous",
+          "template_id": "p2-b4-47-seal-of-the-guildpact-cost-reduction-v1",
+          "effects": [
+            {
+              "op": "p2_b4_47_seal_cost_reduction",
+              "p2_b4_47_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-47",
+            "cr-105-1",
+            "cr-400-7",
+            "cr-601-2f"
+          ],
+          "capability_deps": [
+            "static.cost_reduction.seal_of_the_guildpact_chosen_colors"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via SealOfTheGuildpactCostReductionChoiceHandler and SealOfTheGuildpactCostReductionIntent: reduces the generic mana cost of each spell cast by Seal of the Guildpact's controller by {1} for each of the chosen colors that spell is (0, 1, or 2 per Seal; multiple Seals stack; CR 400.7-aware)."
+        }
+      ]
+    }
+  ]
+}
