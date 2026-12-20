@@ -34,7 +34,6 @@ from .model import (
     AutoContinue,
     ObjectChoice,
     SemanticChoiceCompletion,
-    SemanticChoiceContinuation,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
@@ -148,6 +147,7 @@ class EmrakulsEvangelChoiceHandler:
             choice=ObjectChoice(
                 field_name="additional_sacrifice_refs",
                 legal_refs=legal_refs,
+                zones=("battlefield",),
                 minimum=0,
                 maximum=len(legal_refs),
             ),
@@ -182,7 +182,6 @@ class EmrakulsEvangelChoiceHandler:
                     additional_sacrifice_refs=chosen,
                 ),
             ),
-            continuation=None,
         )
 
 
@@ -276,6 +275,7 @@ class ShredsOfSanityChoiceHandler:
                         choice=ObjectChoice(
                             field_name="instant_target_ref",
                             legal_refs=legal_inst,
+                            zones=("graveyard",),
                             minimum=0,
                             maximum=1,
                         ),
@@ -310,6 +310,7 @@ class ShredsOfSanityChoiceHandler:
                         choice=ObjectChoice(
                             field_name="sorcery_target_ref",
                             legal_refs=legal_sorc,
+                            zones=("graveyard",),
                             minimum=0,
                             maximum=1,
                         ),
@@ -407,6 +408,7 @@ class ShredsOfSanityChoiceHandler:
                 choice=ObjectChoice(
                     field_name="discard_ref",
                     legal_refs=discard_candidates,
+                    zones=("hand", "graveyard"),
                     minimum=1,
                     maximum=1,
                 ),
@@ -477,29 +479,22 @@ class ShredsOfSanityChoiceHandler:
                 raise SemanticChoiceError(
                     f"{SHREDS_OF_SANITY_NAME}: illegal instant_target_ref {chosen!r}"
                 )
-            next_step = self._advance(
-                host_or_query,
-                controller=controller,
-                source_ref=source_ref,
-                instant_decided=True,
-                instant_target_ref=chosen,
-                sorcery_decided=bool(continuation_effect.get("sorcery_decided")),
-                sorcery_target_ref=str(continuation_effect.get("sorcery_target_ref") or ""),
-                discard_ref=str(continuation_effect.get("discard_ref") or ""),
-                discard_provided=bool(continuation_effect.get("discard_provided")),
-            )
-            assert isinstance(next_step, SemanticChoicePreparation)
-            if next_step.request is None:
-                return SemanticChoiceCompletion(
-                    intents=next_step.preparation_intents,
-                    continuation=None,
+            next_effect: dict[str, Any] = {
+                "op": SHREDS_OF_SANITY_OP,
+                "controller": controller,
+                "source_ref": source_ref,
+                "instant_target_ref": chosen,
+            }
+            if bool(continuation_effect.get("sorcery_decided")):
+                next_effect["sorcery_target_ref"] = str(
+                    continuation_effect.get("sorcery_target_ref") or ""
+                )
+            if bool(continuation_effect.get("discard_provided")):
+                next_effect["discard_ref"] = str(
+                    continuation_effect.get("discard_ref") or ""
                 )
             return SemanticChoiceCompletion(
-                intents=(),
-                continuation=SemanticChoiceContinuation(
-                    request=next_step.request,
-                    continuation_effect=next_step.continuation_effect,
-                ),
+                prepend_effects=(FrozenMap(next_effect),),
             )
 
         if phase == "select_sorcery":
@@ -509,29 +504,21 @@ class ShredsOfSanityChoiceHandler:
                 raise SemanticChoiceError(
                     f"{SHREDS_OF_SANITY_NAME}: illegal sorcery_target_ref {chosen!r}"
                 )
-            next_step = self._advance(
-                host_or_query,
-                controller=controller,
-                source_ref=source_ref,
-                instant_decided=True,
-                instant_target_ref=str(continuation_effect.get("instant_target_ref") or ""),
-                sorcery_decided=True,
-                sorcery_target_ref=chosen,
-                discard_ref=str(continuation_effect.get("discard_ref") or ""),
-                discard_provided=bool(continuation_effect.get("discard_provided")),
-            )
-            assert isinstance(next_step, SemanticChoicePreparation)
-            if next_step.request is None:
-                return SemanticChoiceCompletion(
-                    intents=next_step.preparation_intents,
-                    continuation=None,
+            next_effect = {
+                "op": SHREDS_OF_SANITY_OP,
+                "controller": controller,
+                "source_ref": source_ref,
+                "instant_target_ref": str(
+                    continuation_effect.get("instant_target_ref") or ""
+                ),
+                "sorcery_target_ref": chosen,
+            }
+            if bool(continuation_effect.get("discard_provided")):
+                next_effect["discard_ref"] = str(
+                    continuation_effect.get("discard_ref") or ""
                 )
             return SemanticChoiceCompletion(
-                intents=(),
-                continuation=SemanticChoiceContinuation(
-                    request=next_step.request,
-                    continuation_effect=next_step.continuation_effect,
-                ),
+                prepend_effects=(FrozenMap(next_effect),),
             )
 
         if phase == "discard":
@@ -559,7 +546,6 @@ class ShredsOfSanityChoiceHandler:
                         fizzled=False,
                     ),
                 ),
-                continuation=None,
             )
 
         raise SemanticChoiceError(
