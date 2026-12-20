@@ -220,12 +220,17 @@ def _attach_card(
     return card
 
 
-def _pass_all_priority(session: CommanderSession, max_steps: int = 32) -> None:
+def _pass_all_priority(
+    session: CommanderSession,
+    max_steps: int = 32,
+    *,
+    stop_stack_len: int = 0,
+) -> None:
     for _ in range(max_steps):
         dec = session.state.pending_decision
         if dec is None or dec.kind != "priority":
             return
-        if not session.state.stack and not session.state.pending_trigger_batches:
+        if len(session.state.stack) <= stop_stack_len and not session.state.pending_trigger_batches:
             return
         principals = session.pending_principals()
         if not principals:
@@ -233,6 +238,25 @@ def _pass_all_priority(session: CommanderSession, max_steps: int = 32) -> None:
         res = session.act(principals[0], {"action_id": "pass"})
         if not res.ok:
             return
+
+
+def _push_spell_on_stack(session: CommanderSession, card: CardInstance, controller: str) -> None:
+    from quorune.model import StackItem
+
+    engine = session.engine
+    item_ref = engine._next_ref("stack")
+    engine.state.stack.append(
+        StackItem(
+            stack_id=item_ref,
+            ref=item_ref,
+            kind="spell",
+            controller=controller,
+            label=card.printed_name,
+            card_object_id=card.object_id,
+            source_object_id=card.object_id,
+            visibility=list(engine.active_seats),
+        )
+    )
 
 
 def _resolve_semantic_trigger_on_stack(
@@ -263,7 +287,7 @@ def _resolve_semantic_trigger_on_stack(
         visibility=list(engine.active_seats),
     )
     engine.state.stack.append(item)
-    engine._issue_priority()
+    engine._issue_priority(engine.state.active_player)
 
 
 def _find_program_key(engine: CommanderEngine, oracle_id: str, op_name: str) -> str:
@@ -443,6 +467,7 @@ class P2Sb33MasterFormedAnewTests(unittest.TestCase):
         session, _ = _build_session(self.db, seed=33021)
         engine = session.engine
         master = _attach_card(engine, self.db.by_oracle_id(MASTER_FORMED_ORACLE_ID), "A", "stack")
+        _push_spell_on_stack(session, master, "A")
         bear = _attach_card(engine, self.db.lookup("Grizzly Bears"), "A", "battlefield")
         key = _find_program_key(engine, MASTER_FORMED_ORACLE_ID, BODY_THIEF_OP)
         _resolve_semantic_trigger_on_stack(
@@ -453,7 +478,7 @@ class P2Sb33MasterFormedAnewTests(unittest.TestCase):
             semantic_key=key,
             event_context={"event": "spell.cast", "card": master.ref},
         )
-        _pass_all_priority(session)
+        _pass_all_priority(session, stop_stack_len=1)
         dec = session.state.pending_decision
         self.assertIsNotNone(dec)
         self.assertEqual(dec.kind, "semantic.choice")
@@ -487,6 +512,7 @@ class P2Sb33MasterFormedAnewTests(unittest.TestCase):
         session, _ = _build_session(self.db, seed=33022)
         engine = session.engine
         master = _attach_card(engine, self.db.by_oracle_id(MASTER_FORMED_ORACLE_ID), "A", "stack")
+        _push_spell_on_stack(session, master, "A")
         bear = _attach_card(engine, self.db.lookup("Grizzly Bears"), "A", "battlefield")
         key = _find_program_key(engine, MASTER_FORMED_ORACLE_ID, BODY_THIEF_OP)
         _resolve_semantic_trigger_on_stack(
@@ -497,7 +523,7 @@ class P2Sb33MasterFormedAnewTests(unittest.TestCase):
             semantic_key=key,
             event_context={"event": "spell.cast", "card": master.ref},
         )
-        _pass_all_priority(session)
+        _pass_all_priority(session, stop_stack_len=1)
         res = session.act("pilot:A", {"action_id": "choose", "cards": []})
         self.assertTrue(res.ok, res)
         self.assertEqual(bear.zone, "battlefield")
@@ -507,6 +533,7 @@ class P2Sb33MasterFormedAnewTests(unittest.TestCase):
         session, _ = _build_session(self.db, seed=33023)
         engine = session.engine
         master = _attach_card(engine, self.db.by_oracle_id(MASTER_FORMED_ORACLE_ID), "A", "stack")
+        _push_spell_on_stack(session, master, "A")
         no_counter = _attach_card(engine, self.db.lookup("Grizzly Bears"), "A", "exile")
         noncreature = _attach_card(engine, self.db.lookup("Plains"), "A", "exile")
         noncreature.counters["takeover"] = 1
@@ -551,8 +578,9 @@ class P2Sb33MasterGallifreyTests(unittest.TestCase):
             "graveyard",
             reason="combat death",
             semantic_events=True,
-            transition_kind=ZoneTransitionKind.DESTROY,
+            transition_kind=ZoneTransitionKind.ORDINARY,
         )
+        engine.pump()
         _pass_all_priority(session)
         # Step 1: Controller chooses to exile.
         res = session.act("pilot:A", {"action_id": "choose", "value": "exile"})
@@ -579,8 +607,9 @@ class P2Sb33MasterGallifreyTests(unittest.TestCase):
             "graveyard",
             reason="destroy",
             semantic_events=True,
-            transition_kind=ZoneTransitionKind.DESTROY,
+            transition_kind=ZoneTransitionKind.ORDINARY,
         )
+        engine.pump()
         _pass_all_priority(session)
         res = session.act("pilot:A", {"action_id": "choose", "value": "exile"})
         self.assertTrue(res.ok, res)
@@ -609,8 +638,9 @@ class P2Sb33MasterGallifreyTests(unittest.TestCase):
             "graveyard",
             reason="destroy",
             semantic_events=True,
-            transition_kind=ZoneTransitionKind.DESTROY,
+            transition_kind=ZoneTransitionKind.ORDINARY,
         )
+        engine.pump()
         _pass_all_priority(session)
         res = session.act("pilot:A", {"action_id": "choose", "value": "exile"})
         self.assertTrue(res.ok, res)
@@ -632,12 +662,13 @@ class P2Sb33MasterGallifreyTests(unittest.TestCase):
         non_art = _attach_card(engine, self.db.lookup("Grizzly Bears"), "A", "battlefield")
         ZoneTransitionOwner(engine).move_card(
             tok.object_id, "graveyard", reason="destroy", semantic_events=True,
-            transition_kind=ZoneTransitionKind.DESTROY,
+            transition_kind=ZoneTransitionKind.ORDINARY,
         )
         ZoneTransitionOwner(engine).move_card(
             non_art.object_id, "graveyard", reason="destroy", semantic_events=True,
-            transition_kind=ZoneTransitionKind.DESTROY,
+            transition_kind=ZoneTransitionKind.ORDINARY,
         )
+        engine.pump()
         _pass_all_priority(session)
         self.assertEqual(session.state.pending_decision.kind, "priority")
 
@@ -645,8 +676,9 @@ class P2Sb33MasterGallifreyTests(unittest.TestCase):
         real = _attach_card(engine, self.db.lookup("Ornithopter"), "A", "battlefield")
         ZoneTransitionOwner(engine).move_card(
             real.object_id, "graveyard", reason="destroy", semantic_events=True,
-            transition_kind=ZoneTransitionKind.DESTROY,
+            transition_kind=ZoneTransitionKind.ORDINARY,
         )
+        engine.pump()
         _pass_all_priority(session)
         res = session.act("pilot:A", {"action_id": "choose", "value": "decline"})
         self.assertTrue(res.ok, res)
