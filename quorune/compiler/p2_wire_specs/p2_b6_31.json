@@ -1,0 +1,83 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b6-31-ents-fury",
+      "card_name": "Ent's Fury",
+      "face_name": "Ent's Fury",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Put a +1/+1 counter on target creature you control if its power is 4 or greater. Then that creature gets +1/+1 until end of turn and fights target creature you don't control."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b6-31-ents-fury-v1",
+          "effects": [
+            {
+              "op": "p2_b6_31_ents_fury",
+              "p2_b6_31_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-31",
+            "cr-122-1",
+            "cr-608-2",
+            "cr-701-12"
+          ],
+          "capability_deps": [
+            "spell.ents_fury.conditional_counter_pump_fight"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via EntsFuryChoiceHandler, EntsFuryOpponentChoiceHandler, and EntsFuryIntent: chooses a target creature you control and a target creature you don't control, puts a +1/+1 counter on your creature if its power is 4 or greater, gives it +1/+1 until end of turn, then has both creatures fight simultaneously."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b6-31-gollum-scheming-guide",
+      "card_name": "Gollum, Scheming Guide",
+      "face_name": "Gollum, Scheming Guide",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever Gollum attacks, look at the top two cards of your library, put them back in any order, then choose land or nonland. An opponent guesses whether the top card of your library is the chosen kind. Reveal that card. If they guessed right, remove Gollum from combat. Otherwise, you draw a card and Gollum can't be blocked this turn."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "attacks",
+          "template_id": "p2-b6-31-gollum-scheming-guide-v1",
+          "effects": [
+            {
+              "op": "p2_b6_31_gollum_scheming_guide",
+              "p2_b6_31_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-31",
+            "cr-121-1",
+            "cr-506-4",
+            "cr-509-1b",
+            "cr-608-2",
+            "cr-701-16"
+          ],
+          "capability_deps": [
+            "trigger.attacks.gollum_scheming_guide_reorder_guess"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via GollumSchemingGuideChoiceHandler, GollumChooseKindChoiceHandler, GollumOpponentGuessChoiceHandler, GollumReorderIntent, and GollumGuessResolveIntent: looks at the top two cards of your library and puts them back in any order, chooses land or nonland, has an opponent guess whether the top card matches, reveals it, removes Gollum from combat if right, or draws a card and makes Gollum unblockable this turn if wrong."
+        }
+      ]
+    }
+  ]
+}
