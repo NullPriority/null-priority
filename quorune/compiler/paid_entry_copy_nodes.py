@@ -4,9 +4,10 @@ from __future__ import annotations
 
 
 from ..paid_entry_copy_model import (
-    printed_paid_entry_spec, PAID_ENTRY_COPY_CAPABILITY, PAID_ENTRY_COPY_HANDLER,
-    PAID_ENTRY_COPY_MECHANIC,
+    printed_paid_entry_spec, printed_squad_exile_graveyard_spec,
+    PAID_ENTRY_COPY_CAPABILITY, PAID_ENTRY_COPY_HANDLER, PAID_ENTRY_COPY_MECHANIC,
     SQUAD_ENTRY_COPY_CAPABILITY, SQUAD_ENTRY_COPY_MECHANIC, SQUAD_ENTRY_COPY_QUANTITY,
+    SQUAD_EXILE_GY_CAPABILITY, SQUAD_EXILE_GY_MECHANIC,
 )
 from ..card_programs.admission import REQUIRES_COMPLETE_CARD_PROGRAM_FIELD
 from .dependency_gate import dependency_gate
@@ -21,10 +22,19 @@ def paid_entry_copy_keyword_nodes(*, record, node_id, line, material_line, span,
         return None
     keyword = mechanics[0]
     capability = SQUAD_ENTRY_COPY_CAPABILITY if keyword == 'squad' else PAID_ENTRY_COPY_CAPABILITY
+    spec = None
+    is_exile_gy_squad = False
     try:
         if record.layout != 'normal' or record.faces:
             raise ValueError('Paid entry copy requires a normal face')
-        spec = printed_paid_entry_spec(record, node_id, keyword, material_line=material_line)
+        try:
+            spec = printed_paid_entry_spec(record, node_id, keyword, material_line=material_line)
+        except ValueError:
+            if keyword != 'squad':
+                raise
+            spec = printed_squad_exile_graveyard_spec(record, node_id, material_line=material_line)
+            is_exile_gy_squad = True
+            capability = SQUAD_EXILE_GY_CAPABILITY
     except (ValueError, TypeError):
         rid = append_residual(residuals, kind='keyword_grammar', text=line, span=span,
             reason='Paid entry copy cost or instance identity is outside the closed grammar',
@@ -32,20 +42,24 @@ def paid_entry_copy_keyword_nodes(*, record, node_id, line, material_line, span,
         return (OracleNode(node_id=node_id, kind='keyword_ability', text=line, span=span,
             active_zone='all', event='unresolved', lowerable=False, exact=False,
             mechanics=mechanics, residual_ids=(rid,)),)
+    coverage = ('graveyard_exile_additional_entry_copy_cost',) if is_exile_gy_squad else ('fixed_additional_entry_copy_cost',)
     cost = runtime_handler_node(node_id=node_id + ':cost', line=line, span=span,
         compiled=('paid-entry-copy-cost-v1', {'handler_id': PAID_ENTRY_COPY_HANDLER,
             'schema_version': 1, 'event': 'cast.cost', 'paid_copy': spec.to_dict(),
             REQUIRES_COMPLETE_CARD_PROGRAM_FIELD: True}, (capability, PAID_ENTRY_COPY_CAPABILITY)),
         kind='keyword_ability', event='cast.cost', active_zone='all',
-        runtime_coverage=('fixed_additional_entry_copy_cost',),
-        dependency_reason='Offspring requires admitted payment and paid-entry copy ownership',
+        runtime_coverage=coverage,
+        dependency_reason='Paid entry copy requires admitted payment and paid-entry copy ownership',
         capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals)
     template, effects, schema, result_mechanics = token_copy_recipe_template(
         "Create a token that's a copy of this creature" + ("." if keyword == 'squad' else ", except it's 1/1."),
         source_name=record.name, source_is_permanent=True).compiled()
     if keyword == 'squad':
         effects = ({**effects[0], 'quantity': SQUAD_ENTRY_COPY_QUANTITY},)
-    entry_mechanics = (SQUAD_ENTRY_COPY_MECHANIC if keyword == 'squad' else PAID_ENTRY_COPY_MECHANIC, 'cr-603-handling-triggered-abilities',
+    entry_mech_id = (SQUAD_EXILE_GY_MECHANIC if is_exile_gy_squad
+                     else SQUAD_ENTRY_COPY_MECHANIC if keyword == 'squad'
+                     else PAID_ENTRY_COPY_MECHANIC)
+    entry_mechanics = (entry_mech_id, 'cr-603-handling-triggered-abilities',
         'fixed-typed-event-effect-trigger', *result_mechanics)
     gate = dependency_gate(mechanics=entry_mechanics, effects=effects, target_schema=schema,
         trusted_mechanics=trusted_mechanics, explicit_capabilities=(capability,),

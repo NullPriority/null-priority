@@ -5,8 +5,8 @@
       "handler_id": "p2-b1-w01-ruthless-radrat",
       "card_name": "Ruthless Radrat",
       "face_name": "Ruthless Radrat",
-      "expected_node_count": 2,
-      "require_siblings_exact": true,
+      "expected_node_count": 3,
+      "require_siblings_exact": false,
       "nodes": [
         {
           "match": {
@@ -17,26 +17,24 @@
           "active_zone": "all",
           "event": "cast.cost",
           "template_id": "p2-b1-w01-ruthless-radrat-squad-v1",
-          "effects": [
-            {
-              "op": "p2_b1_w01_squad_exile_graveyard",
-              "exile_count_per_payment": 4,
-              "creates_token_copies_on_etb": true,
-              "version": 1
-            }
+          "effects": [],
+          "preserve_fields": [
+            "handlers",
+            "runtime_coverage"
           ],
           "mechanics": [
             "p2-b1-w01-ruthless-radrat",
             "squad",
+            "paid-entry-copy-squad-exile-gy",
             "cr-702-157-squad",
             "cr-601-2h-paying-additional-costs"
           ],
           "capability_deps": [
             "casting.additional.squad_exile_graveyard_cards",
-            "trigger.placement.apnap"
+            "casting.additional.paid_entry_copy"
           ],
-          "lowerable": false,
-          "reason": "Ruthless Radrat requires a non-mana Squad additional cost (exile four cards from your graveyard per payment) wired to the paid-entry copy ETB trigger."
+          "lowerable": true,
+          "reason": "Ruthless Radrat uses the canonical paid_entry_copy cost handler (schema_version=2, exile_graveyard_per_payment=4) wired to the paid-entry copy ETB trigger."
         }
       ]
     },
@@ -72,9 +70,10 @@
           "template_id": "p2-b1-w01-vexing-radgull-rad-or-proliferate-v1",
           "effects": [
             {
-              "op": "p2_b1_w01_rad_two_or_proliferate",
-              "rad_amount": 2,
-              "version": 1
+              "op": "rad_two_or_proliferate",
+              "player": "$context.player",
+              "amount": 2,
+              "rad_or_proliferate_version": 1
             }
           ],
           "mechanics": [
@@ -85,14 +84,14 @@
           ],
           "capability_deps": [
             "trigger.combat_damage.player_rad_two_or_proliferate",
-            "trigger.combat_damage.player_rad_counters",
+            "counter.producer.fixed_player_effect",
             "counter.producer.proliferate",
             "variant.rad.inherent_resolution",
             "trigger.event.normalized_damage",
             "trigger.placement.apnap"
           ],
-          "lowerable": false,
-          "reason": "Vexing Radgull requires a conditional combat-damage-to-player trigger checking the damaged player's rad counters on resolution to give two rad counters or proliferate."
+          "lowerable": true,
+          "reason": "Vexing Radgull dispatches through RadTwoOrProliferateHandler checking the damaged player's live rad counters at resolution to delegate to place_player_counters (rad) or proliferate."
         }
       ]
     },
@@ -165,15 +164,22 @@
             ]
           },
           "trigger_limit": {
-            "scope": "each_turn",
-            "max": 1
+            "schema_version": 1,
+            "kind": "once_per_turn"
           },
           "template_id": "p2-b1-w01-erdwal-illuminator-investigate-v1",
           "effects": [
             {
-              "op": "p2_b1_w01_investigate_additional",
-              "amount": 1,
-              "version": 1
+              "op": "create_token",
+              "controller": "$controller",
+              "name": "Clue Token",
+              "quantity": 1,
+              "characteristics": {
+                "type_line": "Token Artifact — Clue",
+                "display_text": "{2}, Sacrifice this token: Draw a card.",
+                "activated_ability_profile": "two_sac_draw_card_v1",
+                "literal_token_name_version": 1
+              }
             }
           ],
           "mechanics": [
@@ -185,10 +191,11 @@
           "capability_deps": [
             "trigger.investigate.first_time_each_turn_additional",
             "keyword_action.investigate.fixed",
+            "trigger.usage.once_per_turn",
             "trigger.placement.apnap"
           ],
-          "lowerable": false,
-          "reason": "Erdwal Illuminator requires a once-per-turn triggered ability on the controller's first investigate action each turn to investigate an additional time."
+          "lowerable": true,
+          "reason": "Erdwal Illuminator listens to keyword_action.investigate with first_time_this_turn and TriggerLimitSpec(once_per_turn), producing a canonical Clue token."
         }
       ]
     },

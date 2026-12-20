@@ -173,6 +173,7 @@ from .departure_counter_transfer import DepartureCounterTransferHandler
 from .time_travel import TimeTravelHandler
 from .hand_suspend import HandSuspend
 from .controlled_arrival_proliferate import ControlledArrivalProliferateHandler
+from .rad_two_or_proliferate import RadTwoOrProliferateHandler
 from .source_counter_distribution import SourceCounterDistributionHandler
 from .player_counter_allocation import PlayerCounterAllocationHandler
 from .voyage_exile import VoyageExileChoiceHandler
@@ -432,6 +433,7 @@ def default_semantic_choice_registry() -> SemanticChoiceRegistry:
             TimeTravelHandler(),
             HandSuspend(),
             ControlledArrivalProliferateHandler(),
+            RadTwoOrProliferateHandler(),
             SourceCounterDistributionHandler(),
             *_selection_and_replacement_handlers(),
         )

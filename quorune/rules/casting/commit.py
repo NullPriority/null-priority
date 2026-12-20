@@ -73,7 +73,11 @@ from ...cast_lifecycles import (
     fixed_cast_lifecycle_stack_fields,
 )
 from ...compiled_kicker import validate_kicker_commit
-from .paid_entry_copy_costs import paid_entry_copy_cast_context, validate_paid_entry_copy_commit
+from .paid_entry_copy_costs import (
+    commit_paid_entry_copy_exile,
+    paid_entry_copy_cast_context,
+    validate_paid_entry_copy_commit,
+)
 from .multikicker_costs import multikicker_cast_context, validate_multikicker_commit
 from .replicate_costs import replicate_cast_context, validate_replicate_commit
 from .conspire_costs import conspire_cast_context, conspire_tap_cards
@@ -648,6 +652,7 @@ def _commit_additional_costs(
             _pay_life_additional_cost(
                 host, proposal, response, card, selected_option
             )
+    commit_paid_entry_copy_exile(host, proposal.seat, card, selected_option)
     selections = list(selected_option.get("selected_additional_costs", []))
     pledged_hand = selected_hand_credit_objects(host, proposal, card, program, selected_option)
     if not selections and not pledged_hand:
@@ -1937,7 +1942,7 @@ def _revalidate_cast_contracts(
     except ValueError as exc:
         raise CastProposalError(str(exc), reason='stale_replicate_contract') from exc
     try:
-        validate_paid_entry_copy_commit(host, card, selected_option)
+        validate_paid_entry_copy_commit(host, card, selected_option, seat=proposal.seat)
     except ValueError as exc:
         raise CastProposalError(str(exc), reason="stale_paid_entry_copy_contract") from exc
     try:validate_kicker_commit(host,card,selected_option,announced_x=response.get("x"))

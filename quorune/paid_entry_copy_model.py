@@ -15,8 +15,17 @@ PAID_ENTRY_COPY_FIELD = 'paid_entry_copy'
 PAID_ENTRY_COPY_MECHANIC = 'paid-entry-copy-offspring'
 SQUAD_ENTRY_COPY_MECHANIC = 'paid-entry-copy-squad'
 SQUAD_ENTRY_COPY_CAPABILITY = 'casting.additional.squad_fixed_mana'
+SQUAD_EXILE_GY_MECHANIC = 'paid-entry-copy-squad-exile-gy'
+SQUAD_EXILE_GY_CAPABILITY = 'casting.additional.squad_exile_graveyard_cards'
+SQUAD_EXILE_CARDS_FIELD = 'squad_exile_cards'
+SQUAD_EXILE_PLAN_FIELD = 'squad_exile_plan'
 SQUAD_ENTRY_COPY_QUANTITY = '$context.paid_entry_copy_count'
 MANA_KEYS = frozenset({'GENERIC', 'W', 'U', 'B', 'R', 'G', 'C'})
+_ZERO_MANA = FrozenMap({key: 0 for key in MANA_KEYS})
+_WORD_COUNTS = {
+    'one': 1, 'two': 2, 'three': 3, 'four': 4, 'five': 5,
+    'six': 6, 'seven': 7, 'eight': 8, 'nine': 9, 'ten': 10,
+}
 
 
 def printed_paid_entry_instances(record):
@@ -41,6 +50,39 @@ def printed_paid_entry_spec(record, instance_id, keyword, *, material_line=None)
     if complex_symbols:
         raise ValueError('Unsupported paid entry mana symbol')
     return PaidEntryCopySpec(instance_id, requirements, keyword=keyword)
+
+
+def printed_squad_exile_graveyard_spec(record, instance_id, *, material_line=None):
+    """Parse a printed non-mana Squad cost that exiles cards from your graveyard."""
+    if printed_paid_entry_instances(record) != ('squad',):
+        raise ValueError('Expected a single printed squad instance')
+    line = next(line.strip() for line in record.oracle_text.splitlines()
+                if re.match(r'squad\b', line.strip(), re.I))
+    match = re.fullmatch(
+        r'Squad[—–-]\s*Exile\s+(?P<count>one|two|three|four|five|six|seven|eight|nine|ten|[1-9]\d*)'
+        r'\s+cards?\s+from\s+your\s+graveyard\.?(?:\s+\([^()]*\)\.?)?',
+        line,
+        re.I,
+    )
+    if not match:
+        raise ValueError('Unsupported printed squad graveyard-exile cost')
+    if material_line is not None:
+        normalized_mat = ' '.join(material_line.split()).rstrip('.').casefold()
+        raw_cost = match['count'].casefold()
+        plural = 'card' if (_WORD_COUNTS.get(raw_cost, None) == 1 or raw_cost == '1') else 'cards'
+        expected = f'squad—exile {raw_cost} {plural} from your graveyard'
+        expected_dash = f'squad-exile {raw_cost} {plural} from your graveyard'
+        if normalized_mat not in (expected, expected_dash):
+            raise ValueError('Printed and material squad graveyard-exile fee disagree')
+    raw_count = match['count'].casefold()
+    exile_count = _WORD_COUNTS[raw_count] if raw_count in _WORD_COUNTS else int(raw_count)
+    return PaidEntryCopySpec(
+        instance_id,
+        _ZERO_MANA,
+        keyword='squad',
+        schema_version=2,
+        exile_graveyard_per_payment=exile_count,
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -118,17 +160,30 @@ class PaidEntryCopySpec:
     requirements: FrozenMap
     keyword: str = 'offspring'
     schema_version: int = 1
+    exile_graveyard_per_payment: int = 0
 
     def __post_init__(self):
-        if type(self.schema_version) is not int or self.schema_version != 1:
+        if type(self.schema_version) is not int or self.schema_version not in (1, 2):
             raise ValueError('Unknown paid entry cost schema')
+        if type(self.exile_graveyard_per_payment) is not int or self.exile_graveyard_per_payment < 0:
+            raise ValueError('Squad graveyard-exile count must be a nonnegative integer')
         self.payment()
         if (not isinstance(self.requirements, Mapping) or set(self.requirements) != MANA_KEYS
-                or any(type(n) is not int or n < 0 for n in self.requirements.values())
-                or not any(self.requirements.values())):
-            raise ValueError('Paid entry copy needs a positive fixed ordinary mana cost')
+                or any(type(n) is not int or n < 0 for n in self.requirements.values())):
+            raise ValueError('Paid entry copy needs a valid ordinary mana cost vector')
+        if self.schema_version == 1:
+            if self.exile_graveyard_per_payment != 0 or not any(self.requirements.values()):
+                raise ValueError('Paid entry copy needs a positive fixed ordinary mana cost')
+        else:
+            if (self.keyword != 'squad' or self.exile_graveyard_per_payment < 1
+                    or any(self.requirements.values())):
+                raise ValueError('Graveyard-exile squad cost requires squad, zero mana, and positive exile count')
         if not isinstance(self.requirements, FrozenMap):
             object.__setattr__(self, 'requirements', FrozenMap(self.requirements))
+
+    @property
+    def is_graveyard_exile_squad(self) -> bool:
+        return self.schema_version == 2 and self.exile_graveyard_per_payment > 0
 
     def payment(self, count=1):
         return EntryPayment(self.instance_id, self.keyword, count)
@@ -137,11 +192,23 @@ class PaidEntryCopySpec:
         return payment_context((self.payment(count),))
 
     def to_dict(self):
-        return {'schema_version': self.schema_version, 'keyword': self.keyword,
+        payload = {'schema_version': self.schema_version, 'keyword': self.keyword,
             'instance_id': self.instance_id, 'requirements': dict(self.requirements)}
+        if self.schema_version == 2:
+            payload['exile_graveyard_per_payment'] = self.exile_graveyard_per_payment
+        return payload
 
     @classmethod
     def from_dict(cls, value):
-        if not isinstance(value, Mapping) or set(value) != {'schema_version', 'keyword', 'instance_id', 'requirements'}:
+        if not isinstance(value, Mapping):
             raise ValueError('Paid entry copy cost fields are malformed')
-        return cls(**dict(value))
+        version = value.get('schema_version')
+        if version == 1:
+            if set(value) != {'schema_version', 'keyword', 'instance_id', 'requirements'}:
+                raise ValueError('Paid entry copy cost fields are malformed')
+            return cls(**dict(value))
+        if version == 2:
+            if set(value) != {'schema_version', 'keyword', 'instance_id', 'requirements', 'exile_graveyard_per_payment'}:
+                raise ValueError('Paid entry copy cost fields are malformed')
+            return cls(**dict(value))
+        raise ValueError('Unknown paid entry cost schema')
