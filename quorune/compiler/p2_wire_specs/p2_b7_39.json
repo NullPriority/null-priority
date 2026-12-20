@@ -1,0 +1,85 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b7-39-vigor-mortis",
+      "card_name": "Vigor Mortis",
+      "face_name": "Vigor Mortis",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Return target creature card from your graveyard to the battlefield. If {G} was spent to cast this spell, that creature enters with an additional +1/+1 counter on it."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b7-39-vigor-mortis-v1",
+          "effects": [
+            {
+              "op": "p2_b7_39_vigor_mortis",
+              "p2_b7_39_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-39",
+            "cr-107-4e",
+            "cr-122-1a",
+            "cr-608-2",
+            "cr-608-2b",
+            "cr-614-1c"
+          ],
+          "capability_deps": [
+            "spell.vigor_mortis.reanimate_creature_green_plus_one_counter"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via VigorMortisChoiceHandler: returns target creature card from controller's graveyard to the battlefield, and if {G} was spent to cast the spell, that creature enters with an additional +1/+1 counter on it."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b7-39-agrus-kos-wojek-veteran",
+      "card_name": "Agrus Kos, Wojek Veteran",
+      "face_name": "Agrus Kos, Wojek Veteran",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever Agrus Kos attacks, attacking red creatures get +2/+0 and attacking white creatures get +0/+2 until end of turn."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.attacks",
+          "template_id": "p2-b7-39-agrus-kos-wojek-veteran-v1",
+          "effects": [
+            {
+              "op": "p2_b7_39_agrus_kos_attack_pump",
+              "p2_b7_39_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-39",
+            "cr-508-1",
+            "cr-603-2",
+            "cr-608-2",
+            "cr-611-2",
+            "cr-613-4c"
+          ],
+          "capability_deps": [
+            "trigger.attacks.agrus_kos_red_white_attacking_pump"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via AgrusKosAttackPumpChoiceHandler: whenever Agrus Kos attacks, attacking red creatures get +2/+0 and attacking white creatures get +0/+2 until end of turn (red-white attacking creatures get +2/+2)."
+        }
+      ]
+    }
+  ]
+}
