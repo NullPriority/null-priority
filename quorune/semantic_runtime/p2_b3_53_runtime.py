@@ -610,22 +610,22 @@ def _execute_frenetic_sliver_activate(
     )
     if won:
         owner = getattr(card, "owner", None) or intent.actor
-        logical_id = getattr(card, "logical_object_id", None)
-        _move_card_safely(
+        moved = _move_card_safely(
             sink,
             card,
             "exile",
             exiling_controller=intent.actor,
             reason=intent.reason,
         )
+        exiled_card = moved if moved is not None else card
         if not isinstance(getattr(sink.state, "annotations", None), list):
             sink.state.annotations = []
         sink.state.annotations.append(
             {
                 "kind": FRENETIC_SLIVER_DELAYED_RETURN_KEY,
-                "object_id": card.object_id,
-                "ref": card.ref,
-                "logical_object_id": logical_id,
+                "object_id": getattr(exiled_card, "object_id", card.object_id),
+                "ref": getattr(exiled_card, "ref", card.ref),
+                "logical_object_id": getattr(exiled_card, "logical_object_id", None),
                 "owner": owner,
                 "actor": intent.actor,
                 "turn_sequence": getattr(sink.state, "turn_sequence", 0),
