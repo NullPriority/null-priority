@@ -629,7 +629,7 @@ def execute_missy_cyberman_return_intent(sink: Any, intent: MissyCybermanReturnI
         "battlefield",
         controller=intent.actor,
         tapped=intent.tapped,
-        manifest_entry=True,
+        effect_face_down=True,
         reason=intent.reason,
         semantic_events=True,
         transition_kind=ZoneTransitionKind.ORDINARY,

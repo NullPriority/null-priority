@@ -721,11 +721,11 @@ class ZoneTransitionOwner:
         effect_face_down: bool,
     ) -> None:
         if type(effect_face_down) is not bool or effect_face_down and (
-            card.zone != "graveyard" or destination != "battlefield" or card.owner != controller
+            card.zone != "graveyard" or destination != "battlefield"
             or card.object_kind != "card" or manifest_entry or cloak_entry or enter_face is not None
             or entry_instruction is not None
         ):
-            raise ValueError("Effect-only face-down entry requires its owner's graveyard card")
+            raise ValueError("Effect-only face-down entry requires a graveyard card")
         validate_face_down_library_entry(card, destination, manifest_entry, cloak_entry)
 
     def _validate_private_move_options(

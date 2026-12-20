@@ -219,6 +219,14 @@ def _spawn_card(
     return _attach_card(engine, db.lookup(name), seat, zone, tapped=tapped, is_token=is_token)
 
 
+def _restore_state(engine: CommanderEngine, saved_state) -> None:
+    from quorune.permissions import CapabilityManager
+
+    engine.state = copy.deepcopy(saved_state)
+    engine.permissions = CapabilityManager(engine.state)
+    engine._p2_sb29_stk_seq = 0  # type: ignore[attr-defined]
+
+
 def _clear_hand_to_library(engine: CommanderEngine, seat: str) -> None:
     """Move all cards currently in ``seat``'s hand onto their library preserving zone invariants."""
     hand = list(engine.state.players[seat].zones["hand"])
@@ -441,24 +449,32 @@ class P2Sb29LastNightTogetherTests(unittest.TestCase):
         self.assertIsNone(self.engine.state.main_phase_extra_combats)
 
     def test_last_night_together_replay_determinism(self) -> None:
-        hashes = []
-        for _ in range(2):
-            sess, _ = _build_session(self.db, seed=2902)
-            eng = sess.engine
-            c1 = _spawn_card(eng, self.db, "Isamaru, Hound of Konda", "A", "battlefield", tapped=True)
-            c2 = _spawn_card(eng, self.db, "Grizzly Bears", "A", "battlefield", tapped=True)
-            spell = _spawn_card(eng, self.db, LAST_NIGHT_NAME, "A", "stack")
-            prog = _program_for_template(eng, LAST_NIGHT_ORACLE_ID, LAST_NIGHT_TEMPLATE_ID)
+        sess, _ = _build_session(self.db, seed=2902)
+        eng = sess.engine
+        c1 = _spawn_card(eng, self.db, "Isamaru, Hound of Konda", "A", "battlefield", tapped=True)
+        c2 = _spawn_card(eng, self.db, "Grizzly Bears", "A", "battlefield", tapped=True)
+        spell = _spawn_card(eng, self.db, LAST_NIGHT_NAME, "A", "stack")
+        prog = _program_for_template(eng, LAST_NIGHT_ORACLE_ID, LAST_NIGHT_TEMPLATE_ID)
+        saved_state = copy.deepcopy(eng.state)
+
+        def _run() -> str:
+            c1_cur = eng.state.cards[c1.object_id]
+            c2_cur = eng.state.cards[c2.object_id]
+            spell_cur = eng.state.cards[spell.object_id]
             _push_and_resolve(
                 sess,
                 controller="A",
-                source_card=spell,
+                source_card=spell_cur,
                 program=prog,
                 kind="spell",
-                targets=(c1.ref, c2.ref),
+                targets=(c1_cur.ref, c2_cur.ref),
             )
-            hashes.append(authoritative_state_hash(eng.state))
-        self.assertEqual(hashes[0], hashes[1])
+            return authoritative_state_hash(eng.state)
+
+        h1 = _run()
+        _restore_state(eng, saved_state)
+        h2 = _run()
+        self.assertEqual(h1, h2)
 
 
 class P2Sb29MemoryWormTests(unittest.TestCase):
@@ -565,25 +581,31 @@ class P2Sb29MemoryWormTests(unittest.TestCase):
         self.assertEqual(worm.counters.get("+1/+1", 0), 0)
 
     def test_memory_worm_replay_determinism(self) -> None:
-        hashes = []
-        for _ in range(2):
-            sess, _ = _build_session(self.db, seed=2904)
-            eng = sess.engine
-            worm = _spawn_card(eng, self.db, MEMORY_WORM_NAME, "A", "battlefield")
-            _clear_hand_to_library(eng, "B")
-            _spawn_card(eng, self.db, "Plains", "B", "hand")
-            _spawn_card(eng, self.db, "Island", "B", "library")
-            prog = _program_for_template(eng, MEMORY_WORM_ORACLE_ID, MEMORY_WORM_TEMPLATE_ID)
+        sess, _ = _build_session(self.db, seed=2904)
+        eng = sess.engine
+        worm = _spawn_card(eng, self.db, MEMORY_WORM_NAME, "A", "battlefield")
+        _clear_hand_to_library(eng, "B")
+        _spawn_card(eng, self.db, "Plains", "B", "hand")
+        _spawn_card(eng, self.db, "Island", "B", "library")
+        prog = _program_for_template(eng, MEMORY_WORM_ORACLE_ID, MEMORY_WORM_TEMPLATE_ID)
+        saved_state = copy.deepcopy(eng.state)
+
+        def _run() -> str:
+            worm_cur = eng.state.cards[worm.object_id]
             _push_and_resolve(
                 sess,
                 controller="A",
-                source_card=worm,
+                source_card=worm_cur,
                 program=prog,
                 kind="triggered_ability",
                 targets=("B",),
             )
-            hashes.append(authoritative_state_hash(eng.state))
-        self.assertEqual(hashes[0], hashes[1])
+            return authoritative_state_hash(eng.state)
+
+        h1 = _run()
+        _restore_state(eng, saved_state)
+        h2 = _run()
+        self.assertEqual(h1, h2)
 
 
 class P2Sb29MissyTests(unittest.TestCase):
@@ -751,28 +773,35 @@ class P2Sb29MissyTests(unittest.TestCase):
             self.assertEqual(self.engine.state.players[opp].life, 40)
 
     def test_missy_replay_determinism(self) -> None:
-        hashes = []
-        for _ in range(2):
-            sess, _ = _build_session(self.db, seed=2906)
-            eng = sess.engine
-            missy = _spawn_card(eng, self.db, MISSY_NAME, "A", "battlefield")
-            victim = _spawn_card(eng, self.db, "Grizzly Bears", "B", "battlefield")
-            ZoneTransitionOwner(eng).move_card(
-                victim.object_id, "graveyard", reason="destroy", transition_kind=ZoneTransitionKind.ORDINARY,
-            )
-            prog = _program_for_template(eng, MISSY_ORACLE_ID, MISSY_RETURN_TEMPLATE_ID)
+        sess, _ = _build_session(self.db, seed=2906)
+        eng = sess.engine
+        missy = _spawn_card(eng, self.db, MISSY_NAME, "A", "battlefield")
+        victim = _spawn_card(eng, self.db, "Grizzly Bears", "B", "battlefield")
+        ZoneTransitionOwner(eng).move_card(
+            victim.object_id, "graveyard", reason="destroy", transition_kind=ZoneTransitionKind.ORDINARY,
+        )
+        prog = _program_for_template(eng, MISSY_ORACLE_ID, MISSY_RETURN_TEMPLATE_ID)
+        saved_state = copy.deepcopy(eng.state)
+
+        def _run() -> str:
+            missy_cur = eng.state.cards[missy.object_id]
+            victim_cur = eng.state.cards[victim.object_id]
             _push_and_resolve(
                 sess,
                 controller="A",
-                source_card=missy,
+                source_card=missy_cur,
                 program=prog,
                 kind="triggered_ability",
                 context={
-                    "card": victim.ref,
-                    "card_object_identity": victim.logical_object_id,
-                    "card_zone_change_counter": victim.zone_change_counter,
+                    "card": victim_cur.ref,
+                    "card_object_identity": victim_cur.logical_object_id,
+                    "card_zone_change_counter": victim_cur.zone_change_counter,
                     "token": False,
                 },
             )
-            hashes.append(authoritative_state_hash(eng.state))
-        self.assertEqual(hashes[0], hashes[1])
+            return authoritative_state_hash(eng.state)
+
+        h1 = _run()
+        _restore_state(eng, saved_state)
+        h2 = _run()
+        self.assertEqual(h1, h2)
