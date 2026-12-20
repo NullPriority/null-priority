@@ -141,7 +141,9 @@ def _add_card(
         controller=controller or owner,
         zone=zone,
         tapped=tapped,
-        summoning_sick=summoning_sick,
+        entered_battlefield_turn_sequence=(
+            engine.state.turn_sequence if summoning_sick else 0
+        ),
     )
     card.annotations = {"type_line": rec.type_line}
     engine.state.cards[oid] = card
@@ -224,7 +226,7 @@ class P2Sb101WireSpecTests(unittest.TestCase):
         self.assertNotIn("oracle_text_hash", text)
 
         loaded = load_p2_wire_spec_handlers(_WIRE_SPEC_PATH.parent)
-        face_names = {h.face_names[0] for h in loaded}
+        face_names = set().union(*(h.face_names for h in loaded))
         self.assertIn(JOURNEY_NAME, face_names)
         self.assertIn(PSIONIC_RITUAL_NAME, face_names)
 

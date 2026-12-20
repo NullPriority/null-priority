@@ -628,7 +628,7 @@ def _execute_psionic_ritual_replicate_copies(
             owner=intent.actor,
             controller=intent.actor,
             zone="stack",
-            is_copy=True,
+            object_kind="spell_copy",
         )
         sink.state.cards[copy_oid] = copy_card
         stack_ref = sink._next_ref("S")
@@ -760,7 +760,7 @@ def _execute_psionic_ritual_resolve(
             owner=intent.actor,
             controller=intent.actor,
             zone="stack",
-            is_copy=True,
+            object_kind="card_copy",
         )
         sink.state.cards[copy_oid] = copy_card
         stack_ref = sink._next_ref("S")
@@ -850,7 +850,10 @@ def _execute_psionic_ritual_exile_self(
         return {"exiled_self": False, "reason": "fizzled"}
 
     card = sink.state.cards.get(item.card_object_id) if item.card_object_id else None
-    if item.context.get("is_copy") is True or (card is not None and getattr(card, "is_copy", False)):
+    if (
+        item.context.get("is_copy") is True
+        or (card is not None and getattr(card, "object_kind", "card") in ("spell_copy", "card_copy"))
+    ):
         return {"exiled_self": False, "reason": "copy"}
 
     if card is not None and card.zone == "stack":
