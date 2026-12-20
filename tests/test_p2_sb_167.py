@@ -137,7 +137,8 @@ class TestP2Sb167(unittest.TestCase):
             controller=controller,
         )
         engine.state.cards[object_id] = card
-        bf = engine.state.players[controller].battlefield
+        owner_seat = owner or controller
+        bf = engine.state.players[owner_seat].zones.setdefault("battlefield", [])
         if object_id not in bf:
             bf.append(object_id)
         return card
@@ -172,11 +173,11 @@ class TestP2Sb167(unittest.TestCase):
                 {SEAL_CHOOSE_COLORS_CAPABILITY, SEAL_COST_REDUCTION_CAPABILITY},
             ),
         ):
-            rec = self.db.by_name(card_name)
+            rec = self.db.lookup(card_name)
             self.assertEqual(rec.oracle_id, expected_oid)
             compiled = compile_oracle_card(rec)
             caps: set[str] = set()
-            for node in compiled.nodes:
+            for node in compiled.faces[0].nodes:
                 caps.update(getattr(node, "capability_deps", ()) or ())
             self.assertTrue(expected_caps.issubset(caps), f"{card_name}: {caps}")
 
@@ -186,7 +187,7 @@ class TestP2Sb167(unittest.TestCase):
             (SEAL_CHOOSE_COLORS_OP, SEAL_CHOOSE_COLORS_HANDLER_ID),
             (SEAL_COST_REDUCTION_OP, SEAL_COST_REDUCTION_HANDLER_ID),
         ):
-            h = registry.get(op)
+            h = registry.handler_for_operation(op)
             self.assertIsNotNone(h)
             self.assertEqual(h.handler_id, handler_id)
 
@@ -238,8 +239,8 @@ class TestP2Sb167(unittest.TestCase):
             oracle_id=KARMIC_JUSTICE_ORACLE_ID,
             controller="p1",
         )
-        p2_rec = self.db.by_name("Forest")
-        p3_rec = self.db.by_name("Mountain")
+        p2_rec = self.db.lookup("Forest")
+        p3_rec = self.db.lookup("Mountain")
         p2_perm = self._place_permanent(
             engine,
             object_id="p2_perm_1",
@@ -375,7 +376,7 @@ class TestP2Sb167(unittest.TestCase):
             oracle_id=KARMIC_JUSTICE_ORACLE_ID,
             controller="p1",
         )
-        p2_rec = self.db.by_name("Forest")
+        p2_rec = self.db.lookup("Forest")
         ind_perm = self._place_permanent(
             engine,
             object_id="p2_ind_1",

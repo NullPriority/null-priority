@@ -178,8 +178,8 @@ def _card_type_line(card: Any, db: Any = None) -> str:
         name = getattr(card, "printed_name", None)
         try:
             rec = db.by_oracle_id(oid) if oid and hasattr(db, "by_oracle_id") else None
-            if rec is None and name and hasattr(db, "by_name"):
-                rec = db.by_name(name)
+            if rec is None and name and hasattr(db, "lookup"):
+                rec = db.lookup(name)
             if rec is not None and isinstance(getattr(rec, "type_line", None), str):
                 return rec.type_line
         except Exception:
@@ -212,9 +212,9 @@ def _card_has_indestructible(card: Any, db: Any = None) -> bool:
             return True
     if db is not None:
         name = getattr(card, "printed_name", None)
-        if name and hasattr(db, "by_name"):
+        if name and hasattr(db, "lookup"):
             try:
-                rec = db.by_name(name)
+                rec = db.lookup(name)
                 if rec is not None:
                     rkws = getattr(rec, "keywords", ()) or ()
                     if any(str(k).strip().lower() == "indestructible" for k in rkws):
@@ -237,9 +237,9 @@ def _card_colors(card: Any, db: Any = None) -> tuple[str, ...]:
         raw.extend(str(c) for c in colors_attr)
     if not raw and db is not None:
         name = getattr(card, "printed_name", None)
-        if name and hasattr(db, "by_name"):
+        if name and hasattr(db, "lookup"):
             try:
-                rec = db.by_name(name)
+                rec = db.lookup(name)
                 if rec is not None:
                     rc = getattr(rec, "colors", None)
                     if rc:
@@ -272,9 +272,9 @@ def _card_mana_cost(card: Any, db: Any = None) -> str:
             return amc
     if db is not None:
         name = getattr(card, "printed_name", None)
-        if name and hasattr(db, "by_name"):
+        if name and hasattr(db, "lookup"):
             try:
-                rec = db.by_name(name)
+                rec = db.lookup(name)
                 if rec is not None and isinstance(getattr(rec, "mana_cost", None), str):
                     return rec.mana_cost
             except Exception:
@@ -320,10 +320,13 @@ def _move_permanent_to_graveyard(sink: Any, card: Any) -> None:
         if oid and hasattr(state, "cards") and oid in state.cards:
             card.zone = "exile"
             players = getattr(state, "players", None) or {}
+            owner = players.get(getattr(card, "owner", ""))
             ctrl = players.get(getattr(card, "controller", ""))
-            if ctrl is not None and hasattr(ctrl, "battlefield"):
-                if oid in ctrl.battlefield:
-                    ctrl.battlefield.remove(oid)
+            for pl in (owner, ctrl):
+                if pl is not None and hasattr(pl, "zones"):
+                    bf = pl.zones.get("battlefield")
+                    if isinstance(bf, list) and oid in bf:
+                        bf.remove(oid)
             state.cards.pop(oid, None)
             return
     if hasattr(sink, "move_card") and oid:
@@ -342,14 +345,17 @@ def _move_permanent_to_graveyard(sink: Any, card: Any) -> None:
         old_ctrl = getattr(card, "controller", None)
         owner = getattr(card, "owner", old_ctrl)
         players = getattr(state, "players", None) or {}
-        if old_ctrl in players and hasattr(players[old_ctrl], "battlefield"):
-            bf = players[old_ctrl].battlefield
-            if oid in bf:
-                bf.remove(oid)
+        for seat in (old_ctrl, owner):
+            pl = players.get(seat)
+            if pl is not None and hasattr(pl, "zones"):
+                bf = pl.zones.get("battlefield")
+                if isinstance(bf, list) and oid in bf:
+                    bf.remove(oid)
         card.zone = "graveyard"
         card.controller = owner
-        if owner in players and hasattr(players[owner], "graveyard"):
-            gy = players[owner].graveyard
+        owner_pl = players.get(owner)
+        if owner_pl is not None and hasattr(owner_pl, "zones"):
+            gy = owner_pl.zones.setdefault("graveyard", [])
             if oid not in gy:
                 gy.append(oid)
 
