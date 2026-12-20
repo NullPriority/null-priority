@@ -311,17 +311,16 @@ class PantherPounceChoiceHandler:
             )
 
         request = SemanticChoiceRequest(
-            request_id=f"{PANTHER_POUNCE_HANDLER_ID}:{source_ref or 'spell'}",
-            handler_id=PANTHER_POUNCE_HANDLER_ID,
-            actor=actor,
-            prompt="Choose a target creature for Panther Pounce.",
+            prompt=f"Choose a target creature for {PANTHER_POUNCE_NAME}.",
             choice=ObjectChoice(
-                field="target_creature_ref",
-                candidates=legal_creatures,
+                field_name="target_creature_ref",
+                legal_refs=legal_creatures,
+                zones=("battlefield",),
                 minimum=1,
                 maximum=1,
+                distinct=True,
             ),
-            metadata=FrozenMap(
+            public_context=FrozenMap(
                 {
                     "card_name": PANTHER_POUNCE_NAME,
                     "source_ref": source_ref,
@@ -346,6 +345,7 @@ class PantherPounceChoiceHandler:
                     ),
                 }
             ),
+            auto_continue=None,
         )
 
     def complete(

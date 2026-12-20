@@ -99,7 +99,7 @@ def _place_battlefield_card(
         oracle_id=oracle_id,
         printed_name=name,
         marked_damage=0,
-        annotations=[],
+        annotations={},
         zone="battlefield",
         owner=owner,
         controller=controller or owner,
@@ -297,7 +297,7 @@ class TestP2Sb202(unittest.TestCase):
         )
         self.assertIsNotNone(prep_prompt.request)
         self.assertIsInstance(prep_prompt.request.choice, ObjectChoice)
-        self.assertIn(creature.ref, prep_prompt.request.choice.candidates)
+        self.assertIn(creature.ref, prep_prompt.request.choice.legal_refs)
 
         completion = handler.complete(
             prep_prompt.continuation_effect,
