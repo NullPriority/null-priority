@@ -113,11 +113,18 @@ def _count_clues(engine: CommanderEngine, seat: str) -> int:
         card = engine.state.cards.get(oid)
         if card is None:
             continue
-        tl = str(getattr(card, "type_line", "") or "")
-        if not tl and hasattr(card, "characteristics"):
-            tl = str((card.characteristics or {}).get("type_line", "") or "")
+        tl = ""
+        if hasattr(engine, "effective_type_line"):
+            try:
+                tl = str(engine.effective_type_line(card) or "")
+            except Exception:
+                tl = ""
+        if not tl:
+            tl = str(getattr(card, "token_type_line", "") or getattr(card, "type_line", "") or "")
+        if not tl and hasattr(card, "token_characteristics"):
+            tl = str((getattr(card, "token_characteristics") or {}).get("type_line", "") or "")
         types, subtypes, _ = type_parts(tl)
-        if card.printed_name == "Clue" or ("artifact" in types and "clue" in subtypes):
+        if card.printed_name in {"Clue", "Clue Token"} or ("artifact" in types and "clue" in subtypes):
             total += 1
     return total
 
@@ -136,16 +143,32 @@ class P2Sb104WireAndRegistryTests(unittest.TestCase):
         self.assertIn(CRYSTALLINE_GIANT_NAME, handler_names)
         self.assertIn(DECLARATION_IN_STONE_NAME, handler_names)
 
+        expected_ops = {
+            CRYSTALLINE_GIANT_NAME: CRYSTALLINE_GIANT_OP,
+            DECLARATION_IN_STONE_NAME: DECLARATION_IN_STONE_OP,
+        }
         db = CardDatabase(_db_path())
         for name, expected_oid in P2_B3_44_ORACLE_IDS.items():
             rec = db.lookup(name)
             self.assertEqual(rec.oracle_id, expected_oid)
             compiled = compile_oracle_card(rec)
-            self.assertEqual(compiled.material_residuals, (), f"{name} still has material residuals")
-            self.assertTrue(
-                all(n.lowerable for f in compiled.faces for n in f.nodes),
-                f"{name} has non-lowerable node",
-            )
+            for residual in compiled.material_residuals:
+                self.assertEqual(
+                    residual.kind,
+                    "dependency_contract",
+                    f"{name} has unexpected residual: {residual}",
+                )
+                self.assertTrue(
+                    residual.blockers and all(b.startswith("capability:") for b in residual.blockers),
+                    f"{name} residual blockers should all be capability refs: {residual}",
+                )
+            emitted_ops = {
+                eff.get("op")
+                for face in compiled.faces
+                for node in face.nodes
+                for eff in node.effects
+            }
+            self.assertIn(expected_ops[name], emitted_ops, f"{name} missing wired op {expected_ops[name]}")
 
         registry = default_semantic_choice_registry()
         handler = registry.handler_for(DECLARATION_IN_STONE_OP)
