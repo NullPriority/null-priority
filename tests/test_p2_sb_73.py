@@ -186,7 +186,9 @@ def _attach_card(
         revealed_to=[],
     )
     state.cards[oid] = card
-    if top_of_library and zone == "library":
+    if zone == "stack":
+        pass
+    elif top_of_library and zone == "library":
         state.players[seat].zones["library"].insert(0, oid)
     else:
         state.players[seat].zones[zone].append(oid)
@@ -380,6 +382,7 @@ class TestElvenFarsightLiveE2E(unittest.TestCase):
         card = _attach_card(engine, rec, "A", "stack")
         item = StackItem(
             stack_id="stack_elven_farsight_1",
+            ref="stack_elven_farsight_1",
             kind="spell",
             controller="A",
             card_object_id=card.object_id,
@@ -393,8 +396,8 @@ class TestElvenFarsightLiveE2E(unittest.TestCase):
     def test_scry3_reveal_creature_draws_card(self) -> None:
         session, _ = _build_session(self.db, seed=7311)
         engine = session.engine
-        creature_rec = self.db.by_name("Isamaru, Hound of Konda")
-        land_rec = self.db.by_name("Forest")
+        creature_rec = self.db.lookup("Isamaru, Hound of Konda")
+        land_rec = self.db.lookup("Forest")
         c1 = _attach_card(engine, land_rec, "A", "library", object_id="ef_top_land", ref="ef_top_land", top_of_library=True)
         c2 = _attach_card(engine, creature_rec, "A", "library", object_id="ef_creature", ref="ef_creature", top_of_library=True)
         c3 = _attach_card(engine, land_rec, "A", "library", object_id="ef_land2", ref="ef_land2", top_of_library=True)
@@ -423,7 +426,7 @@ class TestElvenFarsightLiveE2E(unittest.TestCase):
     def test_scry3_reveal_noncreature_does_not_draw(self) -> None:
         session, _ = _build_session(self.db, seed=7312)
         engine = session.engine
-        land_rec = self.db.by_name("Forest")
+        land_rec = self.db.lookup("Forest")
         top_land = _attach_card(engine, land_rec, "A", "library", object_id="ef_nc_top", ref="ef_nc_top", top_of_library=True)
         hand_before = len(engine.state.players["A"].zones["hand"])
 
@@ -443,7 +446,7 @@ class TestElvenFarsightLiveE2E(unittest.TestCase):
     def test_scry3_decline_reveal_stays_hidden_and_no_draw(self) -> None:
         session, _ = _build_session(self.db, seed=7313)
         engine = session.engine
-        creature_rec = self.db.by_name("Isamaru, Hound of Konda")
+        creature_rec = self.db.lookup("Isamaru, Hound of Konda")
         top_creature = _attach_card(
             engine, creature_rec, "A", "library", object_id="ef_hid_top", ref="ef_hid_top", top_of_library=True
         )

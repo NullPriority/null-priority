@@ -211,7 +211,7 @@ def _is_live_erestor(host: Any, card: Any) -> bool:
     if getattr(card, "printed_name", None) == ERESTOR_NAME:
         card_db = getattr(host, "card_db", None)
         if card_db is not None:
-            row = card_db.by_name(ERESTOR_NAME) if hasattr(card_db, "by_name") else None
+            row = card_db.lookup(ERESTOR_NAME) if hasattr(card_db, "lookup") else None
             if row is not None and getattr(row, "oracle_id", None) == ERESTOR_ORACLE_ID:
                 return True
         return True
@@ -261,6 +261,7 @@ def detect_erestor_voting_finished_triggers(
         stack_id = f"trig_erestor_{card.object_id}_{event_seq}_{idx}"
         item = StackItem(
             stack_id=stack_id,
+            ref=stack_id,
             kind="triggered_ability",
             controller=card.controller,
             card_object_id=None,
