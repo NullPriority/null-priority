@@ -555,17 +555,30 @@ class P2Sb47ConniveConcoctTests(unittest.TestCase):
         connive_offer = _split_offer_p2_sb_47(session, "A", cc.ref, CONNIVE_FACE_NAME)
         concoct_offer = _split_offer_p2_sb_47(session, "A", cc.ref, CONCOCT_FACE_NAME)
         self.assertNotEqual(connive_offer["id"], concoct_offer["id"])
+        self.assertIn(b_bear.ref, connive_offer["target_schema"]["legal_refs"])
+        self.assertNotIn(b_angel.ref, connive_offer["target_schema"]["legal_refs"])
+        connive_cost_option = connive_offer["cost_options"][0]["id"]
 
-        # Power 3+ creature must be rejected
+        # Power 3+ creature must be rejected even with a valid hybrid cost_option
         bad = session.act(
             "pilot:A",
-            {"action_id": connive_offer["id"], "targets": [b_angel.ref], "pay": "auto"},
+            {
+                "action_id": connive_offer["id"],
+                "cost_option": connive_cost_option,
+                "targets": [b_angel.ref],
+                "pay": "auto",
+            },
         )
         self.assertFalse(bad.ok)
 
         res = session.act(
             "pilot:A",
-            {"action_id": connive_offer["id"], "targets": [b_bear.ref], "pay": "auto"},
+            {
+                "action_id": connive_offer["id"],
+                "cost_option": connive_cost_option,
+                "targets": [b_bear.ref],
+                "pay": "auto",
+            },
         )
         self.assertTrue(res.ok, res.summary)
         _pass_priority_until_non_priority_or_empty_p2_sb_47(session)
