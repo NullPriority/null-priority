@@ -57,13 +57,13 @@ def _make_engine(seed: int = 151) -> tuple[CommanderEngine, CardDatabase]:
     db = CardDatabase(PINNED_DB_PATH)
     deck_a = DeckDefinition(
         name="DeckA",
-        entries=[DeckEntry("Swamp", 99, "mainboard")],
-        commanders=[DeckEntry("Tromokratis", 1, "commander")],
+        entries=[DeckEntry("Island", 99, "mainboard"), DeckEntry("Tromokratis", 1, "commander")],
+        commanders=["Tromokratis"],
     )
     deck_b = DeckDefinition(
         name="DeckB",
-        entries=[DeckEntry("Forest", 99, "mainboard")],
-        commanders=[DeckEntry("Tromokratis", 1, "commander")],
+        entries=[DeckEntry("Island", 99, "mainboard"), DeckEntry("Tromokratis", 1, "commander")],
+        commanders=["Tromokratis"],
     )
     engine = CommanderEngine.create(
         db,
