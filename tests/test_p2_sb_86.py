@@ -129,7 +129,7 @@ def _make_stack_item(
 
 def _effective_pt(engine: CommanderEngine, card: CardInstance) -> tuple[int, int]:
     result = engine._public_object_query_result(card)
-    return int(result.power), int(result.toughness)
+    return int(result.effective_power), int(result.effective_toughness)
 
 
 class P2Sb86WireSpecTests(unittest.TestCase):
