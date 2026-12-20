@@ -241,6 +241,7 @@ def ensure_eleventh_hour_cost_program(semantics: Any, card_db: Any) -> str:
     from ..card_programs.validation import rulings_source_hash
     from ..cast_cost_modifiers import CastCostAffectedController, PublicCastCostModifierSpec
     from ..object_predicate import ObjectQuerySpec
+    from ..rules.capabilities import load_default_capability_registry
     from ..semantics import SemanticProgram
     from .cast_costs import (
         FIXED_SPELL_COST_REDUCTION_CAPABILITY_ID,
@@ -251,6 +252,10 @@ def ensure_eleventh_hour_cost_program(semantics: Any, card_db: Any) -> str:
     rec = card_db.by_oracle_id(ELEVENTH_HOUR_ORACLE_ID)
     oracle_hash = hashlib.sha256(rec.oracle_text.encode("utf-8")).hexdigest()
     rulings_hash = rulings_source_hash(card_db, rec)
+    closure = load_default_capability_registry().closure(
+        (FIXED_SPELL_COST_REDUCTION_CAPABILITY_ID,),
+        profile="commander_review",
+    ).to_dict()
     modifier = PublicCastCostModifierSpec(
         affected_controller=CastCostAffectedController.SOURCE_CONTROLLER,
         predicates_any=(ObjectQuerySpec(subtypes_any=("doctor",)),),
@@ -273,6 +278,7 @@ def ensure_eleventh_hour_cost_program(semantics: Any, card_db: Any) -> str:
         handlers=(descriptor,),
         coverage=("static_ability", CURRENT_ABILITY_FRAGMENT_COVERAGE),
         capability_dependencies=(FIXED_SPELL_COST_REDUCTION_CAPABILITY_ID,),
+        capability_closure=closure,
         trust_level="trusted",
         requires_arbiter=False,
         tests=("tests.test_p2_sb_41",),
@@ -376,9 +382,9 @@ def execute_heaven_sent_ch3_intent(sink: Any, intent: HeavenSentCh3Intent) -> di
                 "player": intent.actor,
                 "count": 7,
                 "private": True,
+                "reason": intent.reason,
             },
             actor=intent.actor,
-            reason=intent.reason,
         )
         return {"branch": "draw_seven", "opponents_damaged": tuple(opponents)}
 
@@ -401,8 +407,9 @@ def execute_heaven_sent_ch3_intent(sink: Any, intent: HeavenSentCh3Intent) -> di
             exiled_ref = moved.ref
             grant = TemporaryCastPermissionGrant(
                 player=intent.actor,
-                without_mana_cost=False,
                 duration=ImpulseAccessDuration.END_OF_TURN,
+                not_before_turn_sequence=None,
+                without_mana_cost=False,
                 source=f"heaven_sent:{moved.logical_object_id}",
             )
             grant_temporary_cast_permission(
@@ -565,7 +572,7 @@ def execute_eleventh_hour_ch2_intent(sink: Any, intent: EleventhHourCh2Intent) -
 
     program_key = ensure_eleventh_hour_cost_program(sink.semantics, sink.card_db)
     static_fragment = ability_fragment_to_dict(
-        StaticComponentSpec(semantic_key=program_key, event="cast.cost.modify")
+        StaticComponentSpec(semantic_key=program_key)
     )
     human_chars: dict[str, Any] = {
         "type_line": "Token Creature — Human",
