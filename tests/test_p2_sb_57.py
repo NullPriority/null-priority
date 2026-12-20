@@ -118,18 +118,16 @@ def _spawn_card(
     controller: str | None = None,
     zone: str = "battlefield",
     object_id: str | None = None,
-    logical_object_id: str | None = None,
     tapped: bool = False,
 ) -> CardInstance:
     rec = db.lookup(name)
     ctrl = controller or owner
     oid = object_id or f"{owner}-{name.lower().replace(' ', '-')}-{len(engine.state.cards) + 1}"
-    lid = logical_object_id or oid
     card = CardInstance(
         object_id=oid,
-        logical_object_id=lid,
+        ref=oid,
         oracle_id=rec.oracle_id,
-        name=rec.name,
+        printed_name=rec.name,
         owner=owner,
         controller=ctrl,
         zone=zone,
@@ -162,9 +160,11 @@ def _push_resolving_stack_item(
         **(context or {}),
     }
     item = StackItem(
+        stack_id=ref,
         ref=ref,
         kind=kind,
         controller=controller,
+        label=ref,
         card_object_id=card_object_id,
         source_object_id=source_object_id,
         context=ctx,
@@ -412,7 +412,7 @@ class P2Sb57EverythingComesToDustEngineTests(unittest.TestCase):
         execute_p2_b2_47_intent(engine, intent)
         hash_a = authoritative_state_hash(engine.state)
         for c in engine.state.cards.values():
-            if c.name in {"Grizzly Bears", "Sol Ring"}:
+            if c.printed_name in {"Grizzly Bears", "Sol Ring"}:
                 self.assertEqual(c.zone, "exile")
 
         # Restore snapshot and rebind CapabilityManager per Golden API Cheat Sheet v3
