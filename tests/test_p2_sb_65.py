@@ -26,7 +26,7 @@ import unittest
 from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
-from quorune.compiler.p2_wire_specs import load_p2_wire_spec_file
+from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
 from quorune.compiler.program_generation import register_generated_programs
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
@@ -260,11 +260,12 @@ def _drive_priority_pass_to_resolve(engine: CommanderEngine, max_steps: int = 40
 
 class TestP2SB65StaticContracts(unittest.TestCase):
     def test_wire_spec_loads_and_matches_contracts(self) -> None:
-        handlers = load_p2_wire_spec_file(_SPEC_PATH)
+        all_handlers = load_p2_wire_spec_handlers()
+        handlers = [h for h in all_handlers if h.source.startswith("p2_wire_specs.p2_b3_05:")]
         self.assertEqual(len(handlers), 2)
-        by_name = {h.card_name: h for h in handlers}
-        self.assertIn(TRAVERSE_ETERNITY_NAME, by_name)
-        self.assertIn(TRUTH_OR_CONSEQUENCES_NAME, by_name)
+        faces = {f for h in handlers for f in h.face_names}
+        self.assertIn(TRAVERSE_ETERNITY_NAME, faces)
+        self.assertIn(TRUTH_OR_CONSEQUENCES_NAME, faces)
 
         raw = json.loads(_SPEC_PATH.read_text(encoding="utf-8"))
         for entry in raw["handlers"]:
