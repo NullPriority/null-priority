@@ -1,0 +1,85 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b6-34-lay-down-arms",
+      "card_name": "Lay Down Arms",
+      "face_name": "Lay Down Arms",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Exile target creature with mana value less than or equal to the number of Plains you control. Its controller gains 3 life."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b6-34-lay-down-arms-v1",
+          "effects": [
+            {
+              "op": "p2_b6_34_lay_down_arms",
+              "p2_b6_34_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-34",
+            "cr-119-1",
+            "cr-202-3",
+            "cr-406-1",
+            "cr-608-2b",
+            "cr-701-10"
+          ],
+          "capability_deps": [
+            "spell.lay_down_arms.exile_creature_mv_le_plains_gain_life"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via LayDownArmsChoiceHandler and LayDownArmsIntent: exiles target creature with mana value less than or equal to the number of Plains the controller controls, re-checking legality on resolution, and its controller gains 3 life."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b6-34-volcanic-spite",
+      "card_name": "Volcanic Spite",
+      "face_name": "Volcanic Spite",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Volcanic Spite deals 3 damage to target creature, planeswalker, or battle. You may put a card from your hand on the bottom of your library. If you do, draw a card."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b6-34-volcanic-spite-v1",
+          "effects": [
+            {
+              "op": "p2_b6_34_volcanic_spite",
+              "p2_b6_34_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-34",
+            "cr-120-3",
+            "cr-121-1",
+            "cr-608-2",
+            "cr-608-2b",
+            "cr-701-1"
+          ],
+          "capability_deps": [
+            "spell.volcanic_spite.damage_3_optional_tuck_draw"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via VolcanicSpiteChoiceHandler, VolcanicSpiteTuckChoiceHandler, VolcanicSpiteDamageIntent, and VolcanicSpiteTuckIntent: deals 3 damage to target creature, planeswalker, or battle, then optionally puts a card from the controller's hand on the bottom of their library and if so draws a card."
+        }
+      ]
+    }
+  ]
+}
