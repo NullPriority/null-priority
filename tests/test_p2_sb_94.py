@@ -63,26 +63,29 @@ def _make_engine(seed: int = 94) -> CommanderEngine:
     db = CardDatabase(resolve_pinned_card_db())
     deck_a = DeckDefinition(
         name="SeatA",
-        commanders=("Sol Ring",),
+        commanders=("Isamaru, Hound of Konda",),
         entries=(
-            DeckEntry("Forest", 10, "mainboard"),
-            DeckEntry("Swamp", 10, "mainboard"),
+            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
+            DeckEntry("Forest", 20, "mainboard"),
+            DeckEntry("Swamp", 20, "mainboard"),
         ),
     )
     deck_b = DeckDefinition(
         name="SeatB",
-        commanders=("Sol Ring",),
+        commanders=("Isamaru, Hound of Konda",),
         entries=(
-            DeckEntry("Plains", 10, "mainboard"),
-            DeckEntry("Island", 10, "mainboard"),
+            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
+            DeckEntry("Plains", 20, "mainboard"),
+            DeckEntry("Island", 20, "mainboard"),
         ),
     )
     deck_c = DeckDefinition(
         name="SeatC",
-        commanders=("Sol Ring",),
+        commanders=("Isamaru, Hound of Konda",),
         entries=(
-            DeckEntry("Mountain", 10, "mainboard"),
-            DeckEntry("Forest", 10, "mainboard"),
+            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
+            DeckEntry("Mountain", 20, "mainboard"),
+            DeckEntry("Forest", 20, "mainboard"),
         ),
     )
     return CommanderEngine.create(
