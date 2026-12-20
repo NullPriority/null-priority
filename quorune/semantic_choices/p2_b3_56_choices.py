@@ -156,10 +156,11 @@ class KrarksThumbFlipReplacementChoiceHandler:
                 kept_index=0,
             )
             return SemanticChoicePreparation(
-                continuation=continuation,
+                request=None,
+                continuation_effect=continuation,
+                preparation_intents=(intent,),
                 auto_continue=AutoContinue(
                     reason="All coin flip outcomes match; no meaningful choice required.",
-                    prepend_effects=(intent,),
                 ),
             )
 
@@ -176,10 +177,9 @@ class KrarksThumbFlipReplacementChoiceHandler:
                 choice=ScalarChoice(
                     field_name="kept_index",
                     legal_values=legal_indices,
-                    visibility="actor_private",
                 ),
             ),
-            continuation=continuation,
+            continuation_effect=continuation,
         )
 
     def complete(
@@ -215,7 +215,7 @@ class KrarksThumbFlipReplacementChoiceHandler:
             flips=flips,
             kept_index=kept_index,
         )
-        return SemanticChoiceCompletion(prepend_effects=(intent,))
+        return SemanticChoiceCompletion(intents=(intent,))
 
 
 # ---------------------------------------------------------------------------
@@ -290,10 +290,11 @@ class MirrorMarchEtbTriggerChoiceHandler:
                     reason="Mirror March skipped (not a nontoken creature you control)",
                 )
                 return SemanticChoicePreparation(
-                    continuation=FrozenMap(dict(effect)),
+                    request=None,
+                    continuation_effect=FrozenMap(dict(effect)),
+                    preparation_intents=(intent,),
                     auto_continue=AutoContinue(
                         reason="Entering permanent is not a nontoken creature you control.",
-                        prepend_effects=(intent,),
                     ),
                 )
             chars_dict = snapshot_creature_characteristics(context, target)
@@ -349,10 +350,9 @@ class MirrorMarchEtbTriggerChoiceHandler:
                         choice=ScalarChoice(
                             field_name="keep_outcome",
                             legal_values=("win", "lose"),
-                            visibility="actor_private",
                         ),
                     ),
-                    continuation=continuation,
+                    continuation_effect=continuation,
                 )
 
             won = bool(coins[0])
@@ -388,7 +388,8 @@ class MirrorMarchEtbTriggerChoiceHandler:
             thumb_count=thumb_count,
         )
         return SemanticChoicePreparation(
-            continuation=FrozenMap(
+            request=None,
+            continuation_effect=FrozenMap(
                 {
                     **dict(effect),
                     "_actor": actor,
@@ -402,9 +403,9 @@ class MirrorMarchEtbTriggerChoiceHandler:
                     "_token_characteristics": chars_tuple,
                 }
             ),
+            preparation_intents=(intent,),
             auto_continue=AutoContinue(
                 reason=f"Mirror March resolved {won_count} won flip(s).",
-                prepend_effects=(intent,),
             ),
         )
 
@@ -463,7 +464,7 @@ class MirrorMarchEtbTriggerChoiceHandler:
             next_effect["_flip_index"] = flip_index + 1
             next_effect["_won_count"] = won_count + 1
             next_effect["_flip_records"] = tuple(records)
-            return SemanticChoiceCompletion(prepend_effects=(next_effect,))
+            return SemanticChoiceCompletion(prepend_effects=(FrozenMap(next_effect),))
 
         final_won = won_count + (1 if won else 0)
         intent = MirrorMarchEtbTriggerIntent(
@@ -476,7 +477,7 @@ class MirrorMarchEtbTriggerChoiceHandler:
             instruction_key=instruction_key,
             thumb_count=thumb_count,
         )
-        return SemanticChoiceCompletion(prepend_effects=(intent,))
+        return SemanticChoiceCompletion(intents=(intent,))
 
 
 P2_B3_56_CHOICE_HANDLERS = (

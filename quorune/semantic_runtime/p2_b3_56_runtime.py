@@ -245,7 +245,7 @@ def is_nontoken_creature_controlled_by(host: Any, card: Any, actor: str) -> bool
         return False
     tl = _card_type_line(host, card)
     types, _subtypes, _supertypes = type_parts(tl)
-    return "Creature" in types
+    return "creature" in {str(t).lower() for t in types}
 
 
 def _parse_int_stat(value: Any, default: int = 0) -> int:
@@ -282,8 +282,8 @@ def snapshot_creature_characteristics(host: Any, card: Any) -> dict[str, Any]:
         str(getattr(rec, "type_line", "")) if rec is not None else "Creature"
     )
     types, subtypes, supertypes = type_parts(raw_tl)
-    if "Creature" not in types:
-        types = (*types, "Creature")
+    if "creature" not in {str(t).lower() for t in types}:
+        types = {*types, "creature"}
     token_tl = raw_tl if raw_tl.startswith("Token ") else f"Token {raw_tl}"
 
     power_raw = ann_map.get("power")

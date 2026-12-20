@@ -313,7 +313,7 @@ class TestKrarksThumbP2SB116(unittest.TestCase):
         )
         self.assertIsNotNone(prep.auto_continue)
         self.assertIsInstance(prep.auto_continue, AutoContinue)
-        intent = prep.auto_continue.prepend_effects[0]
+        intent = prep.preparation_intents[0]
         actor, res = execute_creation_intent(sink, intent)
         self.assertEqual(actor, "p1")
         self.assertTrue(res["won"])
@@ -337,10 +337,10 @@ class TestKrarksThumbP2SB116(unittest.TestCase):
         self.assertEqual(prep.request.choice.legal_values, ("0", "1"))
 
         with self.assertRaises(SemanticChoiceError):
-            handler.complete(prep.continuation, {"kept_index": "9"}, sink)
+            handler.complete(prep.continuation_effect, {"kept_index": "9"}, sink)
 
-        comp = handler.complete(prep.continuation, {"kept_index": "1"}, sink)
-        intent = comp.prepend_effects[0]
+        comp = handler.complete(prep.continuation_effect, {"kept_index": "1"}, sink)
+        intent = comp.intents[0]
         actor, res = execute_p2_b3_56_intent(sink, intent)
         self.assertEqual(actor, "p1")
         self.assertTrue(res["won"])
@@ -444,7 +444,7 @@ class TestMirrorMarchP2SB116(unittest.TestCase):
             sink,
         )
         self.assertIsNotNone(prep.auto_continue)
-        intent = prep.auto_continue.prepend_effects[0]
+        intent = prep.preparation_intents[0]
         self.assertEqual(intent.won_count, 2)
 
         with patch("quorune.token_creation.create_tokens", sink.make_fake_create_tokens()):
@@ -549,16 +549,15 @@ class TestMirrorMarchP2SB116(unittest.TestCase):
             self.assertEqual(prep1.request.choice.legal_values, ("win", "lose"))
 
             # Choose to keep the WIN on flip 0 -> continues to flip 1.
-            comp1 = handler.complete(prep1.continuation, {"keep_outcome": "win"}, sink)
+            comp1 = handler.complete(prep1.continuation_effect, {"keep_outcome": "win"}, sink)
             next_effect = comp1.prepend_effects[0]
-            self.assertIsInstance(next_effect, dict)
             self.assertEqual(next_effect["_won_count"], 1)
 
             prep2 = handler.prepare(next_effect, sink)
             self.assertIsNotNone(prep2.request)
             # Choose to keep the LOSE on flip 1 -> terminates with won_count == 1.
-            comp2 = handler.complete(prep2.continuation, {"keep_outcome": "lose"}, sink)
-            final_intent = comp2.prepend_effects[0]
+            comp2 = handler.complete(prep2.continuation_effect, {"keep_outcome": "lose"}, sink)
+            final_intent = comp2.intents[0]
             self.assertIsInstance(final_intent, MirrorMarchEtbTriggerIntent)
             self.assertEqual(final_intent.won_count, 1)
             self.assertEqual(final_intent.thumb_count, 1)
