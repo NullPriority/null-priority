@@ -61569,6 +61569,69 @@
     {
       "applicability": {
         "exclusions": [
+          "when menace or evasion makes blocking by exactly one impossible"
+        ],
+        "inputs": [
+          "legal blocker declarations for attacking creature"
+        ],
+        "outputs": [
+          "CR 509.1c requirement enforced; zero or multiple blockers rejected when exactly one is able"
+        ],
+        "summary": "Combat blocking requirement enforcing that the creature must be blocked by exactly one creature if able."
+      },
+      "blockers": [],
+      "dependencies": [
+        "combat.declaration.typed_components"
+      ],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_22.P2Sb22NacatlWarPrideTests.test_zero_or_two_blockers_rejected_when_exactly_one_is_able.",
+      "dependency_fail_closed_status": "passed",
+      "id": "combat.requirement.must_be_blocked_by_exactly_one",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.p2_b2_07",
+        "quorune.semantic_runtime.p2_b2_07_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_22.P2Sb22NacatlWarPrideTests.test_must_be_blocked_by_exactly_one_when_able.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_menace_makes_exact_one_impossible_allowing_zero_or_two_blockers"
+      ],
+      "multiplayer_tests": [
+        "test_must_be_blocked_by_exactly_one_when_able"
+      ],
+      "negative_tests": [
+        "test_zero_or_two_blockers_rejected_when_exactly_one_is_able"
+      ],
+      "official_rules": [
+        "509.1c"
+      ],
+      "positive_tests": [
+        "test_must_be_blocked_by_exactly_one_when_able"
+      ],
+      "privacy_tests": [
+        "test_must_be_blocked_by_exactly_one_when_able"
+      ],
+      "replay_tests": [
+        "test_must_be_blocked_by_exactly_one_when_able"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Source controller's own creatures and teammates (not opponents)",
           "Mandatory payment of optional attack costs such as Propaganda/Ghostly Prison",
           "Creatures unable to attack (tapped, summoning sickness, defender, prohibitions)"
@@ -67753,6 +67816,169 @@
       "supported_profiles": [
         "traditional",
         "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Variable {X} or empty warp costs",
+          "Opponents' hands, battlefield, or graveyard cards"
+        ],
+        "inputs": [
+          "Active battlefield permanent granting warp to matching hand cards",
+          "Closed predicate list and fixed non-X warp mana cost"
+        ],
+        "outputs": [
+          "FixedCastLifecycleSpec(WARP) exposed for matching cards in controller's hand",
+          "Alternate warp cost option generated in lifecycle_costs"
+        ],
+        "summary": "Grant a fixed mana warp alternate cast cost to matching cards in the source controller's hand via a Layer 6 continuous ability."
+      },
+      "blockers": [],
+      "dependencies": [
+        "casting.lifecycle.fixed_public"
+      ],
+      "dependency_fail_closed_rationale": "Requires casting.lifecycle.fixed_public and conditionally registers HandWarpGrantHandler.",
+      "dependency_fail_closed_status": "passed",
+      "id": "continuous.ability.hand_warp_grant",
+      "implementation_components": [
+        "quorune.compiler.hand_warp_grants.compile_hand_warp_nodes",
+        "quorune.semantic_runtime.hand_warp_grants.HandWarpGrantHandler",
+        "quorune.compiled_cast_lifecycles.compiled_fixed_cast_lifecycle_specs"
+      ],
+      "implementation_mutation_rationale": "Mutating schema_version, event, cost_text, or predicate zone/subtype raises ValueError in HandWarpGrantHandler.validate.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_fam_static_p1_tannuk_live_granted_warp_filtering_and_cost_option"
+      ],
+      "multiplayer_tests": [
+        "test_fam_static_p1_tannuk_live_granted_warp_filtering_and_cost_option"
+      ],
+      "negative_tests": [
+        "test_fam_static_p1_tannuk_negative_schema_and_cost_mutants",
+        "test_fam_static_p1_tannuk_fail_closed_default_and_exact_with_cap"
+      ],
+      "official_rules": [
+        "611.3a",
+        "611.3b",
+        "613.1f",
+        "702.185a"
+      ],
+      "positive_tests": [
+        "test_fam_static_p1_tannuk_fail_closed_default_and_exact_with_cap",
+        "test_fam_static_p1_tannuk_live_granted_warp_filtering_and_cost_option"
+      ],
+      "privacy_tests": [
+        "test_fam_static_p1_tannuk_live_granted_warp_filtering_and_cost_option"
+      ],
+      "replay_tests": [
+        "test_fam_static_p1_tannuk_live_granted_warp_filtering_and_cost_option"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "subtype or supertype designation",
+          "unlinked choice",
+          "other recipient groups"
+        ],
+        "inputs": [
+          "original entry designation",
+          "current source incarnation and copy form",
+          "live controller-relative recipient eligibility",
+          "typed source characteristics"
+        ],
+        "outputs": [
+          "Protection for current controller and creatures",
+          "canonical DEBT verdicts"
+        ],
+        "summary": "Link a public as-enters card-type choice to Protection for the current source controller and their creatures."
+      },
+      "blockers": [],
+      "dependencies": [
+        "zone.entry.public_designation",
+        "continuous.ability.fixed_query_keyword_grant",
+        "protection.typed.debt"
+      ],
+      "dependency_fail_closed_rationale": "Withdrawing the linked capability prevents both source-spanned nodes from binding.",
+      "dependency_fail_closed_status": "passed",
+      "id": "continuous.ability.linked_card_type_protection",
+      "implementation_components": [
+        "quorune.compiler.linked_card_type_nodes.linked_card_type_face_rows",
+        "quorune.semantic_runtime.entry_designations.LinkedProtectionCardTypeEntryHandler",
+        "quorune.linked_card_type.bound_card_type",
+        "quorune.semantic_runtime.chosen_characteristics.LinkedCardTypeProtectionHandler",
+        "quorune.semantic_runtime.player_target_protection.current_player_protection_characteristics",
+        "quorune.entry_results.commit_prepared_entry_results",
+        "rust/rules-runtime/src/python_entry_transition_results.rs"
+      ],
+      "implementation_mutation_rationale": "Omitting the paired syntax leaves both linked Oracle abilities material.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_emissary_protects_player_and_current_creatures_from_instants",
+        "test_emissary_rechecks_auras_moves_with_control_and_rechooses_after_blink"
+      ],
+      "multiplayer_tests": [
+        "test_emissary_protects_player_and_current_creatures_from_instants",
+        "test_emissary_rechecks_auras_moves_with_control_and_rechooses_after_blink"
+      ],
+      "negative_tests": [
+        "test_emissary_exact_pair_rejects_unlinked_or_withdrawn_authority",
+        "test_emissary_protects_player_and_current_creatures_from_instants",
+        "test_emissary_rechecks_auras_moves_with_control_and_rechooses_after_blink"
+      ],
+      "official_rules": [
+        "109.5",
+        "205.2a",
+        "400.7",
+        "607.2d",
+        "608.2b",
+        "611.3a",
+        "613.1f",
+        "614.12a",
+        "702.16a",
+        "702.16b",
+        "702.16c",
+        "702.16d",
+        "702.16e",
+        "702.16f",
+        "707.6"
+      ],
+      "positive_tests": [
+        "test_emissary_exact_pair_rejects_unlinked_or_withdrawn_authority",
+        "test_emissary_protects_player_and_current_creatures_from_instants"
+      ],
+      "privacy_tests": [],
+      "replay_tests": [
+        "test_emissary_protects_player_and_current_creatures_from_instants",
+        "test_emissary_rechecks_auras_moves_with_control_and_rechooses_after_blink"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
         "commander_review"
       ],
       "version": 1

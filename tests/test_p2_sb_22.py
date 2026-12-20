@@ -459,7 +459,7 @@ class P2Sb22CompilerAndRegistrationTests(unittest.TestCase):
         for name in P2_B2_07_ORACLE_IDS:
             self.assertIn(name, claimed)
 
-    def test_handlers_and_choices_registered_in_defaults(self) -> None:
+    def test_handlers_and_choices_registered_in_defaults_p2_sb_22(self) -> None:
         rt_reg = default_semantic_handler_registry()
         rt_ops = {entry["operation"]: entry["handler_id"] for entry in rt_reg.inventory()}
         self.assertIn(WHISPERING_SNITCH_OP, rt_ops)
@@ -520,7 +520,7 @@ class P2Sb22CompilerAndRegistrationTests(unittest.TestCase):
                     bound += 1
         self.assertGreaterEqual(bound, 3)
 
-    def test_cap_fragment_references_real_tests(self) -> None:
+    def test_cap_fragment_references_real_tests_p2_sb_22(self) -> None:
         self.assertTrue(_FRAGMENT_PATH.exists())
         doc = json.loads(_FRAGMENT_PATH.read_text(encoding="utf-8"))
         cap_ids = {c["id"] for c in doc["capabilities"]}

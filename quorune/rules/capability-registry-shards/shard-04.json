@@ -6,314 +6,6 @@
           "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
         ],
         "inputs": [
-          "Compiled card program node gated by trigger.etb_or_dies.optional_discard_hand_draw_equal and its trusted dependencies."
-        ],
-        "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_10_all_cards_exact_with_caps, test_p2_wire_sa_10_preserves_exact_nodes_untouched, test_p2_wire_sa_10_fail_closed_without_caps_or_none, test_p2_wire_sa_10_ruling_uss_defiant_and_enterprise_c."
-        ],
-        "summary": "Hub-verified P2 wiring capability trigger.etb_or_dies.optional_discard_hand_draw_equal (P2_wire_sa_10_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
-      },
-      "blockers": [],
-      "dependencies": [
-        "choice.hand.optional_apnap_whole_hand_redraw",
-        "trigger.event.normalized_public_action",
-        "trigger.placement.apnap"
-      ],
-      "dependency_fail_closed_rationale": "All dependencies (choice.hand.optional_apnap_whole_hand_redraw, trigger.event.normalized_public_action, trigger.placement.apnap) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_10_capabilities.json.",
-      "dependency_fail_closed_status": "passed",
-      "id": "trigger.etb_or_dies.optional_discard_hand_draw_equal",
-      "implementation_components": [
-        "quorune.compiler.p2_wire_sa_10.compile_uss_enterprise_c_faces",
-        "quorune.rules.p2_sa_10.resolve_uss_enterprise_c_trigger"
-      ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_10_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_p2_wire_sa_10_ruling_uss_defiant_and_enterprise_c"
-      ],
-      "multiplayer_tests": [
-        "test_p2_wire_sa_10_ruling_uss_defiant_and_enterprise_c"
-      ],
-      "negative_tests": [
-        "test_p2_wire_sa_10_fail_closed_without_caps_or_none"
-      ],
-      "official_rules": [
-        "603.2",
-        "603.10a",
-        "608.2c",
-        "701.8a",
-        "701.9a"
-      ],
-      "positive_tests": [
-        "test_p2_wire_sa_10_all_cards_exact_with_caps",
-        "test_p2_wire_sa_10_preserves_exact_nodes_untouched",
-        "test_p2_wire_sa_10_ruling_uss_defiant_and_enterprise_c"
-      ],
-      "privacy_tests": [
-        "test_p2_wire_sa_10_fail_closed_without_caps_or_none"
-      ],
-      "replay_tests": [
-        "test_p2_wire_sa_10_all_cards_exact_with_caps",
-        "test_p2_wire_sa_10_preserves_exact_nodes_untouched",
-        "test_p2_wire_sa_10_ruling_uss_defiant_and_enterprise_c"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
-        ],
-        "inputs": [
-          "Compiled card program node gated by trigger.etb_or_main.grant_undaunted_next_artifact_creature_and_spacecraft and its trusted dependencies."
-        ],
-        "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_11_all_cards_exact_with_caps, test_p2_wire_sa_11_fail_closed_without_caps_or_none, test_p2_wire_sa_11_ruling_vox_and_world_at_war."
-        ],
-        "summary": "Hub-verified P2 wiring capability trigger.etb_or_main.grant_undaunted_next_artifact_creature_and_spacecraft (P2_wire_sa_11_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
-      },
-      "blockers": [],
-      "dependencies": [
-        "casting.cost.undaunted",
-        "trigger.event.normalized_public_action",
-        "trigger.placement.apnap"
-      ],
-      "dependency_fail_closed_rationale": "All dependencies (casting.cost.undaunted, trigger.event.normalized_public_action, trigger.placement.apnap) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_11_capabilities.json.",
-      "dependency_fail_closed_status": "passed",
-      "id": "trigger.etb_or_main.grant_undaunted_next_artifact_creature_and_spacecraft",
-      "implementation_components": [
-        "quorune.compiler.p2_wire_sa_11.compile_vox_faces",
-        "quorune.rules.p2_sa_11.VoxUndauntedGrant",
-        "quorune.rules.p2_sa_11.vox_triggers_on_event",
-        "quorune.rules.p2_sa_11.apply_vox_undaunted_to_spell"
-      ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_11_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_p2_wire_sa_11_ruling_vox_and_world_at_war"
-      ],
-      "multiplayer_tests": [
-        "test_p2_wire_sa_11_ruling_vox_and_world_at_war"
-      ],
-      "negative_tests": [
-        "test_p2_wire_sa_11_fail_closed_without_caps_or_none"
-      ],
-      "official_rules": [
-        "202.3",
-        "505.1",
-        "601.2f",
-        "603.2",
-        "702.125"
-      ],
-      "positive_tests": [
-        "test_p2_wire_sa_11_all_cards_exact_with_caps",
-        "test_p2_wire_sa_11_ruling_vox_and_world_at_war"
-      ],
-      "privacy_tests": [
-        "test_p2_wire_sa_11_fail_closed_without_caps_or_none"
-      ],
-      "replay_tests": [
-        "test_p2_wire_sa_11_all_cards_exact_with_caps",
-        "test_p2_wire_sa_11_ruling_vox_and_world_at_war"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
-        ],
-        "inputs": [
-          "Compiled card program node gated by trigger.etb_or_monstrous.exile_up_to_two_artifacts_enchantments_different_players and its trusted dependencies."
-        ],
-        "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_49_all_cards_exact_with_caps, test_p2_wire_sa_49_preserves_already_exact_nodes, test_p2_wire_sa_49_fail_closed_without_caps_or_none, test_p2_wire_sa_49_rulings_protector_and_stampede."
-        ],
-        "summary": "Hub-verified P2 wiring capability trigger.etb_or_monstrous.exile_up_to_two_artifacts_enchantments_different_players (P2_wire_sa_49_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
-      },
-      "blockers": [],
-      "dependencies": [
-        "keyword_action.monstrosity.fixed",
-        "permanent.designation.monstrous",
-        "trigger.event.normalized_zone_change",
-        "trigger.placement.apnap"
-      ],
-      "dependency_fail_closed_rationale": "All dependencies (keyword_action.monstrosity.fixed, permanent.designation.monstrous, trigger.event.normalized_zone_change, trigger.placement.apnap) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_49_capabilities.json.",
-      "dependency_fail_closed_status": "passed",
-      "id": "trigger.etb_or_monstrous.exile_up_to_two_artifacts_enchantments_different_players",
-      "implementation_components": [
-        "quorune.rules.p2_sa_49.resolve_protector_exile_trigger",
-        "quorune.rules.p2_sa_49.apply_monstrosity_designation",
-        "quorune.compiler.p2_wire_sa_49.compile_protector_of_the_wastes_faces"
-      ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_49_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_p2_wire_sa_49_rulings_protector_and_stampede"
-      ],
-      "multiplayer_tests": [
-        "test_p2_wire_sa_49_rulings_protector_and_stampede"
-      ],
-      "negative_tests": [
-        "test_p2_wire_sa_49_fail_closed_without_caps_or_none"
-      ],
-      "official_rules": [
-        "115.1",
-        "603.2",
-        "701.37",
-        "701.37a"
-      ],
-      "positive_tests": [
-        "test_p2_wire_sa_49_all_cards_exact_with_caps",
-        "test_p2_wire_sa_49_preserves_already_exact_nodes",
-        "test_p2_wire_sa_49_rulings_protector_and_stampede"
-      ],
-      "privacy_tests": [
-        "test_p2_wire_sa_49_fail_closed_without_caps_or_none"
-      ],
-      "replay_tests": [
-        "test_p2_wire_sa_49_all_cards_exact_with_caps",
-        "test_p2_wire_sa_49_preserves_already_exact_nodes",
-        "test_p2_wire_sa_49_rulings_protector_and_stampede"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
-        ],
-        "inputs": [
-          "Compiled card program node gated by trigger.etb_or_play_multitype.each_player_tapped_goaded_bird and its trusted dependencies."
-        ],
-        "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_57_all_cards_exact_with_caps, test_p2_wire_sa_57_fail_closed_without_caps_or_none, test_p2_wire_sa_57_ruling_rendmaw_multitype_and_goad."
-        ],
-        "summary": "Hub-verified P2 wiring capability trigger.etb_or_play_multitype.each_player_tapped_goaded_bird (P2_wire_sa_57_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
-      },
-      "blockers": [],
-      "dependencies": [
-        "combat.block.flying",
-        "combat.block.menace",
-        "combat.block.reach",
-        "combat.goad.fixed_instruction",
-        "trigger.event.normalized_public_action",
-        "trigger.placement.apnap"
-      ],
-      "dependency_fail_closed_rationale": "All dependencies (combat.block.flying, combat.block.menace, combat.block.reach, combat.goad.fixed_instruction, trigger.event.normalized_public_action, trigger.placement.apnap) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_57_capabilities.json.",
-      "dependency_fail_closed_status": "passed",
-      "id": "trigger.etb_or_play_multitype.each_player_tapped_goaded_bird",
-      "implementation_components": [
-        "quorune.compiler.p2_wire_sa_57.compile_rendmaw_creaking_nest_faces",
-        "quorune.rules.p2_sa_57.has_two_or_more_card_types",
-        "quorune.rules.p2_sa_57.should_rendmaw_trigger",
-        "quorune.rules.p2_sa_57.resolve_rendmaw_trigger",
-        "quorune.rules.p2_sa_57.goad_attack_targets"
-      ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_57_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_p2_wire_sa_57_ruling_rendmaw_multitype_and_goad"
-      ],
-      "multiplayer_tests": [
-        "test_p2_wire_sa_57_ruling_rendmaw_multitype_and_goad"
-      ],
-      "negative_tests": [
-        "test_p2_wire_sa_57_fail_closed_without_caps_or_none"
-      ],
-      "official_rules": [
-        "111.1",
-        "111.3",
-        "111.4",
-        "111.6",
-        "300.1",
-        "603.2",
-        "603.6a",
-        "701.7a",
-        "701.7b",
-        "701.15a",
-        "701.15b",
-        "701.15c",
-        "701.18a",
-        "702.9a",
-        "702.17a",
-        "702.111a"
-      ],
-      "positive_tests": [
-        "test_p2_wire_sa_57_all_cards_exact_with_caps",
-        "test_p2_wire_sa_57_ruling_rendmaw_multitype_and_goad"
-      ],
-      "privacy_tests": [
-        "test_p2_wire_sa_57_fail_closed_without_caps_or_none"
-      ],
-      "replay_tests": [
-        "test_p2_wire_sa_57_all_cards_exact_with_caps",
-        "test_p2_wire_sa_57_ruling_rendmaw_multitype_and_goad"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
-        ],
-        "inputs": [
           "Compiled card program node gated by trigger.etb_self.create_saprolings_target_player_creature_counters and its trusted dependencies."
         ],
         "outputs": [
@@ -18615,6 +18307,84 @@
     {
       "applicability": {
         "exclusions": [
+          "spells cast from hand do not trigger",
+          "opponent spells cast from exile do not trigger"
+        ],
+        "inputs": [
+          "spell.cast event with controller == source controller and from != 'hand'",
+          "one target player"
+        ],
+        "outputs": [
+          "2 noncombat damage from Memory Worm to target player",
+          "actor-private discard choice, then draw 1",
+          "+1/+1 counter on Memory Worm if unchanged on battlefield"
+        ],
+        "summary": "Memory Worm Paradox trigger: whenever you cast a spell from anywhere other than your hand, deals 2 noncombat damage to target player, that player privately discards a card (skipped at 0, auto at 1), then draws a card, then puts a +1/+1 counter on Memory Worm if still on the battlefield."
+      },
+      "blockers": [],
+      "dependencies": [
+        "damage.amount.positive",
+        "damage.result.player_life",
+        "zone.draw.library_to_hand",
+        "counter.producer.fixed_effect",
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_29.P2Sb29MemoryWormTests.test_memory_worm_does_not_trigger_from_hand.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.paradox.nonhand_cast_damage_loot_counter",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.p2_b2_14",
+        "quorune.semantic_runtime.p2_b2_14_runtime.MemoryWormDamageHandler",
+        "quorune.semantic_runtime.p2_b2_14_runtime.execute_memory_worm_damage_intent",
+        "quorune.semantic_runtime.p2_b2_14_runtime.execute_memory_worm_discard_draw_counter_intent",
+        "quorune.semantic_choices.p2_b2_14_choices.MemoryWormDiscardChoiceHandler"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_29.P2Sb29MemoryWormTests.test_memory_worm_triggers_from_exile_damage_discard_draw_counter.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_memory_worm_empty_hand_skips_discard_still_draws_and_counters",
+        "test_memory_worm_leaves_battlefield_still_damages_and_loots"
+      ],
+      "multiplayer_tests": [
+        "test_memory_worm_triggers_from_exile_damage_discard_draw_counter"
+      ],
+      "negative_tests": [
+        "test_memory_worm_does_not_trigger_from_hand"
+      ],
+      "official_rules": [
+        "120.3a",
+        "603.2",
+        "608.2h",
+        "701.9"
+      ],
+      "positive_tests": [
+        "test_memory_worm_triggers_from_exile_damage_discard_draw_counter"
+      ],
+      "privacy_tests": [
+        "test_memory_worm_triggers_from_exile_damage_discard_draw_counter"
+      ],
+      "replay_tests": [
+        "test_memory_worm_replay_determinism"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Dungeons other players own",
           "Delayed or reflexive triggers",
           "Copies made on the stack"
@@ -23639,6 +23409,225 @@
     {
       "applicability": {
         "exclusions": [
+          "unpreventable damage still applies per CR 615",
+          "loss-of-all-abilities interaction on the permanent shield is outside scope"
+        ],
+        "inputs": [
+          "saga.chapter.1 occurrence for The Girl in the Fireplace"
+        ],
+        "outputs": [
+          "1/1 white Human Noble creature token entering with 3 time counters, vanishing 3 triggers, and permanent damage prevention shield"
+        ],
+        "summary": "Saga Chapter I trigger creating a 1/1 white Human Noble creature token with vanishing 3 (3 time counters + upkeep removal + last-time-counter sacrifice) and a permanent PreventionMode.ALL DamagePreventionShield preventing all damage dealt to it."
+      },
+      "blockers": [],
+      "dependencies": [
+        "token.creation.fixed_definition",
+        "counter.producer.saga_lore",
+        "counter.lifecycle.vanishing",
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_33.P2Sb33GirlInFireplaceTests.test_compile_and_untrusted_fail_closed.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.saga.chapter_1_vanishing_prevent_damage_token",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.p2_b2_18",
+        "quorune.semantic_runtime.p2_b2_18_runtime.GirlChapter1TokenHandler",
+        "quorune.semantic_runtime.p2_b2_18_runtime.execute_girl_chapter_1_intent",
+        "quorune.semantic_runtime.p2_b2_18_runtime.ensure_girl_noble_vanishing_programs"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_33.P2Sb33GirlInFireplaceTests.test_chapter_1_creates_human_noble_with_vanishing_3_and_prevents_damage.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_chapter_1_creates_human_noble_with_vanishing_3_and_prevents_damage"
+      ],
+      "multiplayer_tests": [
+        "test_chapter_1_creates_human_noble_with_vanishing_3_and_prevents_damage"
+      ],
+      "negative_tests": [
+        "test_compile_and_untrusted_fail_closed"
+      ],
+      "official_rules": [
+        "111.1",
+        "615.1",
+        "702.63a",
+        "714.3"
+      ],
+      "positive_tests": [
+        "test_chapter_1_creates_human_noble_with_vanishing_3_and_prevents_damage"
+      ],
+      "privacy_tests": [
+        "test_chapter_1_creates_human_noble_with_vanishing_3_and_prevents_damage"
+      ],
+      "replay_tests": [
+        "test_chapter_1_creates_human_noble_with_vanishing_3_and_prevents_damage"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "non-Doctor creatures do not receive horsemanship",
+          "opponents' Doctors do not receive horsemanship"
+        ],
+        "inputs": [
+          "saga.chapter.2 occurrence for The Girl in the Fireplace"
+        ],
+        "outputs": [
+          "2/2 white Horse creature token whose Layer 6 static ability grants Horsemanship to Doctors you control"
+        ],
+        "summary": "Saga Chapter II trigger creating a 2/2 white Horse creature token carrying StaticComponentSpec(FixedQueryKeywordGrantHandler) granting Horsemanship in Layer 6 to Doctors controlled by the token's current controller."
+      },
+      "blockers": [],
+      "dependencies": [
+        "token.creation.fixed_definition",
+        "continuous.ability.fixed_query_keyword_grant",
+        "counter.producer.saga_lore",
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_33.P2Sb33GirlInFireplaceTests.test_chapter_2_creates_horse_granting_horsemanship_to_doctors.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.saga.chapter_2_horse_doctors_horsemanship_token",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.p2_b2_18",
+        "quorune.semantic_runtime.p2_b2_18_runtime.GirlChapter2TokenHandler",
+        "quorune.semantic_runtime.p2_b2_18_runtime.execute_girl_chapter_2_intent",
+        "quorune.semantic_runtime.p2_b2_18_runtime.ensure_girl_horse_static_program"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_33.P2Sb33GirlInFireplaceTests.test_chapter_2_creates_horse_granting_horsemanship_to_doctors.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_chapter_2_creates_horse_granting_horsemanship_to_doctors"
+      ],
+      "multiplayer_tests": [
+        "test_chapter_2_creates_horse_granting_horsemanship_to_doctors"
+      ],
+      "negative_tests": [
+        "test_chapter_2_creates_horse_granting_horsemanship_to_doctors"
+      ],
+      "official_rules": [
+        "111.1",
+        "613.1f",
+        "702.31",
+        "714.3"
+      ],
+      "positive_tests": [
+        "test_chapter_2_creates_horse_granting_horsemanship_to_doctors"
+      ],
+      "privacy_tests": [
+        "test_chapter_2_creates_horse_granting_horsemanship_to_doctors"
+      ],
+      "replay_tests": [
+        "test_chapter_2_creates_horse_granting_horsemanship_to_doctors"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "noncombat damage",
+          "combat damage to creatures or planeswalkers",
+          "lore counters on Sagas are unaffected by time travel (Scryfall 2023-10-13)"
+        ],
+        "inputs": [
+          "saga.chapter.3 occurrence for The Girl in the Fireplace",
+          "damage.dealt combat damage to player by a controlled creature during the same turn"
+        ],
+        "outputs": [
+          "DelayedTrigger dispatching native time_travel instruction"
+        ],
+        "summary": "Saga Chapter III trigger creating a delayed trigger lasting until end of turn that triggers time travel whenever a creature you control deals combat damage to a player."
+      },
+      "blockers": [],
+      "dependencies": [
+        "keyword_action.time_travel",
+        "counter.producer.time_travel",
+        "counter.producer.saga_lore",
+        "trigger.event.normalized_damage",
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_33.P2Sb33GirlInFireplaceTests.test_chapter_3_ignores_noncombat_and_expires_next_turn.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.saga.chapter_3_delayed_combat_damage_time_travel",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.p2_b2_18",
+        "quorune.semantic_runtime.p2_b2_18_runtime.GirlChapter3DelayHandler",
+        "quorune.semantic_runtime.p2_b2_18_runtime.execute_girl_chapter_3_intent",
+        "quorune.semantic_runtime.p2_b2_18_runtime.collect_girl_in_fireplace_combat_damage_triggers",
+        "quorune.damage._collect_dealt_damage_triggers"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_33.P2Sb33GirlInFireplaceTests.test_chapter_3_schedules_delayed_combat_damage_time_travel.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_chapter_3_schedules_delayed_combat_damage_time_travel"
+      ],
+      "multiplayer_tests": [
+        "test_chapter_3_schedules_delayed_combat_damage_time_travel"
+      ],
+      "negative_tests": [
+        "test_chapter_3_ignores_noncombat_and_expires_next_turn"
+      ],
+      "official_rules": [
+        "603.7",
+        "701.56",
+        "714.3"
+      ],
+      "positive_tests": [
+        "test_chapter_3_schedules_delayed_combat_damage_time_travel"
+      ],
+      "privacy_tests": [
+        "test_chapter_3_schedules_delayed_combat_damage_time_travel"
+      ],
+      "replay_tests": [
+        "test_chapter_3_schedules_delayed_combat_damage_time_travel"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
         ],
         "inputs": [
@@ -27207,6 +27196,73 @@
         "commander_review"
       ],
       "version": 8
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "second and subsequent surveils in the same turn"
+        ],
+        "inputs": [
+          "first surveil event performed by controller this turn"
+        ],
+        "outputs": [
+          "1 noncombat damage to each opponent and controller gains 1 life"
+        ],
+        "summary": "Whispering Snitch deals 1 damage to each opponent and gains 1 life the first time you surveil each turn."
+      },
+      "blockers": [],
+      "dependencies": [
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_22.P2Sb22WhisperingSnitchTests.test_second_surveil_same_turn_and_surveil_before_entry_do_not_trigger.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.surveil.first_each_turn_drain_opponents",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.p2_b2_07",
+        "quorune.semantic_runtime.p2_b2_07_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_22.P2Sb22WhisperingSnitchTests.test_first_surveil_each_turn_deals_1_to_each_opponent_and_gains_1_life.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_surveil_with_empty_library_still_triggers"
+      ],
+      "multiplayer_tests": [
+        "test_first_surveil_each_turn_deals_1_to_each_opponent_and_gains_1_life"
+      ],
+      "negative_tests": [
+        "test_second_surveil_same_turn_and_surveil_before_entry_do_not_trigger"
+      ],
+      "official_rules": [
+        "119.3",
+        "120.3",
+        "603.2",
+        "701.25"
+      ],
+      "positive_tests": [
+        "test_first_surveil_each_turn_deals_1_to_each_opponent_and_gains_1_life"
+      ],
+      "privacy_tests": [
+        "test_first_surveil_each_turn_deals_1_to_each_opponent_and_gains_1_life"
+      ],
+      "replay_tests": [
+        "test_first_surveil_each_turn_deals_1_to_each_opponent_and_gains_1_life"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
     },
     {
       "applicability": {
@@ -39845,6 +39901,74 @@
         "test_controlled_copy_choice_places_its_own_shield_counter_and_replays",
         "test_controlled_copy_shield_uses_counter_replacement_and_prohibition",
         "test_declining_the_copy_places_no_shield_and_preserves_replay"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "exiled cards without a takeover counter",
+          "noncreature cards in exile with a takeover counter",
+          "face-down exiled cards"
+        ],
+        "inputs": [
+          "zone.change entering battlefield for The Master, Formed Anew",
+          "face-up creature cards in exile with takeover counter >= 1"
+        ],
+        "outputs": [
+          "ReplacementEffect copying the selected exiled creature card's copiable values"
+        ],
+        "summary": "Optional ReplacementClass.ENTERS_COPY replacement allowing The Master, Formed Anew to enter as a copy of any face-up creature card in exile with a takeover counter on it."
+      },
+      "blockers": [],
+      "dependencies": [
+        "zone.entry.fixed_copy"
+      ],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_33.P2Sb33MasterFormedAnewTests.test_entry_copy_ignores_exiled_cards_without_takeover_or_noncreatures.",
+      "dependency_fail_closed_status": "passed",
+      "id": "zone.entry.copy_exiled_creature_with_takeover_counter",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.p2_b2_18",
+        "quorune.semantic_runtime.p2_b2_18_runtime.append_master_formed_anew_entry_copy_effects",
+        "quorune.semantic_runtime.entry_copy.entry_copy_replacement_effects"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_33.P2Sb33MasterFormedAnewTests.test_body_thief_exiles_creature_with_takeover_counter_and_enters_as_copy.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_body_thief_exiles_creature_with_takeover_counter_and_enters_as_copy"
+      ],
+      "multiplayer_tests": [
+        "test_body_thief_exiles_creature_with_takeover_counter_and_enters_as_copy"
+      ],
+      "negative_tests": [
+        "test_entry_copy_ignores_exiled_cards_without_takeover_or_noncreatures"
+      ],
+      "official_rules": [
+        "614.1c",
+        "707.5"
+      ],
+      "positive_tests": [
+        "test_body_thief_exiles_creature_with_takeover_counter_and_enters_as_copy"
+      ],
+      "privacy_tests": [
+        "test_body_thief_exiles_creature_with_takeover_counter_and_enters_as_copy"
+      ],
+      "replay_tests": [
+        "test_body_thief_exiles_creature_with_takeover_counter_and_enters_as_copy"
       ],
       "required_evidence": [
         "positive",
