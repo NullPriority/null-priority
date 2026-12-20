@@ -1,0 +1,81 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b5-35-wisecrack",
+      "card_name": "Wisecrack",
+      "face_name": "Wisecrack",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Target creature deals damage equal to its power to itself. If that creature is attacking, Wisecrack deals 2 damage to that creature's controller."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b5-35-wisecrack-v1",
+          "effects": [
+            {
+              "op": "p2_b5_35_wisecrack",
+              "p2_b5_35_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-35",
+            "cr-120-3",
+            "cr-508-1",
+            "cr-608-2b"
+          ],
+          "capability_deps": [
+            "spell.wisecrack.target_creature_deals_power_to_self_attacking_2_to_controller"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via WisecrackChoiceHandler and WisecrackIntent: target creature deals damage equal to its power to itself; if that creature is attacking, Wisecrack deals 2 damage to that creature's controller."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b5-35-x23-deadly-weapon",
+      "card_name": "X-23, Deadly Weapon",
+      "face_name": "X-23, Deadly Weapon",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever another Mutant you control enters, put a +1/+1 counter on that creature and a +1/+1 counter on X-23."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "enters_battlefield",
+          "template_id": "p2-b5-35-x23-deadly-weapon-v1",
+          "effects": [
+            {
+              "op": "p2_b5_35_x23_deadly_weapon",
+              "p2_b5_35_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-35",
+            "cr-122-1a",
+            "cr-603-2",
+            "cr-603-6a"
+          ],
+          "capability_deps": [
+            "trigger.etb.x23_other_mutant_counters_both"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via X23DeadlyWeaponChoiceHandler and X23DeadlyWeaponIntent: whenever another Mutant you control enters, put a +1/+1 counter on that creature and a +1/+1 counter on X-23."
+        }
+      ]
+    }
+  ]
+}
