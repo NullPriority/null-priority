@@ -3,9 +3,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from _quorune_rules_native import native_revealed_card_is_less
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
-from ..discover_model import discover_options_fingerprint
-from ..errors import GameRuleError
 from ..replacement.immutable import FrozenMap,freeze_value,thaw_value
+from .rdup_4_common import execute_free_cast,free_cast_pairs
 from .spell_cast_events import SpellCastEvent
 
 CAPABILITY='library.reveal.first_spell_less_mana_free_cast_or_hand'
@@ -73,8 +72,6 @@ def _require_item(host,item,actor,effect):
 
 
 def cast_pairs(host,*,item,actor,effect):
-    from .casting.face_queries import offered_cast_methods
-    from .casting.proposal import build_cast_offer
     from ..public_quantity_reductions import public_mana_value
     _require_item(host,item,actor,effect)
     identity=effect['revealed'];card=host.state.cards.get(identity['object_id'])
@@ -84,17 +81,7 @@ def cast_pairs(host,*,item,actor,effect):
     data=host._effective_card_data(card);types,_,_=host._type_parts(str(data.get('type_line') or ''))
     amount=public_mana_value(data)
     if not native_revealed_card_is_less(amount,effect['snapshot']['mana_value'],'land' not in types):return ()
-    rows=[]
-    for method,face in offered_cast_methods(host,card):
-        if method is not None:continue
-        offer=build_cast_offer(host,actor,card,face_name=face,resolving_payment='free',resolving_origin='library')
-        if offer.offer is None:continue
-        value=offer.offer.to_dict(include_fingerprint=False)
-        for price in value['cost_options']:
-            canonical={**price,'card':card.ref,'face':value.get('face'),'from':'library'}
-            key=discover_options_fingerprint(({'identity':card.logical_object_id,'option':canonical},))
-            rows.append(({**canonical,'id':'first-spell-reveal:'+key},canonical,card))
-    return tuple(rows)
+    return free_cast_pairs(host,actor,(card,),id_prefix='first-spell-reveal',fingerprint_key='identity',origin='library')
 
 
 def options(host,*,item,actor,effect):
@@ -130,25 +117,22 @@ def decode_intent(value):
 
 
 def execute_cast(host,intent):
-    from .resolving_cast_payments import commit_resolving_cast
     item=next((row for row in host.state.stack if row.ref==intent.stack_ref),None)
     pairs=cast_pairs(host,item=item,actor=intent.actor,effect=intent.effect)
-    if discover_options_fingerprint(public for public,_,_ in pairs)!=intent.options_fingerprint:
-        raise GameRuleError('The revealed top card cast choices changed')
-    response=thaw_value(intent.response)
-    matches=[(price,card) for public,price,card in pairs if response.get('cost_option') in (None,public['id'])
-             and response.get('card',card.ref)==card.ref and response.get('face') in (None,price['face'])]
-    if (len(matches)!=1 or response.get('cast_method') is not None or response.get('from') not in (None,'library')
-            or 'x' in response and (type(response['x']) is not int or response['x']!=0)):
-        raise GameRuleError('Choose the original revealed card with X equal to zero')
-    price,card=matches[0];identity=card.logical_object_id;object_id=card.object_id
-    response.update(card=card.ref,cost_option=price['id'],auto_pay=True,**{'from':'library'})
-    if price['face'] is not None:response['face']=price['face']
-    commit_resolving_cast(host,actor=intent.actor,response=response,origin='library',
-        payment_id=f'{item.ref}:first-reveal:{identity}',replacement_selections=intent.replacement_selections)
-    card=host.state.cards[object_id]
-    if card.zone!='stack' or card.logical_object_id==identity or card.controller!=intent.actor:
-        raise GameRuleError('The revealed card did not become the authorized spell')
+    execute_free_cast(
+        host,
+        actor=intent.actor,
+        stack_ref=item.ref if item is not None else intent.stack_ref,
+        response=intent.response,
+        options_fingerprint=intent.options_fingerprint,
+        replacement_selections=intent.replacement_selections,
+        pairs=pairs,
+        payment_tag='first-reveal',
+        changed_error='The revealed top card cast choices changed',
+        choice_error='Choose the original revealed card with X equal to zero',
+        post_error='The revealed card did not become the authorized spell',
+        origin='library',
+    )
 
 
 def node_capabilities(effects,target_schema,mechanics):
