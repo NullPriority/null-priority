@@ -146,6 +146,16 @@ def _build_session(db: CardDatabase, seed: int = 4201) -> tuple[CommanderSession
         capability_registry=default_reg,
         capability_profile="commander_review",
     )
+    # Register exact Saga fixture card chapter programs as trusted so CR 714.4 SBA checks pass.
+    saga_rec = db.lookup("The Birth of Meletis")
+    register_generated_programs(
+        db,
+        sem,
+        [saga_rec],
+        trust_level="trusted",
+        capability_registry=default_reg,
+        capability_profile="commander_review",
+    )
 
     target_keys: set[str] = set()
     for oid in _TARGET_ORACLE_IDS:
@@ -688,16 +698,32 @@ class P2Sb42TeganJovankaTests(unittest.TestCase):
         cls.db = CardDatabase(resolve_pinned_card_db())
 
     def test_brave_heart_buffs_legendary_artifact_and_saga_attackers_p2_sb_42(self) -> None:
-        for creature_name, base_p, base_t in (
-            ("Isamaru, Hound of Konda", 2, 2),
-            ("Memnite", 1, 1),
-            ("Summon: Primal Odin", 5, 3),
+        for creature_name, base_p, base_t, animate_saga in (
+            ("Isamaru, Hound of Konda", 2, 2, False),
+            ("Memnite", 1, 1, False),
+            ("The Birth of Meletis", 2, 2, True),
         ):
             session, _ = _build_session(self.db, seed=4221)
             eng = session.engine
             _clear_battlefield(eng)
             _add_card(eng, TEGAN_JOVANKA_NAME, "A", "battlefield")
             target = _add_card(eng, creature_name, "A", "battlefield")
+            if animate_saga:
+                # Animate the Saga into a 2/2 Enchantment Creature — Saga (all 3 chapter programs trusted).
+                _stamp_layer_effect(
+                    eng,
+                    target,
+                    Layer.TYPE,
+                    "4",
+                    ContinuousOperation("add_types", ("Creature",), field="card_types"),
+                )
+                _stamp_layer_effect(
+                    eng,
+                    target,
+                    Layer.POWER_TOUGHNESS,
+                    "7b",
+                    ContinuousOperation("set_power_toughness", (base_p, base_t)),
+                )
             self.assertTrue(is_historic_card(eng, target), creature_name)
             _mark_attacking(eng, target, "B")
 
@@ -732,7 +758,7 @@ class P2Sb42TeganJovankaTests(unittest.TestCase):
         _mark_attacking(eng, bear, "B")
         _mark_attacking(eng, shroud_art, "B")
         _mark_attacking(eng, opp_hexproof_art, "C")
-        self.assertFalse(is_historic_type_line(bear.initial_identity.type_line))
+        self.assertFalse(is_historic_type_line(str(eng._effective_card_data(bear)["type_line"])))
 
         triggers = tegan_jovanka_attack_trigger_items(
             eng, "A", [bear.ref, shroud_art.ref, opp_hexproof_art.ref]
@@ -877,7 +903,7 @@ class P2Sb42TeganJovankaTests(unittest.TestCase):
         self.assertEqual(hashes[0], hashes[1])
 
         # Verify card type_parts import stays valid & Doctor's companion sibling exact.
-        card_types, _, supertypes = type_parts(isamaru.initial_identity.type_line)
+        card_types, _, supertypes = type_parts(str(eng._effective_card_data(isamaru)["type_line"]))
         self.assertIn("creature", card_types)
         self.assertIn("legendary", supertypes)
 
