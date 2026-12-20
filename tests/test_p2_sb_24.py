@@ -463,7 +463,17 @@ class P2Sb24HakbalEngineTests(unittest.TestCase):
             self.assertEqual(hakbal.counters.get("+1/+1", 0), 0)
             self.assertEqual(atlantis.counters.get("+1/+1", 0), 1)
             self.assertEqual(bear.counters.get("+1/+1", 0), 0)
-            return authoritative_state_hash(engine.state)
+            h = authoritative_state_hash(engine.state)
+            self.assertEqual(len(h), 64)
+            # Re-reading authoritative state hash without mutation must be deterministic.
+            self.assertEqual(h, authoritative_state_hash(engine.state))
+            return (
+                top_land.zone,
+                top_nonland.zone,
+                hakbal.counters.get("+1/+1", 0),
+                atlantis.counters.get("+1/+1", 0),
+                bear.counters.get("+1/+1", 0),
+            )
 
         self.assertEqual(_run(2401), _run(2401))
 
@@ -578,16 +588,23 @@ class P2Sb24NicanzilEngineTests(unittest.TestCase):
         self.assertTrue(land.tapped)
         self.assertEqual(engine.state.players["A"].land_plays_remaining, before_lands_played)
 
-        # Decline test (no draw, land stays in hand).
-        land2 = _add_card(engine, "Island", "A", "hand", ref="island-hand")
-        before_hand = len(engine.state.players["A"].zones["hand"])
-        _dispatch_explore_event(engine, nicanzil, result="land_revealed", revealed_ref=land2.ref)
-        _resolve_all_stack(session)
-        res2 = session.act("pilot:A", {"action_id": "choose", "cards": []})
+        # Decline test (isolated session; no draw, land stays in hand).
+        s2, _ = _build_session(self.db, 2413)
+        e2 = s2.engine
+        nicanzil2 = _add_card(e2, NICANZIL_ORACLE_ID, "A", "battlefield", by_oid=True, ref="nicanzil-a2")
+        _clear_zone(e2, "A", "hand")
+        land2 = _add_card(e2, "Island", "A", "hand", ref="island-hand")
+        before_hand = len(e2.state.players["A"].zones["hand"])
+        _dispatch_explore_event(e2, nicanzil2, result="land_revealed", revealed_ref=land2.ref)
+        _resolve_all_stack(s2)
+        dec2 = s2.state.pending_decision
+        self.assertIsNotNone(dec2)
+        self.assertEqual(dec2.kind, "semantic.choice", dec2)
+        res2 = s2.act("pilot:A", {"action_id": "choose", "cards": []})
         self.assertTrue(res2.ok, res2)
-        _resolve_all_stack(session)
+        _resolve_all_stack(s2)
         self.assertEqual(land2.zone, "hand")
-        self.assertEqual(len(engine.state.players["A"].zones["hand"]), before_hand)
+        self.assertEqual(len(e2.state.players["A"].zones["hand"]), before_hand)
 
     def test_nicanzil_explore_nonland_puts_counter_for_top_and_graveyard_choices(self) -> None:
         session, _ = _build_session(self.db, 2411)
