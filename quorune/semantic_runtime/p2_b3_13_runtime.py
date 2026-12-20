@@ -482,13 +482,13 @@ def execute_erestor_draw_card_intent(
     return {"drawn": tuple(drawn)}
 
 
-def execute_p2_b3_13_intent(sink: Any, intent: Any) -> Any:
+def execute_p2_b3_13_intent(sink: Any, intent: Any) -> tuple[str, Any]:
     if isinstance(intent, ElvenFarsightRevealAndDrawIntent):
-        return execute_elven_farsight_reveal_and_draw_intent(sink, intent)
+        return (intent.actor, execute_elven_farsight_reveal_and_draw_intent(sink, intent))
     if isinstance(intent, ErestorCreateTreasuresIntent):
-        return execute_erestor_create_treasures_intent(sink, intent)
+        return (intent.actor, execute_erestor_create_treasures_intent(sink, intent))
     if isinstance(intent, ErestorDrawCardIntent):
-        return execute_erestor_draw_card_intent(sink, intent)
+        return (intent.actor, execute_erestor_draw_card_intent(sink, intent))
     raise SemanticNodeError(f"Unsupported p2_b3_13 intent: {type(intent).__name__}")
 
 

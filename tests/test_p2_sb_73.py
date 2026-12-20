@@ -242,13 +242,13 @@ def _resolve_stack_with_choices(
 ) -> list[str]:
     """Drive the top stack item to resolution, returning seen semantic choice ops."""
     seen_ops: list[str] = []
-    if session.state.pending_decision is not None and session.state.pending_decision.kind == "priority":
+    if engine.state.pending_decision is not None:
         engine.permissions.close_decision()
     if engine.state.stack:
         engine._prepare_stack_resolution()
     for _ in range(20):
         dec = session.state.pending_decision
-        if dec is not None and dec.kind == "semantic_choice":
+        if dec is not None and dec.kind == "semantic.choice":
             actor = next(iter(dec.payload_by_actor))
             payload = dec.payload_by_actor[actor]
             actions = payload.get("legal_actions", [])
@@ -393,7 +393,7 @@ class TestElvenFarsightLiveE2E(unittest.TestCase):
             None,
         )
         self.assertIsNotNone(semantic_key, "Elven Farsight semantic program not registered")
-        if engine.state.pending_decision is not None and engine.state.pending_decision.kind == "priority":
+        if engine.state.pending_decision is not None:
             engine.permissions.close_decision()
         item = StackItem(
             stack_id="stack_elven_farsight_1",
