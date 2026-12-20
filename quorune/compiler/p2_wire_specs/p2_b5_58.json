@@ -1,0 +1,85 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b5-58-judgment-bolt",
+      "card_name": "Judgment Bolt",
+      "face_name": "Judgment Bolt",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Judgment Bolt deals 5 damage to target creature and X damage to that creature's controller, where X is the number of Equipment you control."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b5-58-judgment-bolt-v1",
+          "effects": [
+            {
+              "op": "p2_b5_58_judgment_bolt",
+              "p2_b5_58_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-58",
+            "cr-120-3",
+            "cr-120-3e",
+            "cr-301-5",
+            "cr-608-2",
+            "cr-608-2h"
+          ],
+          "capability_deps": [
+            "spell.judgment_bolt.damage_creature_and_controller_per_equipment"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via JudgmentBoltChoiceHandler and JudgmentBoltIntent: deals 5 damage to target creature and X damage to that creature's controller, where X is the number of Equipment you control at resolution time."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b5-58-sahagin",
+      "card_name": "Sahagin",
+      "face_name": "Sahagin",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever you cast a noncreature spell, if at least four mana was spent to cast it, put a +1/+1 counter on this creature and it can't be blocked this turn."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "spell.cast",
+          "template_id": "p2-b5-58-sahagin-v1",
+          "effects": [
+            {
+              "op": "p2_b5_58_sahagin_trigger",
+              "p2_b5_58_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-58",
+            "cr-122-1a",
+            "cr-400-7",
+            "cr-509-1b",
+            "cr-603-4",
+            "cr-608-2"
+          ],
+          "capability_deps": [
+            "trigger.sahagin.noncreature_four_mana_spent_counter_unblockable"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via SahaginTriggerChoiceHandler and SahaginTriggerIntent: intervening-if trigger when controller casts a noncreature spell with at least four mana spent to cast it, putting a +1/+1 counter on Sahagin and marking it unblockable this turn."
+        }
+      ]
+    }
+  ]
+}
