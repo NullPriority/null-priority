@@ -151,7 +151,14 @@ def protection_racket_opponents_in_turn_order(
 ) -> tuple[str, ...]:
     """Return active opponents of ``controller`` in turn order starting after ``controller``."""
     state = _resolve_state(host_or_query)
-    ordered = tuple(apnap_order(state, starting_player=controller))
+    active_seats_fn = getattr(state, "active_seats", None)
+    if callable(active_seats_fn):
+        seats = tuple(active_seats_fn())
+    else:
+        seats = tuple(getattr(state, "turn_order", None) or state.players.keys())
+    if not seats or controller not in seats:
+        return tuple(seat for seat in seats if seat != controller)
+    ordered = apnap_order(seats, controller)
     return tuple(seat for seat in ordered if seat != controller)
 
 
