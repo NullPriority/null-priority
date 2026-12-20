@@ -3,6 +3,361 @@
     {
       "applicability": {
         "exclusions": [
+          "Mana activations",
+          "Detached or sacrificed sources and copies already on the stack"
+        ],
+        "inputs": [
+          "Actual activation after costs",
+          "Exact equipped creature and current Equipment"
+        ],
+        "outputs": [
+          "One copy under the Equipment trigger controller",
+          "Original modes, X, and optional retargeting"
+        ],
+        "summary": "Observe the current equipped creature on actual nonmana commitment and copy that activation."
+      },
+      "blockers": [],
+      "dependencies": [
+        "trigger.event.normalized_public_action",
+        "target.revalidate_resolution"
+      ],
+      "dependency_fail_closed_rationale": "The card program independently binds the exact equipped observer and the captured original activation.",
+      "dependency_fail_closed_status": "passed",
+      "id": "stack.copy.attached_nonmana_activation",
+      "implementation_components": [
+        "quorune.rules.nonmana_activation_copy.publish_nonmana_activation_copy_occurrence",
+        "quorune.rules.nonmana_activation_copy.equipped_activation_condition_holds",
+        "quorune.rules.nonmana_activation_copy.retained_nonmana_activation_context",
+        "quorune.semantic_runtime.stack_execution.execute_stack_copy"
+      ],
+      "implementation_mutation_rationale": "Wrong activation roles, amounts, mode/target choices, and lost equipment materially change the witnesses.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_opponent_activation_copies_paid_x_for_the_equipment_controller",
+        "test_named_equipment_and_equip_preserve_the_original_activation_mode",
+        "test_payment_sacrifices_of_either_role_stop_only_their_observer"
+      ],
+      "multiplayer_tests": [
+        "test_opponent_activation_copies_paid_x_for_the_equipment_controller",
+        "test_equipped_mana_ability_and_unattached_nonmana_source_do_not_trigger"
+      ],
+      "negative_tests": [
+        "test_payment_sacrifices_of_either_role_stop_only_their_observer",
+        "test_equipped_mana_ability_and_unattached_nonmana_source_do_not_trigger",
+        "test_exact_compiler_and_runtime_require_the_equipped_occurrence"
+      ],
+      "official_rules": [
+        "113.8",
+        "301.5a",
+        "602.2",
+        "603.2",
+        "605.1a",
+        "707.10"
+      ],
+      "positive_tests": [
+        "test_opponent_activation_copies_paid_x_for_the_equipment_controller",
+        "test_named_equipment_and_equip_preserve_the_original_activation_mode",
+        "test_payment_sacrifices_of_either_role_stop_only_their_observer"
+      ],
+      "privacy_tests": [],
+      "replay_tests": [
+        "test_opponent_activation_copies_paid_x_for_the_equipment_controller",
+        "test_named_equipment_and_equip_preserve_the_original_activation_mode",
+        "test_payment_sacrifices_of_either_role_stop_only_their_observer",
+        "test_equipped_mana_ability_and_unattached_nonmana_source_do_not_trigger"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Unrepresented cast predicates or result siblings",
+          "Multiple copies and unrepresented modifications",
+          "Cast-time information substituted for later current or last-known choices",
+          "Absent or replaced reference without departure information"
+        ],
+        "inputs": [
+          "Normalized cast occurrence and exact spell incarnation",
+          "Current or departure-pinned copiable spell information",
+          "Authenticated trigger controller and retained target incarnations",
+          "An independently closed cast-event spell copy inside the existing optional fixed mana payment result",
+          "independent face_down_characteristics_version checkpoint/record marker: current1 or historical absence",
+          "one closed intervening self-cast event and its ordinary retained permanent spell source",
+          "Controller cast of a Faerie or Wizard permanent spell, including a Kindred permanent."
+        ],
+        "outputs": [
+          "One independent spell copy without a new cast or new mana payment",
+          "Optional legal new targets only when explicitly permitted",
+          "Deterministic pending-state serialization and replay",
+          "one normal permanent spell copy with the original target policy and token at resolution",
+          "Copy the exact original permanent spell once with its original targets. Its copy resolves as a token."
+        ],
+        "summary": "A qualified cast trigger copies its exact referenced spell using current information while on the stack and pinned last-known information after departure. The canonical copy owner preserves copiable choices, permits only explicitly allowed target changes, and resolves permanent spell copies as tokens. The exact own-spell condition can copy the retained original permanent spell after another cast that turn."
+      },
+      "blockers": [],
+      "dependencies": [
+        "target.revalidate_resolution",
+        "token.creation.defined_transforming"
+      ],
+      "dependency_fail_closed_rationale": "Verified capability withdrawal blocks event-bound copying while preserving existing targeted copy. Runtime minima independently infer the reference capability; unavailable exact spell information fails closed. Current status reads require represented layer1b values; empty resolution requires complete current method admission and exact builtin/fingerprint/status/destination. Wrong principals and malformed modes reject; declared runtime trust remains unchanged. Double-faced spell-copy source codecs reject malformed nested faces and orphan orientation; missing physical creation identity rejects repeated-copy reads. Invalid copy creation rolls back refs, clock and object state. Verified physical-face dependency withdrawal keeps cast-copy grammar residual while an unrelated draw control remains exact. Current face-down reads require represented status data; source resolution validates complete current method admission, exact builtin/method/fingerprint and destination. Anonymous copies do not use hidden physical records. Invalid or foreign-principal commands roll back; historical absence keeps its former behavior.",
+      "dependency_fail_closed_status": "passed",
+      "id": "stack.copy.cast_event_spell",
+      "implementation_components": [
+        "quorune.compiler.fixed_stack_spell_copy.cast_event_spell_copy_template",
+        "quorune.engine.CommanderEngine._copy_stack_item",
+        "quorune.rules.event_spell_copy_source.EventSpellCopySource",
+        "quorune.rules.event_spell_copy.capture_event_spell_copy_source",
+        "quorune.rules.event_spell_copy.event_spell_copy_runtime_dependencies",
+        "quorune.rules.event_spell_copy.pin_event_spell_copy_departure",
+        "quorune.rules.event_spell_copy.resolve_event_spell_copy_source",
+        "quorune.rules.fixed_effect_clause_shapes.closed_effect_component_capabilities",
+        "quorune.selection.copy_targets.prepare_copy_targets",
+        "quorune.semantic_choices.stack_targets.StackTargetChoiceHandler",
+        "quorune.face_down_copy.current_face_down_copy_values",
+        "quorune.face_down_copy.copy_object_identity",
+        "quorune.face_down_copy.token_snapshot_identity",
+        "quorune.face_down_characteristics_model.face_down_characteristics_version",
+        "quorune.stack_resolution.physical_stack_record",
+        "quorune.token_copy_faces.spell_copy_characteristics",
+        "quorune.token_copy_faces.copied_object_annotations",
+        "quorune.token_copy_faces.copied_object_active_face",
+        "quorune.ability_fragment_host.AbilityFragmentHostMixin._spell_copy_characteristics",
+        "quorune.engine.CommanderEngine._create_copy_object",
+        "quorune.stack_resolution._complete_stack_resolution",
+        "quorune.zone_object_state.reset_card_after_zone_change",
+        "quorune.rules.event_spell_copy.decode_event_spell_copy_source",
+        "quorune.ability_fragment_host.AbilityFragmentHostMixin._copyable_characteristics",
+        "quorune.token_copy_faces.copied_object_name",
+        "quorune.token_copy_faces.copied_object_oracle_id",
+        "quorune.token_creation_identity.token_copy_snapshot",
+        "quorune.token_copy_references._snapshot",
+        "quorune.rules.other_spell_history_shapes.other_spell_self_cast_runtime_dependencies"
+      ],
+      "implementation_mutation_rationale": "Omitting departure pinning loses the exact referenced spell after removal and fails the independently specified copy consequence. Exact unchanged main08a native normally admitted Morph copying exposes the hidden name/Oracle/text/price to an opponent (1FAIL15.451s); original admitted Zoetic Morph pauses from its printed land type (1FAIL8.366s). Anonymous status values and validated creature resolution distinguish corrections, while Ward payment and historical replay protect nearby contracts. Unchanged native normal-binding witness counters original Ulvenwald before its copy trigger resolves, reloads both pending stages, resolves the same copied object as a token, then accepts its transform but incorrectly retains Captive (double-faced-spell-copy-unchanged-native.log,1FAIL38.590s). Retaining complete departed faces and physical identity changes that consequence without a token.create occurrence; historical absence preserves its old replay. Unchanged accepted Morph spell copying exposed Lumithread name, Oracle/image identity, rules text and Morph price to an opponent (face-down-spell-copy-unchanged.log1FAIL20.983s). A separately normally admitted Zoetic Morph cast paused as arbiter.resolve from its printed land type (morph-land-resolution-unchanged.log1FAIL9.105s). Status-layer snapshots, anonymous identity and validated current creature resolution distinguish both repairs; printed Ward/flying identity must not leak while listed Ward and real payment remain operative.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_actual_blinked_target_retention_and_current_selection_use_distinct_incarnations",
+        "test_actual_cast_copy_reads_current_retargeted_spell_choices",
+        "test_actual_copied_counterspell_can_choose_its_original_spell_as_new_target",
+        "test_actual_countered_x_spell_is_copied_and_retargeted_after_observer_destruction",
+        "test_actual_creature_spell_copy_uses_core_permanent_resolution_and_becomes_token",
+        "test_actual_double_vision_untargeted_copy_draws_twice_without_casting_the_copy",
+        "test_actual_face_down_token_copy_keeps_listed_ward_and_pays_its_real_tax",
+        "test_actual_gorion_and_chancellor_copy_adventure_face_without_copy_permission_or_normal_face_trigger",
+        "test_actual_mendicant_requires_max_speed_and_resolves_one_artifact_spell_copy",
+        "test_actual_mirari_copies_countered_x_spell_after_source_destruction_and_retargets",
+        "test_actual_mirari_payment_resolution_decline_unaffordable_and_private_draw",
+        "test_actual_morph_land_resolves_as_current_creature_then_turns_up_as_land",
+        "test_actual_morph_spell_copy_exposes_only_anonymous_status_values_to_opponents",
+        "test_actual_riku_keeps_modal_choice_and_uses_separate_entering_creature_copy",
+        "test_actual_sage_copies_its_departed_spell_after_an_earlier_cast_and_replays_its_token",
+        "test_actual_self_cast_copy_survives_countering_the_original_and_keeps_equipment_actions",
+        "test_actual_swarm_optional_copy_declines_then_copies_countered_x_with_new_targets",
+        "test_departure_pin_preserves_immutable_waiting_occurrence_and_unrelated_batch_payload",
+        "test_direct_and_repeated_spell_copy_faces_are_read_only_and_invalid_creation_rolls_back",
+        "test_double_faced_spell_copy_uses_departure_faces_and_becomes_the_same_transformable_token",
+        "test_face_down_permanent_copy_retains_disguise_ward_and_anonymous_identity_with_real_payment",
+        "test_face_down_spell_copy_keeps_anonymous_copiable_values_and_public_identity_through_replay",
+        "test_published_face_down_mode_preserves_privacy_without_general_copy_mode",
+        "test_actual_jin_copies_departed_spell_and_counters_only_first_opponent",
+        "test_actual_jin_artifact_and_counter_limits_reset_on_next_turn"
+      ],
+      "multiplayer_tests": [
+        "test_actual_blinked_target_retention_and_current_selection_use_distinct_incarnations",
+        "test_actual_cast_copy_reads_current_retargeted_spell_choices",
+        "test_actual_copied_counterspell_can_choose_its_original_spell_as_new_target",
+        "test_actual_countered_x_spell_is_copied_and_retargeted_after_observer_destruction",
+        "test_actual_creature_spell_copy_uses_core_permanent_resolution_and_becomes_token",
+        "test_actual_double_vision_untargeted_copy_draws_twice_without_casting_the_copy",
+        "test_actual_face_down_token_copy_keeps_listed_ward_and_pays_its_real_tax",
+        "test_actual_gorion_and_chancellor_copy_adventure_face_without_copy_permission_or_normal_face_trigger",
+        "test_actual_mendicant_requires_max_speed_and_resolves_one_artifact_spell_copy",
+        "test_actual_mirari_copies_countered_x_spell_after_source_destruction_and_retargets",
+        "test_actual_mirari_payment_resolution_decline_unaffordable_and_private_draw",
+        "test_actual_morph_land_resolves_as_current_creature_then_turns_up_as_land",
+        "test_actual_morph_spell_copy_exposes_only_anonymous_status_values_to_opponents",
+        "test_actual_riku_keeps_modal_choice_and_uses_separate_entering_creature_copy",
+        "test_actual_sage_copies_its_departed_spell_after_an_earlier_cast_and_replays_its_token",
+        "test_actual_self_cast_copy_survives_countering_the_original_and_keeps_equipment_actions",
+        "test_actual_swarm_optional_copy_declines_then_copies_countered_x_with_new_targets",
+        "test_double_faced_spell_copy_uses_departure_faces_and_becomes_the_same_transformable_token",
+        "test_face_down_permanent_copy_retains_disguise_ward_and_anonymous_identity_with_real_payment",
+        "test_face_down_spell_copy_keeps_anonymous_copiable_values_and_public_identity_through_replay",
+        "test_historical_double_faced_spell_copy_keeps_absent_face_transport_and_exact_replay",
+        "test_published_face_down_mode_preserves_privacy_without_general_copy_mode",
+        "test_actual_jin_copies_departed_spell_and_counters_only_first_opponent",
+        "test_actual_jin_artifact_and_counter_limits_reset_on_next_turn"
+      ],
+      "negative_tests": [
+        "test_absent_unpinned_or_replaced_sources_fail_closed_and_legacy_effect_is_unchanged",
+        "test_actual_blinked_target_retention_and_current_selection_use_distinct_incarnations",
+        "test_actual_countered_x_spell_is_copied_and_retargeted_after_observer_destruction",
+        "test_actual_face_down_token_copy_keeps_listed_ward_and_pays_its_real_tax",
+        "test_actual_gorion_and_chancellor_copy_adventure_face_without_copy_permission_or_normal_face_trigger",
+        "test_actual_mendicant_requires_max_speed_and_resolves_one_artifact_spell_copy",
+        "test_actual_mirari_copies_countered_x_spell_after_source_destruction_and_retargets",
+        "test_actual_mirari_payment_resolution_decline_unaffordable_and_private_draw",
+        "test_actual_morph_spell_copy_exposes_only_anonymous_status_values_to_opponents",
+        "test_actual_riku_keeps_modal_choice_and_uses_separate_entering_creature_copy",
+        "test_actual_sage_first_cast_does_not_trigger_for_other_seats_or_later_casts",
+        "test_actual_swarm_optional_copy_declines_then_copies_countered_x_with_new_targets",
+        "test_anonymous_spell_copy_keeps_builtin_provenance_without_a_physical_card_record",
+        "test_closed_source_codec_preserves_copiable_choices_without_execution_progress",
+        "test_codec_and_manifest_keep_independent_current_and_historical_modes",
+        "test_current_status_reads_are_pure_and_malformed_method_frames_fail_closed",
+        "test_direct_and_repeated_spell_copy_faces_are_read_only_and_invalid_creation_rolls_back",
+        "test_double_faced_spell_copy_uses_departure_faces_and_becomes_the_same_transformable_token",
+        "test_event_permanent_spell_copy_requires_verified_physical_face_dependency",
+        "test_exact_other_spell_descriptors_reject_prefilled_facts_and_retargetable_triggers",
+        "test_face_down_copy_reader_preserves_only_status_values_and_rejects_missing_representation",
+        "test_face_down_permanent_copy_retains_disguise_ward_and_anonymous_identity_with_real_payment",
+        "test_face_down_spell_copy_keeps_anonymous_copiable_values_and_public_identity_through_replay",
+        "test_paid_copy_component_retains_exact_source_cost_and_target_boundaries",
+        "test_paid_runtime_copy_owner_is_inferred_without_annotations",
+        "test_published_face_down_mode_preserves_privacy_without_general_copy_mode",
+        "test_qualified_cast_copy_forms_and_verified_withdrawal_preserve_targeted_copy",
+        "test_reference_capture_is_inferred_from_the_instruction_without_a_coverage_marker",
+        "test_runtime_event_copy_dependency_is_inferred_without_declaration",
+        "test_spell_source_codec_rejects_malformed_physical_faces_and_orphan_orientation",
+        "test_verified_copy_or_payment_withdrawal_keeps_unrelated_draw",
+        "test_actual_jin_copies_departed_spell_and_counters_only_first_opponent"
+      ],
+      "official_rules": [
+        "707.2",
+        "707.10",
+        "707.10a",
+        "707.10c",
+        "707.10d",
+        "608.2h",
+        "113.7a",
+        "400.7",
+        "110.5a",
+        "110.5b",
+        "702.37a",
+        "702.37c",
+        "707.3",
+        "708.2",
+        "708.4",
+        "708.5",
+        "603.10",
+        "608.3f",
+        "707.10f",
+        "707.10g"
+      ],
+      "positive_tests": [
+        "test_actual_blinked_target_retention_and_current_selection_use_distinct_incarnations",
+        "test_actual_cast_copy_reads_current_retargeted_spell_choices",
+        "test_actual_copied_counterspell_can_choose_its_original_spell_as_new_target",
+        "test_actual_countered_x_spell_is_copied_and_retargeted_after_observer_destruction",
+        "test_actual_creature_spell_copy_uses_core_permanent_resolution_and_becomes_token",
+        "test_actual_double_vision_untargeted_copy_draws_twice_without_casting_the_copy",
+        "test_actual_face_down_token_copy_keeps_listed_ward_and_pays_its_real_tax",
+        "test_actual_gorion_and_chancellor_copy_adventure_face_without_copy_permission_or_normal_face_trigger",
+        "test_actual_mendicant_requires_max_speed_and_resolves_one_artifact_spell_copy",
+        "test_actual_mirari_copies_countered_x_spell_after_source_destruction_and_retargets",
+        "test_actual_mirari_payment_resolution_decline_unaffordable_and_private_draw",
+        "test_actual_morph_land_resolves_as_current_creature_then_turns_up_as_land",
+        "test_actual_morph_spell_copy_exposes_only_anonymous_status_values_to_opponents",
+        "test_actual_riku_keeps_modal_choice_and_uses_separate_entering_creature_copy",
+        "test_actual_sage_copies_its_departed_spell_after_an_earlier_cast_and_replays_its_token",
+        "test_actual_self_cast_copy_survives_countering_the_original_and_keeps_equipment_actions",
+        "test_actual_swarm_optional_copy_declines_then_copies_countered_x_with_new_targets",
+        "test_anonymous_spell_copy_keeps_builtin_provenance_without_a_physical_card_record",
+        "test_closed_source_codec_preserves_copiable_choices_without_execution_progress",
+        "test_codec_and_manifest_keep_independent_current_and_historical_modes",
+        "test_complete_originals_keep_the_damage_and_the_self_cast_permanent_copy",
+        "test_current_status_reads_are_pure_and_malformed_method_frames_fail_closed",
+        "test_departure_pin_preserves_immutable_waiting_occurrence_and_unrelated_batch_payload",
+        "test_direct_and_repeated_spell_copy_faces_are_read_only_and_invalid_creation_rolls_back",
+        "test_double_faced_spell_copy_uses_departure_faces_and_becomes_the_same_transformable_token",
+        "test_face_down_copy_reader_preserves_only_status_values_and_rejects_missing_representation",
+        "test_face_down_permanent_copy_retains_disguise_ward_and_anonymous_identity_with_real_payment",
+        "test_face_down_spell_copy_keeps_anonymous_copiable_values_and_public_identity_through_replay",
+        "test_historical_double_faced_spell_copy_keeps_absent_face_transport_and_exact_replay",
+        "test_live_then_departure_information_tracks_retargeting_without_current_card_substitution",
+        "test_paid_copy_component_retains_exact_source_cost_and_target_boundaries",
+        "test_published_face_down_mode_preserves_privacy_without_general_copy_mode",
+        "test_qualified_cast_copy_forms_and_verified_withdrawal_preserve_targeted_copy",
+        "test_reference_capture_is_inferred_from_the_instruction_without_a_coverage_marker",
+        "test_spell_source_codec_rejects_malformed_physical_faces_and_orphan_orientation",
+        "test_subtype_creature_cast_predicate_requires_both_type_and_one_closed_subtype",
+        "test_actual_jin_copies_departed_spell_and_counters_only_first_opponent",
+        "test_actual_jin_artifact_and_counter_limits_reset_on_next_turn"
+      ],
+      "privacy_tests": [
+        "test_actual_double_vision_untargeted_copy_draws_twice_without_casting_the_copy",
+        "test_actual_gorion_and_chancellor_copy_adventure_face_without_copy_permission_or_normal_face_trigger",
+        "test_actual_mirari_payment_resolution_decline_unaffordable_and_private_draw",
+        "test_actual_swarm_optional_copy_declines_then_copies_countered_x_with_new_targets",
+        "test_actual_morph_spell_copy_exposes_only_anonymous_status_values_to_opponents",
+        "test_actual_face_down_token_copy_keeps_listed_ward_and_pays_its_real_tax",
+        "test_double_faced_spell_copy_uses_departure_faces_and_becomes_the_same_transformable_token",
+        "test_historical_double_faced_spell_copy_keeps_absent_face_transport_and_exact_replay",
+        "test_face_down_spell_copy_keeps_anonymous_copiable_values_and_public_identity_through_replay",
+        "test_face_down_permanent_copy_retains_disguise_ward_and_anonymous_identity_with_real_payment",
+        "test_published_face_down_mode_preserves_privacy_without_general_copy_mode"
+      ],
+      "replay_tests": [
+        "test_actual_blinked_target_retention_and_current_selection_use_distinct_incarnations",
+        "test_actual_cast_copy_reads_current_retargeted_spell_choices",
+        "test_actual_copied_counterspell_can_choose_its_original_spell_as_new_target",
+        "test_actual_countered_x_spell_is_copied_and_retargeted_after_observer_destruction",
+        "test_actual_creature_spell_copy_uses_core_permanent_resolution_and_becomes_token",
+        "test_actual_double_vision_untargeted_copy_draws_twice_without_casting_the_copy",
+        "test_actual_face_down_token_copy_keeps_listed_ward_and_pays_its_real_tax",
+        "test_actual_gorion_and_chancellor_copy_adventure_face_without_copy_permission_or_normal_face_trigger",
+        "test_actual_mendicant_requires_max_speed_and_resolves_one_artifact_spell_copy",
+        "test_actual_mirari_copies_countered_x_spell_after_source_destruction_and_retargets",
+        "test_actual_mirari_payment_resolution_decline_unaffordable_and_private_draw",
+        "test_actual_morph_land_resolves_as_current_creature_then_turns_up_as_land",
+        "test_actual_morph_spell_copy_exposes_only_anonymous_status_values_to_opponents",
+        "test_actual_riku_keeps_modal_choice_and_uses_separate_entering_creature_copy",
+        "test_actual_sage_copies_its_departed_spell_after_an_earlier_cast_and_replays_its_token",
+        "test_actual_sage_first_cast_does_not_trigger_for_other_seats_or_later_casts",
+        "test_actual_self_cast_copy_survives_countering_the_original_and_keeps_equipment_actions",
+        "test_actual_swarm_optional_copy_declines_then_copies_countered_x_with_new_targets",
+        "test_double_faced_spell_copy_uses_departure_faces_and_becomes_the_same_transformable_token",
+        "test_face_down_permanent_copy_retains_disguise_ward_and_anonymous_identity_with_real_payment",
+        "test_face_down_spell_copy_keeps_anonymous_copiable_values_and_public_identity_through_replay",
+        "test_historical_absence_preserves_the_original_copy_representation_and_replay",
+        "test_historical_absent_face_down_spell_copy_keeps_original_representation_and_replay",
+        "test_historical_double_faced_spell_copy_keeps_absent_face_transport_and_exact_replay",
+        "test_published_face_down_mode_preserves_privacy_without_general_copy_mode",
+        "test_actual_jin_copies_departed_spell_and_counters_only_first_opponent",
+        "test_actual_jin_artifact_and_counter_limits_reset_on_next_turn"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 8
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Uncast copies, permanent spells, and casts with multiple distinct targets",
           "The original triggering incarnation, illegal receivers, and departed copying players",
           "An arbitrary reassignment, extra or omitted copy, or changed spell announcement"
@@ -63330,81 +63685,6 @@
       "replay_tests": [
         "test_p2_wire_sa_57_all_cards_exact_with_caps",
         "test_p2_wire_sa_57_ruling_rendmaw_multitype_and_goad"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
-        ],
-        "inputs": [
-          "Compiled card program node gated by trigger.etb_self.create_saprolings_target_player_creature_counters and its trusted dependencies."
-        ],
-        "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_41_all_cards_exact_with_caps, test_p2_wire_sa_41_preserves_already_exact_nodes, test_p2_wire_sa_41_fail_closed_without_caps_or_none, test_p2_wire_sa_41_ruling_ferrafor_etb_resolution_count."
-        ],
-        "summary": "Hub-verified P2 wiring capability trigger.etb_self.create_saprolings_target_player_creature_counters (P2_wire_sa_41_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
-      },
-      "blockers": [],
-      "dependencies": [
-        "counter.producer.all_kind_doubling",
-        "trigger.event.normalized_public_action",
-        "trigger.placement.apnap"
-      ],
-      "dependency_fail_closed_rationale": "All dependencies (counter.producer.all_kind_doubling, trigger.event.normalized_public_action, trigger.placement.apnap) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_41_capabilities.json.",
-      "dependency_fail_closed_status": "passed",
-      "id": "trigger.etb_self.create_saprolings_target_player_creature_counters",
-      "implementation_components": [
-        "quorune.rules.p2_sa_41.FerraforEtbResult",
-        "quorune.rules.p2_sa_41.resolve_ferrafor_etb_trigger",
-        "quorune.compiler.p2_wire_sa_41.compile_ferrafor_faces"
-      ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_41_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_p2_wire_sa_41_ruling_ferrafor_etb_resolution_count"
-      ],
-      "multiplayer_tests": [
-        "test_p2_wire_sa_41_ruling_ferrafor_etb_resolution_count"
-      ],
-      "negative_tests": [
-        "test_p2_wire_sa_41_fail_closed_without_caps_or_none"
-      ],
-      "official_rules": [
-        "111.1",
-        "111.2",
-        "115.1",
-        "122.1",
-        "603.2",
-        "608.2c"
-      ],
-      "positive_tests": [
-        "test_p2_wire_sa_41_all_cards_exact_with_caps",
-        "test_p2_wire_sa_41_preserves_already_exact_nodes",
-        "test_p2_wire_sa_41_ruling_ferrafor_etb_resolution_count"
-      ],
-      "privacy_tests": [
-        "test_p2_wire_sa_41_fail_closed_without_caps_or_none"
-      ],
-      "replay_tests": [
-        "test_p2_wire_sa_41_all_cards_exact_with_caps",
-        "test_p2_wire_sa_41_preserves_already_exact_nodes",
-        "test_p2_wire_sa_41_ruling_ferrafor_etb_resolution_count"
       ],
       "required_evidence": [
         "positive",

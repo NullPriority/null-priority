@@ -3,77 +3,6 @@
     {
       "applicability": {
         "exclusions": [
-          "Protection from colorless",
-          "Opposing creatures and later entrants"
-        ],
-        "inputs": [
-          "One direct controlled creature or the live controlled creature set at resolution",
-          "Five canonical colors"
-        ],
-        "outputs": [
-          "Independent protection qualities for white, blue, black, red and green until end of turn"
-        ],
-        "summary": "Five typed color protection fragments apply to an exact target or to the resolving spell controller's creature set."
-      },
-      "blockers": [],
-      "dependencies": [
-        "continuous.ability.temporary_quoted_grant",
-        "continuous.resolution.fixed_characteristics_until_end_of_turn",
-        "protection.typed.debt"
-      ],
-      "dependency_fail_closed_rationale": "The complete five-fragment grant requires exact normal target scope or exact target-free controlled recipients.",
-      "dependency_fail_closed_status": "passed",
-      "id": "continuous.ability.temporary_each_color_protection",
-      "implementation_components": [
-        "quorune.compiler.source_fixed_protection.each_color_protection_template",
-        "quorune.rules.temporary_ability_grant.each_color_protection_instruction",
-        "quorune.effect_runtime.temporary_ability_bundle.apply_temporary_ability_bundle"
-      ],
-      "implementation_mutation_rationale": "Changing target scope, removing a protection fragment or discarding the paid alternate body fails admission.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_actual_normal_protects_a_colored_target_from_color_but_allows_colorless"
-      ],
-      "multiplayer_tests": [],
-      "negative_tests": [
-        "test_exact_correlated_bodies_and_closed_five_color_shape",
-        "test_actual_normal_protects_a_colored_target_from_color_but_allows_colorless"
-      ],
-      "official_rules": [
-        "115.1a",
-        "608.2b",
-        "611.2c",
-        "613.1f",
-        "702.16",
-        "702.96"
-      ],
-      "positive_tests": [
-        "test_exact_correlated_bodies_and_closed_five_color_shape",
-        "test_actual_normal_protects_a_colored_target_from_color_but_allows_colorless",
-        "test_actual_paid_overload_grants_to_controlled_creatures_at_resolution"
-      ],
-      "privacy_tests": [],
-      "replay_tests": [
-        "test_actual_normal_protects_a_colored_target_from_color_but_allows_colorless",
-        "test_actual_paid_overload_grants_to_controlled_creatures_at_resolution"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
           "Opposing recipients, fully prevented damage, subsequent turns and replacement incarnations"
         ],
         "inputs": [
@@ -72772,6 +72701,285 @@
       "replay_tests": [
         "test_actual_affected_player_orders_conversion_against_doubling_and_replays_privately",
         "test_actual_lifelink_converts_but_a_prohibited_gain_never_occurs"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "extra unauthorised modes",
+          "live retargeting outside the copy and rules owners"
+        ],
+        "inputs": [
+          "exact printed modes, cast price, and original targets"
+        ],
+        "outputs": [
+          "one deterministic result in printed order"
+        ],
+        "summary": "The original targeted player gains life equal to the greatest live power of a creature that player controls. Zero creatures or negative power yields zero."
+      },
+      "blockers": [],
+      "dependencies": [
+        "life.change.effect",
+        "target.revalidate_resolution"
+      ],
+      "dependency_fail_closed_rationale": "The binder infers the original mode cost and exact target leaf independently of its declaration.",
+      "dependency_fail_closed_status": "passed",
+      "id": "life.gain.target_player_greatest_creature_power",
+      "implementation_components": [
+        "quorune.rules.greatest_power_life.resolve_greatest_power_life_value",
+        "quorune.rules.greatest_power_life.greatest_power_life_node_capabilities",
+        "quorune.object_query.exact_numeric_characteristic"
+      ],
+      "implementation_mutation_rationale": "The native life-gain witness detects the introduction of positive gain when all public creature power is negative.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_kicked_copy_uses_printed_order_and_legal_modes_still_resolve_after_fight_target_loss"
+      ],
+      "multiplayer_tests": [
+        "test_kicked_copy_uses_printed_order_and_legal_modes_still_resolve_after_fight_target_loss"
+      ],
+      "negative_tests": [
+        "test_both_original_modal_envelopes_require_exact_price_and_branch_authority",
+        "test_normal_life_mode_floors_negative_creature_power_at_zero"
+      ],
+      "official_rules": [
+        "119.3",
+        "107.1b",
+        "608.2c",
+        "608.2h"
+      ],
+      "positive_tests": [
+        "test_kicked_copy_uses_printed_order_and_legal_modes_still_resolve_after_fight_target_loss"
+      ],
+      "privacy_tests": [
+        "test_normal_life_mode_floors_negative_creature_power_at_zero"
+      ],
+      "replay_tests": [
+        "test_kicked_copy_uses_printed_order_and_legal_modes_still_resolve_after_fight_target_loss",
+        "test_normal_life_mode_floors_negative_creature_power_at_zero"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "unknown fractions, qualifiers or ambiguous subjects",
+          "client-authored counts or changed candidate domains",
+          "unrepresented object-controller references"
+        ],
+        "inputs": [
+          "closed half quantity with explicit rounding",
+          "represented target/controller/APNAP player domain",
+          "current authoritative instruction facts"
+        ],
+        "outputs": [
+          "nonnegative correctly rounded result",
+          "canonical life or simultaneous discard/sacrifice mutation",
+          "sealed affected-player choices and replayable continuation"
+        ],
+        "summary": "Lose half the represented player current life with explicit up/down rounding through the canonical life-change batch owner. An independently validated half-life amount composes with the existing event-player recipient contract, preserving subject/event compatibility and current instruction-time life. The scheduled-player shell composes an independently validated explicit half-life amount while preserving the sealed recipient and reading current life at instruction time."
+      },
+      "blockers": [],
+      "dependencies": [
+        "life.change.effect"
+      ],
+      "dependency_fail_closed_rationale": "The half quantity schema and existing selector/player shell close independently. Unknown rounding/divisor/domain or missing ownership prevents admission; affected counts and candidates are sealed and revalidated.",
+      "dependency_fail_closed_status": "passed",
+      "id": "life.loss.half_current_player",
+      "implementation_components": [
+        "quorune.compiler.event_result_value_templates.event_result_instruction",
+        "quorune.compiler.event_result_value_templates.scheduled_fractional_life_instruction",
+        "quorune.compiler.fractional_player_templates.fractional_player_result_template",
+        "quorune.effect_runtime.fractional_life.apply_fractional_life_loss",
+        "quorune.effect_runtime.fractional_life.apply_life_loss",
+        "quorune.event_player_result_values.event_result_value_capabilities",
+        "quorune.fractional_quantity_model.HalfQuantitySpec",
+        "quorune.rules.fractional_player_result_shapes.half_life_node_capabilities",
+        "quorune.rules.half_event_player_shapes.half_event_player_node_capabilities",
+        "quorune.rules.half_event_player_shapes.half_scheduled_player_node_capabilities",
+        "quorune.rules.special_node_shapes.special_result_trigger_runtime_dependencies",
+        "quorune.rules.special_node_shapes.special_trigger_envelope_capabilities"
+      ],
+      "implementation_mutation_rationale": "Omitting fractional compilation rejects all five newly admitted generic instructions. Changing rounding or omitting per-player fraction count sealing causes exact odd-count/native affected-player assertions to fail; life uses current pending-resolution facts rather than initial totals. Omitting half event normalization rejects both generic half-event witnesses; actual combat, pending life change and equipment/attacker/recipient separation reject stale or redirected amounts.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_actual_face_up_reaper_uses_current_life_then_post_damage_opponent_life",
+        "test_actual_morph_attack_has_no_life_loss_but_later_turn_up_restores_damage_trigger",
+        "test_actual_quietus_cast_equip_damage_current_life_and_pending_departure",
+        "test_actual_rush_modes_keep_independent_opponents_counts_and_current_life",
+        "test_actual_vona_city_branch_uses_current_each_opponent_creature_count",
+        "test_real_d_attacker_and_a_equipment_keep_b_as_recipient",
+        "test_real_paid_festival_keeps_scheduled_player_and_reads_odd_life_after_source_departure"
+      ],
+      "multiplayer_tests": [
+        "test_actual_face_up_reaper_uses_current_life_then_post_damage_opponent_life",
+        "test_actual_morph_attack_has_no_life_loss_but_later_turn_up_restores_damage_trigger",
+        "test_actual_rush_modes_keep_independent_opponents_counts_and_current_life",
+        "test_actual_vona_city_branch_uses_current_each_opponent_creature_count",
+        "test_real_d_attacker_and_a_equipment_keep_b_as_recipient",
+        "test_real_each_player_upkeeps_lose_their_own_current_half_once"
+      ],
+      "negative_tests": [
+        "test_actual_face_up_reaper_uses_current_life_then_post_damage_opponent_life",
+        "test_actual_morph_attack_has_no_life_loss_but_later_turn_up_restores_damage_trigger",
+        "test_fraction_result_unknown_domains_and_shape_mutations_remain_residual",
+        "test_fractional_binding_keeps_unsupported_antecedents_and_quantity_fields_residual",
+        "test_half_event_result_owner_withdrawal_prevents_whole_admission",
+        "test_shape_and_wrong_subjects_keep_fraction_rounding_and_domain_boundaries",
+        "test_special_body_keeps_trigger_transport_and_invalid_body_stays_rejected",
+        "test_special_trigger_runtime_owners_are_inferred_after_annotations_are_removed",
+        "test_verified_each_owner_withdrawal_blocks_composition",
+        "test_verified_event_result_and_condition_withdrawal_keep_unrelated_spell"
+      ],
+      "official_rules": [
+        "107.1a",
+        "107.1b",
+        "119.3",
+        "119.5",
+        "601.2c",
+        "608.2c",
+        "608.2h",
+        "701.9a",
+        "701.9b",
+        "701.21a"
+      ],
+      "positive_tests": [
+        "test_actual_face_up_reaper_uses_current_life_then_post_damage_opponent_life",
+        "test_actual_morph_attack_has_no_life_loss_but_later_turn_up_restores_damage_trigger",
+        "test_bound_half_values_keep_original_event_player_and_full_trigger_minima",
+        "test_half_event_results_preserve_occurrence_recipient_and_typed_amount",
+        "test_half_player_life_hand_and_creature_results_have_closed_rounding_contracts",
+        "test_half_quantity_arithmetic_and_malformed_fields_are_closed",
+        "test_original_normally_binds_both_static_and_scheduled_abilities",
+        "test_special_body_keeps_trigger_transport_and_invalid_body_stays_rejected"
+      ],
+      "privacy_tests": [
+        "test_actual_morph_attack_has_no_life_loss_but_later_turn_up_restores_damage_trigger",
+        "test_actual_quietus_cast_equip_damage_current_life_and_pending_departure",
+        "test_actual_rush_modes_keep_independent_opponents_counts_and_current_life",
+        "test_real_paid_festival_keeps_scheduled_player_and_reads_odd_life_after_source_departure"
+      ],
+      "replay_tests": [
+        "test_actual_face_up_reaper_uses_current_life_then_post_damage_opponent_life",
+        "test_actual_morph_attack_has_no_life_loss_but_later_turn_up_restores_damage_trigger",
+        "test_actual_quietus_cast_equip_damage_current_life_and_pending_departure",
+        "test_actual_rush_modes_keep_independent_opponents_counts_and_current_life",
+        "test_actual_vona_city_branch_uses_current_each_opponent_creature_count",
+        "test_real_d_attacker_and_a_equipment_keep_b_as_recipient",
+        "test_real_each_player_upkeeps_lose_their_own_current_half_once",
+        "test_real_paid_festival_keeps_scheduled_player_and_reads_odd_life_after_source_departure"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 4
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "other triggers or targets",
+          "aggregate poison thresholds",
+          "source tap replacements and untap events"
+        ],
+        "inputs": [
+          "normalized same-source tap occurrence",
+          "retained trigger controller",
+          "current opponent poison counts"
+        ],
+        "outputs": [
+          "one APNAP-ordered canonical life loss batch"
+        ],
+        "summary": "An actual source tap queues an untargeted trigger. Resolve the printed fixed life loss for each current opponent meeting the printed poison threshold."
+      },
+      "blockers": [],
+      "dependencies": [
+        "life.loss.per_player_public_quantity",
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "Strict binding independently requires this capability for the exact source tap, and wrong event frames and nonpositive thresholds cannot lower through this owner.",
+      "dependency_fail_closed_status": "passed",
+      "id": "life.loss.opponent_poison_counter_threshold",
+      "implementation_components": [
+        "quorune.compiler.per_player_query_life.source_tap_opponent_poison_threshold_life_result",
+        "quorune.per_player_query_life_model.PerPlayerQueryLifeLossSpec",
+        "quorune.rules.per_player_query_life.per_player_query_life_program_dependencies",
+        "quorune.semantic_runtime.per_player_query_life.resolve_per_player_query_life"
+      ],
+      "implementation_mutation_rationale": "Replacing the threshold result with unconditional loss admits the below-threshold opponent and fails the expected affected-seat set.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_actual_mana_tap_queues_before_any_opponent_qualifies_and_reads_the_response"
+      ],
+      "multiplayer_tests": [
+        "test_actual_mana_tap_queues_before_any_opponent_qualifies_and_reads_the_response"
+      ],
+      "negative_tests": [
+        "test_actual_mana_tap_queues_before_any_opponent_qualifies_and_reads_the_response",
+        "test_exact_atlas_binds_a_separate_untargeted_tap_trigger_and_rejects_scope_drift",
+        "test_resolution_uses_independent_positive_thresholds_and_kills_the_unqualified_mutant"
+      ],
+      "official_rules": [
+        "109.5",
+        "119.3",
+        "207.2c",
+        "603.2",
+        "603.3a",
+        "605.1b",
+        "608.2h",
+        "700.7",
+        "701.26a"
+      ],
+      "positive_tests": [
+        "test_actual_mana_tap_queues_before_any_opponent_qualifies_and_reads_the_response",
+        "test_exact_atlas_binds_a_separate_untargeted_tap_trigger_and_rejects_scope_drift",
+        "test_resolution_uses_independent_positive_thresholds_and_kills_the_unqualified_mutant"
+      ],
+      "privacy_tests": [
+        "test_actual_mana_tap_queues_before_any_opponent_qualifies_and_reads_the_response"
+      ],
+      "replay_tests": [
+        "test_actual_mana_tap_queues_before_any_opponent_qualifies_and_reads_the_response"
       ],
       "required_evidence": [
         "positive",

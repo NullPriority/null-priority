@@ -71286,6 +71286,77 @@
         "commander_review"
       ],
       "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Protection from colorless",
+          "Opposing creatures and later entrants"
+        ],
+        "inputs": [
+          "One direct controlled creature or the live controlled creature set at resolution",
+          "Five canonical colors"
+        ],
+        "outputs": [
+          "Independent protection qualities for white, blue, black, red and green until end of turn"
+        ],
+        "summary": "Five typed color protection fragments apply to an exact target or to the resolving spell controller's creature set."
+      },
+      "blockers": [],
+      "dependencies": [
+        "continuous.ability.temporary_quoted_grant",
+        "continuous.resolution.fixed_characteristics_until_end_of_turn",
+        "protection.typed.debt"
+      ],
+      "dependency_fail_closed_rationale": "The complete five-fragment grant requires exact normal target scope or exact target-free controlled recipients.",
+      "dependency_fail_closed_status": "passed",
+      "id": "continuous.ability.temporary_each_color_protection",
+      "implementation_components": [
+        "quorune.compiler.source_fixed_protection.each_color_protection_template",
+        "quorune.rules.temporary_ability_grant.each_color_protection_instruction",
+        "quorune.effect_runtime.temporary_ability_bundle.apply_temporary_ability_bundle"
+      ],
+      "implementation_mutation_rationale": "Changing target scope, removing a protection fragment or discarding the paid alternate body fails admission.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_actual_normal_protects_a_colored_target_from_color_but_allows_colorless"
+      ],
+      "multiplayer_tests": [],
+      "negative_tests": [
+        "test_exact_correlated_bodies_and_closed_five_color_shape",
+        "test_actual_normal_protects_a_colored_target_from_color_but_allows_colorless"
+      ],
+      "official_rules": [
+        "115.1a",
+        "608.2b",
+        "611.2c",
+        "613.1f",
+        "702.16",
+        "702.96"
+      ],
+      "positive_tests": [
+        "test_exact_correlated_bodies_and_closed_five_color_shape",
+        "test_actual_normal_protects_a_colored_target_from_color_but_allows_colorless",
+        "test_actual_paid_overload_grants_to_controlled_creatures_at_resolution"
+      ],
+      "privacy_tests": [],
+      "replay_tests": [
+        "test_actual_normal_protects_a_colored_target_from_color_but_allows_colorless",
+        "test_actual_paid_overload_grants_to_controlled_creatures_at_resolution"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
     }
   ]
 }

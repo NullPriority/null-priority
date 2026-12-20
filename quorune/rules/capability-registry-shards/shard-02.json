@@ -3,285 +3,6 @@
     {
       "applicability": {
         "exclusions": [
-          "extra unauthorised modes",
-          "live retargeting outside the copy and rules owners"
-        ],
-        "inputs": [
-          "exact printed modes, cast price, and original targets"
-        ],
-        "outputs": [
-          "one deterministic result in printed order"
-        ],
-        "summary": "The original targeted player gains life equal to the greatest live power of a creature that player controls. Zero creatures or negative power yields zero."
-      },
-      "blockers": [],
-      "dependencies": [
-        "life.change.effect",
-        "target.revalidate_resolution"
-      ],
-      "dependency_fail_closed_rationale": "The binder infers the original mode cost and exact target leaf independently of its declaration.",
-      "dependency_fail_closed_status": "passed",
-      "id": "life.gain.target_player_greatest_creature_power",
-      "implementation_components": [
-        "quorune.rules.greatest_power_life.resolve_greatest_power_life_value",
-        "quorune.rules.greatest_power_life.greatest_power_life_node_capabilities",
-        "quorune.object_query.exact_numeric_characteristic"
-      ],
-      "implementation_mutation_rationale": "The native life-gain witness detects the introduction of positive gain when all public creature power is negative.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_kicked_copy_uses_printed_order_and_legal_modes_still_resolve_after_fight_target_loss"
-      ],
-      "multiplayer_tests": [
-        "test_kicked_copy_uses_printed_order_and_legal_modes_still_resolve_after_fight_target_loss"
-      ],
-      "negative_tests": [
-        "test_both_original_modal_envelopes_require_exact_price_and_branch_authority",
-        "test_normal_life_mode_floors_negative_creature_power_at_zero"
-      ],
-      "official_rules": [
-        "119.3",
-        "107.1b",
-        "608.2c",
-        "608.2h"
-      ],
-      "positive_tests": [
-        "test_kicked_copy_uses_printed_order_and_legal_modes_still_resolve_after_fight_target_loss"
-      ],
-      "privacy_tests": [
-        "test_normal_life_mode_floors_negative_creature_power_at_zero"
-      ],
-      "replay_tests": [
-        "test_kicked_copy_uses_printed_order_and_legal_modes_still_resolve_after_fight_target_loss",
-        "test_normal_life_mode_floors_negative_creature_power_at_zero"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "unknown fractions, qualifiers or ambiguous subjects",
-          "client-authored counts or changed candidate domains",
-          "unrepresented object-controller references"
-        ],
-        "inputs": [
-          "closed half quantity with explicit rounding",
-          "represented target/controller/APNAP player domain",
-          "current authoritative instruction facts"
-        ],
-        "outputs": [
-          "nonnegative correctly rounded result",
-          "canonical life or simultaneous discard/sacrifice mutation",
-          "sealed affected-player choices and replayable continuation"
-        ],
-        "summary": "Lose half the represented player current life with explicit up/down rounding through the canonical life-change batch owner. An independently validated half-life amount composes with the existing event-player recipient contract, preserving subject/event compatibility and current instruction-time life. The scheduled-player shell composes an independently validated explicit half-life amount while preserving the sealed recipient and reading current life at instruction time."
-      },
-      "blockers": [],
-      "dependencies": [
-        "life.change.effect"
-      ],
-      "dependency_fail_closed_rationale": "The half quantity schema and existing selector/player shell close independently. Unknown rounding/divisor/domain or missing ownership prevents admission; affected counts and candidates are sealed and revalidated.",
-      "dependency_fail_closed_status": "passed",
-      "id": "life.loss.half_current_player",
-      "implementation_components": [
-        "quorune.compiler.event_result_value_templates.event_result_instruction",
-        "quorune.compiler.event_result_value_templates.scheduled_fractional_life_instruction",
-        "quorune.compiler.fractional_player_templates.fractional_player_result_template",
-        "quorune.effect_runtime.fractional_life.apply_fractional_life_loss",
-        "quorune.effect_runtime.fractional_life.apply_life_loss",
-        "quorune.event_player_result_values.event_result_value_capabilities",
-        "quorune.fractional_quantity_model.HalfQuantitySpec",
-        "quorune.rules.fractional_player_result_shapes.half_life_node_capabilities",
-        "quorune.rules.half_event_player_shapes.half_event_player_node_capabilities",
-        "quorune.rules.half_event_player_shapes.half_scheduled_player_node_capabilities",
-        "quorune.rules.special_node_shapes.special_result_trigger_runtime_dependencies",
-        "quorune.rules.special_node_shapes.special_trigger_envelope_capabilities"
-      ],
-      "implementation_mutation_rationale": "Omitting fractional compilation rejects all five newly admitted generic instructions. Changing rounding or omitting per-player fraction count sealing causes exact odd-count/native affected-player assertions to fail; life uses current pending-resolution facts rather than initial totals. Omitting half event normalization rejects both generic half-event witnesses; actual combat, pending life change and equipment/attacker/recipient separation reject stale or redirected amounts.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_actual_face_up_reaper_uses_current_life_then_post_damage_opponent_life",
-        "test_actual_morph_attack_has_no_life_loss_but_later_turn_up_restores_damage_trigger",
-        "test_actual_quietus_cast_equip_damage_current_life_and_pending_departure",
-        "test_actual_rush_modes_keep_independent_opponents_counts_and_current_life",
-        "test_actual_vona_city_branch_uses_current_each_opponent_creature_count",
-        "test_real_d_attacker_and_a_equipment_keep_b_as_recipient",
-        "test_real_paid_festival_keeps_scheduled_player_and_reads_odd_life_after_source_departure"
-      ],
-      "multiplayer_tests": [
-        "test_actual_face_up_reaper_uses_current_life_then_post_damage_opponent_life",
-        "test_actual_morph_attack_has_no_life_loss_but_later_turn_up_restores_damage_trigger",
-        "test_actual_rush_modes_keep_independent_opponents_counts_and_current_life",
-        "test_actual_vona_city_branch_uses_current_each_opponent_creature_count",
-        "test_real_d_attacker_and_a_equipment_keep_b_as_recipient",
-        "test_real_each_player_upkeeps_lose_their_own_current_half_once"
-      ],
-      "negative_tests": [
-        "test_actual_face_up_reaper_uses_current_life_then_post_damage_opponent_life",
-        "test_actual_morph_attack_has_no_life_loss_but_later_turn_up_restores_damage_trigger",
-        "test_fraction_result_unknown_domains_and_shape_mutations_remain_residual",
-        "test_fractional_binding_keeps_unsupported_antecedents_and_quantity_fields_residual",
-        "test_half_event_result_owner_withdrawal_prevents_whole_admission",
-        "test_shape_and_wrong_subjects_keep_fraction_rounding_and_domain_boundaries",
-        "test_special_body_keeps_trigger_transport_and_invalid_body_stays_rejected",
-        "test_special_trigger_runtime_owners_are_inferred_after_annotations_are_removed",
-        "test_verified_each_owner_withdrawal_blocks_composition",
-        "test_verified_event_result_and_condition_withdrawal_keep_unrelated_spell"
-      ],
-      "official_rules": [
-        "107.1a",
-        "107.1b",
-        "119.3",
-        "119.5",
-        "601.2c",
-        "608.2c",
-        "608.2h",
-        "701.9a",
-        "701.9b",
-        "701.21a"
-      ],
-      "positive_tests": [
-        "test_actual_face_up_reaper_uses_current_life_then_post_damage_opponent_life",
-        "test_actual_morph_attack_has_no_life_loss_but_later_turn_up_restores_damage_trigger",
-        "test_bound_half_values_keep_original_event_player_and_full_trigger_minima",
-        "test_half_event_results_preserve_occurrence_recipient_and_typed_amount",
-        "test_half_player_life_hand_and_creature_results_have_closed_rounding_contracts",
-        "test_half_quantity_arithmetic_and_malformed_fields_are_closed",
-        "test_original_normally_binds_both_static_and_scheduled_abilities",
-        "test_special_body_keeps_trigger_transport_and_invalid_body_stays_rejected"
-      ],
-      "privacy_tests": [
-        "test_actual_morph_attack_has_no_life_loss_but_later_turn_up_restores_damage_trigger",
-        "test_actual_quietus_cast_equip_damage_current_life_and_pending_departure",
-        "test_actual_rush_modes_keep_independent_opponents_counts_and_current_life",
-        "test_real_paid_festival_keeps_scheduled_player_and_reads_odd_life_after_source_departure"
-      ],
-      "replay_tests": [
-        "test_actual_face_up_reaper_uses_current_life_then_post_damage_opponent_life",
-        "test_actual_morph_attack_has_no_life_loss_but_later_turn_up_restores_damage_trigger",
-        "test_actual_quietus_cast_equip_damage_current_life_and_pending_departure",
-        "test_actual_rush_modes_keep_independent_opponents_counts_and_current_life",
-        "test_actual_vona_city_branch_uses_current_each_opponent_creature_count",
-        "test_real_d_attacker_and_a_equipment_keep_b_as_recipient",
-        "test_real_each_player_upkeeps_lose_their_own_current_half_once",
-        "test_real_paid_festival_keeps_scheduled_player_and_reads_odd_life_after_source_departure"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 4
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "other triggers or targets",
-          "aggregate poison thresholds",
-          "source tap replacements and untap events"
-        ],
-        "inputs": [
-          "normalized same-source tap occurrence",
-          "retained trigger controller",
-          "current opponent poison counts"
-        ],
-        "outputs": [
-          "one APNAP-ordered canonical life loss batch"
-        ],
-        "summary": "An actual source tap queues an untargeted trigger. Resolve the printed fixed life loss for each current opponent meeting the printed poison threshold."
-      },
-      "blockers": [],
-      "dependencies": [
-        "life.loss.per_player_public_quantity",
-        "trigger.event.normalized_public_action",
-        "trigger.placement.apnap"
-      ],
-      "dependency_fail_closed_rationale": "Strict binding independently requires this capability for the exact source tap, and wrong event frames and nonpositive thresholds cannot lower through this owner.",
-      "dependency_fail_closed_status": "passed",
-      "id": "life.loss.opponent_poison_counter_threshold",
-      "implementation_components": [
-        "quorune.compiler.per_player_query_life.source_tap_opponent_poison_threshold_life_result",
-        "quorune.per_player_query_life_model.PerPlayerQueryLifeLossSpec",
-        "quorune.rules.per_player_query_life.per_player_query_life_program_dependencies",
-        "quorune.semantic_runtime.per_player_query_life.resolve_per_player_query_life"
-      ],
-      "implementation_mutation_rationale": "Replacing the threshold result with unconditional loss admits the below-threshold opponent and fails the expected affected-seat set.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_actual_mana_tap_queues_before_any_opponent_qualifies_and_reads_the_response"
-      ],
-      "multiplayer_tests": [
-        "test_actual_mana_tap_queues_before_any_opponent_qualifies_and_reads_the_response"
-      ],
-      "negative_tests": [
-        "test_actual_mana_tap_queues_before_any_opponent_qualifies_and_reads_the_response",
-        "test_exact_atlas_binds_a_separate_untargeted_tap_trigger_and_rejects_scope_drift",
-        "test_resolution_uses_independent_positive_thresholds_and_kills_the_unqualified_mutant"
-      ],
-      "official_rules": [
-        "109.5",
-        "119.3",
-        "207.2c",
-        "603.2",
-        "603.3a",
-        "605.1b",
-        "608.2h",
-        "700.7",
-        "701.26a"
-      ],
-      "positive_tests": [
-        "test_actual_mana_tap_queues_before_any_opponent_qualifies_and_reads_the_response",
-        "test_exact_atlas_binds_a_separate_untargeted_tap_trigger_and_rejects_scope_drift",
-        "test_resolution_uses_independent_positive_thresholds_and_kills_the_unqualified_mutant"
-      ],
-      "privacy_tests": [
-        "test_actual_mana_tap_queues_before_any_opponent_qualifies_and_reads_the_response"
-      ],
-      "replay_tests": [
-        "test_actual_mana_tap_queues_before_any_opponent_qualifies_and_reads_the_response"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
           "Broader event, recipient, timing or payment variants."
         ],
         "inputs": [
@@ -53303,6 +53024,69 @@
     {
       "applicability": {
         "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
+          "Stage B verified inputs for spell.danse_macabre.apnap_sac_nontoken_d20_reanimate"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for spell.danse_macabre.apnap_sac_nontoken_d20_reanimate"
+        ],
+        "summary": "Stage B verified capability spell.danse_macabre.apnap_sac_nontoken_d20_reanimate (p2_sb_133)."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_133.TestDanseMacabreP2Sb133.test_band_15_plus_returns_up_to_two_p2_sb_133.",
+      "dependency_fail_closed_status": "passed",
+      "id": "spell.danse_macabre.apnap_sac_nontoken_d20_reanimate",
+      "implementation_components": [
+        "quorune.semantic_runtime.p2_b4_13_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_133.TestDanseMacabreP2Sb133.test_apnap_choice_skips_token_only_player_and_band_1_14_p2_sb_133.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_apnap_choice_skips_token_only_player_and_band_1_14_p2_sb_133",
+        "test_band_15_plus_returns_up_to_two_p2_sb_133",
+        "test_no_nontoken_creatures_auto_continues_p2_sb_133"
+      ],
+      "multiplayer_tests": [
+        "test_apnap_choice_skips_token_only_player_and_band_1_14_p2_sb_133"
+      ],
+      "negative_tests": [
+        "test_band_15_plus_returns_up_to_two_p2_sb_133"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_apnap_choice_skips_token_only_player_and_band_1_14_p2_sb_133"
+      ],
+      "privacy_tests": [
+        "test_apnap_choice_skips_token_only_player_and_band_1_14_p2_sb_133"
+      ],
+      "replay_tests": [
+        "test_apnap_choice_skips_token_only_player_and_band_1_14_p2_sb_133"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "tokens exiled do not produce Clue tokens",
           "same-named creatures controlled by other players are unaffected",
           "face-down creatures have no name (CR 201.2a) and do not match other face-down creatures"
@@ -53927,6 +53711,69 @@
       ],
       "replay_tests": [
         "test_dispersal_apnap_bounce_then_private_simultaneous_discard_and_replay_hash"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
+          "Stage B verified inputs for spell.diviners_portent.d20_hand_size_scry_draw_x"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for spell.diviners_portent.d20_hand_size_scry_draw_x"
+        ],
+        "summary": "Stage B verified capability spell.diviners_portent.d20_hand_size_scry_draw_x (p2_sb_133)."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_133.TestDivinersPortentP2Sb133.test_band_1_14_draws_x_without_scry_p2_sb_133.",
+      "dependency_fail_closed_status": "passed",
+      "id": "spell.diviners_portent.d20_hand_size_scry_draw_x",
+      "implementation_components": [
+        "quorune.semantic_runtime.p2_b4_13_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_133.TestDivinersPortentP2Sb133.test_band_15_plus_scries_then_draws_x_p2_sb_133.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_band_15_plus_scries_then_draws_x_p2_sb_133",
+        "test_band_1_14_draws_x_without_scry_p2_sb_133",
+        "test_x_zero_skips_scry_and_draw_p2_sb_133"
+      ],
+      "multiplayer_tests": [
+        "test_band_15_plus_scries_then_draws_x_p2_sb_133"
+      ],
+      "negative_tests": [
+        "test_band_1_14_draws_x_without_scry_p2_sb_133"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_band_15_plus_scries_then_draws_x_p2_sb_133"
+      ],
+      "privacy_tests": [
+        "test_band_15_plus_scries_then_draws_x_p2_sb_133"
+      ],
+      "replay_tests": [
+        "test_band_15_plus_scries_then_draws_x_p2_sb_133"
       ],
       "required_evidence": [
         "positive",
@@ -56401,6 +56248,68 @@
     {
       "applicability": {
         "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
+          "Stage B verified inputs for spell.grave_endeavor.roll_two_d10_reanimate_drain"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for spell.grave_endeavor.roll_two_d10_reanimate_drain"
+        ],
+        "summary": "Stage B verified capability spell.grave_endeavor.roll_two_d10_reanimate_drain (p2_sb_134)."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_134.TestP2Sb134.test_grave_endeavor_equal_rolls_and_empty_gy_p2_sb_134.",
+      "dependency_fail_closed_status": "passed",
+      "id": "spell.grave_endeavor.roll_two_d10_reanimate_drain",
+      "implementation_components": [
+        "quorune.semantic_runtime.p2_b4_14_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_134.TestP2Sb134.test_grave_endeavor_distinct_rolls_full_flow_p2_sb_134.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_grave_endeavor_distinct_rolls_full_flow_p2_sb_134",
+        "test_grave_endeavor_equal_rolls_and_empty_gy_p2_sb_134"
+      ],
+      "multiplayer_tests": [
+        "test_grave_endeavor_distinct_rolls_full_flow_p2_sb_134"
+      ],
+      "negative_tests": [
+        "test_grave_endeavor_equal_rolls_and_empty_gy_p2_sb_134"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_grave_endeavor_distinct_rolls_full_flow_p2_sb_134"
+      ],
+      "privacy_tests": [
+        "test_grave_endeavor_distinct_rolls_full_flow_p2_sb_134"
+      ],
+      "replay_tests": [
+        "test_grave_endeavor_distinct_rolls_full_flow_p2_sb_134"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
         ],
         "inputs": [
@@ -56940,6 +56849,130 @@
     {
       "applicability": {
         "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
+          "Stage B verified inputs for spell.haunting_imitation.reveal_copy_spirit_or_return"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for spell.haunting_imitation.reveal_copy_spirit_or_return"
+        ],
+        "summary": "Stage B verified capability spell.haunting_imitation.reveal_copy_spirit_or_return (p2_sb_123)."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_123.TestP2Sb123.test_haunting_imitation_empty_libraries_p2_sb_123.",
+      "dependency_fail_closed_status": "passed",
+      "id": "spell.haunting_imitation.reveal_copy_spirit_or_return",
+      "implementation_components": [
+        "quorune.semantic_runtime.p2_b4_03_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_123.TestP2Sb123.test_haunting_imitation_creates_spirit_copies_p2_sb_123.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_haunting_imitation_creates_spirit_copies_p2_sb_123",
+        "test_haunting_imitation_empty_libraries_p2_sb_123",
+        "test_haunting_imitation_no_creatures_returns_to_hand_p2_sb_123"
+      ],
+      "multiplayer_tests": [
+        "test_haunting_imitation_creates_spirit_copies_p2_sb_123"
+      ],
+      "negative_tests": [
+        "test_haunting_imitation_empty_libraries_p2_sb_123"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_haunting_imitation_creates_spirit_copies_p2_sb_123"
+      ],
+      "privacy_tests": [
+        "test_haunting_imitation_creates_spirit_copies_p2_sb_123"
+      ],
+      "replay_tests": [
+        "test_haunting_imitation_creates_spirit_copies_p2_sb_123"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
+          "Stage B verified inputs for spell.hellish_rebuke.grant_damage_sacrifice_trigger_eot"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for spell.hellish_rebuke.grant_damage_sacrifice_trigger_eot"
+        ],
+        "summary": "Stage B verified capability spell.hellish_rebuke.grant_damage_sacrifice_trigger_eot (p2_sb_134)."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_134.TestP2Sb134.test_hellish_rebuke_snapshot_trigger_and_expiry_p2_sb_134.",
+      "dependency_fail_closed_status": "passed",
+      "id": "spell.hellish_rebuke.grant_damage_sacrifice_trigger_eot",
+      "implementation_components": [
+        "quorune.semantic_runtime.p2_b4_14_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_134.TestP2Sb134.test_hellish_rebuke_snapshot_trigger_and_expiry_p2_sb_134.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_hellish_rebuke_snapshot_trigger_and_expiry_p2_sb_134"
+      ],
+      "multiplayer_tests": [
+        "test_hellish_rebuke_snapshot_trigger_and_expiry_p2_sb_134"
+      ],
+      "negative_tests": [
+        "test_hellish_rebuke_snapshot_trigger_and_expiry_p2_sb_134"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_hellish_rebuke_snapshot_trigger_and_expiry_p2_sb_134"
+      ],
+      "privacy_tests": [
+        "test_hellish_rebuke_snapshot_trigger_and_expiry_p2_sb_134"
+      ],
+      "replay_tests": [
+        "test_hellish_rebuke_snapshot_trigger_and_expiry_p2_sb_134"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Does not damage the controller or the controller's creatures",
           "Uncast spell copies and opponents' non-hand casts do not increment X"
         ],
@@ -56994,6 +57027,69 @@
       ],
       "replay_tests": [
         "test_impending_flux_paradox_counts_self_from_exile_and_other_nonhand_casts_p2_sb_38"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
+          "Stage B verified inputs for spell.imposing_grandeur.each_player_may_wheel_by_commander_mv"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for spell.imposing_grandeur.each_player_may_wheel_by_commander_mv"
+        ],
+        "summary": "Stage B verified capability spell.imposing_grandeur.each_player_may_wheel_by_commander_mv (p2_sb_123)."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_123.TestP2Sb123.test_imposing_grandeur_empty_hand_and_no_commander_p2_sb_123.",
+      "dependency_fail_closed_status": "passed",
+      "id": "spell.imposing_grandeur.each_player_may_wheel_by_commander_mv",
+      "implementation_components": [
+        "quorune.semantic_runtime.p2_b4_03_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_123.TestP2Sb123.test_imposing_grandeur_choices_and_execution_p2_sb_123.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_imposing_grandeur_choices_and_execution_p2_sb_123",
+        "test_imposing_grandeur_empty_hand_and_no_commander_p2_sb_123",
+        "test_imposing_grandeur_stolen_commander_uses_owner_p2_sb_123"
+      ],
+      "multiplayer_tests": [
+        "test_imposing_grandeur_choices_and_execution_p2_sb_123"
+      ],
+      "negative_tests": [
+        "test_imposing_grandeur_empty_hand_and_no_commander_p2_sb_123"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_imposing_grandeur_choices_and_execution_p2_sb_123"
+      ],
+      "privacy_tests": [
+        "test_imposing_grandeur_choices_and_execution_p2_sb_123"
+      ],
+      "replay_tests": [
+        "test_imposing_grandeur_choices_and_execution_p2_sb_123"
       ],
       "required_evidence": [
         "positive",
@@ -65805,361 +65901,6 @@
         "commander_review"
       ],
       "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "Mana activations",
-          "Detached or sacrificed sources and copies already on the stack"
-        ],
-        "inputs": [
-          "Actual activation after costs",
-          "Exact equipped creature and current Equipment"
-        ],
-        "outputs": [
-          "One copy under the Equipment trigger controller",
-          "Original modes, X, and optional retargeting"
-        ],
-        "summary": "Observe the current equipped creature on actual nonmana commitment and copy that activation."
-      },
-      "blockers": [],
-      "dependencies": [
-        "trigger.event.normalized_public_action",
-        "target.revalidate_resolution"
-      ],
-      "dependency_fail_closed_rationale": "The card program independently binds the exact equipped observer and the captured original activation.",
-      "dependency_fail_closed_status": "passed",
-      "id": "stack.copy.attached_nonmana_activation",
-      "implementation_components": [
-        "quorune.rules.nonmana_activation_copy.publish_nonmana_activation_copy_occurrence",
-        "quorune.rules.nonmana_activation_copy.equipped_activation_condition_holds",
-        "quorune.rules.nonmana_activation_copy.retained_nonmana_activation_context",
-        "quorune.semantic_runtime.stack_execution.execute_stack_copy"
-      ],
-      "implementation_mutation_rationale": "Wrong activation roles, amounts, mode/target choices, and lost equipment materially change the witnesses.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_opponent_activation_copies_paid_x_for_the_equipment_controller",
-        "test_named_equipment_and_equip_preserve_the_original_activation_mode",
-        "test_payment_sacrifices_of_either_role_stop_only_their_observer"
-      ],
-      "multiplayer_tests": [
-        "test_opponent_activation_copies_paid_x_for_the_equipment_controller",
-        "test_equipped_mana_ability_and_unattached_nonmana_source_do_not_trigger"
-      ],
-      "negative_tests": [
-        "test_payment_sacrifices_of_either_role_stop_only_their_observer",
-        "test_equipped_mana_ability_and_unattached_nonmana_source_do_not_trigger",
-        "test_exact_compiler_and_runtime_require_the_equipped_occurrence"
-      ],
-      "official_rules": [
-        "113.8",
-        "301.5a",
-        "602.2",
-        "603.2",
-        "605.1a",
-        "707.10"
-      ],
-      "positive_tests": [
-        "test_opponent_activation_copies_paid_x_for_the_equipment_controller",
-        "test_named_equipment_and_equip_preserve_the_original_activation_mode",
-        "test_payment_sacrifices_of_either_role_stop_only_their_observer"
-      ],
-      "privacy_tests": [],
-      "replay_tests": [
-        "test_opponent_activation_copies_paid_x_for_the_equipment_controller",
-        "test_named_equipment_and_equip_preserve_the_original_activation_mode",
-        "test_payment_sacrifices_of_either_role_stop_only_their_observer",
-        "test_equipped_mana_ability_and_unattached_nonmana_source_do_not_trigger"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "Unrepresented cast predicates or result siblings",
-          "Multiple copies and unrepresented modifications",
-          "Cast-time information substituted for later current or last-known choices",
-          "Absent or replaced reference without departure information"
-        ],
-        "inputs": [
-          "Normalized cast occurrence and exact spell incarnation",
-          "Current or departure-pinned copiable spell information",
-          "Authenticated trigger controller and retained target incarnations",
-          "An independently closed cast-event spell copy inside the existing optional fixed mana payment result",
-          "independent face_down_characteristics_version checkpoint/record marker: current1 or historical absence",
-          "one closed intervening self-cast event and its ordinary retained permanent spell source",
-          "Controller cast of a Faerie or Wizard permanent spell, including a Kindred permanent."
-        ],
-        "outputs": [
-          "One independent spell copy without a new cast or new mana payment",
-          "Optional legal new targets only when explicitly permitted",
-          "Deterministic pending-state serialization and replay",
-          "one normal permanent spell copy with the original target policy and token at resolution",
-          "Copy the exact original permanent spell once with its original targets. Its copy resolves as a token."
-        ],
-        "summary": "A qualified cast trigger copies its exact referenced spell using current information while on the stack and pinned last-known information after departure. The canonical copy owner preserves copiable choices, permits only explicitly allowed target changes, and resolves permanent spell copies as tokens. The exact own-spell condition can copy the retained original permanent spell after another cast that turn."
-      },
-      "blockers": [],
-      "dependencies": [
-        "target.revalidate_resolution",
-        "token.creation.defined_transforming"
-      ],
-      "dependency_fail_closed_rationale": "Verified capability withdrawal blocks event-bound copying while preserving existing targeted copy. Runtime minima independently infer the reference capability; unavailable exact spell information fails closed. Current status reads require represented layer1b values; empty resolution requires complete current method admission and exact builtin/fingerprint/status/destination. Wrong principals and malformed modes reject; declared runtime trust remains unchanged. Double-faced spell-copy source codecs reject malformed nested faces and orphan orientation; missing physical creation identity rejects repeated-copy reads. Invalid copy creation rolls back refs, clock and object state. Verified physical-face dependency withdrawal keeps cast-copy grammar residual while an unrelated draw control remains exact. Current face-down reads require represented status data; source resolution validates complete current method admission, exact builtin/method/fingerprint and destination. Anonymous copies do not use hidden physical records. Invalid or foreign-principal commands roll back; historical absence keeps its former behavior.",
-      "dependency_fail_closed_status": "passed",
-      "id": "stack.copy.cast_event_spell",
-      "implementation_components": [
-        "quorune.compiler.fixed_stack_spell_copy.cast_event_spell_copy_template",
-        "quorune.engine.CommanderEngine._copy_stack_item",
-        "quorune.rules.event_spell_copy_source.EventSpellCopySource",
-        "quorune.rules.event_spell_copy.capture_event_spell_copy_source",
-        "quorune.rules.event_spell_copy.event_spell_copy_runtime_dependencies",
-        "quorune.rules.event_spell_copy.pin_event_spell_copy_departure",
-        "quorune.rules.event_spell_copy.resolve_event_spell_copy_source",
-        "quorune.rules.fixed_effect_clause_shapes.closed_effect_component_capabilities",
-        "quorune.selection.copy_targets.prepare_copy_targets",
-        "quorune.semantic_choices.stack_targets.StackTargetChoiceHandler",
-        "quorune.face_down_copy.current_face_down_copy_values",
-        "quorune.face_down_copy.copy_object_identity",
-        "quorune.face_down_copy.token_snapshot_identity",
-        "quorune.face_down_characteristics_model.face_down_characteristics_version",
-        "quorune.stack_resolution.physical_stack_record",
-        "quorune.token_copy_faces.spell_copy_characteristics",
-        "quorune.token_copy_faces.copied_object_annotations",
-        "quorune.token_copy_faces.copied_object_active_face",
-        "quorune.ability_fragment_host.AbilityFragmentHostMixin._spell_copy_characteristics",
-        "quorune.engine.CommanderEngine._create_copy_object",
-        "quorune.stack_resolution._complete_stack_resolution",
-        "quorune.zone_object_state.reset_card_after_zone_change",
-        "quorune.rules.event_spell_copy.decode_event_spell_copy_source",
-        "quorune.ability_fragment_host.AbilityFragmentHostMixin._copyable_characteristics",
-        "quorune.token_copy_faces.copied_object_name",
-        "quorune.token_copy_faces.copied_object_oracle_id",
-        "quorune.token_creation_identity.token_copy_snapshot",
-        "quorune.token_copy_references._snapshot",
-        "quorune.rules.other_spell_history_shapes.other_spell_self_cast_runtime_dependencies"
-      ],
-      "implementation_mutation_rationale": "Omitting departure pinning loses the exact referenced spell after removal and fails the independently specified copy consequence. Exact unchanged main08a native normally admitted Morph copying exposes the hidden name/Oracle/text/price to an opponent (1FAIL15.451s); original admitted Zoetic Morph pauses from its printed land type (1FAIL8.366s). Anonymous status values and validated creature resolution distinguish corrections, while Ward payment and historical replay protect nearby contracts. Unchanged native normal-binding witness counters original Ulvenwald before its copy trigger resolves, reloads both pending stages, resolves the same copied object as a token, then accepts its transform but incorrectly retains Captive (double-faced-spell-copy-unchanged-native.log,1FAIL38.590s). Retaining complete departed faces and physical identity changes that consequence without a token.create occurrence; historical absence preserves its old replay. Unchanged accepted Morph spell copying exposed Lumithread name, Oracle/image identity, rules text and Morph price to an opponent (face-down-spell-copy-unchanged.log1FAIL20.983s). A separately normally admitted Zoetic Morph cast paused as arbiter.resolve from its printed land type (morph-land-resolution-unchanged.log1FAIL9.105s). Status-layer snapshots, anonymous identity and validated current creature resolution distinguish both repairs; printed Ward/flying identity must not leak while listed Ward and real payment remain operative.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_actual_blinked_target_retention_and_current_selection_use_distinct_incarnations",
-        "test_actual_cast_copy_reads_current_retargeted_spell_choices",
-        "test_actual_copied_counterspell_can_choose_its_original_spell_as_new_target",
-        "test_actual_countered_x_spell_is_copied_and_retargeted_after_observer_destruction",
-        "test_actual_creature_spell_copy_uses_core_permanent_resolution_and_becomes_token",
-        "test_actual_double_vision_untargeted_copy_draws_twice_without_casting_the_copy",
-        "test_actual_face_down_token_copy_keeps_listed_ward_and_pays_its_real_tax",
-        "test_actual_gorion_and_chancellor_copy_adventure_face_without_copy_permission_or_normal_face_trigger",
-        "test_actual_mendicant_requires_max_speed_and_resolves_one_artifact_spell_copy",
-        "test_actual_mirari_copies_countered_x_spell_after_source_destruction_and_retargets",
-        "test_actual_mirari_payment_resolution_decline_unaffordable_and_private_draw",
-        "test_actual_morph_land_resolves_as_current_creature_then_turns_up_as_land",
-        "test_actual_morph_spell_copy_exposes_only_anonymous_status_values_to_opponents",
-        "test_actual_riku_keeps_modal_choice_and_uses_separate_entering_creature_copy",
-        "test_actual_sage_copies_its_departed_spell_after_an_earlier_cast_and_replays_its_token",
-        "test_actual_self_cast_copy_survives_countering_the_original_and_keeps_equipment_actions",
-        "test_actual_swarm_optional_copy_declines_then_copies_countered_x_with_new_targets",
-        "test_departure_pin_preserves_immutable_waiting_occurrence_and_unrelated_batch_payload",
-        "test_direct_and_repeated_spell_copy_faces_are_read_only_and_invalid_creation_rolls_back",
-        "test_double_faced_spell_copy_uses_departure_faces_and_becomes_the_same_transformable_token",
-        "test_face_down_permanent_copy_retains_disguise_ward_and_anonymous_identity_with_real_payment",
-        "test_face_down_spell_copy_keeps_anonymous_copiable_values_and_public_identity_through_replay",
-        "test_published_face_down_mode_preserves_privacy_without_general_copy_mode",
-        "test_actual_jin_copies_departed_spell_and_counters_only_first_opponent",
-        "test_actual_jin_artifact_and_counter_limits_reset_on_next_turn"
-      ],
-      "multiplayer_tests": [
-        "test_actual_blinked_target_retention_and_current_selection_use_distinct_incarnations",
-        "test_actual_cast_copy_reads_current_retargeted_spell_choices",
-        "test_actual_copied_counterspell_can_choose_its_original_spell_as_new_target",
-        "test_actual_countered_x_spell_is_copied_and_retargeted_after_observer_destruction",
-        "test_actual_creature_spell_copy_uses_core_permanent_resolution_and_becomes_token",
-        "test_actual_double_vision_untargeted_copy_draws_twice_without_casting_the_copy",
-        "test_actual_face_down_token_copy_keeps_listed_ward_and_pays_its_real_tax",
-        "test_actual_gorion_and_chancellor_copy_adventure_face_without_copy_permission_or_normal_face_trigger",
-        "test_actual_mendicant_requires_max_speed_and_resolves_one_artifact_spell_copy",
-        "test_actual_mirari_copies_countered_x_spell_after_source_destruction_and_retargets",
-        "test_actual_mirari_payment_resolution_decline_unaffordable_and_private_draw",
-        "test_actual_morph_land_resolves_as_current_creature_then_turns_up_as_land",
-        "test_actual_morph_spell_copy_exposes_only_anonymous_status_values_to_opponents",
-        "test_actual_riku_keeps_modal_choice_and_uses_separate_entering_creature_copy",
-        "test_actual_sage_copies_its_departed_spell_after_an_earlier_cast_and_replays_its_token",
-        "test_actual_self_cast_copy_survives_countering_the_original_and_keeps_equipment_actions",
-        "test_actual_swarm_optional_copy_declines_then_copies_countered_x_with_new_targets",
-        "test_double_faced_spell_copy_uses_departure_faces_and_becomes_the_same_transformable_token",
-        "test_face_down_permanent_copy_retains_disguise_ward_and_anonymous_identity_with_real_payment",
-        "test_face_down_spell_copy_keeps_anonymous_copiable_values_and_public_identity_through_replay",
-        "test_historical_double_faced_spell_copy_keeps_absent_face_transport_and_exact_replay",
-        "test_published_face_down_mode_preserves_privacy_without_general_copy_mode",
-        "test_actual_jin_copies_departed_spell_and_counters_only_first_opponent",
-        "test_actual_jin_artifact_and_counter_limits_reset_on_next_turn"
-      ],
-      "negative_tests": [
-        "test_absent_unpinned_or_replaced_sources_fail_closed_and_legacy_effect_is_unchanged",
-        "test_actual_blinked_target_retention_and_current_selection_use_distinct_incarnations",
-        "test_actual_countered_x_spell_is_copied_and_retargeted_after_observer_destruction",
-        "test_actual_face_down_token_copy_keeps_listed_ward_and_pays_its_real_tax",
-        "test_actual_gorion_and_chancellor_copy_adventure_face_without_copy_permission_or_normal_face_trigger",
-        "test_actual_mendicant_requires_max_speed_and_resolves_one_artifact_spell_copy",
-        "test_actual_mirari_copies_countered_x_spell_after_source_destruction_and_retargets",
-        "test_actual_mirari_payment_resolution_decline_unaffordable_and_private_draw",
-        "test_actual_morph_spell_copy_exposes_only_anonymous_status_values_to_opponents",
-        "test_actual_riku_keeps_modal_choice_and_uses_separate_entering_creature_copy",
-        "test_actual_sage_first_cast_does_not_trigger_for_other_seats_or_later_casts",
-        "test_actual_swarm_optional_copy_declines_then_copies_countered_x_with_new_targets",
-        "test_anonymous_spell_copy_keeps_builtin_provenance_without_a_physical_card_record",
-        "test_closed_source_codec_preserves_copiable_choices_without_execution_progress",
-        "test_codec_and_manifest_keep_independent_current_and_historical_modes",
-        "test_current_status_reads_are_pure_and_malformed_method_frames_fail_closed",
-        "test_direct_and_repeated_spell_copy_faces_are_read_only_and_invalid_creation_rolls_back",
-        "test_double_faced_spell_copy_uses_departure_faces_and_becomes_the_same_transformable_token",
-        "test_event_permanent_spell_copy_requires_verified_physical_face_dependency",
-        "test_exact_other_spell_descriptors_reject_prefilled_facts_and_retargetable_triggers",
-        "test_face_down_copy_reader_preserves_only_status_values_and_rejects_missing_representation",
-        "test_face_down_permanent_copy_retains_disguise_ward_and_anonymous_identity_with_real_payment",
-        "test_face_down_spell_copy_keeps_anonymous_copiable_values_and_public_identity_through_replay",
-        "test_paid_copy_component_retains_exact_source_cost_and_target_boundaries",
-        "test_paid_runtime_copy_owner_is_inferred_without_annotations",
-        "test_published_face_down_mode_preserves_privacy_without_general_copy_mode",
-        "test_qualified_cast_copy_forms_and_verified_withdrawal_preserve_targeted_copy",
-        "test_reference_capture_is_inferred_from_the_instruction_without_a_coverage_marker",
-        "test_runtime_event_copy_dependency_is_inferred_without_declaration",
-        "test_spell_source_codec_rejects_malformed_physical_faces_and_orphan_orientation",
-        "test_verified_copy_or_payment_withdrawal_keeps_unrelated_draw",
-        "test_actual_jin_copies_departed_spell_and_counters_only_first_opponent"
-      ],
-      "official_rules": [
-        "707.2",
-        "707.10",
-        "707.10a",
-        "707.10c",
-        "707.10d",
-        "608.2h",
-        "113.7a",
-        "400.7",
-        "110.5a",
-        "110.5b",
-        "702.37a",
-        "702.37c",
-        "707.3",
-        "708.2",
-        "708.4",
-        "708.5",
-        "603.10",
-        "608.3f",
-        "707.10f",
-        "707.10g"
-      ],
-      "positive_tests": [
-        "test_actual_blinked_target_retention_and_current_selection_use_distinct_incarnations",
-        "test_actual_cast_copy_reads_current_retargeted_spell_choices",
-        "test_actual_copied_counterspell_can_choose_its_original_spell_as_new_target",
-        "test_actual_countered_x_spell_is_copied_and_retargeted_after_observer_destruction",
-        "test_actual_creature_spell_copy_uses_core_permanent_resolution_and_becomes_token",
-        "test_actual_double_vision_untargeted_copy_draws_twice_without_casting_the_copy",
-        "test_actual_face_down_token_copy_keeps_listed_ward_and_pays_its_real_tax",
-        "test_actual_gorion_and_chancellor_copy_adventure_face_without_copy_permission_or_normal_face_trigger",
-        "test_actual_mendicant_requires_max_speed_and_resolves_one_artifact_spell_copy",
-        "test_actual_mirari_copies_countered_x_spell_after_source_destruction_and_retargets",
-        "test_actual_mirari_payment_resolution_decline_unaffordable_and_private_draw",
-        "test_actual_morph_land_resolves_as_current_creature_then_turns_up_as_land",
-        "test_actual_morph_spell_copy_exposes_only_anonymous_status_values_to_opponents",
-        "test_actual_riku_keeps_modal_choice_and_uses_separate_entering_creature_copy",
-        "test_actual_sage_copies_its_departed_spell_after_an_earlier_cast_and_replays_its_token",
-        "test_actual_self_cast_copy_survives_countering_the_original_and_keeps_equipment_actions",
-        "test_actual_swarm_optional_copy_declines_then_copies_countered_x_with_new_targets",
-        "test_anonymous_spell_copy_keeps_builtin_provenance_without_a_physical_card_record",
-        "test_closed_source_codec_preserves_copiable_choices_without_execution_progress",
-        "test_codec_and_manifest_keep_independent_current_and_historical_modes",
-        "test_complete_originals_keep_the_damage_and_the_self_cast_permanent_copy",
-        "test_current_status_reads_are_pure_and_malformed_method_frames_fail_closed",
-        "test_departure_pin_preserves_immutable_waiting_occurrence_and_unrelated_batch_payload",
-        "test_direct_and_repeated_spell_copy_faces_are_read_only_and_invalid_creation_rolls_back",
-        "test_double_faced_spell_copy_uses_departure_faces_and_becomes_the_same_transformable_token",
-        "test_face_down_copy_reader_preserves_only_status_values_and_rejects_missing_representation",
-        "test_face_down_permanent_copy_retains_disguise_ward_and_anonymous_identity_with_real_payment",
-        "test_face_down_spell_copy_keeps_anonymous_copiable_values_and_public_identity_through_replay",
-        "test_historical_double_faced_spell_copy_keeps_absent_face_transport_and_exact_replay",
-        "test_live_then_departure_information_tracks_retargeting_without_current_card_substitution",
-        "test_paid_copy_component_retains_exact_source_cost_and_target_boundaries",
-        "test_published_face_down_mode_preserves_privacy_without_general_copy_mode",
-        "test_qualified_cast_copy_forms_and_verified_withdrawal_preserve_targeted_copy",
-        "test_reference_capture_is_inferred_from_the_instruction_without_a_coverage_marker",
-        "test_spell_source_codec_rejects_malformed_physical_faces_and_orphan_orientation",
-        "test_subtype_creature_cast_predicate_requires_both_type_and_one_closed_subtype",
-        "test_actual_jin_copies_departed_spell_and_counters_only_first_opponent",
-        "test_actual_jin_artifact_and_counter_limits_reset_on_next_turn"
-      ],
-      "privacy_tests": [
-        "test_actual_double_vision_untargeted_copy_draws_twice_without_casting_the_copy",
-        "test_actual_gorion_and_chancellor_copy_adventure_face_without_copy_permission_or_normal_face_trigger",
-        "test_actual_mirari_payment_resolution_decline_unaffordable_and_private_draw",
-        "test_actual_swarm_optional_copy_declines_then_copies_countered_x_with_new_targets",
-        "test_actual_morph_spell_copy_exposes_only_anonymous_status_values_to_opponents",
-        "test_actual_face_down_token_copy_keeps_listed_ward_and_pays_its_real_tax",
-        "test_double_faced_spell_copy_uses_departure_faces_and_becomes_the_same_transformable_token",
-        "test_historical_double_faced_spell_copy_keeps_absent_face_transport_and_exact_replay",
-        "test_face_down_spell_copy_keeps_anonymous_copiable_values_and_public_identity_through_replay",
-        "test_face_down_permanent_copy_retains_disguise_ward_and_anonymous_identity_with_real_payment",
-        "test_published_face_down_mode_preserves_privacy_without_general_copy_mode"
-      ],
-      "replay_tests": [
-        "test_actual_blinked_target_retention_and_current_selection_use_distinct_incarnations",
-        "test_actual_cast_copy_reads_current_retargeted_spell_choices",
-        "test_actual_copied_counterspell_can_choose_its_original_spell_as_new_target",
-        "test_actual_countered_x_spell_is_copied_and_retargeted_after_observer_destruction",
-        "test_actual_creature_spell_copy_uses_core_permanent_resolution_and_becomes_token",
-        "test_actual_double_vision_untargeted_copy_draws_twice_without_casting_the_copy",
-        "test_actual_face_down_token_copy_keeps_listed_ward_and_pays_its_real_tax",
-        "test_actual_gorion_and_chancellor_copy_adventure_face_without_copy_permission_or_normal_face_trigger",
-        "test_actual_mendicant_requires_max_speed_and_resolves_one_artifact_spell_copy",
-        "test_actual_mirari_copies_countered_x_spell_after_source_destruction_and_retargets",
-        "test_actual_mirari_payment_resolution_decline_unaffordable_and_private_draw",
-        "test_actual_morph_land_resolves_as_current_creature_then_turns_up_as_land",
-        "test_actual_morph_spell_copy_exposes_only_anonymous_status_values_to_opponents",
-        "test_actual_riku_keeps_modal_choice_and_uses_separate_entering_creature_copy",
-        "test_actual_sage_copies_its_departed_spell_after_an_earlier_cast_and_replays_its_token",
-        "test_actual_sage_first_cast_does_not_trigger_for_other_seats_or_later_casts",
-        "test_actual_self_cast_copy_survives_countering_the_original_and_keeps_equipment_actions",
-        "test_actual_swarm_optional_copy_declines_then_copies_countered_x_with_new_targets",
-        "test_double_faced_spell_copy_uses_departure_faces_and_becomes_the_same_transformable_token",
-        "test_face_down_permanent_copy_retains_disguise_ward_and_anonymous_identity_with_real_payment",
-        "test_face_down_spell_copy_keeps_anonymous_copiable_values_and_public_identity_through_replay",
-        "test_historical_absence_preserves_the_original_copy_representation_and_replay",
-        "test_historical_absent_face_down_spell_copy_keeps_original_representation_and_replay",
-        "test_historical_double_faced_spell_copy_keeps_absent_face_transport_and_exact_replay",
-        "test_published_face_down_mode_preserves_privacy_without_general_copy_mode",
-        "test_actual_jin_copies_departed_spell_and_counters_only_first_opponent",
-        "test_actual_jin_artifact_and_counter_limits_reset_on_next_turn"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 8
     }
   ]
 }

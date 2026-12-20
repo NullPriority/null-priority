@@ -6,6 +6,81 @@
           "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
         ],
         "inputs": [
+          "Compiled card program node gated by trigger.etb_self.create_saprolings_target_player_creature_counters and its trusted dependencies."
+        ],
+        "outputs": [
+          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_41_all_cards_exact_with_caps, test_p2_wire_sa_41_preserves_already_exact_nodes, test_p2_wire_sa_41_fail_closed_without_caps_or_none, test_p2_wire_sa_41_ruling_ferrafor_etb_resolution_count."
+        ],
+        "summary": "Hub-verified P2 wiring capability trigger.etb_self.create_saprolings_target_player_creature_counters (P2_wire_sa_41_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+      },
+      "blockers": [],
+      "dependencies": [
+        "counter.producer.all_kind_doubling",
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "All dependencies (counter.producer.all_kind_doubling, trigger.event.normalized_public_action, trigger.placement.apnap) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_41_capabilities.json.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.etb_self.create_saprolings_target_player_creature_counters",
+      "implementation_components": [
+        "quorune.rules.p2_sa_41.FerraforEtbResult",
+        "quorune.rules.p2_sa_41.resolve_ferrafor_etb_trigger",
+        "quorune.compiler.p2_wire_sa_41.compile_ferrafor_faces"
+      ],
+      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_41_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_p2_wire_sa_41_ruling_ferrafor_etb_resolution_count"
+      ],
+      "multiplayer_tests": [
+        "test_p2_wire_sa_41_ruling_ferrafor_etb_resolution_count"
+      ],
+      "negative_tests": [
+        "test_p2_wire_sa_41_fail_closed_without_caps_or_none"
+      ],
+      "official_rules": [
+        "111.1",
+        "111.2",
+        "115.1",
+        "122.1",
+        "603.2",
+        "608.2c"
+      ],
+      "positive_tests": [
+        "test_p2_wire_sa_41_all_cards_exact_with_caps",
+        "test_p2_wire_sa_41_preserves_already_exact_nodes",
+        "test_p2_wire_sa_41_ruling_ferrafor_etb_resolution_count"
+      ],
+      "privacy_tests": [
+        "test_p2_wire_sa_41_fail_closed_without_caps_or_none"
+      ],
+      "replay_tests": [
+        "test_p2_wire_sa_41_all_cards_exact_with_caps",
+        "test_p2_wire_sa_41_preserves_already_exact_nodes",
+        "test_p2_wire_sa_41_ruling_ferrafor_etb_resolution_count"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+        ],
+        "inputs": [
           "Compiled card program node gated by trigger.etb_upkeep.random_player_exile_copy_free_cast and its trusted dependencies."
         ],
         "outputs": [
