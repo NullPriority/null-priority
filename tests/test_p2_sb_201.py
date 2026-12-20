@@ -14,7 +14,7 @@ from types import SimpleNamespace
 
 from quorune.model import CardInstance, Event, PlayerState, StackItem
 from quorune.rules.casting.additional_tap_costs import TeamworkDeclaration
-from quorune.semantic_choices.defaults import build_default_semantic_choice_registry
+from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.p2_b5_21_choices import (
     HulkSmashChoiceHandler,
@@ -48,7 +48,7 @@ from quorune.semantic_runtime.p2_b5_21_runtime import (
     legal_hulk_smash_source_creatures,
     pay_hulk_smash_teamwork,
 )
-from quorune.semantic_runtime.stack_effect_binding import bind_stack_effect
+from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from quorune.tap_state import untap_permanent
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -201,7 +201,7 @@ class TestP2Sb201(unittest.TestCase):
                 self.assertNotIn("(", mat)
                 self.assertTrue(node["lowerable"])
 
-        registry = build_default_semantic_choice_registry()
+        registry = default_semantic_choice_registry()
         self.assertIn(HULK_SMASH_OP, registry.operations)
         self.assertIn(JESSICA_JONES_OP, registry.operations)
         self.assertIsInstance(
@@ -546,7 +546,7 @@ class TestP2Sb201(unittest.TestCase):
         self.assertEqual(bound["lki_power"], 2)
         self.assertEqual(bound["_source_ref"], jj.ref)
 
-        # Also check top-level bind_stack_effect dispatch
+        # Also check top-level _bind_original_occurrence_result dispatch
         item_hs = StackItem(
             ref="stk:2",
             stack_id="2",
@@ -559,7 +559,7 @@ class TestP2Sb201(unittest.TestCase):
                 "effects": [{"op": HULK_SMASH_OP, "p2_b5_21_version": 1}],
             },
         )
-        _it, bound_hs = bind_stack_effect(sink, item_hs, item_hs.context["effects"][0])
+        _it, bound_hs = _bind_original_occurrence_result(sink, item_hs, item_hs.context["effects"][0])
         self.assertEqual(bound_hs["mode"], HULK_SMASH_MODE_BOTH)
         self.assertTrue(bound_hs["teamwork_used"])
 
