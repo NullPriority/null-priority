@@ -1,0 +1,83 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b4-08-dark-salvation",
+      "card_name": "Dark Salvation",
+      "face_name": "Dark Salvation",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Target player creates X 2/2 black Zombie creature tokens, then up to one target creature gets -1/-1 until end of turn for each Zombie that player controls."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b4-08-dark-salvation-v1",
+          "effects": [
+            {
+              "op": "p2_b4_08_dark_salvation",
+              "p2_b4_08_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-08",
+            "cr-107-3",
+            "cr-111-1",
+            "cr-608-2c",
+            "cr-613-layer-7c"
+          ],
+          "capability_deps": [
+            "spell.dark_salvation.create_zombies_and_minus_each_zombie"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via DarkSalvationChoiceHandler and DarkSalvationIntent: target player creates X 2/2 black Zombie creature tokens, then up to one target creature gets -1/-1 until end of turn for each Zombie that player controls (CR 107.3, 111.1, 608.2c, 613.4c)."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b4-08-empty-the-laboratory",
+      "card_name": "Empty the Laboratory",
+      "face_name": "Empty the Laboratory",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Sacrifice X Zombies, then reveal cards from the top of your library until you reveal a number of Zombie creature cards equal to the number of Zombies sacrificed this way. Put those cards onto the battlefield and the rest on the bottom of your library in a random order."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b4-08-empty-the-laboratory-v1",
+          "effects": [
+            {
+              "op": "p2_b4_08_empty_the_laboratory",
+              "p2_b4_08_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-08",
+            "cr-107-3",
+            "cr-608-2c",
+            "cr-701-17",
+            "cr-701-16"
+          ],
+          "capability_deps": [
+            "spell.empty_the_laboratory.sacrifice_zombies_reveal_zombies"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via EmptyTheLaboratoryChoiceHandler and EmptyTheLaboratoryIntent: sacrifices X Zombies, then reveals cards from the top of the controller's library until revealing that many Zombie creature cards, puts those onto the battlefield, and puts the rest on the bottom of the library in a deterministic random order."
+        }
+      ]
+    }
+  ]
+}
