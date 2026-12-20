@@ -69,7 +69,7 @@ from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurre
 def _make_deck(commander: str, fillers: list[tuple[str, int]]) -> DeckDefinition:
     entries = [DeckEntry(commander, 1, "commander")]
     for name, qty in fillers:
-        entries.append(DeckEntry(name, qty, "main"))
+        entries.append(DeckEntry(name, qty, "mainboard"))
     return DeckDefinition(
         name=f"deck-{commander.lower().replace(' ', '-')}",
         commanders=(commander,),
