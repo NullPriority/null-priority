@@ -6,6 +6,7 @@ import { list,record } from "../choices";
 import { usePrintContinuity } from "./motion/usePrintContinuity";
 import { useMatchBoardPrints, type BoardPrint } from "../MatchArtwork";
 import type { JsonValue } from "../generated/protocol";
+import { EnteringAttackers } from "./EnteringAttackers";
 import { useCombatDrag, type CombatGuide } from "./MeridianCombat";
 import type { TableObjectSelection } from "../PublicActionDraft";
 import { OpponentZones } from "./OpponentZones";
@@ -642,6 +643,7 @@ export default function MeridianFrame({ finished, seats: currentSeats, playback,
         combatDrag.onPointerDownCapture(event);
         if (scenePending && event.isPrimary) startupPointer.current = event.pointerId;
       }}>
+      {combatGuide?.entering && <EnteringAttackers group={combatGuide.entering} />}
       {!watching && !preview && ownSeat && <YourTurn observation={seatObservation} motion={motionEnabled}
         active={currentSeats.some(seat => seat.id === ownSeat && seat.active === true)} />}
       {!flat && <ProjectedFocus />}

@@ -1,0 +1,1174 @@
+{
+  "groups": [
+    {
+      "families": [
+        "F04",
+        "F33"
+      ],
+      "evidence": "No direct input. The X instruction creates then destroys around IntentResultObjects. Keep the created cohort separate from casualties.",
+      "operations": [
+        "announced_x_create_and_destroy_other_creatures",
+        "destroy_other_than_created_tokens"
+      ]
+    },
+    {
+      "families": [
+        "F35",
+        "F42"
+      ],
+      "evidence": "No direct input. Captured recipients receive counters and temporary grants. Preserve counter types and the duration on surviving permanents.",
+      "operations": [
+        "apply_other_creature_stat_counter_set",
+        "place_counters_then_grant_captured_keyword"
+      ]
+    },
+    {
+      "families": [
+        "F33",
+        "F35"
+      ],
+      "evidence": "No direct input. LifeLossBatchIntent resolves by seat. Show actual life changes and any draw or gain without revealing hands.",
+      "operations": [
+        "attacker_controller_draw_lose_life",
+        "life_loss_then_gain_actual"
+      ]
+    },
+    {
+      "families": [
+        "F14",
+        "F18"
+      ],
+      "evidence": "No direct input. Reveal intent seals a library prefix. Distinguish the matching card and remainder destinations from unseen cards.",
+      "operations": [
+        "cast_x_creature_reveal_partition",
+        "reveal_until_destroy_target_controller_type"
+      ]
+    },
+    {
+      "families": [
+        "F35",
+        "F33"
+      ],
+      "evidence": "No direct input. Counter snapshots drive removal or transfer before follow-up effects. Show final counters and resulting untap, draw or token rows.",
+      "operations": [
+        "clear_named_counters_then_untap_source",
+        "controlled_nonland_counter_action",
+        "remove_source_named_counters_and_create_tokens"
+      ]
+    },
+    {
+      "families": [
+        "F23",
+        "F33"
+      ],
+      "evidence": "No direct input. The APNAP commit converts prior choices to batched life loss or blight. Present resulting seat changes together.",
+      "operations": [
+        "commit_apnap_object_choices"
+      ]
+    },
+    {
+      "families": [
+        "F47",
+        "F12"
+      ],
+      "evidence": "No direct input. The planar vote discard continuation adds mana. Use the pool and prior ballot history without reopening a vote.",
+      "operations": [
+        "committed_discard_red"
+      ]
+    },
+    {
+      "families": [
+        "F35",
+        "F33"
+      ],
+      "evidence": "No direct input. Creation and post-creation intents place counters on tokens. Show counters only on surviving receivers.",
+      "operations": [
+        "create_token_then_counters",
+        "p2_b5_49_match_the_odds",
+        "place_created_token_counters"
+      ]
+    },
+    {
+      "families": [
+        "F22",
+        "F33"
+      ],
+      "evidence": "No direct input. Token effects create one or more objects from a fixed or trigger-derived count. Group arrivals by controller and show separately committed costs or departures.",
+      "operations": [
+        "create_tokens_per_opponent_less_life",
+        "investigate_sequential",
+        "p2_b3_01_the_rani_investigate",
+        "p2_b3_52_zurzoth_draw_devil",
+        "p2_b4_04_priest_of_the_blessed_graf",
+        "p2_b4_04_promise_of_bunrei",
+        "p2_b4_44_awaken_sky_tyrant",
+        "p2_b6_24_rooftop_bypass",
+        "p2_b6_37_axgard_artisan",
+        "p2_b6_49_multiple_choice_token"
+      ]
+    },
+    {
+      "families": [
+        "F01",
+        "F23",
+        "F33"
+      ],
+      "evidence": "No direct input. Resolution splits already bound subjects into damage, life, counters or discard and sacrifice steps. Leave any later selection to its own request.",
+      "operations": [
+        "damage_target_player_or_planeswalker_discard_sacrifice",
+        "mixed_target_life_discard_damage_counters",
+        "selected_greatest_loss"
+      ]
+    },
+    {
+      "families": [
+        "F33",
+        "F35",
+        "F42"
+      ],
+      "evidence": "No direct input. Death return and reanimation intents move an object with possible entry changes. Display the new incarnation, controller and actual counters.",
+      "operations": [
+        "death_return_with_counter",
+        "p2_b3_40_haunted_one_undying",
+        "p2_b6_50_dread_slaver",
+        "p2_b7_39_vigor_mortis"
+      ]
+    },
+    {
+      "families": [
+        "F22",
+        "F33"
+      ],
+      "evidence": "No direct input. Destruction or sacrifice is conditional on the recorded event and current object. Narrate only committed departures.",
+      "operations": [
+        "destroy_sharing_color_with_event_object",
+        "p2_b4_46_grave_peril_etb",
+        "sacrifice_source_if_event_counter_threshold"
+      ]
+    },
+    {
+      "families": [
+        "F18",
+        "F19",
+        "F33"
+      ],
+      "evidence": "No direct input. The scan handler carries ExileCastProgress or queues a name scan. Show public exiles in order and wait for a separate cast offer.",
+      "operations": [
+        "discover",
+        "discover_step",
+        "exile_until_differently_named_nonland",
+        "exile_until_differently_named_nonland_step",
+        "exile_until_instant_or_sorcery",
+        "exile_until_instant_or_sorcery_step",
+        "exile_until_nonland_step",
+        "exile_until_nonland_then_cast",
+        "resolve_stack_counter_name_scan"
+      ]
+    },
+    {
+      "families": [
+        "F22",
+        "F33"
+      ],
+      "evidence": "No direct input. Draw steps read trigger conditions or sealed counts. Show hand and library totals publicly and identities only where authorized.",
+      "operations": [
+        "draw_if_opponent_cast_colors_this_turn",
+        "p2_b3_05_traverse_eternity_draw",
+        "p2_b3_13_erestor_draw",
+        "p2_b3_15_hithlain_rope_draw",
+        "p2_b3_51_viviens_stampede_delayed_draw",
+        "p2_b4_36_myth_unbound_command_zone_draw",
+        "p2_b5_05_a_good_day_to_die_draw",
+        "p2_b5_52_the_blue_spirit_draw",
+        "p2_b5_56_tui_and_la_tapped",
+        "p2_b6_52_pirated_copy_draw",
+        "p2_b6_53_tragic_lesson_draw",
+        "p2_b7_06_aegar_the_freezing_flame"
+      ]
+    },
+    {
+      "families": [
+        "F33",
+        "F42"
+      ],
+      "evidence": "No direct input. The draw and grant effects change private hand state and public creature permissions. Keep granted ability duration visible.",
+      "operations": [
+        "draw_then_grant_captured_keyword",
+        "p2_b6_24_afterlife_insurance",
+        "p2_b7_16_oblivions_hunger"
+      ]
+    },
+    {
+      "families": [
+        "F33",
+        "F35"
+      ],
+      "evidence": "No direct input. PowerExile snapshots subjects for token creation. Render the actual exile cohort and token characteristics by controller.",
+      "operations": [
+        "exile_creatures_then_power_tokens"
+      ]
+    },
+    {
+      "families": [
+        "F09",
+        "F41"
+      ],
+      "evidence": "No direct input. MoveLibraryCardsToBottomIntent finishes the cloak partition. Hide face-down identities and private order outside the permitted view.",
+      "operations": [
+        "finish_cloak_library_partition"
+      ]
+    },
+    {
+      "families": [
+        "F35",
+        "F38"
+      ],
+      "evidence": "No direct input. The counter action can mark a permanent monstrous or renowned. Preserve the status independently of remaining counters.",
+      "operations": [
+        "fixed_self_counter_keyword_action"
+      ]
+    },
+    {
+      "families": [
+        "F35",
+        "F39"
+      ],
+      "evidence": "No direct input. Incubate intents create transforming objects. Show each face and its actual counters without prompting for a transform here.",
+      "operations": [
+        "incubate",
+        "incubate_next",
+        "p2_b3_20_brimaz_incubate",
+        "p2_b6_38_tiller_of_flesh"
+      ]
+    },
+    {
+      "families": [
+        "F34",
+        "F35"
+      ],
+      "evidence": "No direct input. The monarch combat handler taps the recorded creatures and places stun counters. Show holder, orientation and count independently.",
+      "operations": [
+        "monarch_damage_creatures_tap_stun"
+      ]
+    },
+    {
+      "families": [
+        "F18",
+        "F42"
+      ],
+      "evidence": "No direct input. Opponent mana-value scans move cards to exile. Only the permission variant carries a free cast window.",
+      "operations": [
+        "opponent_total_mana_exile_only_scan",
+        "opponent_total_mana_exile_scan"
+      ]
+    },
+    {
+      "families": [
+        "F01",
+        "F35",
+        "F42"
+      ],
+      "evidence": "No direct input. The optional Elf target is already bound. The ordered steps place a counter, untap and grant temporary deathtouch.",
+      "operations": [
+        "optional_elf_counter_untap_deathtouch"
+      ]
+    },
+    {
+      "families": [
+        "F22",
+        "F35"
+      ],
+      "evidence": "No direct input. Counter placements use triggered amounts or a recorded batch. Show per-object counter kinds and final counts after any replacements.",
+      "operations": [
+        "p2_b3_04_war_doctor_time_counter",
+        "p2_b3_42_bess_etb",
+        "p2_b3_45_denry_klin_etb_trigger",
+        "p2_b4_19_geometric_nexus_charge_trigger",
+        "p2_b5_09_support_mission",
+        "p2_b5_10_tactical_officer",
+        "p2_b5_19_aunt_may_etb",
+        "p2_b5_22_marvel_boy_counter",
+        "p2_b5_35_x23_deadly_weapon",
+        "p2_b5_51_tale_of_katara_and_toph",
+        "p2_b5_56_tui_and_la_untapped",
+        "p2_b6_29_fairgrounds_trumpeter",
+        "p2_b6_44_talon_of_pain_trigger",
+        "p2_b7_15_stonebinders_familiar",
+        "p2_b7_35_rubblebelt_raiders",
+        "place_controller_power_above_base_counters",
+        "place_departure_counters"
+      ]
+    },
+    {
+      "families": [
+        "F48",
+        "F33"
+      ],
+      "evidence": "No direct input. RecordChoiceIntent identifies the randomly selected opponent before fixed damage. Display the recorded recipient and actual damage separately.",
+      "operations": [
+        "p2_b3_05_truth_or_consequences_random_damage",
+        "p2_b3_27_explosion_of_riches_trigger"
+      ]
+    },
+    {
+      "families": [
+        "F18",
+        "F14"
+      ],
+      "evidence": "No direct input. Scry precedes the reveal follow-up. Wait for the issued ordering step and disclose only cards actually revealed.",
+      "operations": [
+        "p2_b3_13_elven_farsight_resolve"
+      ]
+    },
+    {
+      "families": [
+        "F47",
+        "F18",
+        "F33"
+      ],
+      "evidence": "No direct input. Completed voting feeds matching opponents into Treasure creation, scry and draw. Do not tally a second ballot or expose the private pile.",
+      "operations": [
+        "p2_b3_13_erestor_voting_finished"
+      ]
+    },
+    {
+      "families": [
+        "F33",
+        "F42"
+      ],
+      "evidence": "No direct input. Delayed or grouped returns use snapshot identities. Show destination, controller and tapped state from the resulting view.",
+      "operations": [
+        "p2_b3_15_gilraen_delayed_return",
+        "p2_b3_24_vulpine_harvester_reanimate",
+        "p2_b5_29_mister_immortal_return",
+        "return_grouped_library_lands_tapped"
+      ]
+    },
+    {
+      "families": [
+        "F03",
+        "F33"
+      ],
+      "evidence": "No direct input. These mode descriptors auto-continue through the modal owner. Display its committed effects without repeating the mode selection.",
+      "operations": [
+        "p2_b3_20_dromokas_command_mode_counter",
+        "p2_b3_20_dromokas_command_mode_fight",
+        "p2_b3_20_dromokas_command_mode_prevent",
+        "p2_b3_20_dromokas_command_mode_sacrifice"
+      ]
+    },
+    {
+      "families": [
+        "F14",
+        "F48",
+        "F33"
+      ],
+      "evidence": "No direct input. Mutation and collision intents move creatures before library reveal or shuffle. Separate public replacements by controller and suppress private ordering.",
+      "operations": [
+        "p2_b3_32_chaos_mutation",
+        "p2_b3_59_collision_of_realms"
+      ]
+    },
+    {
+      "families": [
+        "F48",
+        "F42",
+        "F33"
+      ],
+      "evidence": "No direct input. Upkeep randomly selects an exile source and grants play access. The separate cast trigger accounts for life loss.",
+      "operations": [
+        "p2_b3_37_the_ruinous_powers_cast_trigger",
+        "p2_b3_37_the_ruinous_powers_upkeep"
+      ]
+    },
+    {
+      "families": [
+        "F16",
+        "F42"
+      ],
+      "evidence": "No direct input. The graveyard cast marker describes permission. Show an action only if the current priority catalogue offers it.",
+      "operations": [
+        "p2_b3_37_their_number_is_legion_graveyard_permission"
+      ]
+    },
+    {
+      "families": [
+        "F04",
+        "F16",
+        "F33"
+      ],
+      "evidence": "No direct input. Resolution uses announced or alternative-cost values for token counts. Show created cohorts and actual life or zone changes.",
+      "operations": [
+        "p2_b3_37_their_number_is_legion_resolve",
+        "p2_b4_32_from_under_the_floorboards_resolve",
+        "p2_b7_15_starnheim_unleashed"
+      ]
+    },
+    {
+      "families": [
+        "F35",
+        "F26",
+        "F33"
+      ],
+      "evidence": "No direct input. Ashling tracks repeated activations and counters before a conditional sweep. Use authoritative counts and damage rows.",
+      "operations": [
+        "p2_b3_38_ashling_the_pilgrim"
+      ]
+    },
+    {
+      "families": [
+        "F22",
+        "F42"
+      ],
+      "evidence": "No direct input. Continuous effects alter current power, toughness or granted keywords. Display affected objects and expiry without a new confirmation.",
+      "operations": [
+        "p2_b3_40_haunted_one_tap_trigger",
+        "p2_b3_42_bess_attack",
+        "p2_b3_51_viviens_stampede_grant",
+        "p2_b4_31_bane_of_the_living_trigger",
+        "p2_b5_47_turtle_duck",
+        "p2_b6_01_slimy_piper",
+        "p2_b6_07_trueheart_twins_pump",
+        "p2_b6_42_chandras_pyreling",
+        "p2_b7_02_venom_connoisseur",
+        "p2_b7_22_wildwood_tracker",
+        "p2_b7_30_growth_cycle",
+        "p2_b7_31_pack_mastiff",
+        "p2_b7_39_agrus_kos_attack_pump"
+      ]
+    },
+    {
+      "families": [
+        "F33",
+        "F42"
+      ],
+      "evidence": "No direct input. Self or delayed exile consumes a specific spell or copy. Distinguish the affected incarnation in zone history.",
+      "operations": [
+        "p2_b3_41_psionic_ritual_exile_self",
+        "p2_b4_38_kindred_charge_exile",
+        "p2_b4_59_nemesis_trap_delayed_exile"
+      ]
+    },
+    {
+      "families": [
+        "F13",
+        "F20"
+      ],
+      "evidence": "No direct input. Replicate uses the paid tapped cohort to create spell copies. Wait for any separately issued retarget decision.",
+      "operations": [
+        "p2_b3_41_psionic_ritual_replicate"
+      ]
+    },
+    {
+      "families": [
+        "F41",
+        "F42"
+      ],
+      "evidence": "No direct input. A face-down death can open an exile cast permission. Reveal identity only under the new zone visibility.",
+      "operations": [
+        "p2_b3_43_cryptic_pursuit_dies"
+      ]
+    },
+    {
+      "families": [
+        "F48",
+        "F33"
+      ],
+      "evidence": "No direct input. Devil attacks lead to draw and random discard by affected player. Show public discards without exposing the rest of a hand.",
+      "operations": [
+        "p2_b3_52_zurzoth_devil_attack"
+      ]
+    },
+    {
+      "families": [
+        "F46",
+        "F33"
+      ],
+      "evidence": "No direct input. Coin intents branch into zone, stack, damage, life or extra-turn effects. Show only journaled flip facts and the actual branch, never infer a face.",
+      "operations": [
+        "p2_b3_53_frenetic_sliver_activate",
+        "p2_b3_54_goblin_kaboomist_upkeep",
+        "p2_b3_57_planar_chaos_cast",
+        "p2_b3_57_planar_chaos_upkeep",
+        "p2_b3_59_stitch_in_time",
+        "p2_b7_18_tavern_swindler"
+      ]
+    },
+    {
+      "families": [
+        "F42",
+        "F46"
+      ],
+      "evidence": "No direct input. A static grant enables a later flip activation. Show the granted ability without playing a coin result on grant.",
+      "operations": [
+        "p2_b3_53_frenetic_sliver_grant"
+      ]
+    },
+    {
+      "families": [
+        "F22",
+        "F42"
+      ],
+      "evidence": "No direct input. Upkeep changes control. The gain-control and opponent-choice handlers are separate barriers.",
+      "operations": [
+        "p2_b3_58_risky_move_upkeep"
+      ]
+    },
+    {
+      "families": [
+        "F40",
+        "F35",
+        "F33"
+      ],
+      "evidence": "No direct input. Aura or equipment and counter conditions drive goad, draw or damage. Keep attachments and effects visible on their actual subjects.",
+      "operations": [
+        "p2_b3_60_kaima_end_step_goad",
+        "p2_b3_60_kosei_combat_damage"
+      ]
+    },
+    {
+      "families": [
+        "F40",
+        "F33"
+      ],
+      "evidence": "No direct input. Smoke Blessing attachment creation and death effects use distinct intents. Keep attached sources separate from departure consequences.",
+      "operations": [
+        "p2_b4_01_smoke_blessing_death",
+        "p2_b4_01_smoke_spirits_aid"
+      ]
+    },
+    {
+      "families": [
+        "F33",
+        "F02"
+      ],
+      "evidence": "No direct input. Bounce occurs before a possible put-permanent operation. Show returned counts and await its private selection.",
+      "operations": [
+        "p2_b4_02_flood_of_tears"
+      ]
+    },
+    {
+      "families": [
+        "F14",
+        "F20"
+      ],
+      "evidence": "No direct input. Preparation forwards reveal and Spirit copy or return work. Verify the runtime dispatch and final public outcome before certifying display.",
+      "operations": [
+        "p2_b4_03_haunting_imitation"
+      ]
+    },
+    {
+      "families": [
+        "F21",
+        "F33"
+      ],
+      "evidence": "No direct input. Damage-to-mill and death-to-exile replacements alter destinations. Narrate the actual movement and active duration.",
+      "operations": [
+        "p2_b4_10_undead_alchemist_combat_mill",
+        "p2_b6_55_cry_of_the_carnarium"
+      ]
+    },
+    {
+      "families": [
+        "F33",
+        "F22"
+      ],
+      "evidence": "No direct input. Milled cards or subsequent exile drive token creation. Separate revealed zone changes from actual token arrivals.",
+      "operations": [
+        "p2_b4_10_undead_alchemist_exile_zombie",
+        "p2_b6_25_tribune_of_rot",
+        "p2_b6_59_old_rutstein"
+      ]
+    },
+    {
+      "families": [
+        "F45",
+        "F33"
+      ],
+      "evidence": "No direct input. Die-linked intents resolve reveal, scry, draw or return. Require a public receipt for die details and separate any follow-up choice.",
+      "operations": [
+        "p2_b4_11_bag_of_tricks",
+        "p2_b4_13_diviners_portent",
+        "p2_b4_16_revivify"
+      ]
+    },
+    {
+      "families": [
+        "F42",
+        "F33"
+      ],
+      "evidence": "No direct input. A temporary grant or delayed consequence follows damage or a stat change. Show its duration and subsequent sacrifice, life or mana separately.",
+      "operations": [
+        "p2_b4_14_hellish_rebuke",
+        "p2_b4_14_hellish_rebuke_trigger",
+        "p2_b5_50_reckless_blaze",
+        "p2_b5_56_ruinous_waterbending"
+      ]
+    },
+    {
+      "families": [
+        "F45",
+        "F22"
+      ],
+      "evidence": "No direct input. Perfect Illumination reacts with a draw. Do not synthesize a second roll from a draw trigger.",
+      "operations": [
+        "p2_b4_15_netherese_perfect_illumination"
+      ]
+    },
+    {
+      "families": [
+        "F35",
+        "F33"
+      ],
+      "evidence": "No direct input. Fractal creation consumes charge counters. Show the source balance and resulting token independently.",
+      "operations": [
+        "p2_b4_19_geometric_nexus_fractal"
+      ]
+    },
+    {
+      "families": [
+        "F40",
+        "F42"
+      ],
+      "evidence": "No direct input. Linked exile or equipment determines current characteristics. Read power or keywords from the affected object without revealing hidden links.",
+      "operations": [
+        "p2_b4_20_living_lore_cda",
+        "p2_b4_33_rayami_keyword_share",
+        "p2_b7_07_bruenor_equipment_bonus"
+      ]
+    },
+    {
+      "families": [
+        "F12",
+        "F20",
+        "F42"
+      ],
+      "evidence": "No direct input. The mana intent records a delayed copy condition. Separate pool changes from later copied spells.",
+      "operations": [
+        "p2_b4_21_pyromancers_goggles_mana"
+      ]
+    },
+    {
+      "families": [
+        "F35",
+        "F38",
+        "F12"
+      ],
+      "evidence": "No direct input. Chapter or flood status drives life, draw or mana outcomes. Show the active chapter or counter and any spending restriction.",
+      "operations": [
+        "p2_b4_24_niko_chapter_1",
+        "p2_b4_24_niko_chapter_2",
+        "p2_b4_32_bounty_of_the_luxa_trigger"
+      ]
+    },
+    {
+      "families": [
+        "F28",
+        "F29"
+      ],
+      "evidence": "No direct input. Static attack or block restrictions constrain combat offers. Use issued legal declarations instead of a separate restriction prompt.",
+      "operations": [
+        "p2_b4_25_tromokratis_all_block_restriction",
+        "p2_b4_41_gwafa_hazid_restriction",
+        "p2_b4_53_mystic_barrier_restriction",
+        "p2_b5_55_pipsqueak_attack_restriction",
+        "p2_b7_20_serpent_of_yawning_depths"
+      ]
+    },
+    {
+      "families": [
+        "F01",
+        "F42"
+      ],
+      "evidence": "No direct input. Conditional hexproof affects target availability. Display the live keyword and respect issued target sets.",
+      "operations": [
+        "p2_b4_25_tromokratis_conditional_hexproof"
+      ]
+    },
+    {
+      "families": [
+        "F21",
+        "F35"
+      ],
+      "evidence": "No direct input. Entry or prevention modifiers affect counter placement. Show actual counters after replacement and any prevented event separately.",
+      "operations": [
+        "p2_b4_30_tayam_etb_vigilance_counter",
+        "p2_b4_35_gyrus_etb_counters",
+        "p2_b4_52_marath_etb_counters",
+        "p2_b6_09_heir_of_the_ancient_fang",
+        "p2_b7_17_ironscale_hydra",
+        "p2_b7_33_combine_guildmage_etb_counter"
+      ]
+    },
+    {
+      "families": [
+        "F04",
+        "F41"
+      ],
+      "evidence": "No direct input. The morph X cost is already recorded. Keep concealed identity private until the turn-face-up event.",
+      "operations": [
+        "p2_b4_31_bane_of_the_living_morph_x"
+      ]
+    },
+    {
+      "families": [
+        "F21",
+        "F35",
+        "F40"
+      ],
+      "evidence": "No direct input. Rayami replaces death with exile and blood counters. Preserve the exile links and distinguish them from the keyword layer.",
+      "operations": [
+        "p2_b4_33_rayami_death_replacement"
+      ]
+    },
+    {
+      "families": [
+        "F20",
+        "F39"
+      ],
+      "evidence": "No direct input. Copy characteristics feed upkeep token or base power effects. Show the copied object and its effective stats.",
+      "operations": [
+        "p2_b4_42_progenitor_mimic_upkeep_token",
+        "p2_b4_46_gigantoplasm_set_pt"
+      ]
+    },
+    {
+      "families": [
+        "F12",
+        "F15"
+      ],
+      "evidence": "No direct input. Cost adjustment handlers compute reductions or surcharges. Display the offered payable cost without a second cost choice.",
+      "operations": [
+        "p2_b4_47_seal_cost_reduction",
+        "p2_b4_50_fireball_target_cost",
+        "p2_b5_51_tale_of_momo_cost_reduction",
+        "p2_b7_09_demilich_cost_reduction",
+        "p2_b7_19_pollywog_symbiote_cost_reduction"
+      ]
+    },
+    {
+      "families": [
+        "F17",
+        "F48"
+      ],
+      "evidence": "No direct input. Land destruction queues searches and a later shuffle. Keep search identities private and show only committed movement.",
+      "operations": [
+        "p2_b4_51_from_the_ashes",
+        "p2_b4_51_from_the_ashes_shuffle"
+      ]
+    },
+    {
+      "families": [
+        "F14",
+        "F18",
+        "F33"
+      ],
+      "evidence": "No direct input. Clash intents consume supplied placements and compare revealed cards. Confirm who supplies placement choices before claiming full UI support.",
+      "operations": [
+        "p2_b4_58_lash_out",
+        "p2_b4_59_pollen_lullaby"
+      ]
+    },
+    {
+      "families": [
+        "F23",
+        "F33"
+      ],
+      "evidence": "No direct input. The sacrifice trigger normalizes opponent sacrifices. Verify upstream chooser authority and show each committed departure.",
+      "operations": [
+        "p2_b4_58_martyrs_bond"
+      ]
+    },
+    {
+      "families": [
+        "F16",
+        "F28"
+      ],
+      "evidence": "No direct input. An alternative cost depends on the attack state. Render only issued cast methods.",
+      "operations": [
+        "p2_b4_59_nemesis_trap_alt_cost"
+      ]
+    },
+    {
+      "families": [
+        "F48",
+        "F28"
+      ],
+      "evidence": "No direct input. Random opponent selection constrains the next attack. Preserve the selected defender without allowing a local reroll.",
+      "operations": [
+        "p2_b4_60_ruhan_of_the_fomori"
+      ]
+    },
+    {
+      "families": [
+        "F35",
+        "F42",
+        "F33"
+      ],
+      "evidence": "No direct input. Exile with scream counters precedes upkeep checks and mass return. Show the countdown and each resulting zone change.",
+      "operations": [
+        "p2_b5_02_all_hallows_eve_exile",
+        "p2_b5_02_all_hallows_eve_upkeep"
+      ]
+    },
+    {
+      "families": [
+        "F13",
+        "F15"
+      ],
+      "evidence": "No direct input. Teamwork keyword markers describe a cast-time tapping cost. Use the issued cost form only.",
+      "operations": [
+        "p2_b5_14_beast_mode_keyword",
+        "p2_b5_14_heroic_teamwork_keyword",
+        "p2_b5_25_widows_bite_keyword",
+        "p2_b5_30_murdocks_crusade_keyword",
+        "p2_b5_33_team_tactics_keyword",
+        "p2_b5_34_too_evil_to_stay_dead_keyword"
+      ]
+    },
+    {
+      "families": [
+        "F03",
+        "F33"
+      ],
+      "evidence": "No direct input. The selected look-around branch mills and gains life. Show the milled cards and life change without another mode choice.",
+      "operations": [
+        "p2_b5_17_scout_the_city_look_around"
+      ]
+    },
+    {
+      "families": [
+        "F42",
+        "F19"
+      ],
+      "evidence": "No direct input. Impulse access or a play-permission check affects exile actions. Show authorized identities and expiry. A permission is not itself a cast.",
+      "operations": [
+        "p2_b5_20_crossover_collaboration",
+        "p2_b5_21_jessica_jones_impulse",
+        "p2_b5_30_pick_up_the_pace_play",
+        "p2_b5_30_pick_up_the_pace_trigger",
+        "p2_b6_25_boros_strike_captain"
+      ]
+    },
+    {
+      "families": [
+        "F13",
+        "F33"
+      ],
+      "evidence": "No direct input. Timeline Inquiry reads the paid teamwork cohort before drawing and may queue discard. Keep hand identities private.",
+      "operations": [
+        "p2_b5_24_timeline_inquiry"
+      ]
+    },
+    {
+      "families": [
+        "F22",
+        "F33"
+      ],
+      "evidence": "No direct input. The lone attacker trigger returns its source and drains opponents. Show departure and per-seat life changes.",
+      "operations": [
+        "p2_b5_26_bob_reluctant_hydra_agent"
+      ]
+    },
+    {
+      "families": [
+        "F13",
+        "F14"
+      ],
+      "evidence": "No direct input. Behold is an additional cost marker. Show only the evidence revealed by the cast transaction.",
+      "operations": [
+        "p2_b5_29_hyperions_atomic_vision_behold"
+      ]
+    },
+    {
+      "families": [
+        "F35",
+        "F38",
+        "F33"
+      ],
+      "evidence": "No direct input. Plan counters or solved status gate later draw, discard or sacrifice. Display the tracked threshold independently of the resolved branch.",
+      "operations": [
+        "p2_b5_32_robot_domination_graveyard",
+        "p2_b5_32_robot_domination_third_plan",
+        "p2_b6_15_case_crimson_pulse_solve",
+        "p2_b6_15_case_crimson_pulse_upkeep"
+      ]
+    },
+    {
+      "families": [
+        "F44",
+        "F48"
+      ],
+      "evidence": "No direct input. The wheel and turn-ending intent changes hands and library order. Show the new turn state and counts only.",
+      "operations": [
+        "p2_b5_37_days_undoing"
+      ]
+    },
+    {
+      "families": [
+        "F12",
+        "F42"
+      ],
+      "evidence": "No direct input. Mana or spend riders constrain payment. Display the pool and server-approved spending scope.",
+      "operations": [
+        "p2_b5_52_animal_attendant_spend",
+        "p2_b7_12_karfell_harbinger"
+      ]
+    },
+    {
+      "families": [
+        "F15",
+        "F42"
+      ],
+      "evidence": "No direct input. Turn and spell-count checks gate casting or change timing. Use the current legal offer and display its window.",
+      "operations": [
+        "p2_b5_52_the_blue_spirit_flash",
+        "p2_b7_29_fires_of_invention_restriction"
+      ]
+    },
+    {
+      "families": [
+        "F42",
+        "F33"
+      ],
+      "evidence": "No direct input. The static lifelink grant affects creature keywords. Display actual life changes only on later damage.",
+      "operations": [
+        "p2_b5_55_lo_and_li_lifelink_static"
+      ]
+    },
+    {
+      "families": [
+        "F29",
+        "F42"
+      ],
+      "evidence": "No direct input. A temporary pump or animation imposes a block requirement. Show effective characteristics and issued combat constraints.",
+      "operations": [
+        "p2_b5_59_joraga_invocation",
+        "p2_b7_24_elemental_uprising"
+      ]
+    },
+    {
+      "families": [
+        "F33",
+        "F22"
+      ],
+      "evidence": "No direct input. Creature-count comparison determines investigate before destruction. Preserve the ordering of Clue creation and departures.",
+      "operations": [
+        "p2_b6_20_no_witnesses"
+      ]
+    },
+    {
+      "families": [
+        "F14",
+        "F33"
+      ],
+      "evidence": "No direct input. Draw and top-library inspection occur together. Display top cards only for the viewer granted inspection.",
+      "operations": [
+        "p2_b6_58_case_the_joint"
+      ]
+    },
+    {
+      "families": [
+        "F39",
+        "F33"
+      ],
+      "evidence": "No direct input. Upkeep mill precedes a conditional transform. Show the resulting face and public graveyard.",
+      "operations": [
+        "p2_b6_58_deathbonnet_sprout_upkeep"
+      ]
+    },
+    {
+      "families": [
+        "F29",
+        "F35"
+      ],
+      "evidence": "No direct input. Magecraft grants evasion and may add a counter. Show each actual modifier distinctly.",
+      "operations": [
+        "p2_b7_14_prismari_apprentice"
+      ]
+    },
+    {
+      "families": [
+        "F22",
+        "F33"
+      ],
+      "evidence": "No direct input. Triggered damage uses bound opponents, blockers or defenders. Show affected seats and objects with committed totals.",
+      "operations": [
+        "p2_b7_26_sarkhans_unsealing_power_7_plus",
+        "p2_b7_27_keral_keep_disciples",
+        "p2_b7_28_cavalcade_of_calamity",
+        "p2_b7_34_rakdos_roustabout_blocked",
+        "p2_b7_36_burning_tree_shaman",
+        "p2_b5_10_battle_scarred_goblin"
+      ]
+    },
+    {
+      "families": [
+        "F33"
+      ],
+      "evidence": "No direct input. The Island-count threshold determines creature bounce. Show departures and hand counts without disclosing private hand contents.",
+      "operations": [
+        "p2_b7_32_engulf_the_shore"
+      ]
+    },
+    {
+      "families": [
+        "F35",
+        "F11"
+      ],
+      "evidence": "No direct input. A move-counter instruction links source and recipient. Show both resulting balances.",
+      "operations": [
+        "p2_b7_33_combine_guildmage_move_counter"
+      ]
+    },
+    {
+      "families": [
+        "F14",
+        "F33"
+      ],
+      "evidence": "No direct input. The top-card reveal drives downstream draw or creature effects. Use only revealed evidence and committed changes.",
+      "operations": [
+        "p2_b7_37_momir_vig_blue",
+        "reveal_controller_library_top_creature_statistics"
+      ]
+    },
+    {
+      "families": [
+        "F01",
+        "F33"
+      ],
+      "evidence": "No direct input. Targeted spells combine damage with life gain, draw or mill and stat reduction. Keep actual targets and resulting state separate.",
+      "operations": [
+        "p2_b7_41_brightflame",
+        "p2_b7_41_cerebral_vortex",
+        "p2_b7_42_drown_in_filth"
+      ]
+    },
+    {
+      "families": [
+        "F41",
+        "F35"
+      ],
+      "evidence": "No direct input. Manifest result counters apply to the sealed incarnation. Display counters without exposing the face.",
+      "operations": [
+        "place_manifest_result_counters"
+      ]
+    },
+    {
+      "families": [
+        "F13",
+        "F35",
+        "F40"
+      ],
+      "evidence": "No direct input. The paid-source native sequence grants indestructible then places counters. Attachment selection belongs to its separate equipment request.",
+      "operations": [
+        "place_sacrificed_source_counters",
+        "sacrificed_source_counter_equipment_inheritance"
+      ]
+    },
+    {
+      "families": [
+        "F35",
+        "F02"
+      ],
+      "evidence": "No direct input. Controlled arrivals or existing rad counters queue proliferate or direct placement. Wait for any actual selection request before opening controls.",
+      "operations": [
+        "proliferate_for_controlled_nontoken_arrivals",
+        "rad_two_or_proliferate"
+      ]
+    },
+    {
+      "families": [
+        "F26",
+        "F23"
+      ],
+      "evidence": "No direct input. The blight dispatcher queues the next punisher step. Stop at each new decision or termination.",
+      "operations": [
+        "repeat_blight_punisher_choice"
+      ]
+    },
+    {
+      "families": [
+        "F45",
+        "F20"
+      ],
+      "evidence": "No direct input. A rolled result schedules repeat copy effects. Show the recorded result separately from each copied spell.",
+      "operations": [
+        "resolve_targeted_attack_die_copy"
+      ]
+    },
+    {
+      "families": [
+        "F40",
+        "F33"
+      ],
+      "evidence": "No direct input. ReturnLinkedAbilityExileIntent consumes champion links. Show each returning incarnation and clear the spent link.",
+      "operations": [
+        "return_champion_exile"
+      ]
+    },
+    {
+      "families": [
+        "F38",
+        "F33"
+      ],
+      "evidence": "No direct input. A Saga threshold triggers sacrifice and Dragon processing. Show committed changes to the source and tokens.",
+      "operations": [
+        "saga_treasure_threshold_sacrifice"
+      ]
+    },
+    {
+      "families": [
+        "F48",
+        "F33"
+      ],
+      "evidence": "No direct input. Simultaneous movement precedes shuffling a selected graveyard subset. Preserve owner boundaries and hide the permutation.",
+      "operations": [
+        "shuffle_target_player_selected_graveyard"
+      ]
+    },
+    {
+      "families": [
+        "F14",
+        "F48",
+        "F19"
+      ],
+      "evidence": "No direct input. Shuffle or reveal steps seal the observed candidate. Wait for a separate cast offer and never reconstruct the order.",
+      "operations": [
+        "shuffled_nonland_offer",
+        "shuffled_nonland_reveal"
+      ]
+    },
+    {
+      "families": [
+        "F14",
+        "F48",
+        "F33"
+      ],
+      "evidence": "No direct input. The targeted permanent is shuffled before revealing the sealed top card. Show the actual entry only if it occurs.",
+      "operations": [
+        "target_permanent_shuffle_reveal"
+      ]
+    },
+    {
+      "families": [
+        "F42",
+        "F19"
+      ],
+      "evidence": "No direct input. An attack trigger exiles the top card and grants turn-limited access. Show only authorized play actions.",
+      "operations": [
+        "token_attack_top_exile"
+      ]
+    },
+    {
+      "families": [
+        "F18",
+        "F04"
+      ],
+      "evidence": "No direct input. The count bridge builds a fixed library instruction from a resolved amount. The new selection, if issued, owns input.",
+      "operations": [
+        "variable_library_selection"
+      ]
+    }
+  ]
+}

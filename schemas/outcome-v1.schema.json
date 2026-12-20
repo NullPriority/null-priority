@@ -1,0 +1,336 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://mtg-commander-sim.local/schemas/outcome-v1.json",
+  "title": "Outcome",
+  "oneOf": [
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "event_id",
+        "revision",
+        "group",
+        "actor",
+        "stage",
+        "audience",
+        "kind",
+        "sides",
+        "effective"
+      ],
+      "properties": {
+        "event_id": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "revision": {
+          "type": "integer"
+        },
+        "group": {
+          "type": "string"
+        },
+        "actor": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "stage": {
+          "const": "committed"
+        },
+        "audience": {
+          "const": "public"
+        },
+        "kind": {
+          "const": "die"
+        },
+        "sides": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "effective": {
+          "type": "integer"
+        },
+        "natural": {
+          "type": "integer"
+        },
+        "modifier": {
+          "type": "integer"
+        },
+        "payment": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "life_paid",
+            "delta"
+          ],
+          "properties": {
+            "life_paid": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "delta": {
+              "type": "integer"
+            }
+          }
+        },
+        "first_event_id": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "event_id",
+        "revision",
+        "group",
+        "actor",
+        "stage",
+        "audience",
+        "kind"
+      ],
+      "properties": {
+        "event_id": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "revision": {
+          "type": "integer"
+        },
+        "group": {
+          "type": "string"
+        },
+        "actor": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "stage": {
+          "const": "committed"
+        },
+        "audience": {
+          "const": "public"
+        },
+        "kind": {
+          "const": "coin"
+        },
+        "won": {
+          "type": "boolean"
+        },
+        "call": {
+          "type": "string"
+        },
+        "face": {
+          "type": "string"
+        },
+        "winner": {
+          "type": "string"
+        },
+        "loser": {
+          "type": "string"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "event_id",
+        "revision",
+        "group",
+        "actor",
+        "stage",
+        "audience",
+        "kind",
+        "ballots",
+        "tally"
+      ],
+      "properties": {
+        "event_id": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "revision": {
+          "type": "integer"
+        },
+        "group": {
+          "type": "string"
+        },
+        "actor": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "stage": {
+          "const": "committed"
+        },
+        "audience": {
+          "const": "public"
+        },
+        "kind": {
+          "const": "public_vote"
+        },
+        "ballots": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "maxItems": 512
+        },
+        "tally": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer"
+          }
+        },
+        "outcome": {
+          "type": "string"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "event_id",
+        "revision",
+        "group",
+        "actor",
+        "stage",
+        "audience",
+        "kind",
+        "choices"
+      ],
+      "properties": {
+        "event_id": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "revision": {
+          "type": "integer"
+        },
+        "group": {
+          "type": "string"
+        },
+        "actor": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "stage": {
+          "const": "committed"
+        },
+        "audience": {
+          "const": "public"
+        },
+        "kind": {
+          "const": "secret_numbers"
+        },
+        "choices": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "maxItems": 512
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "event_id",
+        "revision",
+        "group",
+        "actor",
+        "stage",
+        "audience",
+        "kind",
+        "ballots",
+        "tally",
+        "winners",
+        "outcome"
+      ],
+      "properties": {
+        "event_id": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "revision": {
+          "type": "integer"
+        },
+        "group": {
+          "type": "string"
+        },
+        "actor": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "stage": {
+          "const": "committed"
+        },
+        "audience": {
+          "const": "public"
+        },
+        "kind": {
+          "const": "secret_vote"
+        },
+        "ballots": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": [
+              {
+                "type": "string"
+              },
+              {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            ],
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "maxItems": 512
+        },
+        "tally": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer"
+          }
+        },
+        "outcome": {
+          "enum": [
+            "draw_all",
+            "destroy_winners"
+          ]
+        },
+        "winners": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  ]
+}

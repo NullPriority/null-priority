@@ -74,7 +74,7 @@ class PlanarVoteHandler:
             return SemanticChoiceCompletion(intents=(ballot,), prepend_effects=(following,))
         _, winner = native_planar_vote(order, caster, votes)
         result = RecordChoiceIntent(caster, "planar_vote.result", f"Vote result is {winner}.",
-                                    FrozenMap({"choice": winner, "votes": votes}))
+                                    FrozenMap({"choice": winner, "votes": votes, "voters_v1": order}))
         return SemanticChoiceCompletion(intents=(ballot, result))
 
 
@@ -184,6 +184,6 @@ def concede_during_vote(host, *, item, continuation, actor, response):
     else:
         _, winner = native_planar_vote(order, caster, votes)
         completion = SemanticChoiceCompletion(intents=(RecordChoiceIntent(caster, "planar_vote.result",
-            f"Vote result is {winner}.", FrozenMap({"choice": winner, "votes": votes})),))
+            f"Vote result is {winner}.", FrozenMap({"choice": winner, "votes": votes, "voters_v1": order})),))
     continue_semantic_completion(host, item=item, continuation=continuation, actor=actor,
                                  response=response, completion=completion)

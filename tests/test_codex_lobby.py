@@ -338,6 +338,102 @@ class CodexLobbyTests(TestCase):
         self.assertNotEqual(owned, seat["deck"]["deck_id"])
         self.assertEqual(200, self.client.get("/api/v1/me/decks/" + owned, headers=self.host).status_code)
 
+    def test_shared_deck_picker_uses_public_cards_without_copying_or_following(self):
+        room, _ = self.room(4)
+        self.grant_host_codex_access()
+        store = self.app.state.runtime.store
+        host = self.client.get("/api/v1/me", headers=self.host).json()["guest"]["guest_id"]
+        owner = self.client.get("/api/v1/me", headers=self.friend).json()["guest"]["guest_id"]
+        deck = parse_deck_text(_DECK, name="Public draft")
+        deck.metadata["private_notes"] = "Private draft notes"
+        deck.entries[0].tags.append("Owner tag")
+        revision = store.save_library_deck(
+            owner, deck, fingerprint=deck_list_fingerprint(deck), previous_id=None, public=True,
+        )["id"]
+        setup = {key: value for key, value in self.body.items() if key not in {"name", "decklist"}}
+
+        def assign(seat, **source):
+            return self.client.put(room + "/codex-seats/" + seat, headers=self.host, json={**setup, **source})
+
+        for invalid in ({"saved_deck_id": revision}, {"name": "Rename"}, {"backfill": True}):
+            self.assertEqual(422, assign("B", public_deck_id=revision, **invalid).status_code)
+        self.assertEqual(404, assign("B", followed_deck_id=revision).status_code)
+        submitted = self.client.put(room + "/deck", headers=self.host, json={
+            "name": "Client name", "public_deck_id": revision,
+        })
+        self.assertEqual(200, submitted.status_code, submitted.text)
+        self.assertEqual(404, self.client.get(room + "/deck", headers=self.host).status_code)
+        discovered = assign("B", public_deck_id=revision)
+        self.assertEqual(200, discovered.status_code, discovered.text)
+        self.assertTrue(discovered.json()["room"]["seats"][0]["deck"]["discovered"])
+        self.assertEqual([], store.followed_decks(host))
+        self.assertEqual([], store.followed_decks(host, liked=True))
+        store.set_public_deck_like(host, revision, liked=True)
+        liked = assign("C", liked_deck_id=revision)
+        self.assertEqual(200, liked.status_code, liked.text)
+        store.set_public_deck_follow(host, revision, following=True)
+        followed = assign("D", followed_deck_id=revision)
+        self.assertEqual(200, followed.status_code, followed.text)
+        self.assertEqual([], store.saved_decks(host))
+        self.assertNotIn(revision, followed.text)
+        for seat in followed.json()["room"]["seats"]:
+            self.assertTrue(seat["ready"])
+            self.assertEqual("Public draft", seat["deck"]["name"])
+            if not seat["mine"]:
+                self.assertTrue(seat["codex"])
+                for marker in ("discovered", "liked", "followed"):
+                    self.assertNotIn(marker, seat["deck"])
+        frozen = store.start_spec(room.rsplit("/", 1)[1], host).decks
+        for definition in frozen.values():
+            self.assertNotIn("private_notes", definition.metadata)
+            self.assertNotIn("Owner tag", definition.entries[0].tags)
+
+    def test_public_deck_withdrawn_during_review_does_not_replace_host(self):
+        room, _ = self.room()
+        self.grant_host_codex_access()
+        runtime = self.app.state.runtime
+        owner = self.client.get("/api/v1/me", headers=self.friend).json()["guest"]["guest_id"]
+        deck = parse_deck_text(_DECK, name="Withdrawn deck")
+        revision = runtime.store.save_library_deck(
+            owner, deck, fingerprint=deck_list_fingerprint(deck), previous_id=None, public=True,
+        )["id"]
+        setup = {key: value for key, value in self.body.items() if key not in {"name", "decklist"}}
+        original = runtime.room_rules.review_submission
+
+        async def withdraw(*args, **kwargs):
+            result = await original(*args, **kwargs)
+            runtime.store.delete_saved_deck(owner, revision)
+            return result
+
+        with patch.object(runtime.room_rules, "review_submission", side_effect=withdraw):
+            rejected = self.client.put(room + "/codex-seats/A", headers=self.host, json={
+                **setup, "replace_own_seat": True, "public_deck_id": revision,
+            })
+        self.assertEqual(404, rejected.status_code, rejected.text)
+        current = self.client.get(room, headers=self.host).json()["room"]
+        self.assertFalse(current["spectator"])
+        self.assertTrue(current["seats"][0]["mine"])
+        self.assertIsNone(current["seats"][0]["deck"])
+
+    def test_codex_precon_uses_the_catalog_and_normal_deck_checks(self):
+        room, _ = self.room()
+        self.grant_host_codex_access()
+        setup = {key: value for key, value in self.body.items() if key not in {"name", "decklist"}}
+        endpoint = room + "/codex-seats/B"
+        payload = {**setup, "precon_id": "commander_test"}
+        self.assertEqual(404, self.client.put(endpoint, headers=self.host, json=payload).status_code)
+        invalid = parse_deck_text(_DECK.replace("99", "12"), name="Incomplete list")
+        valid = parse_deck_text(_DECK, name="Catalog list")
+        with patch.object(self.app.state.runtime.precons, "deck_for_play", side_effect=[invalid, valid]) as resolve:
+            self.assertEqual(409, self.client.put(endpoint, headers=self.host, json=payload).status_code)
+            placed = self.client.put(endpoint, headers=self.host, json=payload)
+            resolve.assert_called_with("commander_test")
+        self.assertEqual(200, placed.status_code, placed.text)
+        seat = placed.json()["room"]["seats"][1]
+        self.assertTrue(seat["codex"] and seat["ready"])
+        self.assertEqual("Catalog list", seat["deck"]["name"])
+        self.assertEqual([], self.client.get("/api/v1/me/decks", headers=self.host).json()["decks"])
+
     def test_vacancy_decks_validate_independently_and_an_arriving_player_keeps_the_seat(self):
         room, invite = self.room(4, visibility="public")
         store = self.app.state.runtime.store

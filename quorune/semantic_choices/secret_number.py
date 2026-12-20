@@ -18,7 +18,7 @@ def _read_choices(response, seats):
     if (set(response) != {"number_commitments"} or not isinstance(choices, tuple)
             or len(choices) != len(seats) or any(
                 not isinstance(row, tuple) or len(row) != 2 or row[0] != seat
-                or type(row[1]) is not int or row[1] < 0
+                or type(row[1]) is not str or not row[1].isascii() or not row[1].isdecimal()
                 for row, seat in zip(choices, seats))):
         raise SemanticChoiceError("Secret number completion requires every current player exactly once")
     return choices
@@ -80,13 +80,18 @@ class SecretNumberExtremesHandler:
         validate_extreme_number_instruction(effect, materialized=True)
         if effect["player"] != continuation.semantic_frame.controller:
             raise SemanticChoiceError("Secret number choices changed the resolving controller")
-        choices = _read_choices(response, query.apnap_order)
+        submitted = _read_choices(response, query.apnap_order)
+        choices = tuple((seat, int(text.lstrip("0") or "0")) for seat, text in submitted)
         lowest = min(number for _, number in choices)
         highest = max(number for _, number in choices)
         published = tuple((seat, str(number)) for seat, number in choices)
+        # Retain the legacy numeric receipt for rules and old readers.
+        details = {"choices": published, "lowest": str(lowest), "highest": str(highest)}
+        if published != submitted:
+            details["display_choices_v1"] = submitted
         reveal = RecordChoiceIntent(
             effect["player"], REVEAL_EVENT, REVEAL_EVENT,
-            FrozenMap({"choices": published, "lowest": str(lowest), "highest": str(highest)}),
+            FrozenMap(details),
         )
         return SemanticChoiceCompletion(
             intents=(reveal,), prepend_effects=_extreme_effects(effect, choices, lowest, highest),

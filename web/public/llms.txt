@@ -1,0 +1,12 @@
+# Null Priority
+
+> An unofficial browser game for playing Magic: The Gathering Commander online with friends.
+
+Four-player Free-for-All Commander is the main format. Duels use a narrower rules profile.
+The server checks decks and enforces supported interactions. Some cards and combinations are unsupported.
+Players can join as guests. Gameplay requires JavaScript.
+
+## Public pages
+
+- [Play Commander](https://nullpriority.com/): Sign in or choose a guest name, then host or join a table.
+- [Player guide](https://nullpriority.com/guide.html): Deck checks, invitations, priority, privacy and reconnecting.

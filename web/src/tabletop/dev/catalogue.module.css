@@ -1,0 +1,38 @@
+.catalogue {
+  position: fixed;
+  width: min(44rem, 95vw);
+  max-height: 92dvh;
+  padding: 0 1rem 1rem;
+  margin: auto;
+  color: #eef8f6;
+  background: #0b2029;
+  border: 1px solid #45646d;
+  border-radius: .85rem;
+  overscroll-behavior: contain;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.catalogue::backdrop { background: #030e15c9; }
+.catalogue header, .catalogue nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .6rem;
+}
+.catalogue header { padding: .8rem 0; background: inherit; }
+@media (min-height: 560px) { .catalogue header { position: sticky; top: 0; } }
+.catalogue input, .catalogue nav, .catalogue select { width: 100%; min-width: 0; }
+.catalogue .examples { display: flex; gap: .45rem; flex-wrap: wrap; }
+.catalogue :is(ol,ul) { padding-left: 1.25rem; line-height: 1.45; }
+.catalogue li + li { margin-top: .4rem; }
+.catalogue h2 { margin: 0; font: 1.35rem Georgia,serif; text-transform: none; letter-spacing: normal; }
+.catalogue h3 { font: 600 1rem system-ui,sans-serif; }
+.catalogue p { color: #c1d9d7; margin-block: .5rem; font-size: .9rem; line-height: 1.5; }
+.catalogue button { padding: .45rem .65rem; }
+.catalogue [aria-disabled="true"] { opacity: .5; cursor: default; }
+.catalogue summary { padding-block: .7rem; border-top: 1px solid #35535a; cursor: pointer; }
+.catalogue code { display: block; color: #a2cce0; font-size: .8rem; }
+.catalogue small { color: #edc88b; }
+.catalogue section { padding: .5rem .8rem; background: #122e36; margin: .6rem 0; border-radius: .5rem; }
+.catalogue section button { margin-block: .5rem; }

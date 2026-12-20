@@ -10,6 +10,7 @@ from quorune.commander_pairing_model import CommanderPairingKind
 from quorune.deck import DeckBoard, DeckDefinition, DeckEntry, is_moxfield_source
 from quorune.deck_imports import public_deck_source
 
+from .deck_follows import SharedDeckSource
 from .request_auth import StrictModel
 from .store import ServerStore
 
@@ -22,17 +23,43 @@ class EditableDeckEntry(StrictModel):
     printing: dict[str, Any] | None = None
 
 
-class DeckRequest(StrictModel):
+class RoomDeckChoice(StrictModel):
+    """Library and catalog choices shared by human and Codex seat requests."""
+
+    saved_deck_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
+    followed_deck_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
+    liked_deck_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
+    public_deck_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
+    precon_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{1,120}$")
+
+    @property
+    def deck_ids(self) -> tuple[str | None, ...]:
+        return self.saved_deck_id, self.followed_deck_id, self.liked_deck_id, self.public_deck_id, self.precon_id
+
+    @property
+    def is_shared(self) -> bool:
+        return bool(self.followed_deck_id or self.liked_deck_id or self.public_deck_id)
+
+    def validate_deck_choice(self, decklist: str | None, source_url: str | None, *, edited: bool = False) -> None:
+        sources = (*self.deck_ids, (decklist or "").strip(), (source_url or "").strip(), edited)
+        if sum(map(bool, sources)) != 1:
+            raise ValueError("Choose a single deck source.")
+
+    def shared_source(self, store: ServerStore, guest_id: str) -> SharedDeckSource | None:
+        if self.public_deck_id:
+            return store.public_deck_for_play(self.public_deck_id)
+        if lineage_id := self.followed_deck_id or self.liked_deck_id:
+            return store.followed_deck_for_play(guest_id, lineage_id, liked=bool(self.liked_deck_id))
+        return None
+
+
+class DeckRequest(RoomDeckChoice):
     name: str = Field(min_length=1, max_length=100)
     commander: str = Field(default="", max_length=200)
     commander_pairing: CommanderPairingKind | None = None
     decklist: str = Field(default="", max_length=100_000)
     review_import: bool = Field(default=False, strict=True)
     source_url: str | None = Field(default=None, max_length=500)
-    saved_deck_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
-    followed_deck_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
-    liked_deck_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
-    precon_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{1,120}$")
     entries: list[EditableDeckEntry] | None = Field(default=None, min_length=1)
     edited_deck_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
     legality_confirmation: str | None = Field(
@@ -44,16 +71,10 @@ class DeckRequest(StrictModel):
 
     @model_validator(mode="after")
     def validate_source(self) -> "DeckRequest":
-        has_text = bool(self.decklist.strip())
-        has_url = bool((self.source_url or "").strip())
-        sources = (has_text, has_url, self.saved_deck_id is not None,
-                   self.followed_deck_id is not None, self.liked_deck_id is not None,
-                   self.precon_id is not None, self.entries is not None)
-        if sum(sources) != 1:
-            raise ValueError("Choose one deck source: a pasted list, a public link, a saved, followed, liked, or precon deck, or editor entries")
+        self.validate_deck_choice(self.decklist, self.source_url, edited=self.entries is not None)
         if self.edited_deck_id is not None and self.entries is None:
             raise ValueError("An edited saved deck requires editor entries")
-        if has_text and not self.commander.strip():
+        if self.decklist.strip() and not self.commander.strip():
             raise ValueError("Text deck imports require a commander")
         return self
 
@@ -67,9 +88,9 @@ def _browser_deck_input(
             raise ValueError("The Commander precon was not resolved for this room")
         deck = deepcopy(precon_deck)
         deck.metadata.pop("format_legality", None)
-    elif body.followed_deck_id is not None or body.liked_deck_id is not None:
+    elif body.is_shared:
         if followed_deck is None:
-            raise ValueError("The followed deck was not resolved for this room")
+            raise ValueError("The shared deck was not resolved for this room")
         deck = deepcopy(followed_deck)
     elif body.saved_deck_id:
         deck = deepcopy(store.saved_deck(guest_id, body.saved_deck_id))
@@ -101,7 +122,7 @@ def _browser_deck_input(
         deck = parse_deck_text(
             body.decklist, name=body.name.strip(), commander=body.commander.strip(), source="browser-upload",
         )
-    if not body.source_url:
+    if not (body.source_url or "").strip():
         loader.resolve_names(deck)
     if "commander_pairing" in body.model_fields_set:
         deck.commander_pairing = body.commander_pairing

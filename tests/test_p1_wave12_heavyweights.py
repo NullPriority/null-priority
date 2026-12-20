@@ -246,7 +246,12 @@ class Wave12HeavyweightsTests(InheritedNativeFixture, unittest.TestCase):
         # Seat A chooses first (B has no creatures -> skipped -> next is C).
         prep_a = handler.prepare({"op": handler.operation, "schema_version": 1, "power_limit": 4}, _ctx("A", query))
         self.assertIsNotNone(prep_a.request)
-        comp_a = handler.complete(_cont(handler, prep_a.continuation_effect, "A"), {"keep": ["A:c1"]}, query)
+        from quorune.choice_forms import build_action_form
+        payload = prep_a.request.payload()
+        field, = build_action_form(payload["legal_actions"][0], decision_kind="semantic.choice", context=payload)["fields"]
+        self.assertEqual(("refs", 0, 2), (field["control"], field["minimum"], field["maximum"]))
+        self.assertEqual(["A:c1", "A:c2"], [row["value"] for row in field["options"]])
+        comp_a = handler.complete(_cont(handler, prep_a.continuation_effect, "A"), {field["name"]: ["A:c1"]}, query)
         # Not sacrificed yet! Next effect advances to C (skipping B!).
         next_eff, = comp_a.prepend_effects
         self.assertEqual("C", next_eff["player"])

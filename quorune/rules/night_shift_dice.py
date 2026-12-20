@@ -324,12 +324,13 @@ def _finish_roll(host, item, occurrence, pointer, ordinal, adjustment, report_mo
         deferred.append(DieAdjustmentSelection(item.ref, pointer, host.state.turn_sequence,
                                               occurrence, applied))
         return occurrence
-    return _publish_final(host, item, occurrence, pointer, ordinal, report_modifier)
+    return _publish_final(host, item, occurrence, pointer, ordinal, report_modifier, applied=applied)
 
 
-def _publish_final(host, item, occurrence, pointer, ordinal, report_modifier, *, publish_event=True):
+def _publish_final(host, item, occurrence, pointer, ordinal, report_modifier, *, publish_event=True, applied=()):
     publish_replaced_game_die(host, item, occurrence, instruction_pointer=pointer, ordinal=ordinal,
-                              report_modifier=report_modifier, publish_event=publish_event)
+                              report_modifier=report_modifier, publish_event=publish_event,
+                              paid_shifts=tuple((row.index, row.delta) for row in applied))
     if 6 not in occurrence.results:
         return occurrence
     observers = tuple(

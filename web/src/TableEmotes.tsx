@@ -149,8 +149,15 @@ function ActiveTableEmotes({ gameId, viewerId, seat, seats, meridian, onSeatEmot
       observedEmotes.current = false;
       if(document.hidden) onSeatEmotes([]);
     };
+    const departing = (event: PageTransitionEvent) => {
+      if (!event.persisted) document.removeEventListener("visibilitychange", clearBaseline);
+    };
+    window.addEventListener("pagehide", departing);
     document.addEventListener("visibilitychange", clearBaseline);
-    return () => document.removeEventListener("visibilitychange", clearBaseline);
+    return () => {
+      window.removeEventListener("pagehide", departing);
+      document.removeEventListener("visibilitychange", clearBaseline);
+    };
   }, [onSeatEmotes]);
 
   useEffect(() => {

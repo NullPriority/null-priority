@@ -4,7 +4,7 @@ import { TurnClockReadout } from "../../TurnClock";
 import type { useLoopPlayback } from "../../useLoopPlayback";
 
 export function SessionBanners({
-  connection, notice, reconnectAttempts, lifecycle, showInspection, statusLabel, codexPause,
+  connection, notice, reconnectAttempts, lifecycle, passes = [], showInspection, statusLabel, codexPause,
   rewindPaused, rewindSeat, onReviewRewind, loopPlayback, returnToPractice, preparingRematch,
   leavingRoom, playAgain, leaveGameRoom, sleeveNotice,
 }: {
@@ -13,6 +13,7 @@ export function SessionBanners({
   sleeveNotice?: string;
   reconnectAttempts: number;
   lifecycle: GameLifecycle | null;
+  passes?: string[];
   showInspection: boolean;
   statusLabel: string;
   codexPause: boolean;
@@ -44,6 +45,7 @@ export function SessionBanners({
         <div><dt>Commands</dt><dd>{lifecycle.commands}</dd></div>
         <div><dt>Decisions</dt><dd>{lifecycle.decisions}</dd></div>
         <div><dt>Events</dt><dd>{lifecycle.events}</dd></div>
+        {passes.length > 0 && <div><dt>Passed priority</dt><dd>{passes.join(" → ")}</dd></div>}
         <div><dt>Pending seats</dt><dd>{lifecycle.pending_principals.map((value) => value.split(":").at(-1)).join(", ") || "None"}</dd></div>
       </dl>
     </section>

@@ -451,7 +451,8 @@ export function Welcome({ onReady, meridian = false }: { onReady: (guest: Guest)
             : decks ? "Browse Commander decks and save a copy to your library."
             : recap ? "Sign in to read the shared match recap."
             : playlist ? "Sign in to open the shared replay playlist."
-            : "Play a Commander duel or invite three friends to a table."}</p>
+            : <>Play Magic: The Gathering Commander online in a duel or with three friends.{" "}
+              <a className="np-gallery-link" href="/guide.html">Player guide</a></>}</p>
           {!meridian && <a href={PUBLIC_GALLERY_PATH}>Artwork gallery</a>}
         </div>
         <div className="stack-form entry-form">

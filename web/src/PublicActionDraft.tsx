@@ -60,7 +60,11 @@ export function publicObjectSteps(action: LegalAction | null, view: ProjectedVie
     for (const group of targetGroups(target, values)) {
       const id = String(group.id ?? "target");
       const mode = modes.get(id);
-      const modeTitle = mode ? modeLabels[mode] || modeLabel(mode, offeredModes.indexOf(mode)) : "";
+      const repeat = mode?.match(/^(mode_\d+)_repeat_(\d+)$/);
+      const base = repeat?.[1] ?? mode;
+      const repeated = base && offeredModes.some(candidate => candidate.startsWith(base + "_repeat_"));
+      const modeTitle = repeated ? "Use " + (repeat?.[2] ?? "1") + " of " + modeLabel(base, 0) :
+        mode ? modeLabels[mode] || modeLabel(mode, offeredModes.indexOf(mode)) : "";
       const label = String(group.label ?? "Choose target");
       result.push({
         id: `target-${id}`, label: modeTitle ? `${modeTitle} · ${label}` : label, field: String(target.name),

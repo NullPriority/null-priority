@@ -559,7 +559,13 @@ class P1W2LazavSmithyTests(InheritedNativeFixture, unittest.TestCase):
         )
         self.assertIsNotNone(prep.request)
         cont = _make_continuation(handler, prep.continuation_effect)
-        done = handler.complete(cont, {"tap_refs": list(candidates)}, query)
+        from quorune.choice_forms import build_action_form
+        payload = prep.request.payload()
+        field, = build_action_form(payload["legal_actions"][0], decision_kind="semantic.choice", context=payload)["fields"]
+        self.assertEqual(("refs", [0, 5]), (field["control"], field["allowed_cardinalities"]))
+        self.assertEqual("tuple", payload["legal_actions"][0]["choice_schema"]["type"])
+        self.assertEqual((), handler.complete(cont, {field["name"]: []}, query).prepend_effects)
+        done = handler.complete(cont, {field["name"]: [row["value"] for row in field["options"]]}, query)
         self.assertEqual(done.prepend_effects[0]["tap_refs"], candidates)
         declined = handler.complete(cont, {"tap_refs": "decline"}, query)
         self.assertEqual(declined.prepend_effects, ())

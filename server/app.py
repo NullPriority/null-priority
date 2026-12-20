@@ -1818,7 +1818,7 @@ def create_app(settings: ServerSettings | None = None, *, restart_control: Resta
             app.mount("/assets", StaticFiles(directory=assets_path), name="browser-assets")
 
         @app.get("/{browser_path:path}", include_in_schema=False)
-        async def browser_application(browser_path: str) -> FileResponse:
+        async def browser_application(browser_path: str, request: Request) -> FileResponse:
             if browser_path.startswith("api/"):
                 raise HTTPException(status_code=404, detail="Unknown API route")
             root = resolved.static_dir.resolve()
@@ -1827,6 +1827,11 @@ def create_app(settings: ServerSettings | None = None, *, restart_control: Resta
                 return FileResponse(candidate)
             # The static shell contains no user data. Keep the signed browser
             # payload intact through proxies, including the /tabletop fallback.
-            return FileResponse(index_path, headers={"Cache-Control": "public, no-cache, no-transform"})
+            headers = {"Cache-Control": "public, no-cache, no-transform"}
+            # Only the bare landing URL is a standalone public page. The
+            # shell also handles invite links, user routes and unknown paths.
+            if browser_path or request.url.query:
+                headers["X-Robots-Tag"] = "noindex"
+            return FileResponse(index_path, headers=headers)
 
     return app

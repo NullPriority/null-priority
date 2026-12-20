@@ -62,8 +62,14 @@ export function clearTriggerResponses(gameId: string) {
 
 export function contextualDecisionAction(view: ProjectedView): LegalAction | undefined {
   const decision = view.decision;
-  if (!decision || decision.kind === "priority" || decision.legal_actions.length !== 1) return undefined;
-  const action = decision.legal_actions[0];
+  if (!decision || decision.kind === "priority") return undefined;
+  // Concession stays in the game menu. A second ballot opener would hide
+  // previous public votes from everyone after the first seat.
+  const actions = decision.kind === "semantic.choice"
+    ? decision.legal_actions.filter(action => action.action !== "concede")
+    : decision.legal_actions;
+  if (actions.length !== 1) return undefined;
+  const action = actions[0];
   return action.form ? action : undefined;
 }
 
@@ -349,6 +355,8 @@ function StandardDecision({
     <header>
       <div className="decision-context">
         <SeatLabel seat={decision.actor} />
+        {decision.actor && view.principal.startsWith("pilot:") && view.principal !== "pilot:" + decision.actor &&
+          <span>Choosing for Seat {decision.actor}</span>}
         {source && source !== title && <span>{source}</span>}
       </div>
       <h2>{onInspect && sourceOffset >= 0 ? <>

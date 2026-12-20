@@ -740,6 +740,8 @@ class PreconApiAndPlayTests(unittest.TestCase):
                 room_after_ready = client.get(f"/api/v1/rooms/{room_id}", headers=headers).json()["room"]
                 mine_ready = next(seat for seat in room_after_ready["seats"] if seat["mine"])
                 self.assertTrue(mine_ready["ready"])
+                self.assertTrue(mine_ready["deck"]["precon"])
+                self.assertEqual(404, client.get(f"/api/v1/rooms/{room_id}/deck", headers=headers).status_code)
 
                 # Direct precon play must NOT pollute the player's personal Saved decks list.
                 saved_list = client.get("/api/v1/me/decks", headers=headers).json()["decks"]

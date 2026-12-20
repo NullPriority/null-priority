@@ -10,6 +10,18 @@ from quorune.choice_forms import (
 
 
 class ChoiceFormTests(unittest.TestCase):
+    def test_string_ballot_is_closed_but_unbounded_decimal_stays_text(self):
+        action = {"id": "choose", "action": "choose"}
+        for schema, expected in (
+            ({"field": "choice", "type": "string", "legal_values": ["return", "embark"]}, "select"),
+            ({"field": "number", "type": "string", "nonempty": True}, "text"),
+        ):
+            form = build_action_form({**action, "choice_schema": schema}, decision_kind="semantic.choice", context={})
+            field, = form["fields"]
+            self.assertEqual(field["control"], expected)
+            if expected == "select":
+                self.assertEqual([option["value"] for option in field["options"]], schema["legal_values"])
+
     def test_private_hand_entry_presents_one_optional_scalar_without_rewriting_offer(self):
         schema = {"field": "card", "legal_refs": ["A06"], "minimum": 0, "maximum": 1,
                   "optional": True, "distinct": True}

@@ -356,6 +356,12 @@ class GameService:
 
             if is_plain_tap_offer(action) and set(choices) == {GROUP_REFS}:
                 allowed.add(GROUP_REFS)
+        if decision_kind == "exile.pile_choice":
+            from .choice_forms import pile_option_map
+
+            key = choices.get("pile_id")
+            if not isinstance(key, str) or key not in pile_option_map(context):
+                return "Choose an offered exile pile"
         unknown = sorted(str(key) for key in set(choices) - allowed)
         if unknown:
             return "Choices contain field(s) not delegated by this action: " + ", ".join(unknown)
@@ -570,6 +576,10 @@ class GameService:
             ) if commit_idempotency else receipt
 
         choices = copy.deepcopy(dict(envelope.choices))
+        if decision_kind == "exile.pile_choice":
+            from .choice_forms import pile_option_map
+
+            choices["pile_id"] = pile_option_map(context)[choices["pile_id"]]
         schema = selected.get("choice_schema")
         if (decision_kind == "semantic.choice" and context.get("operation") == FIXED_TOP_EXILE_OFFER_OPERATION
                 and isinstance(schema, Mapping) and schema.get("cast_options_when") == {"field": "choice", "value": "cast"}

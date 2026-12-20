@@ -202,6 +202,10 @@ class EntryCardNameStaticRestrictionsTests(InheritedNativeFixture, unittest.Test
         self.assertTrue(accepted.ok, accepted.summary)
         self.assertEqual(("battlefield", name), (game.state.cards[source.object_id].zone,
                                                  game.state.cards[source.object_id].annotations.get("chosen_name")))
+        for viewer in ("pilot:A", "pilot:B", "spectator"):
+            battlefield = game.packet(viewer, full=True)["state"]["players"]["A"]["bf"]
+            current = game.state.cards[source.object_id].ref
+            self.assertEqual(name, next(row["chosen_name"] for row in battlefield if row["id"] == current))
         return game
 
     def test_reviewed_alternate_printing_choice_records_the_canonical_name(self):

@@ -36,6 +36,47 @@ log. It needs no account or game server. The card art atlas is a raster export
 of the original illustrations in the [design study](../docs/design/tabletop-ui-v2/study.html).
 The showcase is only available in Vite development mode.
 
+### Interaction lab
+
+Open `/tabletop-showcase` with the `showcase` and `lab` query parameters
+set to `1` on that Vite server. Choose a
+fixture, perspective and lifecycle. Open **Catalogue** to search by family,
+operation or ID. The results separate intended interactions from contract
+failures. Opening a family example uses a synthetic snapshot. Check the
+[generated report workflow](../docs/testing/interaction-coverage.md#browser-interaction-evidence)
+for call and completion diagnostics. The preview uses the production adaptive
+decision surface, local decision hook and result tray. Its command transport
+is an in-memory fixture. Every answer stays local. Switch to **Completed** for
+an independent snapshot of the public vote or secret reveal. Dice and coins
+start with results. **Overflow** exercises large targets, piles and dice.
+**Reconnect** simulates an uncertain first answer for decisions or duplicate
+delivery for dice. **Reset** clears the draft and command preview.
+
+Run `npx playwright test interaction-lab.spec.ts outcome-tray.spec.ts` from
+`web` in the prepared checkout. Set `QUORUNE_PLAYTEST_FIREFOX=1` to include
+Firefox and `NP_LAB_CAPTURE` to a local directory for Chromium snapshots.
+These synthetic examples establish component behavior only.
+
+For real browser witnesses, select a prepared compact fixture database
+with `MTG_CARD_DB` and run from `web` in PowerShell.
+
+```powershell
+$env:MTG_E2E_INTERACTIONS = "1"
+$env:QUORUNE_PLAYTEST_FIREFOX = "1"
+npx playwright test --grep "@interaction-live" --trace off
+```
+
+Use the optional `MTG_PLAYWRIGHT_JSON` output path to collect a local
+report. Keep it outside the source tree. The interaction catalogue accepts
+`--browser-report` for each separate run. Treat the original Playwright
+output as private. The lab also exercises paged combat damage, pool
+spending, mana production and ordered references in `interaction-controls.spec.ts`.
+
+Only the isolated Playwright launcher installs the scene endpoint. Each
+test creates independent browser sessions for four pilots and a spectator.
+Game actions, authorization, delivery, journal pages and reconnects use
+the production server. Keep traces and runtime databases local.
+
 ## Start a connected Meridian game
 
 Meridian opens at `/` and `/tabletop` by default. Use the

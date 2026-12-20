@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from itertools import islice
 from typing import Literal, NamedTuple, NotRequired, TypedDict
 
+from .outcome_projection import public_outcome
 from .carddb import CardDatabase
 from .discard_effect_origin import DiscardEffectOrigin
 from .event_motion_projection import (
@@ -419,6 +420,7 @@ def live_event_tail(
             result[-1]["counter_event"] = event.event_id
         result.append({
             "id": event.event_id,
+            **(public_outcome(event, row.code) if public else {}),
             "c": row.code,
             "a": row.actor,
             "s": row.summary,
@@ -1235,6 +1237,7 @@ def activity_event_page(
     events: Sequence[Event], sequence: int, *,
     visible_to_viewer: Callable[[Event], bool],
     describe: Callable[[Event], CardEventPresentation],
+    is_public: Callable[[Event], bool],
     after: int, limit: int, newest: bool, before: int | None,
 ) -> dict:
     if after < 0:
@@ -1254,6 +1257,7 @@ def activity_event_page(
         row = describe(event)
         result.append({
             "id": event.event_id,
+            **(public_outcome(event, row.code) if is_public(event) else {}),
             "code": row.code,
             "actor": row.actor,
             "summary": row.summary,

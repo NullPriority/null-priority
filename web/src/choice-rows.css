@@ -1,0 +1,49 @@
+.choice-row-pages {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: 2.25rem minmax(0, 1fr) 2.25rem;
+  gap: .35rem;
+  padding-block: .25rem;
+  background: #10232e;
+}
+.choice-row-pages button {
+  padding: .2rem;
+  min-height: 2.25rem;
+  font-size: 1.2rem;
+}
+.choice-row-pages [aria-disabled="true"] { opacity: .55; cursor: default; }
+.choice-row-pages select,
+.choice-row-grid select {
+  width: 100%;
+  min-width: 0;
+  min-height: 2.25rem;
+  padding: .35rem;
+}
+.choice-row-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr));
+  gap: .45rem;
+  min-width: 0;
+  align-items: start;
+}
+.choice-row-grid > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  scroll-margin-block-start: 3rem;
+}
+.choice-row-grid :is(select,input,button) { scroll-margin-block-start: 3rem; }
+.choice-row-grid > :is(label, .target-group) {
+  display: grid;
+  padding: .45rem;
+  gap: .35rem;
+  border: 1px solid var(--line);
+  border-radius: .4rem;
+}
+.choice-row-grid .choice-options { grid-template-columns: minmax(0, 1fr); }
+.target-allocation > .choice-row-grid .quantity-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding: .3rem;
+}

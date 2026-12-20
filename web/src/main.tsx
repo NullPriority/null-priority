@@ -19,7 +19,9 @@ if (rendererMode !== "classic" && window.location.pathname === "/tabletop/") {
 const root = createRoot(document.getElementById("root")!);
 if (import.meta.env.DEV && window.location.pathname === "/tabletop-showcase" &&
     new URLSearchParams(window.location.search).get("showcase") === "1") {
-  const Showcase = lazy(() => import("./tabletop/dev/Showcase"));
+  const Showcase = new URLSearchParams(window.location.search).get("lab") === "1"
+    ? lazy(() => import("./tabletop/dev/InteractionLab"))
+    : lazy(() => import("./tabletop/dev/Showcase"));
   root.render(<Suspense fallback={<main>Loading sample table…</main>}><Showcase /></Suspense>);
 } else {
   root.render(<App rendererMode={rendererMode} />);

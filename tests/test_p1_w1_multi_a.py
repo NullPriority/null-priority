@@ -284,6 +284,11 @@ class P1FourMultiResidualTests(InheritedNativeFixture, unittest.TestCase):
             def library_refs(self, owner, *, top_first=True):
                 return ("TOP1", "TOP2", "TOP3", "TOP4") if top_first else ("TOP4", "TOP3", "TOP2", "TOP1")
         prep_pay = pay_h.prepare({"op": PAY_LOOK_OPERATION, "controller": "A", "stage": "pay_life"}, _ctx("A", _LibQ()))
+        from quorune.choice_forms import build_action_form
+        payload = prep_pay.request.payload()
+        field, = build_action_form(payload["legal_actions"][0], decision_kind="semantic.choice", context=payload)["fields"]
+        self.assertEqual(("integer", 0, 20), (field["control"], field["minimum"], field["maximum"]))
+        self.assertNotIn("TOP1", str(field))
         comp_pay = pay_h.complete(_cont(pay_h, prep_pay.continuation_effect), {"life_payment": 3}, _LibQ())
         self.assertEqual(-3, comp_pay.prepend_effects[0]["delta"])
         self.assertEqual(("TOP1", "TOP2", "TOP3"), tuple(comp_pay.prepend_effects[1]["cohort"]))
@@ -521,6 +526,14 @@ class P1FourMultiResidualTests(InheritedNativeFixture, unittest.TestCase):
         class _Q:
             def objects(self, *, zones=(), controller=None):
                 return [SimpleNamespace(ref="STILL_HERE", controller="A", types=("creature",))]
+        choose = sac_h.prepare({"op": SAC_GAIN_OPERATION, "controller": "A"}, _ctx("A", _Q()))
+        from quorune.choice_forms import build_action_form
+        payload = choose.request.payload()
+        field, = build_action_form(payload["legal_actions"][0], decision_kind="semantic.choice", context=payload)["fields"]
+        self.assertEqual(("refs", 0, 1), (field["control"], field["minimum"], field["maximum"]))
+        self.assertEqual(["STILL_HERE"], [row["value"] for row in field["options"]])
+        done = sac_h.complete(_cont(sac_h, choose.continuation_effect), {field["name"]: []}, _Q())
+        self.assertEqual(done.prepend_effects, ())
         prep = sac_h.prepare(
             {"op": SAC_GAIN_OPERATION, "controller": "A", "life_per_creature": 3, "stage": "award_life",
              "_chosen": ("GONE_1", "GONE_2", "STILL_HERE")},

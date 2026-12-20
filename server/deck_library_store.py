@@ -16,7 +16,7 @@ from .deck_discovery import (
     public_deck_definition, public_deck_details, public_deck_row,
 )
 from .deck_follows import (
-    FollowedDeckSource, draft_lineage_id, followed_deck_rows, followed_deck_summary,
+    SharedDeckSource, draft_lineage_id, followed_deck_rows, followed_deck_summary,
     followed_revision_row, public_deck_view, published_revision_rows, revision_counts,
 )
 from .deck_primers import DeckPrimer, active_revision_id, read_primer, visible_primer
@@ -149,13 +149,20 @@ class DeckLibraryStore:
         with self._connection() as connection:
             return [followed_deck_summary(row) for row in followed_deck_rows(connection, guest_id, liked=liked)]
 
-    def followed_deck_for_play(self, guest_id: str, lineage_id: str, *, liked: bool = False) -> FollowedDeckSource:
+    def public_deck_for_play(self, deck_id: str) -> SharedDeckSource:
+        with self._connection() as connection:
+            row = public_deck_row(connection, deck_id)
+        if row is None:
+            raise StoreNotFound("This deck is no longer public. Choose another deck.")
+        return SharedDeckSource(None, deck_id, public_deck_definition(row))
+
+    def followed_deck_for_play(self, guest_id: str, lineage_id: str, *, liked: bool = False) -> SharedDeckSource:
         with self._connection() as connection:
             rows = followed_deck_rows(connection, guest_id, lineage_id, liked=liked)
         if not rows or rows[0]["deck_id"] is None or rows[0]["creator"] is None:
             raise StoreNotFound("Followed deck is no longer public or in your library")
         row = rows[0]
-        return FollowedDeckSource(lineage_id, row["deck_id"], public_deck_definition(row), liked=liked)
+        return SharedDeckSource(lineage_id, row["deck_id"], public_deck_definition(row), liked=liked)
 
     def followed_deck_revision(
         self, guest_id: str, lineage_id: str, revision_id: str,

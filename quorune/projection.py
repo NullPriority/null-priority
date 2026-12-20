@@ -15,7 +15,7 @@ from .card_inspection_projection import (
 )
 from .carddb import CardDatabase
 from .characteristic_evaluation import evaluate_card_characteristics
-from .choice_forms import build_action_form
+from .choice_forms import build_action_form, present_exile_options
 from .combat_constraints import captured_allows_empty_declaration
 from .permissions import (
     CapabilityManager, turn_view_is_live, decision_context_for_capability, is_public_visibility,
@@ -819,6 +819,8 @@ class StateProjector(CardInspectionProjection, ProjectionPacketOwner):
                     context, decision.continuation, state=self.state,
                     card_db=self.card_db, actor=capability.actor,
                 )
+        if decision.kind in {"search.exile_replacement", "exile.pile_choice"}:
+            present_exile_options(context, decision.kind, self.state.cards.values(), self._event_card_public, self._effective)
         labels: dict[str, str] = {}
         if decision.kind == "state.commander_zone" and context.get("origin") in {"graveyard", "exile"}:
             origin = context["origin"]
@@ -1844,6 +1846,7 @@ class StateProjector(CardInspectionProjection, ProjectionPacketOwner):
             self.state.events, self.state.event_sequence,
             visible_to_viewer=lambda event: self._activity_event_visible(event, principal, seats),
             describe=lambda event: self._event_presentation(event, self._activity_event_visible(event, "spectator")),
+            is_public=lambda event: self._event_visible(event, "spectator"),
             after=after, limit=limit, newest=newest, before=before,
         )
 

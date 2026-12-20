@@ -329,3 +329,45 @@
   color: #10202a;
   margin-inline-end: .22em;
 }
+
+.card-designations {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .2rem .35rem;
+  padding: 0;
+  margin: .2rem 0;
+  list-style: none;
+  min-width: 0;
+}
+.card-designations li {
+  background: rgba(95, 167, 176, .12);
+  color: #b6dfef;
+  padding: .12rem .38rem;
+  border-radius: .3rem;
+  font: 600 .75rem/1.4 system-ui, sans-serif;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.inspector-printed-sides {
+  min-width: 0;
+  font: 500 .8rem/1.4 system-ui, sans-serif;
+  overflow-wrap: anywhere;
+}
+.inspector-printed-sides summary {
+  color: #b6dfef;
+  cursor: pointer;
+  padding-block: .25rem;
+}
+.inspector-printed-sides ol {
+  margin: 0;
+  padding-inline-start: 1.3rem;
+}
+.inspector-printed-sides li + li {
+  border-top: 1px solid var(--line);
+  margin-top: .25rem;
+}
+.inspector-printed-sides p {
+  white-space: pre-line;
+  margin: .2rem 0;
+}

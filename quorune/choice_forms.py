@@ -181,6 +181,51 @@ def _integer_field(field, value, context):
     return field
 
 
+def _reference_descriptor(field, value, context, legal_refs):
+    name = field["name"]
+    shape, value_type = value.get("shape"), value.get("type")
+    minimum = value.get("count", value.get("minimum"))
+    maximum = value.get("count", value.get("maximum"))
+    multiple = (
+        shape == "ref_array"
+        or value_type == "object_ref_array"
+        or minimum is not None
+        or maximum is not None
+        or name.endswith("s")
+    )
+    field.update(
+        {
+            "control": "refs" if multiple else "ref",
+            "options": _options(list(legal_refs), context),
+        }
+    )
+    if minimum is not None:
+        field["minimum"] = int(minimum)
+    if maximum is not None:
+        field["maximum"] = int(maximum)
+    for constraint in ('subset_maxima','maximal_refs','distinct','count_from','legal_refs_by_target'):
+        if constraint in value:
+            field[constraint] = copy.deepcopy(value[constraint])
+    if name == "replacement_objects" and context.get("object_choices"):
+        field["by_replacement"] = {
+            key: {
+                "minimum": spec["minimum"], "maximum": spec["maximum"],
+                "required": spec["minimum"] > 0, "ordered": bool(spec.get("ordered")),
+                "options": _options(spec["legal_refs"], context),
+            }
+            for key, spec in context["object_choices"].items()
+        }
+    counts = value.get("allowed_cardinalities", value.get("allowed_counts"))
+    if counts is not None:
+        field["allowed_cardinalities"] = list(counts)
+        if value.get("distinct") is not None:
+            field["distinct"] = bool(value["distinct"])
+    if value.get("order") is not None:
+        field["ordered"] = True
+        field["order"] = str(value["order"])
+    return field
+
+
 def _field(
     name: str,
     descriptor: Any,
@@ -215,6 +260,12 @@ def _field(
 
     shape = str(value.get("shape") or "")
     value_type = str(value.get("type") or "")
+    if name == "card_name" and value.get("value_type") == "card_name" and context.get("card_name_choices"):
+        value_type = "card_name"
+        field["by_replacement"] = {
+            key: {"required": True, "label": "Nonland card name" if spec.get("nonland") else "Card name"}
+            for key, spec in context["card_name_choices"].items() if not key.startswith("decline:")
+        }
     legal_values = value.get("legal_values")
     legal_refs = value.get("legal_refs")
     if shape == "object_map":
@@ -228,6 +279,16 @@ def _field(
         })
         bound = "exact_total" if "exact_total" in value else "maximum_total"
         field[bound] = value[bound]
+        # These recipients are counter kinds, not card identities. Only annotate
+        # already-issued keys and never reopen the underlying permanent here.
+        offered = context.get("available_counter_amounts")
+        if name == "counter_amounts" and isinstance(offered, Mapping):
+            for option in field["options"]:
+                kind = option["value"]
+                amount = offered.get(kind)
+                if isinstance(kind, str) and type(amount) is int and amount >= 0:
+                    option["label"] = kind[:1].upper() + kind[1:]
+                    option["maximum"] = amount
         return field
     if shape == "ordered_partition":
         return _ordered_partition_field(name, value, context)
@@ -277,6 +338,9 @@ def _field(
         return field
     if value_type == "integer":
         return _integer_field(field, value, context)
+    if (value_type == "string" and isinstance(legal_values, (list, tuple))
+            and all(isinstance(option, str) for option in legal_values)):
+        return _select_value_field(field, value, legal_values, context)
     if value_type in {"card_name", "creature_type", "string"}:
         field["control"] = "text"
         if value.get("max_length") is not None:
@@ -294,36 +358,7 @@ def _field(
     if isinstance(legal_refs, Sequence) and not isinstance(
         legal_refs, (str, bytes)
     ):
-        minimum = value.get("count", value.get("minimum"))
-        maximum = value.get("count", value.get("maximum"))
-        multiple = (
-            shape == "ref_array"
-            or value_type == "object_ref_array"
-            or minimum is not None
-            or maximum is not None
-            or name.endswith("s")
-        )
-        field.update(
-            {
-                "control": "refs" if multiple else "ref",
-                "options": _options(list(legal_refs), context),
-            }
-        )
-        if minimum is not None:
-            field["minimum"] = int(minimum)
-        if maximum is not None:
-            field["maximum"] = int(maximum)
-        for constraint in ('subset_maxima','maximal_refs','distinct','count_from','legal_refs_by_target'):
-            if constraint in value:
-                field[constraint] = copy.deepcopy(value[constraint])
-        if value.get("allowed_cardinalities") is not None:
-            field["allowed_cardinalities"] = list(value["allowed_cardinalities"])
-            if value.get("distinct") is not None:
-                field["distinct"] = bool(value["distinct"])
-        if value.get("order") is not None:
-            field["ordered"] = True
-            field["order"] = str(value["order"])
-        return field
+        return _reference_descriptor(field, value, context, legal_refs)
     if isinstance(legal_values, Sequence) and not isinstance(
         legal_values, (str, bytes)
     ):
@@ -535,54 +570,35 @@ def _priority_pass_fields(context: Mapping[str, Any]) -> list[dict[str, Any]]:
     ]
 
 
-def _special_fields(
-    action: Mapping[str, Any],
-    decision_kind: str,
-    context: Mapping[str, Any],
-) -> list[dict[str, Any]]:
-    action_name = str(action.get("action") or "")
-    if decision_kind == "mulligan.bottom" and action_name == "bottom":
-        count = int(context.get("count") or 0)
-        refs = [row["id"] for row in _rows(context.get("hand")) if row.get("id")]
-        return [_ref_field("cards", refs, context, minimum=count, maximum=count)]
-    if decision_kind == "cleanup.discard" and action_name == "discard":
-        count = int(context.get("count") or 0)
-        refs = [row["id"] for row in _rows(context.get("hand")) if row.get("id")]
-        return [_ref_field("cards", refs, context, minimum=count, maximum=count)]
-    if decision_kind == "trigger.order" and action_name == "order":
-        refs = [
-            row["id"]
-            for row in _rows(context.get("triggers"))
-            if row.get("id")
-        ]
-        return [
-            _ref_field(
-                "triggers",
-                refs,
-                context,
-                minimum=len(refs),
-                maximum=len(refs),
-                ordered=True,
-            )
-        ]
-    if decision_kind == "choice.apnap" and action_name == "choose":
-        refs = list(context.get("options") or [])
-        count = int(context.get("count") or 0)
-        can_decline = context.get("minimum") == 0 or context.get("declined_life_loss") is not None
-        minimum = 0 if can_decline else count
-        from .library_order_model import HAND_TOP_FIRST
+def pile_option_map(context: Mapping[str, Any]) -> dict[str, str]:
+    """Bind opaque browser options to the original (possibly private) journal keys."""
+    return {f"pile-option-{index}": key
+            for index, key in enumerate(context["choice_schema"]["options"], 1)}
 
-        field = _ref_field("cards", refs, context, minimum=minimum, maximum=count,
-                           ordered=context.get("order") == HAND_TOP_FIRST)
-        if context.get("declined_life_loss") is not None and count > 1:
-            from .apnap_object_payment import object_payment_cardinalities
 
-            field["allowed_cardinalities"] = list(object_payment_cardinalities(count))
-            field["distinct"] = True
-        return [field]
-    if decision_kind == "state.legend" and action_name == "choose":
-        refs = list(context.get("keep_one") or [])
-        return [_ref_field("card", refs, context, minimum=1, maximum=1)]
+def present_exile_options(context, kind, cards, is_public, effective):
+    """Expose only public replacement sources or opaque positional pile keys."""
+    if kind == "search.exile_replacement":
+        sources = {card.ref: card for card in cards
+                   if card.zone == "battlefield" and not card.face_down and is_public(card)}
+        context["options"] = [
+            {"id": row["id"], "label": (
+                f"{effective(source)['n']} · Seat {source.controller} · Source {index}"
+                if (source := sources.get(row["id"])) else f"Exile source {index}"
+            )}
+            for index, row in enumerate(context["options"], 1)
+        ]
+    if kind == "exile.pile_choice":
+        aliases = pile_option_map(context)
+        context["choice_schema"] = {**context["choice_schema"], "options": list(aliases)}
+        context["piles"] = [
+            {"option_id": alias, "face_up_count": row["face_up_count"],
+             "face_down_count": row["face_down_count"]}
+            for alias, row in zip(aliases, context["piles"], strict=True)
+        ]
+
+
+def _combat_fields(action_name, decision_kind, context):
     if decision_kind == "combat.attackers" and action_name == "attack":
         defenders = context.get("defenders") or []
         domains = (context.get("declaration_constraints") or {}).get("domains") or {}
@@ -676,6 +692,100 @@ def _special_fields(
                 "combat": copy.deepcopy(dict(context.get("combat") or {})),
             }
         ]
+    return []
+
+
+def _special_fields(
+    action: Mapping[str, Any],
+    decision_kind: str,
+    context: Mapping[str, Any],
+) -> list[dict[str, Any]]:
+    action_name = str(action.get("action") or "")
+    if action_name == "order" and decision_kind in {
+        "graveyard.order", "scheme.bottom", "draw.team_order", "draw.library_bottom",
+    }:
+        name = "order"
+        if decision_kind == "graveyard.order":
+            schema = context.get("choice_schema")
+            if not isinstance(schema, Mapping) or schema.get("kind") != "order" or schema.get("field") != "cards":
+                return []
+            name, label, refs = "cards", "Bottom to top", schema.get("options")
+        elif decision_kind == "scheme.bottom":
+            label, refs = "Nearest the top to bottom", context.get("sources")
+        elif decision_kind == "draw.team_order":
+            label, refs = "Draw order · first to last", context.get("players")
+        else:
+            schema = action.get("choice_schema")
+            if not isinstance(schema, Mapping):
+                return []
+            label, refs = "Library · bottom to top", schema.get("order")
+        if (not isinstance(refs, (tuple, list)) or not refs
+                or not all(isinstance(ref, str) and ref for ref in refs) or len(set(refs)) != len(refs)):
+            return []
+        field = _ref_field(name, refs, context, minimum=len(refs), maximum=len(refs), ordered=True)
+        if decision_kind == "draw.team_order":
+            field["options"] = [{"value": seat, "label": f"Seat {seat}"} for seat in refs]
+        return [dict(field, label=label)]
+    if decision_kind == "search.exile_replacement" and action_name == "choose":
+        sources = [row["id"] for row in _rows(context.get("options")) if row.get("id")]
+        return [dict(_ref_field("choice", sources, context, minimum=1, maximum=1),
+                     label="Exile with")] if sources else []
+    if decision_kind == "exile.pile_choice" and action_name == "choose":
+        options = [
+            {"value": row["option_id"],
+             "label": f"Exile pile {i} · {row['face_up_count']} face up · {row['face_down_count']} face down"}
+            for i, row in enumerate(_rows(context.get("piles")), 1)
+        ]
+        if options and [o["value"] for o in options] == list((context.get("choice_schema") or {}).get("options", ())):
+            return [{"name": "pile_id", "control": "select", "required": True,
+                     "label": "Exile pile", "options": options}]
+        return []
+    if decision_kind == "mulligan.bottom" and action_name == "bottom":
+        count = int(context.get("count") or 0)
+        refs = [row["id"] for row in _rows(context.get("hand")) if row.get("id")]
+        return [_ref_field("cards", refs, context, minimum=count, maximum=count)]
+    if decision_kind == "cleanup.discard" and action_name == "discard":
+        count = int(context.get("count") or 0)
+        refs = [row["id"] for row in _rows(context.get("hand")) if row.get("id")]
+        return [_ref_field("cards", refs, context, minimum=count, maximum=count)]
+    if decision_kind == "trigger.order" and action_name == "order":
+        refs = [
+            row["id"]
+            for row in _rows(context.get("triggers"))
+            if row.get("id")
+        ]
+        return [
+            _ref_field(
+                "triggers",
+                refs,
+                context,
+                minimum=len(refs),
+                maximum=len(refs),
+                ordered=True,
+            )
+        ]
+    if decision_kind == "choice.apnap" and action_name == "choose":
+        refs = list(context.get("options") or [])
+        count = int(context.get("count") or 0)
+        can_decline = context.get("minimum") == 0 or context.get("declined_life_loss") is not None
+        minimum = 0 if can_decline else count
+        from .library_order_model import HAND_TOP_FIRST
+
+        field = _ref_field("cards", refs, context, minimum=minimum, maximum=count,
+                           ordered=context.get("order") in (HAND_TOP_FIRST, "first_to_last"))
+        if context.get("order") == "first_to_last":
+            field["label"] = "First to last"
+        if context.get("declined_life_loss") is not None and count > 1:
+            from .apnap_object_payment import object_payment_cardinalities
+
+            field["allowed_cardinalities"] = list(object_payment_cardinalities(count))
+            field["distinct"] = True
+        return [field]
+    if decision_kind == "state.legend" and action_name == "choose":
+        refs = list(context.get("keep_one") or [])
+        return [_ref_field("card", refs, context, minimum=1, maximum=1)]
+    if decision_kind.startswith("combat."):
+        return _combat_fields(action_name, decision_kind, context)
     if action_name == "pass":
         return _priority_pass_fields(context)
     if action_name == "mulligan" and context.get("mulligan_reason_required", True):
@@ -796,8 +906,12 @@ def build_action_form(
     """
 
     schema = action.get("choice_schema")
+    if decision_kind == "semantic.choice" and action.get("id") == "choose":
+        from .semantic_choices.form_schema import semantic_form_schema
+        schema = semantic_form_schema(schema, context)
     if (decision_kind == "semantic.choice" and action.get("id") == "choose"
-            and context.get("operation") == "put_card_from_hand" and isinstance(schema, Mapping)
+            and context.get("operation") in ("put_card_from_hand", "choose_own_graveyard_return")
+            and isinstance(schema, Mapping)
             and schema.get("field") == "card" and schema.get("minimum") == 0
             and schema.get("maximum") == 1 and schema.get("optional") is True):
         # The persisted bounds describe the offer; this continuation takes one

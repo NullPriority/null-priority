@@ -806,6 +806,9 @@ class GlissaCombatModesTests(actions.InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(("counter_amounts", "quantity_map", 3),
                          (schema["field"], schema["shape"], schema["maximum_total"]))
         self.assertEqual(set(original), set(schema["legal_refs"]))
+        rendered = game.packet("pilot:A", full=True)["decision"]["legal_actions"][0]["form"]
+        amounts, = rendered["fields"]
+        self.assertEqual(original, {entry["value"]: entry["maximum"] for entry in amounts["options"]})
         self.assertNotIn(hidden.ref, json.dumps(context))
         self.assertIsNone(game.packet("pilot:B", full=True)["decision"])
         self.assertEqual(original, game.state.cards[target.object_id].counters)

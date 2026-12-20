@@ -154,17 +154,22 @@ export function publicEventSummary(
 export function modeEffects(oracle: unknown): Record<string, string> {
   if (typeof oracle !== "string") return {};
   const lines = oracle.trim().split(/\r?\n| \/ /).map(line => line.trim()).filter(Boolean);
-  const first = lines.findIndex(line => line.startsWith("•"));
+  // Display the printed effect once for repeated price-bound occurrences.
+  // This affects labels only. Amounts and IDs always come from the form.
+  const bullet = /^(?:•|(?:\{P\})+\s*—)\s*/;
+  const first = lines.findIndex(line => bullet.test(line));
   if (first < 0) return {};
   const bullets = lines.slice(first);
-  const end = bullets.findIndex(line => !line.startsWith("•"));
-  if (end >= 0 && bullets.slice(end).some(line => line.startsWith("•"))) return {};
+  const end = bullets.findIndex(line => !bullet.test(line));
+  if (end >= 0 && bullets.slice(end).some(line => bullet.test(line))) return {};
   return Object.fromEntries(bullets.slice(0, end < 0 ? undefined : end)
-    .map((line, index) => [`mode_${index + 1}`, line.slice(1).trim()]));
+    .map((line, index) => [`mode_${index + 1}`, line.replace(bullet, "").trim()]));
 }
 
 export function modeLabel(mode: JsonValue, index: number): string {
   if (typeof mode !== "string" || !mode.trim() || /^[a-f\d-]{20,}$/i.test(mode)) return `Mode ${index + 1}`;
+  const repeat = /^mode_(\d+)_repeat_(\d+)$/.exec(mode);
+  if (repeat) return "Mode " + repeat[1] + " · use " + repeat[2];
   const text = mode.replace(/[_-]/g, " ").replace(/^mode(\d+)/i, "mode $1").trim();
   return text ? text[0].toUpperCase() + text.slice(1) : `Mode ${index + 1}`;
 }
@@ -182,6 +187,10 @@ export function openingActionLabel(action: LegalAction, decision?: Decision | nu
 }
 
 export function actionTitle(action: LegalAction): string {
+  if (action.action === "choose" && typeof action.player === "string" &&
+      /^[ABCD]$/.test(action.player) && action.id === "nominate:" + action.player) {
+    return "Nominate Seat " + action.player;
+  }
   const label = action.label?.trim();
   const printedPrice = action.action === "cast" && typeof action.cost === "string" && action.cost
     ? ` — ${action.cost}` : "";

@@ -914,7 +914,7 @@ def _entry_object_choice_payload(choices, effects_by_id):
             operation = operations[0]
             if isinstance(operation, GraveyardCopyEntryOperation):
                 refs = [card.ref for card in operation.eligible_cards(choice.event)]
-                object_choices[effect_id] = {"legal_refs":refs,"minimum":2,"maximum":2}
+                object_choices[effect_id] = {"legal_refs": refs, "minimum": 2, "maximum": 2, "ordered": True}
                 labels.add("Choose the creature to copy first, then the creature whose power supplies counters")
                 continue
             if isinstance(operation, LinkedGraveyardEntryOperation):

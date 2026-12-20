@@ -308,7 +308,8 @@
       ],
       "outputs": [
         "web/src/generated/command-envelope.ts",
-        "web/src/generated/decision-packet.ts"
+        "web/src/generated/decision-packet.ts",
+        "web/src/generated/outcome.ts"
       ],
       "check": [
         "scripts/validate_generated_web_types.py",

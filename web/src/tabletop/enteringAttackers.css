@@ -1,0 +1,49 @@
+.entering-attackers {
+  position: absolute;
+  z-index: 28;
+  left: 50%;
+  bottom: clamp(6px, 2vh, 20px);
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: .65rem;
+  max-width: 98%;
+  padding: .45rem .65rem;
+  border-radius: .8rem;
+  border: 1px solid #6d817b;
+  background: #0b2029f7;
+  box-shadow: 0 .45rem 1.3rem #01090e8a;
+  color: #feefd8;
+  pointer-events: auto;
+  font: 600 .8rem/1.2 "Segoe UI", system-ui, sans-serif;
+}
+.entering-instructions { display: grid; gap: .2rem; white-space: nowrap; }
+.entering-instructions span { color: #8de4cb; font-variant-numeric: tabular-nums; }
+.entering-slots { display: flex; gap: .35rem; }
+.entering-attackers button {
+  min-width: 2rem; background: #183743; color: inherit;
+  padding: .3rem; text-transform: none; font: inherit; letter-spacing: normal;
+  border: 1px solid #58707d; border-radius: .5rem;
+}
+.entering-slots [data-entering-attacker] {
+  display: grid; gap: .18rem; width: clamp(3rem, 6vw, 5rem); min-height: 3.4rem;
+  touch-action: none; user-select: none; cursor: grab;
+}
+.entering-slots [data-entering-attacker]:active { cursor: grabbing; }
+.entering-slots [data-assigned-target] { background: #124438; border-color: #84ceb6; }
+.entering-slots [aria-pressed=true] { border-color: #f2cc86; box-shadow: inset 0 0 0 1px #f2cc86; }
+.entering-slots b { display: flex; align-items: center; justify-content: center; gap: .3rem; color: #f4d299; }
+.entering-slots svg { width: 1rem; height: 1rem; stroke: currentColor; stroke-width: 2.5; fill: none; }
+.entering-slots span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: .75rem; }
+.entering-attackers :focus-visible { outline: 2px solid white; outline-offset: 2px; }
+.entering-alternatives summary { cursor: pointer; color: #efce95; padding-block: .55rem; }
+.entering-alternatives > div {
+  position: absolute; inset: auto 0 calc(100% + .35rem) auto; padding: .4rem; max-height: 40vh;
+  overflow: auto; background: #102b34; display: grid; gap: .3rem; border-radius: .65rem;
+}
+@media (max-width: 650px) {
+  .entering-attackers { display: grid; grid-template-columns: 1fr auto; gap: .25rem .5rem; padding: .32rem .42rem; }
+  .entering-instructions { display: flex; gap: .45rem; }
+  .entering-slots { grid-row: 2; grid-column: 1 / -1; justify-content: center; gap: .2rem; }
+  .entering-alternatives summary { padding: .15rem; }
+}

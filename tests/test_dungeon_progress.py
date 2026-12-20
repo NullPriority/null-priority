@@ -1006,6 +1006,10 @@ class DungeonVentureNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual("A", session.packet("spectator", full=True)["state"]["game"]["initiative"])
         first = session.state.players["A"].dungeon_journey.active
         self.assertEqual(DungeonVisit(DungeonRoomRef(DungeonId.UNDERCITY, 0), 1), first)
+        for viewer in ("pilot:A", "pilot:B", "spectator"):
+            player = session.packet(viewer, full=True)["state"]["players"]["A"]
+            self.assertEqual({"dungeon": "Undercity", "room": "Secret Entrance", "exits": ["Forge", "Lost Well"]},
+                             player["dungeon_room_v1"])
         self.assertIsNone(session.packet("pilot:B", full=True)["decision"])
         self._choose(session, cards=[])
         self.assertIsNone(self.resolve(session))

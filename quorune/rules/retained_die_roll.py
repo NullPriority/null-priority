@@ -11,7 +11,7 @@ from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..entry_copy import copiable_oracle_id
 from ..replacement.immutable import FrozenMap
 from .die_roll_occurrence import plan_fixed_die_roll
-from .random_selection import log_numeric_result
+from .random_selection import log_numeric_result, public_roll_batch
 
 
 REPLACEMENT_CAPABILITY = "random.die.controller_extra_ignore_lowest"
@@ -317,7 +317,7 @@ def plan_replaced_game_die(host, item, *, sides, instruction_pointer, ordinal=1,
     return occurrence
 
 
-def publish_replaced_game_die(host, item, occurrence, *, instruction_pointer, ordinal=1, report_modifier=False, publish_event=True):
+def publish_replaced_game_die(host, item, occurrence, *, instruction_pointer, ordinal=1, report_modifier=False, publish_event=True, paid_shifts=()):
     affected = item.controller
     if (occurrence.seat, occurrence.instruction_key) != (affected, roll_key(item, instruction_pointer, ordinal)):
         raise ValueError("The retained die belongs to a different resolving instruction")
@@ -326,17 +326,23 @@ def publish_replaced_game_die(host, item, occurrence, *, instruction_pointer, or
 
     if publish_event:
         publish_roll_event(host, occurrence)
-    for natural, result in zip(occurrence.retained_natural_results, occurrence.results, strict=True):
+    batch = public_roll_batch(host, occurrence)
+    retained = zip(occurrence.retained_natural_results, occurrence.results, strict=True)
+    for index, (natural, result) in enumerate(retained):
         if report_modifier:
-            # Preserve the retarget instruction's existing public receipt.
+            # The life-paid modifier ledger charges one life per signed step.
+            # Keep identities and unretained samples out of the public receipt.
+            shifts = [delta for position, delta in paid_shifts if position == index]
+            payment = {"life_paid": len(shifts), "delta": sum(shifts)}
             modifier = result - natural
             host._log(
                 affected, "die.roll", f"{affected} rolled {natural} on a d{sides} with a modifier of {modifier}.",
                 {"player": affected, "sides": sides, "natural_result": natural, "modifier": modifier,
-                 "result": result, "stack": item.ref}, importance=2,
+                 "result": result, "stack": item.ref, **({"batch_v1": batch} if batch else {}),
+                 **({"paid_adjustment_v1": payment} if shifts else {})}, importance=2,
             )
             continue
-        log_numeric_result(host, controller=affected, stack_ref=item.ref, sides=sides, result=result)
+        log_numeric_result(host, controller=affected, stack_ref=item.ref, sides=sides, result=result, batch=batch)
     _extra, observers = _active_dice_sources(host, affected)
     if observers:
         host._dispatch_semantic_event(RETAINED_EVENT, {

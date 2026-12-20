@@ -264,6 +264,7 @@ class OrderingChoice:
             "field": self.field_name,
             "legal_refs": list(self.legal_refs),
             "distinct": True,
+            "order": "as_selected",
         }
         if self.complete_permutation:
             result["minimum"] = len(self.legal_refs)

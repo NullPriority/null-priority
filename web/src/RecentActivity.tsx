@@ -1,3 +1,5 @@
+import { readOutcomes } from "./outcomes";
+import { OutcomeTray, outcomeSummary } from "./OutcomeTray";
 import type { PublicGameEvent } from "./api";
 import { SeatLabel, tableSeat } from "./SeatLabel";
 import { asRecord, cardName } from "./CardSurface";
@@ -140,6 +142,15 @@ export function RecentActivity({ events, impactFacts, cards, describeEvent, seat
     const text = turn ? "Turn " + turn.number + " began" + (turn.extra ? " (extra turn)." : ".")
       : step ? describeEvent(event).replace(/^Turn \d+/, step)
       : fullScreen ? describeEvent(event) : activityRowSummary(describeEvent(event), tableSeat(event.actor) || undefined);
+    if (!event.private && event.result_v1) {
+      const results = readOutcomes([event]);
+      const result = results[0];
+      if (result?.kind === "die" || result?.kind === "coin") return outcomeSummary(result);
+      if (result && fullScreen) return <details className="combat-activity-details">
+        <summary>{text}</summary>
+        <OutcomeTray results={results} reducedMotion catchUp />
+      </details>;
+    }
     if (event.detail && !event.private) {
       return <details className="combat-activity-details">
         <summary>{text}</summary>

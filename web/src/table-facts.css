@@ -1,0 +1,73 @@
+.game-status-line > .table-facts-trigger {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: .32rem;
+  min-height: var(--bar-control, 2rem);
+  padding: .25rem .5rem;
+  border: 1px solid var(--bar-line, #547074);
+  border-radius: .4rem;
+  color: var(--accent, #edc88b);
+  background: var(--bar-panel, #10232e);
+  font: 650 .78rem/1 system-ui, sans-serif;
+  text-transform: none;
+  letter-spacing: normal;
+  white-space: nowrap;
+}
+@media (max-width: 1440px) {
+  .game-status-line > .table-facts-trigger { padding-inline: .25rem; gap: .1rem; }
+  .game-status-line > .table-facts-trigger span { display: none; }
+}
+.table-facts-panel[popover] {
+  position: fixed;
+  inset: min(4rem, 14dvh) .5rem auto auto;
+  margin: 0;
+  width: min(23rem, 100vw - 1rem);
+  max-height: min(28rem, 84dvh);
+  box-sizing: border-box;
+  padding: 0 .9rem .4rem;
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  color: #edf4ef;
+  background: #10232e;
+  border: 1px solid #547074;
+  border-radius: .75rem;
+  box-shadow: 0 10px 38px #020a10ac;
+  font: 500 .9rem/1.45 system-ui, sans-serif;
+  text-transform: none;
+  letter-spacing: normal;
+  text-align: start;
+}
+.table-facts-panel > header {
+  position: sticky;
+  top: 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding-block: .5rem;
+  background: inherit;
+  color: #edc88b;
+}
+.table-facts-panel > header button {
+  color: inherit;
+  padding: .25rem;
+  width: 2rem;
+  height: 2rem;
+  border: 1px solid #537078;
+  border-radius: .4rem;
+  background: transparent;
+  font: 1.25rem/1 system-ui, sans-serif;
+}
+.table-facts-panel p { margin: .12rem 0; }
+.table-facts-panel > p { margin-bottom: .5rem; }
+.table-facts-seat {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: .65rem;
+  padding-block: .55rem;
+  border-top: 1px solid #43606b;
+}
+.table-facts-seat small { display: block; color: #b5cdd1; font-size: .8rem; }

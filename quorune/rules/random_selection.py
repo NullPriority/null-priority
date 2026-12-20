@@ -17,11 +17,18 @@ def valid_die_size(sides: object) -> bool:
     return type(sides) is int and sides > 0
 
 
-def log_numeric_result(host, *, controller, stack_ref, sides, result):
+def public_roll_batch(host, occurrence):
+    """Use the first journal ID, never an RNG key. Standalone numeric sinks have no cursor."""
+    cursor = getattr(host.state, "event_sequence", None)
+    return cursor + 1 if type(cursor) is int and len(occurrence.results) > 1 else None
+
+
+def log_numeric_result(host, *, controller, stack_ref, sides, result, batch=None):
     """Public result only. Samples, ignored positions and seed stay private."""
     host._log(
         controller, "die.roll", f"{controller} rolled {result} on a d{sides}.",
-        {"player": controller, "sides": sides, "result": result, "stack": stack_ref},
+        {"player": controller, "sides": sides, "result": result, "stack": stack_ref,
+         **({"batch_v1": batch} if batch is not None else {})},
         importance=2,
     )
 
@@ -310,8 +317,10 @@ class RollPlan:
             ))
         from .die_roll_occurrence import publish_roll_event
         publish_roll_event(host, occurrence)
+        batch = public_roll_batch(host, occurrence)
         for result in occurrence.results:
-            log_numeric_result(host, controller=controller, stack_ref=stack_ref, sides=self.sides, result=result)
+            log_numeric_result(host, controller=controller, stack_ref=stack_ref,
+                               sides=self.sides, result=result, batch=batch)
         return occurrence
 
 

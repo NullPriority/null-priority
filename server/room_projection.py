@@ -12,6 +12,12 @@ from .deck_readiness import compact_deck_preflight
 from .lobby_lifecycle import RoomRuleZero, removal_token
 
 
+_READ_ONLY_DECK_SOURCES = {
+    "followed_deck": "followed", "liked_deck": "liked",
+    "discovered_deck": "discovered", "precon_source_id": "precon",
+}
+
+
 def room_deck_editor_source(
     connection: sqlite3.Connection, room_id: str, guest_id: str,
 ) -> tuple[str, DeckDefinition] | None:
@@ -24,7 +30,7 @@ def room_deck_editor_source(
     if row is None:
         return None
     preflight = json.loads(row["preflight_json"] or "{}")
-    if preflight.get("followed_deck") or preflight.get("liked_deck"):
+    if any(preflight.get(key) for key in _READ_ONLY_DECK_SOURCES):
         return None
     return (
         preflight.get("primer_source_deck_id") or row["deck_id"],
@@ -125,10 +131,10 @@ def project_room(
                 )
             if mine and "trusted_only_ready" in preflight:
                 deck_payload["preflight"] = compact_deck_preflight(preflight)
-            if mine and preflight.get("followed_deck") is True:
-                deck_payload["followed"] = True
-            if mine and preflight.get("liked_deck") is True:
-                deck_payload["liked"] = True
+            if mine:
+                for source, marker in _READ_ONLY_DECK_SOURCES.items():
+                    if preflight.get(source):
+                        deck_payload[marker] = True
         seat_payloads.append(
             {
                 "seat": str(row["seat"]),

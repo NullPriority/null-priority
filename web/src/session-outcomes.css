@@ -1,0 +1,42 @@
+.session-outcomes {
+  position: fixed;
+  inset: 4.25rem auto auto .75rem;
+  z-index: 14;
+  display: grid;
+  justify-items: start;
+  gap: .3rem;
+  max-width: min(26rem, calc(100vw - 1.5rem));
+  width: max-content;
+  max-height: calc(100dvh - 5rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.game-shell .session-outcomes > button, .session-outcomes > button {
+  padding: .4rem .8rem;
+  color: #d1f7e9;
+  font: 650 .76rem/1.3 system-ui,sans-serif;
+  text-transform: none;
+  background: #102731;
+  border: 1px solid #55726f;
+  border-radius: .6rem;
+}
+.session-outcomes[data-open=true] > .outcome-tray {
+  padding-right: 2.8rem;
+}
+.game-shell .session-outcomes[data-open=true] > button.outcome-toggle,
+.session-outcomes[data-open=true] > button.outcome-toggle {
+  position: absolute;
+  inset: .4rem .4rem auto auto;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 1.9rem;
+  height: 1.9rem;
+  padding: 0;
+  border-radius: 50%;
+  font: 600 1.3rem/1 system-ui,sans-serif;
+}
+.game-shell .session-outcomes button.secondary-button:hover:not(:disabled) {
+  background: #21434c;
+  color: white;
+}

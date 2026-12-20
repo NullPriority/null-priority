@@ -538,3 +538,85 @@ for (const count of [1, 2, 3]) {
     expect(submissions).toEqual([]);
   });
 }
+
+test("@browser-lifecycle @T21 keeps seat positions stable while assigning library decks and discovering public decks", async ({ page }) => {
+  const room: Room = {
+    room_id: roomId, owner_guest_id: owner, status: "open", game_id: null, spectator: false,
+    format_profile: "commander_multiplayer", seat_count: 4, visibility: "public",
+    seats: [{ ...humanSeat("A", owner, "Host"), ready: false, deck: null }, openSeat("B"), openSeat("C"), openSeat("D")],
+  };
+  const publicDeck = { id: "7".repeat(32), name: "Public Garden", commanders: ["Yargle and Multani"], creator: "Gardener" };
+  const followed = { id: "8".repeat(32), deck: { ...publicDeck, name: "Following the River" } };
+  const precon = { ...publicDeck, id: "mtgjson-forest", name: "Forest precon", code: "SET", year: 2026 };
+  await attachRoom(page, owner, () => room);
+  const writes: Record<string, unknown> = {};
+  await page.route("**/api/v1/me/deck-follows", route => route.fulfill({ json: { decks: [followed] } }));
+  await page.route("**/api/v1/precons", route => route.fulfill({ json: { precons: [precon] } }));
+  await page.route("**/api/v1/public/decks?*", route => {
+    const { searchParams } = new URL(route.request().url());
+    const match = searchParams.get("query") === "garden";
+    return route.fulfill({ json: { decks: match ? [publicDeck] : [], has_more: false } });
+  });
+  await page.route(url => url.pathname.startsWith(settingsPath), route => {
+    const target = new URL(route.request().url()).pathname.slice(settingsPath.length + 1);
+    if (!target) return route.fulfill({ json: { enabled: true, connected: true,
+      models: [{ id: "fixture", label: "Codex", reasoning_efforts: ["low"], ultrafast: false }] } });
+    writes[target] = route.request().postDataJSON();
+    const index = room.seats.findIndex(row => row.seat === target);
+    room.seats[index] = { ...openSeat(target), codex: true, display_name: "Codex " + target, ready: true, deck };
+    return route.fulfill({ json: { room } });
+  });
+  await page.goto("/tabletop");
+  const setup = page.locator(".codex-seat-setup");
+  const own = page.getByRole("region", { name: "Choose your deck" });
+  await own.getByRole("button", { name: "Discover" }).click();
+  await own.getByRole("searchbox").fill("garden");
+  await own.getByRole("button", { name: /Public Garden/ }).click();
+  const positions = () => page.locator("[data-meridian-seat]").evaluateAll(elements =>
+    elements.map(el => [el.getBoundingClientRect().left, el.getBoundingClientRect().top + scrollY]));
+  const before = await positions();
+  expect(new Set(before.map(([, y]) => y)).size).toBe(1);
+  await page.getByRole("button", { name: "Add Codex to seat D" }).press("Enter");
+  await expect(setup.getByLabel("Open seat")).toHaveValue("D");
+  const add = setup.getByRole("button", { name: "Add Codex player", exact: true });
+  await expect(add).toBeDisabled();
+  await setup.getByRole("button", { name: "Followed 1" }).click();
+  await setup.getByRole("button", { name: /Following the River/ }).click();
+  await expect(add).toBeEnabled();
+  room.seats[3] = humanSeat("D", peer, "Late arrival");
+  await expect(setup.getByRole("alert")).toContainText("Seat D is no longer open");
+  await expect(add).toBeDisabled();
+  await setup.getByLabel("Open seat").selectOption("B");
+  await add.click();
+  await expect(page.getByTestId("seat-B")).toContainText("Codex B");
+  expect(writes.B).toEqual({ model: "fixture", reasoning_effort: "low", ultrafast: false, followed_deck_id: followed.id });
+  expect(await positions()).toEqual(before);
+  await expect(own.getByLabel("Select public deck")).toHaveValue("discover:" + publicDeck.id);
+  await page.setViewportSize({ width: 375, height: 720 });
+  await page.getByRole("button", { name: "Add Codex to seat C" }).click();
+  await setup.getByRole("button", { name: "Fill vacant seats with Codex" }).click();
+  await setup.getByRole("button", { name: "Discover" }).click();
+  await setup.getByRole("searchbox").fill("garden");
+  await setup.getByRole("button", { name: /Public Garden/ }).click();
+  await expect(setup.getByLabel("Seat C deck")).toHaveValue("discover:" + publicDeck.id);
+  await setup.getByRole("button", { name: "Browse decks for seat C" }).click();
+  await setup.getByRole("button", { name: "Precons 1" }).click();
+  await setup.getByRole("button", { name: /Forest precon/ }).click();
+  await expect(setup.getByLabel("Seat C deck")).toHaveValue("precon:" + precon.id);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+  await setup.getByRole("button", { name: "Add 1 Codex player" }).click();
+  await expect(page.getByTestId("seat-C")).toContainText("Codex C");
+  expect(writes.C).toEqual({ model: "fixture", reasoning_effort: "low", ultrafast: false, precon_id: precon.id });
+  expect(Object.keys(writes)).toEqual(["B", "C"]);
+
+  await page.route(url => url.pathname === roomPath + "/deck", route => {
+    writes.A = route.request().postDataJSON();
+    room.seats[0] = { ...room.seats[0], ready: true, deck: { ...deck, name: publicDeck.name, discovered: true } };
+    return route.fulfill({ json: { deck: room.seats[0].deck, preflight: { trusted_only_ready: true }, format_legality: deck.format_legality } });
+  });
+  await page.getByTestId("submit-deck").click();
+  await expect(page.getByTestId("deck-ready-summary")).toContainText(publicDeck.name);
+  expect(writes.A).toMatchObject({ public_deck_id: publicDeck.id, saved_deck_id: null, decklist: "", source_url: null });
+  expect(writes.A).not.toHaveProperty("followed_deck_id");
+  await expect(page.getByTestId("start-game")).toBeEnabled();
+});

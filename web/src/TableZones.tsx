@@ -1,5 +1,6 @@
 import { memo, type ComponentPropsWithRef, type ReactElement, type ReactNode, type RefObject, useMemo, useState } from "react";
 import { asList, asRecord, CardArtworkThumbnail, cardName, CardInspector, CardTile, FloatingTablePreview, useCardArtworkWarmup } from "./CardSurface";
+import { maskedOrder } from "./CardDesignations";
 import { CardPages } from "./CardPages";
 import type { JsonValue, LegalAction } from "./generated/protocol";
 import type { ProjectedView } from "./protocol";
@@ -23,8 +24,10 @@ function zoneCount(player: Record<string, JsonValue>, zone: TableZone, cards: Js
   return zone === "gy" ? Number(player.gy_n ?? cards.length) : cards.length;
 }
 
-function zoneCardLabel(card: JsonValue): string {
+function zoneCardLabel(card: JsonValue, view: ProjectedView): string {
   const data = asRecord(card);
+  const order = maskedOrder(data, view.state);
+  if (order) return data.n === "?" ? order : cardName(card) + " · " + order;
   if (data.foretold && data.n !== "?") return `${cardName(card)} · Face down (foretold)`;
   return data.fd && data.n !== "?" ? `${cardName(card)} · Face down` : cardName(card);
 }
@@ -54,7 +57,7 @@ export function ZonePiles({ seat, player, view, hidden, selection, highlightedTa
         const title = labels[zone];
         const representative = zone === "ex" ? cards.find((card) => !asRecord(card).fd) ?? cards[0] : cards[0];
         const concealedForetell = asRecord(representative).foretold && asRecord(representative).n === "?";
-        const subtitle = representative ? zoneCardLabel(representative) : count === 0 ? "Empty" : "";
+        const subtitle = representative ? zoneCardLabel(representative, view) : count === 0 ? "Empty" : "";
         const targeted = cards.some((card) => {
           const ref = String(asRecord(card).id ?? "");
           return selection?.refs.includes(ref) || highlightedTargets.includes(ref);
@@ -111,7 +114,7 @@ function ZonePeek({ anchor, player, view, zone }: {
       {zone === "known_top" && <small>Visible top cards</small>}
       {zone === "known_top" && <CardInspector value={shown[0]} view={view} previewOnly />}
       {(zone !== "known_top" || shown.length > 1) && <ul>
-        {shown.map((card, index) => <li key={String(asRecord(card).id ?? index)}>{zoneCardLabel(card)}</li>)}
+        {shown.map((card, index) => <li key={String(asRecord(card).id ?? index)}>{zoneCardLabel(card, view)}</li>)}
       </ul>}
       {cards.length > shown.length && <small>{cards.length - shown.length} more</small>}
     </div>

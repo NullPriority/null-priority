@@ -20,6 +20,18 @@
   padding: .24rem .38rem;
   overflow-wrap: anywhere;
 }
+.choice-field .np-sort > li:has([data-position]) {
+  grid-template-columns: auto minmax(2.5rem, auto) minmax(0, 1fr) auto auto;
+}
+.np-sort .order-jump {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: .5rem;
+  align-items: center;
+  justify-content: end;
+}
+.np-sort .order-jump input { width: 5rem; }
+.game-shell[data-tabletop] .choice-field .np-sort .order-jump button { padding-inline: .75rem; }
 .choice-field .np-sort > li > b {
   text-align: center;
   color: #ebce98;

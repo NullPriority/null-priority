@@ -86,6 +86,11 @@ class CombatSurveilLandReturnTests(InheritedNativeFixture, unittest.TestCase):
         self.assertTrue(result.ok, result.summary)
 
     def return_choice(self, game, card):
+        decision = game.packet("pilot:A", full=True)["decision"]
+        action = next(action for action in decision["legal_actions"] if action["id"] == "choose")
+        field, = action["form"]["fields"]
+        self.assertEqual(("card", "ref", False), (field["name"], field["control"], field["required"]))
+        self.assertEqual(action["choice_schema"]["legal_refs"], [row["value"] for row in field["options"]])
         response = {"action_id": "choose", "card": None if card is None else card.ref}
         result = game.act("pilot:A", response)
         self.assertTrue(result.ok, result.summary)

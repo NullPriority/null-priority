@@ -567,6 +567,8 @@ export interface Seat {
     deck_list_fingerprint?: string;
     followed?: boolean;
     liked?: boolean;
+    discovered?: boolean;
+    precon?: boolean;
     preflight?: DeckPreflight;
     coverage_complete?: boolean;
     format_legality: {
@@ -628,14 +630,21 @@ export interface CodexSeatConfiguration {
   max_call_limit: number;
 }
 
-export interface CodexSeatInput {
+export interface RoomDeckSource {
+  saved_deck_id?: string;
+  followed_deck_id?: string;
+  liked_deck_id?: string;
+  public_deck_id?: string;
+  precon_id?: string;
+}
+
+export interface CodexSeatInput extends RoomDeckSource {
   model: string;
   reasoning_effort: string;
   ultrafast: boolean;
   call_limit?: number;
   name?: string;
   commander?: string;
-  saved_deck_id?: string;
   decklist?: string;
   source_url?: string;
   instructions?: string;
@@ -805,6 +814,7 @@ export type PublicActivitySource = {
 };
 
 export interface PublicGameEvent {
+  result_v1?: unknown;
   id: number;
   code: string;
   actor: string | null;
@@ -1130,12 +1140,9 @@ export const api = {
     decklist: string,
     source_url?: string,
     legality_confirmation?: string,
-    saved_deck_id?: string,
+    source: RoomDeckSource = {},
     edited?: { entries: EditableDeckEntry[]; edited_deck_id?: string },
-    followed_deck_id?: string,
     reviewImport = false,
-    liked_deck_id?: string,
-    precon_id?: string,
   ) =>
     requestJson<DeckSubmission>(
       `/api/v1/rooms/${roomId}/deck`, "PUT", {
@@ -1145,10 +1152,8 @@ export const api = {
           source_url: source_url || null,
           ...(reviewImport && (source_url || decklist.trim()) && !legality_confirmation ? { review_import: true } : {}),
           legality_confirmation: legality_confirmation || null,
-          saved_deck_id: saved_deck_id || null,
-          ...(followed_deck_id ? { followed_deck_id } : {}),
-          ...(liked_deck_id ? { liked_deck_id } : {}),
-          ...(precon_id ? { precon_id } : {}),
+          saved_deck_id: null,
+          ...source,
           ...(edited ?? {}),
         }
     ),

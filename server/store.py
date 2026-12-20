@@ -23,7 +23,7 @@ from .deck_artwork_publication import initialize_deck_artwork_publications
 from .deck_discovery import (
     DeckPublicationEdit, library_draft_metadata, list_library_decks, update_library_publication,
 )
-from .deck_follows import FollowedDeckSource, followed_deck_rows, revision_counts
+from .deck_follows import SharedDeckSource, revision_counts
 from .deck_library_store import DeckLibraryStore, initialize_saved_deck_reviews, share_revision_definition
 from .deck_primers import (
     DeckPrimer, carry_legacy_primer, initialize_deck_primers, opponent_primer, own_submitted_primer, read_primer,
@@ -1236,15 +1236,12 @@ class ServerStore(DeckLibraryStore):
         *,
         fingerprint: str,
         preflight: dict[str, Any],
-        followed_source: FollowedDeckSource | None = None,
+        followed_source: SharedDeckSource | None = None,
         saved_source_id: str | None = None,
         precon_source_id: str | None = None,
     ) -> dict[str, Any]:
         deck_id = uuid.uuid4().hex
         now = utc_now()
-        if followed_source is not None:
-            preflight = {**preflight, "liked_deck" if followed_source.liked else "followed_deck": True,
-                         "primer_followed_deck_id": followed_source.revision_id}
         if saved_source_id is not None:
             preflight = {**preflight, "primer_source_deck_id": saved_source_id}
         if precon_source_id is not None:
@@ -1265,11 +1262,7 @@ class ServerStore(DeckLibraryStore):
                 raise StoreForbidden("Guest does not occupy a room seat")
             refresh_lobby_lease(connection, room_id, guest_id, lobby_time())
             if followed_source is not None:
-                followed = followed_deck_rows(connection, guest_id, followed_source.lineage_id, liked=followed_source.liked)
-                if not followed or followed[0]["deck_id"] is None or followed[0]["creator"] is None:
-                    raise StoreNotFound("Followed deck is no longer public or in your library")
-                if followed[0]["deck_id"] != followed_source.revision_id:
-                    raise StoreConflict("The followed deck changed. Try selecting it again.")
+                preflight = followed_source.bind_submission(connection, guest_id, preflight)
             connection.execute(
                 """
                 INSERT INTO decks(
@@ -1403,6 +1396,7 @@ class ServerStore(DeckLibraryStore):
         deck: DeckDefinition, *, fingerprint: str, preflight: dict[str, Any],
         replace_own_seat: bool = False, source_deck_id: str | None = None,
         token: str | None = None, backfill: bool = False,
+        shared_source: SharedDeckSource | None = None,
     ) -> str:
         if backfill and (token is None or replace_own_seat or source_deck_id is None or has_integrity_blocker(preflight)):
             raise StoreForbidden("A replaceable Codex seat requires the host's permission and a reviewed saved deck.")
@@ -1448,6 +1442,8 @@ class ServerStore(DeckLibraryStore):
                 (source_deck_id, owner_guest_id, fingerprint),
             ).fetchone():
                 raise StoreNotFound("The selected saved deck changed. Choose it again.")
+            if shared_source is not None:
+                preflight = shared_source.bind_submission(connection, owner_guest_id, preflight)
             # The roster reuses the normal participant foreign key. Codex never
             # has a browser membership or a usable login credential.
             connection.execute(

@@ -171,3 +171,113 @@ test("@browser-rules flip status rotates the shared print independently of tappi
   await expect(inverted).toContainText("Indigo lookout");
   await expect(inverted).toHaveCSS("rotate", "180deg");
 });
+
+test("@interaction-lab current card designations stay compact and follow the active face", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 640 });
+  await mount(page, "designations");
+  const viewer = page.getByTestId("card-inspector-expanded");
+  const facts = viewer.getByRole("list", { name: "Current designations" });
+  for (const label of ["Paired with D7", "Chosen number 8", "Monstrous 0", "Goaded by Seat B, Seat D",
+    "2 regeneration shields", "Suspected", "Saddled", "Harnessed", "Renowned", "Prepared", "Unearthed"]) {
+    await expect(facts.getByText(label, { exact: true })).toBeVisible();
+  }
+  expect(await facts.evaluate(list => list.scrollWidth <= list.clientWidth)).toBe(true);
+  await viewer.getByRole("button", { name: "Westvale Cult Leader" }).press("Enter");
+  await expect(facts).toHaveCount(0);
+  await viewer.getByRole("button", { name: "Hanweir Militia Captain" }).press("Enter");
+  await expect(facts).toContainText("Paired with D7");
+});
+
+test("@interaction-lab room and case information uses only authorized fields", async ({ page }) => {
+  await mount(page, "doors");
+  const facts = page.getByRole("list", { name: "Current designations" });
+  await expect(facts.getByText("Unlocked · Study")).toBeVisible();
+  await expect(facts.getByText("Locked · Cellar")).toBeVisible();
+  await expect(facts.getByText("Solved")).toBeVisible();
+  await expect(facts.getByText("Class level 2")).toBeVisible();
+  await expect(facts.getByRole("listitem")).toHaveCount(4);
+});
+
+test("@interaction-lab a concealed card displays only its explicitly projected foretell price", async ({ page }) => {
+  await mount(page, "foretold");
+  const viewer = page.getByTestId("card-inspector-expanded");
+  const facts = viewer.getByRole("list", { name: "Current designations" });
+  await expect(facts.getByRole("listitem")).toHaveCount(1);
+  await expect(facts).toContainText("Foretell");
+  await expect(facts.getByRole("img", { name: "blue mana" })).toBeVisible();
+  await expect(viewer).not.toContainText("Hanweir");
+  await mount(page, "face-down");
+  await expect(page.getByTestId("card-inspector-expanded").last().getByRole("list",
+    { name: "Current designations" })).toHaveCount(0);
+});
+
+test("@interaction-lab public disguise facts never read hidden printed markers", async ({ page }) => {
+  await mount(page, "masked");
+  const facts = page.getByRole("list", { name: "Current designations" });
+  for (const value of ["Disguise", "Base 2/2", "Ward", "Attacked last turn"]) await expect(facts).toContainText(value);
+  await expect(facts).not.toContainText(/Hidden marker|Chosen number|Hanweir/);
+  await mount(page, "stickered");
+  await expect(facts).toContainText("Sticker · Flying");
+  await expect(facts).toContainText("Saddle payments this turn · 2");
+});
+
+test("@interaction-lab face-down order uses only current peers in the same projected zone", async ({ page }) => {
+  await mount(page, "ordered");
+  const viewers = page.getByTestId("card-inspector-expanded");
+  const expected = ["Foretold · 2 of 2", "Foretold · 1 of 2", "Entered face down · 2 of 203", "Cast face down · 1 of 2"];
+  for (const [index, label] of expected.entries()) {
+    await expect(viewers.nth(index)).toContainText(label);
+    await expect(page.locator(".card-tile").nth(index)).toHaveAccessibleDescription(label);
+  }
+  await expect(viewers.first()).not.toContainText("Known to owner");
+  await expect(viewers.last()).not.toContainText("Entered face down");
+  await expect(page.locator("main").last()).not.toContainText(/9078|9013|4823|7261|4077/);
+});
+
+test("@interaction-lab held draws distinguish deferred reveals without exposing identity", async ({ page }) => {
+  await mount(page, "held");
+  const viewers = page.getByTestId("card-inspector-expanded");
+  await expect(viewers.first()).toContainText("Your draw held during casting · Reveal deferred");
+  await expect(viewers.last()).toContainText("Draw held during activation");
+  await expect(viewers.last()).not.toContainText(/Your draw|Reveal deferred/);
+  await expect(page.locator(".card-tile").first()).toHaveAccessibleDescription("Your draw held during casting · Reveal deferred");
+  await expect(viewers.locator("img")).toHaveCount(0);
+});
+
+test("@interaction-lab merged printed sides preserve component positions and expire with the live carrier", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 640 });
+  await mount(page, "physical");
+  const inspector = page.getByTestId("card-inspector-expanded");
+  const sheet = inspector.locator(".inspector-printed-sides");
+  await sheet.getByText("Merged components · 3").press("Enter");
+  const slots = sheet.getByRole("listitem");
+  await expect(slots).toHaveCount(3);
+  await expect(slots.first()).toHaveText("No printed sides supplied");
+  await expect(slots.last()).toContainText("Front and back · Printed text unavailable");
+  await slots.nth(1).getByText("Front · Paper front").press("Enter");
+  await expect(slots.nth(1)).toContainText("Creature · 2/3");
+  await expect(slots.nth(1).getByRole("img", { name: "blue mana" })).toBeVisible();
+  await slots.nth(1).getByText("Back · Paper reverse").press("Enter");
+  await expect(slots.nth(1)).toContainText("Loyalty 4");
+  await expect(slots.nth(1)).toContainText("Draw a card.");
+  await expect(sheet).not.toContainText("Never print");
+  expect(await sheet.evaluate(row => row.scrollWidth <= row.clientWidth)).toBe(true);
+  for (const label of ["Revoked", "Moved", "Reentered", "Concealed"]) {
+    await page.getByRole("button", { name: label, exact: true }).click();
+    await expect(sheet).toHaveCount(0);
+    await expect(inspector).not.toContainText("Paper reverse");
+  }
+  await page.getByRole("button", { name: "Single", exact: true }).click();
+  await sheet.getByText("Printed sides").press("Enter");
+  await expect(sheet.getByText("Back · Paper reverse")).toBeVisible();
+  await page.getByRole("button", { name: "Switchable", exact: true }).click();
+  await expect(sheet).toHaveCount(0);
+  await expect(inspector.getByRole("button", { name: "Westvale Cult Leader" })).toBeVisible();
+});
+
+test("@interaction-lab commander damage stays with the designated physical instance", async ({ page }) => {
+  await mount(page, "commander");
+  const facts = page.getByRole("list", { name: "Current designations" });
+  await expect(facts).toContainText("Commander damage dealt · Seat B · 5");
+  await expect(facts).not.toContainText(/Seat D|· 8|· 9|commander:A:1/);
+});

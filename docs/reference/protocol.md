@@ -137,6 +137,40 @@ that dropped within the grace window.
 descending ID order. An omitted `before` starts at the latest event.
 Each page returns an exclusive `next_before` and `has_more` for earlier
 pages. The forward `/events` cursor remains available to existing readers.
+
+Public live and history rows can include
+[`result_v1`](../../schemas/outcome-v1.schema.json). The event ID is unique
+within the game and current rewind timeline. Reset buffers when the game,
+principal or timeline changes. Duplicate IDs represent one delivery. Group
+only adjacent results from the same instruction and revision. Legacy singleton
+receipts stand alone. Use the event summary when no recognized result exists.
+Run `npm run generate:types` in `web` after changing the schema.
+
+The projector reads the durable journal after checking the public audience.
+Die results are effective values. Only explicitly public natural faces and
+modifiers accompany them. Ignored samples and random witnesses stay private.
+A win-only flip omits the call and face. Public vote outcomes come from the
+rules owner, including ties. Older planar ballots can have empty seat labels.
+Secret numbers appear as decimal text only on collective reveal. Older
+canonicalized receipts cannot recover leading zeroes. New journal details
+use optional `display_choices_v1`, `voters_v1` and multi-die `batch_v1` to
+preserve submitted digits, voter order and the first event ID in a roll.
+For a grouped die roll, `first_event_id` repeats the public group start on
+each authorized member. If the log begins inside a group, the result tray
+labels it partial and pages back toward that event without replaying motion.
+No group size is inferred from event ID differences.
+
+A public modified die may include `paid_adjustment_v1` in the journal.
+The projected `payment.delta` is already included in the net modifier.
+`payment.life_paid` is the price. A complete `secret_vote` receipt is
+separate from public ballots and number commitments. A null vote is an
+abstention. The rules owner supplies the winning references and outcome.
+
+For an active dungeon visit the public player projection pairs
+`dungeon_journey` with `dungeon_room_v1`. The latter gives the pinned dungeon
+and room names plus outgoing room labels. Those labels describe the map.
+Only a current issued decision supplies selectable destinations and their IDs.
+
 Match lifecycle responses can include the host-configured turn clock readout
 for the committed turn.
 
@@ -831,6 +865,23 @@ The client may choose presentation and automation policy. For example, an
 automatic pass still submits the ordinary server-issued `pass` action, and
 automatic mana still selects from authoritative mana modes. The engine
 revalidates the result; presentation code never predicts legality.
+
+For an ordered graveyard batch, submit all issued references as `cards`
+from bottom to top. Private scheme supplements request `order` from nearest
+the top to bottom. A nomination uses the issued action ID with empty choices.
+The nominee then receives a separate target decision.
+
+Use the opaque `pile_id` option value for an exile-pile selection. The browser receives
+positional options even for older journals with source-derived keys. Counts and positions distinguish piles
+without disclosing a source object or membership. The engine resolves the
+option against its persisted pile list and performs any required sampling.
+
+A replacement selector can scope other fields through `by_replacement`.
+Only the selected branch supplies its card name or object bounds. The first
+creature in an ordered copy pair supplies the copy, the second supplies
+power. Switching to decline removes those answers. A public face-up permanent
+can display its current `chosen_name`. Never recover a hidden or stale
+designation from an old log row.
 
 ## Primer and friendship visibility
 

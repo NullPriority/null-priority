@@ -16,6 +16,59 @@ submission, seat-isolated play,
 read-only spectators, public history, and restart-safe game lifecycle. It does
 not contain a second timing, mana, combat, target, or card-rules engine.
 
+## Review committed results
+
+Use **Results** to review public rolls, flips, completed ballots and revealed
+numbers. A modified roll shows its natural face, signed adjustment, final
+result and any disclosed life payment. A flip can report only a win or loss.
+Open **Individual results** for batches or **Ballots by seat** for votes. Use the
+game log to page back through older activity. A required choice takes priority.
+Skip and replay affect only the local decoration. Reduced motion keeps the same
+text and controls for reviewing details. If a receipt lacks a natural face,
+only the reported result is known.
+
+When a designation or dungeon is active, open **Table status** to see the
+holder, current room, paths and completed journeys. This panel is read-only.
+Select a destination in the separate choice presented when you venture.
+
+Generic decisions use the smallest measured dock that fits the controls.
+Dense selections expand within the viewport. The fields scroll independently
+of confirmation. Large lists support local filtering and keyboard paging.
+Selecting a match updates the draft. Confirm explicitly to send it.
+Use the row selector to review a large assignment, distribution or set of
+copies. Changing pages preserves the original target positions and shared
+budget. A counter-removal offer shows the quantity available of each kind.
+When you control another seat, its choice starts with a fresh draft.
+
+The inspector shows relative order for face-down cards when comparable
+positions are available in the current zone. A deferred draw remains
+unidentified. Printed sides for merged components depend on the current
+authorized battlefield object. Unavailable slots remain unnamed.
+
+For development, start Vite with `npm run dev` in `web` and open
+`/tabletop-showcase` with both `showcase` and `lab` query parameters set to `1`. The interaction lab uses synthetic
+views and an in-memory submission adapter. Choose a fixture, viewport,
+perspective, motion preference and lifecycle to inspect a form or result.
+The production build omits this route.
+
+For a priced cast that fixes every mode, the form shows each mode once
+with its repeat count. Choose targets separately for each use, then confirm.
+Large mana pools and combat assignments keep edits when changing pages.
+In long orders, activate a row number and enter a new position. Enter moves
+the row and Escape cancels. The arrow buttons also work across pages.
+When an effect calls for a named card, type at least two characters for
+suggestions. Arrow keys and Enter select a name. Confirm separately.
+
+When a group enters the graveyard together and the game requests an order,
+arrange the cards from bottom to top. Each owner finishes privately before
+the batch appears. For random selection from an exile pile, choose the pile by
+its position and counts. The game chooses the card.
+
+For tokens entering combat, drag each numbered marker onto an eligible
+defender. You can also select a marker and then a seat or permanent with
+the keyboard. Open **Defenders** for an offscreen choice. Assignments
+stay local until you confirm. The original attackers keep their arrows.
+
 ## Join and start a game
 
 A guest chooses a display name before hosting, joining, or watching. If Discord

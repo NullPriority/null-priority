@@ -1,5 +1,11 @@
+import {
+  ChoiceRows, choicePageSize, FieldLabel, fieldTitle, optionLabel, orderedCardDragType,
+  RefOptions, testValue, text, useOrderDrag,
+} from "./ChoiceRows";
+import { ScalarOptions } from "./ScalarOptions";
 import { DestinationPiles } from "./DestinationPiles";
 import "./sort-order.css";
+import "./choice-rows.css";
 import { useContext, useId, useLayoutEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { CardNameInput } from "./CardNameInput";
 import { ChoiceDockContext } from "./AdaptiveDecisionSurface";
@@ -20,7 +26,7 @@ import {
   activeFields,
   fixedDamageSource,
   activeVariants,
-  choicesWithDefaults,
+  choicesWithDefaults, quotedModes,
   copyTargetGroups,
   copyTargetSlots,
   DAMAGE_ALLOCATION_FIELD,
@@ -61,181 +67,6 @@ interface Props {
   onEndInspection?: () => void;
   modeText?: string;
   costLabels?: Readonly<Record<string, string>>;
-}
-
-function text(value: JsonValue | undefined): string {
-  return value === undefined || value === null ? "" : String(value);
-}
-
-function testValue(value: JsonValue | undefined): string {
-  return text(value).replace(/[^A-Za-z0-9_-]/g, "-");
-}
-
-function optionLabel(label: JsonValue | undefined, value: JsonValue | undefined, labelFor: (value: string) => string): string {
-  const ref = text(value);
-  const supplied = text(label);
-  if (supplied && supplied !== ref) return visibleObjectLabel(supplied, labelFor);
-  if (/^(?:[ABCDST]|DT)\d+$/i.test(ref)) return visibleObjectLabel(ref.toUpperCase(), labelFor);
-  if (/^[a-f0-9-]{24,}$/i.test(ref)) return labelFor(ref) === ref ? "Unavailable choice" : labelFor(ref);
-  const words = ref.replaceAll("_", " ").replaceAll("-", " ").trim();
-  return words ? words[0].toUpperCase() + words.slice(1) : "Choose an option";
-}
-
-function FieldLabel({ field }: { field: ChoiceField }) {
-  return <span>{fieldTitle(field)}{field.required ? " *" : ""}</span>;
-}
-
-function fieldTitle(field: ChoiceField): string {
-  return optionLabel(field.label, field.name, () => "Choice");
-}
-
-function RefOptions({
-  field,
-  value,
-  onValue,
-  labelFor,
-  landOwnership,
-  cards,
-  onInspect,
-  onEndInspection,
-}: {
-  field: ChoiceField;
-  value: JsonValue | undefined;
-  onValue: (value: JsonValue) => void;
-  labelFor: (value: string) => string;
-  landOwnership?: Record<string, JsonValue>;
-  cards?: Map<string, JsonValue>;
-  onInspect?: Props["onInspect"];
-  onEndInspection?: Props["onEndInspection"];
-}) {
-  const name = text(field.name);
-  const selected = list(value).map(String);
-  const options = list(field.options).map(record);
-  const everyOptionRequired = Boolean(field.ordered) && Number(field.minimum) === options.length
-    && Number(field.maximum) === options.length && selected.length === options.length;
-  const drag = useOrderDrag(selected, onValue);
-  function toggle(ref: string, checked: boolean) {
-    const next = checked
-      ? [...selected, ref]
-      : selected.filter((item) => item !== ref);
-    const maximum = Number(field.maximum ?? options.length);
-    if (next.length <= maximum) onValue(next);
-    else if (checked && maximum === 1) onValue([ref]);
-  }
-  function move(index: number, offset: number) {
-    const target = index + offset;
-    if (target < 0 || target >= selected.length) return;
-    const next = [...selected];
-    [next[index], next[target]] = [next[target], next[index]];
-    onValue(next);
-  }
-  const byOwner = new Map<string, typeof options>();
-  if (landOwnership) {
-    for (const option of options) {
-      const owner = tableSeat(record(landOwnership[text(option.value)]).owner) ?? "";
-      const group = byOwner.get(owner);
-      if (group) group.push(option);
-      else byOwner.set(owner, [option]);
-    }
-  }
-  function renderOption(option: typeof options[number]) {
-    const ref = text(option.value);
-    const { owner, controller } = record(landOwnership?.[ref]);
-    const differentController = controller !== owner ? tableSeat(controller) : undefined;
-    const card = cards?.get(ref);
-    const inspect = (anchor: HTMLElement) => { if (card !== undefined) onInspect?.(card, anchor); };
-    return (
-      <label key={ref} className="choice-option" onMouseEnter={(event) => inspect(event.currentTarget)}
-        onMouseLeave={onEndInspection} onFocus={(event) => inspect(event.currentTarget)} onBlur={onEndInspection}>
-        <input
-          type="checkbox"
-          data-testid={`choice-${name}-${testValue(option.value)}`}
-          checked={selected.includes(ref)}
-          disabled={option.available === false && !selected.includes(ref)}
-          onChange={(event) => toggle(ref, event.target.checked)}
-        />
-        <span>{optionLabel(option.label, option.value, labelFor)}
-          {differentController && <small> · Controlled by Seat {differentController}</small>}
-        </span>
-      </label>
-    );
-  }
-  return (
-    <fieldset className="choice-field choice-refs">
-      <legend>{landOwnership ? "Lands to untap" : <FieldLabel field={field} />}</legend>
-      {!everyOptionRequired && (byOwner.size > 0 ? <div className="seat-target-options">
-        {[...byOwner].sort(([a], [b]) => a && b ? a.localeCompare(b) : Number(!a) - Number(!b)).map(([owner, lands]) => (
-          <div key={owner} className="seat-target-group" role="group" data-seat={owner || undefined}
-            aria-label={owner ? `Lands owned by Seat ${owner}` : "Lands with unknown owner"}>
-            <span className="seat-label" data-seat={owner || undefined}>{owner ? `Owned by Seat ${owner}` : "Unknown owner"}</span>
-            {lands.map(renderOption)}
-          </div>
-        ))}
-      </div> : <div className="choice-options">{options.map(renderOption)}</div>)}
-      {Boolean(field.ordered) && selected.length > 0 && (
-        <ol className="choice-order np-sort" aria-live="polite">
-          {selected.map((ref, index) => (
-            <li key={ref} {...drag(index)}>
-              <i className="np-grip" aria-hidden="true" />
-              <b aria-hidden="true">{index + 1}</b>
-              <span onMouseEnter={(event) => {
-                const card = cards?.get(ref);
-                if (card !== undefined) onInspect?.(card, event.currentTarget);
-              }} onMouseLeave={onEndInspection}>{labelFor(ref)}</span>
-              <button
-                type="button"
-                aria-label={`Move ${labelFor(ref)}, item ${index + 1} of ${selected.length}, earlier in ${fieldTitle(field)}`}
-                onClick={() => move(index, -1)}
-                disabled={index === 0}
-              >↑</button>
-              <button
-                type="button"
-                aria-label={`Move ${labelFor(ref)}, item ${index + 1} of ${selected.length}, later in ${fieldTitle(field)}`}
-                onClick={() => move(index, 1)}
-                disabled={index === selected.length - 1}
-              >↓</button>
-            </li>
-          ))}
-        </ol>
-      )}
-    </fieldset>
-  );
-}
-
-const orderedCardDragType = "application/x-quorune-ordered-card";
-
-function useOrderDrag(order: string[], commit: (next: string[]) => void) {
-  const source = useRef<string | null>(null);
-  const [target, setTarget] = useState<number>();
-  function reset() {
-    source.current = null;
-    setTarget(undefined);
-  }
-  return (index: number) => ({
-    draggable: order.length > 1,
-    "data-drop": target === index || undefined,
-    onDragStart(event: DragEvent<HTMLElement>) {
-      source.current = order[index];
-      event.dataTransfer.effectAllowed = "move";
-      event.dataTransfer.setData(orderedCardDragType, "card");
-    },
-    onDragEnd: reset,
-    onDragOver(event: DragEvent<HTMLElement>) {
-      if (source.current === null) return;
-      event.preventDefault();
-      setTarget(index);
-    },
-    onDrop(event: DragEvent<HTMLElement>) {
-      if (source.current === null) return;
-      event.preventDefault();
-      const from = order.indexOf(source.current);
-      reset();
-      if (from < 0 || from === index) return;
-      const next = [...order];
-      next.splice(index, 0, ...next.splice(from, 1));
-      commit(next);
-    },
-  });
 }
 
 function TriggerOrderCards({ field, value, onValue, labelFor, view }: {
@@ -606,7 +437,7 @@ function ManaPoolPayment({ field, value, onValue }: {
     <details className="choice-field mana-pool">
       <summary><FieldLabel field={field} /></summary>
       <p>Leave all amounts at zero for automatic payment.</p>
-      {list(field.rows).map(record).map((row) => {
+      <ChoiceRows rows={list(field.rows).map(record)}>{row => {
         const id = text(row.id);
         const code = manaCode(text(row.color || row.label));
         return (
@@ -622,7 +453,7 @@ function ManaPoolPayment({ field, value, onValue }: {
                 onValue(next);
             }} />
         );
-      })}
+      }}</ChoiceRows>
     </details>
   );
 }
@@ -684,9 +515,11 @@ function ManaModes({
     return (
       <fieldset className="choice-field mana-modes">
         <legend><FieldLabel field={field} /></legend>
+        {field.count_parameter === "x" && <small>Announced X · {total}</small>}
         {meridian && !field.single_color
           ? <p className="choice-help" role="status">Any combination · {assigned} of {total} assigned</p>
           : <p>Add {total} mana{field.single_color ? " of one color" : " in any combination"}.</p>}
+        {assigned > total && <button type="button" onClick={() => onValue({})}>Clear allocation</button>}
         <div className="mana-amounts">{allowed.map((color) => field.single_color ? (
           <label key={color} className="choice-option">
             <input type="radio" name={text(field.name)}
@@ -734,6 +567,7 @@ export function TargetControl({
   labelFor,
   modeText,
   tableTargetGroups,
+  fixedModes,
   view,
   onInspect,
   onEndInspection,
@@ -744,6 +578,7 @@ export function TargetControl({
   labelFor: (value: string) => string;
   modeText?: string;
   tableTargetGroups?: ReadonlySet<string>;
+  fixedModes?: boolean;
   view?: ProjectedView;
   onInspect?: Props["onInspect"];
   onEndInspection?: Props["onEndInspection"];
@@ -755,10 +590,18 @@ export function TargetControl({
   const targets = record(values[name]);
   const legalModes = list(schema.legal_modes).map(String);
   const modeLabels = { ...modeEffects(modeText), ...record(schema.mode_labels) };
+  const committedModes = new Map<string, number>();
+  if (fixedModes) for (const mode of legalModes) {
+    const printed = mode.replace(/^(mode_\d+)_repeat_\d+$/, "$1");
+    const key = modeLabels[mode] && modeLabels[mode] !== modeLabels[printed] ? mode : printed;
+    committedModes.set(key, (committedModes.get(key) ?? 0) + 1);
+  }
   const targetModes = targetGroupModes(field);
   const minimumModes = Number(schema.min_modes ?? schema.mode_count ?? 1);
   const maximumModes = Number(schema.max_modes ?? schema.mode_count ?? 1);
   const allocation = selectedTargetAllocation(field, values);
+  const reservedTotal = allocation?.refs.reduce((sum, ref) =>
+    sum + Math.max(1, Number(allocation.shares[ref] ?? 0)), 0) ?? 0;
   const { meridian } = useContext(ChoiceDockContext);
   function toggleMode(mode: string, checked: boolean) {
     const next = updateModalTargetSelection(
@@ -777,7 +620,8 @@ export function TargetControl({
     if (checked && maximum === 0) return;
     let next = checked ? [...selected, ref] : selected.filter((item) => item !== ref);
     if (checked && next.length > maximum) {
-      next = maximum === 1 ? [ref] : [...next.slice(-(maximum - 1)), ref];
+      if (maximum !== 1) return;
+      next = [ref];
     }
     const updated = { ...values, [name]: { ...targets, [id]: next } };
     if (allocation) delete updated[allocation.name];
@@ -786,7 +630,14 @@ export function TargetControl({
   return (
     <fieldset className="choice-field target-control" data-mode-options={legalModes.length > 0 || undefined}>
       <legend>{legalModes.length > 0 ? "Modes" : <FieldLabel field={field} />}</legend>
-      {legalModes.length > 0 && (
+      {fixedModes && legalModes.length > 0 ? (
+        <div className="quoted-modes" role="group" aria-label="Modes included in this cost">
+          {Array.from(committedModes, ([mode, count]) => <div key={mode}>
+            {count > 1 && <strong>{count}× </strong>}
+            <ManaText text={text(modeLabels[mode]) || modeLabel(mode, legalModes.indexOf(mode))} />
+          </div>)}
+        </div>
+      ) : legalModes.length > 0 && (
         <>
           <p className="choice-help" aria-live="polite">
             {modes.length} selected · Choose {minimumModes === maximumModes ? minimumModes : `${minimumModes}–${maximumModes}`}
@@ -798,6 +649,7 @@ export function TargetControl({
                   type="checkbox"
                   data-testid={`choice-mode-${testValue(mode)}`}
                   checked={modes.includes(mode)}
+                  disabled={maximumModes !== 1 && modes.length >= maximumModes && !modes.includes(mode)}
                   onChange={(event) => toggleMode(mode, event.target.checked)}
                 />
                 <span><ManaText text={text(modeLabels[mode]) || modeLabel(mode, index)} /></span>
@@ -859,9 +711,8 @@ export function TargetControl({
           {meridian && <p className="choice-help" role="status">
             {allocation.total - allocation.refs.reduce((sum, ref) => sum + Number(allocation.shares[ref] ?? 0), 0)} remaining
           </p>}
-          {allocation.refs.map((ref) => {
-            const reserved = allocation.refs.reduce((sum, other) => other === ref ? sum
-              : sum + Math.max(1, Number(allocation.shares[other] ?? 0)), 0);
+          <ChoiceRows rows={allocation.refs}>{ref => {
+            const reserved = reservedTotal - Math.max(1, Number(allocation.shares[ref] ?? 0));
             return <QuantityField key={ref} className="choice-option" meridian={meridian}
                 label={<span>{labelFor(ref)}</span>} accessibleName={labelFor(ref)}
                 min={1} max={allocation.total} stepLimit={allocation.total - reserved} value={text(allocation.shares[ref])}
@@ -872,25 +723,32 @@ export function TargetControl({
                     [ref]: raw === "" ? "" : Number(raw),
                   },
                 })} />;
-          })}
+          }}</ChoiceRows>
         </fieldset>
       )}
     </fieldset>
   );
 }
 
+// Page the controls only. Original indices, validation and submission always
+// refer to the entire issued field, including rows outside the visible page.
 function AssignmentMap({
+  values,
   field,
   value,
   onValue,
   labelFor,
 }: {
+  values: ChoiceValues;
   field: ChoiceField;
   value: JsonValue | undefined;
   onValue: (value: JsonValue) => void;
   labelFor: (value: string) => string;
 }) {
   const selected = record(value);
+  const source = record(values[text(field.source_assignment)]);
+  const assigned = new Set(Object.values(selected).flatMap(entry =>
+    Array.isArray(entry) ? entry.map(text) : [text(entry)]));
   const minimumGroups = record(field.minimum_group_sizes);
   return (
     <fieldset className="choice-field assignment-map">
@@ -901,10 +759,14 @@ function AssignmentMap({
           {text(rawMinimum)}.
         </p>
       ))}
-      {list(field.rows).map((rawRow) => {
+      <ChoiceRows rows={list(field.rows)}>{rawRow => {
         const row = record(rawRow);
         const key = text(row.value);
         const maximum = Number(row.maximum ?? 1);
+        const unassignedSource = Boolean(field.source_assignment && !Object.hasOwn(source, key));
+        const blocked = (option: ChoiceField) => unassignedSource || option.available === false ||
+          Boolean(field.exclude_assigned && Object.hasOwn(source, text(option.value))) ||
+          Boolean(field.distinct_options && assigned.has(text(option.value)));
         if (maximum > 1) {
           const chosen = Array.isArray(selected[key]) ? list(selected[key]).map(text) : text(selected[key]) ? [text(selected[key])] : [];
           return (
@@ -916,7 +778,7 @@ function AssignmentMap({
                 const ref = text(option.value);
                 return <label key={ref} className="choice-option">
                   <input type="checkbox" data-testid={`choice-${text(field.name)}-${testValue(key)}-${testValue(ref)}`}
-                    checked={chosen.includes(ref)} disabled={!chosen.includes(ref) && chosen.length >= maximum}
+                    checked={chosen.includes(ref)} disabled={!chosen.includes(ref) && (chosen.length >= maximum || blocked(option))}
                     onChange={(event) => {
                       const refs = event.target.checked ? [...chosen, ref] : chosen.filter((value) => value !== ref);
                       const next = { ...selected };
@@ -936,6 +798,7 @@ function AssignmentMap({
             <select
               data-testid={`choice-${text(field.name)}-${testValue(key)}`}
               value={text(selected[key])}
+              disabled={unassignedSource && !selected[key]}
               onChange={(event) => {
                 const next = { ...selected };
                 if (event.target.value) next[key] = event.target.value;
@@ -946,12 +809,13 @@ function AssignmentMap({
               <option value="">Do not assign</option>
               {list(row.options).map((rawOption) => {
                 const option = record(rawOption);
-                return <option key={text(option.value)} value={text(option.value)}>{optionLabel(option.label, option.value, labelFor)}</option>;
+                return <option key={text(option.value)} value={text(option.value)}
+                  disabled={selected[key] !== option.value && blocked(option)}>{optionLabel(option.label, option.value, labelFor)}</option>;
               })}
             </select>
           </label>
         );
-      })}
+      }}</ChoiceRows>
     </fieldset>
   );
 }
@@ -981,8 +845,15 @@ function DamageAssignments({
   }
   const sources = record(record(field.combat).damage_sources);
   const assignments = list(value).map(record);
-  function amount(source: string, target: string): number {
-    return Number(assignments.find((row) => row.source === source && row.target === target)?.amount ?? 0);
+  const editable = Object.entries(sources).filter(([source]) => !fixedDamageSource(field, source));
+  const totals = new Map<string, number>();
+  const shares = new Map<string, Map<string, number>>();
+  for (const row of assignments) {
+    const source = text(row.source);
+    const amount = Number(row.amount ?? 0);
+    totals.set(source, (totals.get(source) ?? 0) + amount);
+    if (!shares.has(source)) shares.set(source, new Map());
+    shares.get(source)!.set(text(row.target), amount);
   }
   function update(source: string, target: string, nextAmount: number) {
     const next = assignments.filter((row) => !(row.source === source && row.target === target));
@@ -992,13 +863,10 @@ function DamageAssignments({
   return (
     <fieldset className="choice-field damage-assignments">
       <legend><FieldLabel field={field} /></legend>
-      {Object.entries(sources).map(([source, rawSource]) => {
-        if (fixedDamageSource(field, source)) return null;
+      <ChoiceRows rows={editable}>{([source, rawSource]) => {
         const sourceData = record(rawSource);
         const power = Number(sourceData.power ?? 0);
-        const assigned = assignments
-          .filter((row) => row.source === source)
-          .reduce((total, row) => total + Number(row.amount ?? 0), 0);
+        const assigned = totals.get(source) ?? 0;
         const remaining = power - assigned;
         return (
           <div key={source} className="damage-source">
@@ -1011,7 +879,7 @@ function DamageAssignments({
             )}
             {list(sourceData.targets).map((rawTarget) => {
               const target = text(rawTarget);
-              const current = amount(source, target);
+              const current = shares.get(source)?.get(target) ?? 0;
               const label = labelFor(target);
               return <QuantityField key={target} label={damageName(target)}
                 accessibleName={meridian ? `${labelFor(source)} damage to ${label}` : label} meridian={meridian}
@@ -1020,7 +888,7 @@ function DamageAssignments({
             })}
           </div>
         );
-      })}
+      }}</ChoiceRows>
     </fieldset>
   );
 }
@@ -1039,13 +907,18 @@ function QuantityMap({ field, value, onValue, labelFor }: {
     <fieldset className="choice-field target-allocation">
       <legend><FieldLabel field={field} /></legend>
       <p role={meridian ? "status" : undefined}>{total} of {budget} assigned{meridian ? ` · ${budget - total} remaining` : ""}</p>
-      {list(field.options).map((rawOption) => {
+      {Number(field.minimum_each) > 1 &&
+        <small>Assign zero or at least {text(field.minimum_each)} to each.</small>}
+      <ChoiceRows rows={list(field.options)}>{rawOption => {
         const option = record(rawOption);
         const ref = text(option.value);
         const current = Number(amounts[ref] ?? 0);
+        const available = typeof option.maximum === "number" ? option.maximum : undefined;
+        const label = available === undefined ? labelFor(ref) : text(option.label);
         return <QuantityField key={ref} className="choice-option" meridian={meridian}
-            label={<span>{labelFor(ref)}</span>} accessibleName={labelFor(ref)} labelAfter
-            min={0} max={Number(field.maximum_each ?? budget)} stepLimit={budget - total + current}
+            inputProps={{ "data-testid": `choice-${text(field.name)}-${testValue(ref)}` }}
+            label={<span>{label}{available !== undefined && ` · ${available} available`}</span>} accessibleName={label} labelAfter
+            min={0} max={Math.min(available ?? budget, Number(field.maximum_each ?? budget))} stepLimit={budget - total + current}
             value={current} onValue={raw => {
                 const next = { ...amounts };
                 const amount = Number(raw);
@@ -1053,7 +926,7 @@ function QuantityMap({ field, value, onValue, labelFor }: {
                 else next[ref] = amount;
                 onValue(next);
             }} />;
-      })}
+      }}</ChoiceRows>
     </fieldset>
   );
 }
@@ -1089,12 +962,18 @@ function ObjectMap({ view,
   return (
     <fieldset className="choice-field object-map">
       <legend><FieldLabel field={field} /></legend>
-      {list(field.keys).map((rawKey) => {
+      {list(field.keys).length > choicePageSize && <small role="status">
+        {Object.keys(selected).length} of {list(field.keys).length} assigned
+        {field.minimum !== undefined && ` · ${text(field.minimum)} required`}
+      </small>}
+      <ChoiceRows rows={list(field.keys)}>{(rawKey, index) => {
         const key = text(rawKey);
+        const attacker = field.name === "attacking" && /^attacking:\d+$/.test(key);
         return (
           <label key={key}>
-            {labelFor(key)}
+            {attacker ? "Attacker " + (index + 1) : labelFor(key)}
             <select
+              data-testid={`choice-${text(field.name)}-${testValue(key)}`}
               value={text(selected[key])}
               onChange={(event) => {
                 const next = { ...selected };
@@ -1106,12 +985,14 @@ function ObjectMap({ view,
               <option value="">Choose…</option>
               {list(field.options).map((rawOption) => {
                 const option = record(rawOption);
-                return <option key={text(option.value)} value={text(option.value)}>{text(option.label)}</option>;
+                return <option key={text(option.value)} value={text(option.value)} disabled={option.available === false}>
+                  {attacker && tableSeat(option.value) ? "Seat " + tableSeat(option.value) : text(option.label)}
+                </option>;
               })}
             </select>
           </label>
         );
-      })}
+      }}</ChoiceRows>
     </fieldset>
   );
 }
@@ -1158,7 +1039,8 @@ function CopyTargets({
     const maximum = Number(group.max ?? 1);
     let next = checked ? [...selected, ref] : selected.filter((item) => item !== ref);
     if (next.length > maximum) {
-      next = maximum === 1 ? [ref] : [...next.slice(-(maximum - 1)), ref];
+      if (maximum !== 1) return;
+      next = [ref];
     }
     grouped[id] = next;
     const nextCopies = [...submitted];
@@ -1168,7 +1050,7 @@ function CopyTargets({
   return (
     <fieldset className="choice-field copy-targets">
       <legend><FieldLabel field={field} /></legend>
-      {copies.map((copy, index) => {
+      <ChoiceRows rows={copies}>{(copy, index) => {
         if (field.may_retain_each_default) {
           const slots = copyTargetSlots(copy);
           const selected = list(submitted[index]);
@@ -1214,7 +1096,7 @@ function CopyTargets({
               const selected = selectedFor(submitted[index], group, groups.length);
               return (
                 <div key={id} className="target-group">
-                  <span>{text(group.label || "Targets")}</span>
+                  <span>{text(group.label || "Targets")} · {targetSelectionPrompt(group)}</span>
                   <div className="choice-options">
                     {list(group.legal_refs).map((rawRef) => {
                       const ref = text(rawRef);
@@ -1224,6 +1106,8 @@ function CopyTargets({
                             type="checkbox"
                             data-testid={`choice-copy-${index}-${testValue(id)}-${testValue(ref)}`}
                             checked={selected.includes(ref)}
+                            disabled={!selected.includes(ref) && Number(group.max ?? 1) !== 1
+                              && selected.length >= Number(group.max)}
                             onChange={(event) => toggle(index, group, ref, event.target.checked)}
                           />
                           <span>{labelFor(ref)}</span>
@@ -1236,7 +1120,7 @@ function CopyTargets({
             })}
           </div>
         );
-      })}
+      }}</ChoiceRows>
     </fieldset>
   );
 }
@@ -1293,6 +1177,7 @@ function ChoiceControl({
   labelFor,
   modeText,
   tableTargetGroups,
+  fixedModes,
   view,
   cards,
   onInspect,
@@ -1304,6 +1189,7 @@ function ChoiceControl({
   labelFor: (value: string) => string;
   modeText?: string;
   tableTargetGroups?: ReadonlySet<string>;
+  fixedModes?: boolean;
   view?: ProjectedView;
   cards?: Map<string, JsonValue>;
   onInspect?: Props["onInspect"];
@@ -1316,6 +1202,10 @@ function ChoiceControl({
   const set = (next: JsonValue) => {
     const updated = { ...values, [name]: next };
     if (name === "x" && value !== next) delete updated[DAMAGE_ALLOCATION_FIELD];
+    if (name === "replacement" && value !== next) {
+      delete updated.card_name;
+      delete updated.replacement_objects;
+    }
     onChange(updated);
   };
   if (control === MANA_POOL_PAYMENT_FIELD) return <ManaPoolPayment field={field} value={value} onValue={set} />;
@@ -1326,11 +1216,11 @@ function ChoiceControl({
       ? record(view.decision.ctx.land_ownership) : undefined} />;
   if (control === "ordered_partition") return <OrderedPartition field={field} value={value} onValue={set} labelFor={labelFor} view={view} onInspect={onInspect} />;
   if (control === "targets") return <>
-    <TargetControl modeText={modeText} field={field} values={values} onChange={onChange} labelFor={labelFor} tableTargetGroups={tableTargetGroups}
+    <TargetControl fixedModes={fixedModes} modeText={modeText} field={field} values={values} onChange={onChange} labelFor={labelFor} tableTargetGroups={tableTargetGroups}
       view={view} onInspect={onInspect} onEndInspection={onEndInspection} />
     {!tableTargetGroups && selectedTargetCostLabel(field, values) && <p role="status">{selectedTargetCostLabel(field, values)}</p>}
   </>;
-  if (control === "assignment_map") return <AssignmentMap field={field} value={value} onValue={set} labelFor={labelFor} />;
+  if (control === "assignment_map") return <AssignmentMap values={values} field={field} value={value} onValue={set} labelFor={labelFor} />;
   if (control === "damage_assignments") return <DamageAssignments cards={cards} onInspect={onInspect} onEndInspection={onEndInspection}
     field={field} value={value} onValue={set} labelFor={labelFor} />;
   if (control === "object_map") return <ObjectMap view={view} field={field} value={value} onValue={set} labelFor={labelFor} />;
@@ -1369,6 +1259,16 @@ function ChoiceControl({
         maxLength={field.max_length === undefined ? undefined : Number(field.max_length)} />
     </label>;
   }
+  if (control === "text" && name === "number" && view?.decision?.ctx.operation === "secret_number_extremes") {
+    return <label className="choice-field">
+      <FieldLabel field={field} />
+      <input data-testid="choice-number" type="text" inputMode="numeric" autoComplete="off" spellCheck={false}
+        required={Boolean(field.required)} pattern="[0-9]+" title="Enter a whole number using digits 0–9"
+        maxLength={field.max_length === undefined ? undefined : Number(field.max_length)}
+        value={text(value)} onChange={(event) => set(event.target.value)} />
+      <small>Private until everyone chooses. All numbers will be revealed together.</small>
+    </label>;
+  }
   if (control === "text") {
     return (
       <label className="choice-field"><FieldLabel field={field} />
@@ -1394,26 +1294,36 @@ function ChoiceControl({
         const { id, source } = record(row);
         return [text(id), text(source)];
       })) : undefined;
+    const options = list(field.options).map(rawOption => {
+      const option = record(rawOption);
+      const rawValue = option.value;
+      const source = sources?.get(text(rawValue));
+      const subject = name === "aura_target" && view ? cards?.get(text(rawValue)) : undefined;
+      const controller = subject && view ? projectedCardSeat(view, subject) : undefined;
+      const owner = tableSeat(record(subject).owner) ?? controller;
+      const resolve = (ref: string) => {
+        const visible = labelFor(ref);
+        if (ref === source && (!visible || visible === ref || visible === "?" || visible === "Unavailable object"))
+          return "Unrevealed source";
+        return visible;
+      };
+      const supplied = text(option.label);
+      const label = source && supplied.startsWith(source + ":")
+        ? resolve(source) + visibleObjectLabel(supplied.slice(source.length), resolve)
+        : optionLabel(option.label, rawValue, resolve);
+      const seat = name === "aura_target" ? tableSeat(rawValue) : undefined;
+      const subjectLabel = subject && controller ? `${cardName(subject)} · ${owner === controller
+        ? `Seat ${controller}` : `Seat ${controller} controls, Seat ${owner} owns`}` : seat ? `Seat ${seat}` : label;
+      return { label: subjectLabel, value: rawValue, disabled: option.available === false };
+    });
+    if (control === "select") return <ScalarOptions name={name} label={fieldTitle(field) + (field.required ? " *" : "")}
+      required={Boolean(field.required)} options={options} value={value} onChange={set} />;
     return (
       <label className="choice-field"><FieldLabel field={field} />
         <select data-testid={`choice-${name}`} value={text(value)} onChange={(event) => set(event.target.value)}>
           {!field.required && <option value="">None</option>}
-          {list(field.options).map((rawOption) => {
-            const option = record(rawOption);
-            const rawValue = option.value;
-            const source = sources?.get(text(rawValue));
-            const subject = name === "aura_target" && view ? cards?.get(text(rawValue)) : undefined;
-            const controller = subject && view ? projectedCardSeat(view, subject) : undefined;
-            const owner = tableSeat(record(subject).owner) ?? controller;
-            const label = optionLabel(option.label, rawValue, (ref) => {
-              const visible = labelFor(ref);
-              return ref === source && visible === "Unavailable object" ? "Unrevealed source" : visible;
-            });
-            const seat = name === "aura_target" ? tableSeat(rawValue) : undefined;
-            const subjectLabel = subject && controller ? `${cardName(subject)} · ${owner === controller
-              ? `Seat ${controller}` : `Seat ${controller} controls, Seat ${owner} owns`}` : seat ? `Seat ${seat}` : label;
-            return <option key={text(rawValue)} value={text(rawValue)}>{subjectLabel}</option>;
-          })}
+          {options.map(option =>
+            <option key={text(option.value)} value={text(option.value)}>{option.label}</option>)}
         </select>
       </label>
     );
@@ -1421,6 +1331,21 @@ function ChoiceControl({
   if (control === "copy_targets") return <CopyTargets field={field} value={value} onValue={set} labelFor={labelFor} />;
   return field.required ? null
     : <p className="choice-warning">A newer browser build can show this optional control.</p>;
+}
+
+function PublicBallots({ decision }: { decision?: ProjectedView["decision"] }) {
+  if (!decision) return null;
+  const { ctx } = decision;
+  const planar = ctx.operation === "public_planar_vote";
+  if (!planar && ctx.operation !== "p2_b3_16_plea_for_power_vote" &&
+      !(ctx.operation === "p2_b3_16_sail_into_the_west_vote" && ctx.stage === "vote")) return null;
+  const ballots = planar ? list(ctx.choices).map(record).map(({ player, choice }) => [player, choice])
+    : list(ctx.ballots).map(list);
+  return <div className="choice-field" role="group" aria-label="Public vote">
+    <strong><SeatLabel seat={decision.actor} /> · One public ballot</strong>
+    {ballots.map(([seat, choice], index) =>
+      <span key={index}><SeatLabel seat={text(seat)} /> voted for {text(choice)}</span>)}
+  </div>;
 }
 
 export function ChoiceFormView({ form, values, onChange, labelFor, view, tableTargets, modeText, costLabels, onInspect, onEndInspection }: Props) {
@@ -1431,7 +1356,12 @@ export function ChoiceFormView({ form, values, onChange, labelFor, view, tableTa
   const variantOptions = list(variants.options).map(record);
   const showPrices = variantOptions.some((option) => costLabels?.[text(option.value)]);
   const selectedCost = text(values[selector] ?? variants.default);
-  const changeCost = (value: string) => onChange(choicesWithDefaults(form, { ...values, [selector]: value }));
+  const fixed = quotedModes(form, values);
+  const changeCost = (value: string) => {
+    const next = { ...values, [selector]: value };
+    if (fixed) delete next.modes;
+    onChange(choicesWithDefaults(form, next));
+  };
   const fields = activeFields(form, values);
   const decisionKind = view?.decision?.kind;
   const { meridian } = useContext(ChoiceDockContext);
@@ -1441,6 +1371,12 @@ export function ChoiceFormView({ form, values, onChange, labelFor, view, tableTa
   const cards = useMemo(() => view && needsCards ? projectedChoiceCards(view) : undefined, [view, needsCards]);
   return (
     <div className="choice-form-fields" onMouseLeave={onEndInspection}>
+      {view?.decision?.ctx.secret_vote === true
+        ? <div className="choice-field" role="group" aria-label="Secret vote">
+            <strong>Secret vote</strong>
+            <span>Only you can see your ballot until everyone votes.</span>
+          </div>
+        : <PublicBallots decision={view?.decision} />}
       {variantOptions.length > 1 && (showPrices ? (
         <fieldset className="choice-field" data-testid={`choice-${selector}`}>
           <legend>{text(variants.label || "Casting cost")}</legend>
@@ -1488,6 +1424,7 @@ export function ChoiceFormView({ form, values, onChange, labelFor, view, tableTa
             view={view} labelFor={labelFor} onInspect={onInspect} />;
         }
         return <ChoiceControl modeText={modeText} key={name} field={field} values={values} onChange={onChange} labelFor={labelFor}
+          fixedModes={field.control === "targets" && Boolean(fixed)}
           view={view} cards={cards} onInspect={onInspect} onEndInspection={onEndInspection} tableTargetGroups={tableTargets?.field === name ? tableTargets.groupIds : undefined} />;
       })}
     </div>

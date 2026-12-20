@@ -1,5 +1,6 @@
+import type { PendingAttackers } from "./EnteringAttackers";
 import { PriorityButtonCluster } from "./PriorityButtonCluster";
-import { useId, useRef, useState, type MouseEvent, type PointerEvent } from "react";
+import { useEffect, useId, useRef, useState, type MouseEvent, type PointerEvent } from "react";
 import { executableChoices, initialChoices, list, record, validateChoices, type ChoiceValues } from "../choices";
 import { combatAssignmentRows, combatLinks, toggleCombatAssignment, type CombatAim } from "../combatPresentation";
 import type { JsonValue, LegalAction } from "../generated/protocol";
@@ -10,6 +11,7 @@ import type { useBattlefieldAttacks } from "../BattlefieldAttacks";
 type Blocks = Record<string, JsonValue>;
 export type CombatGuide = Readonly<{
   kind: "attack" | "block";
+  entering?: PendingAttackers;
   drag?: {
     scope: string;
     destinations: (ref: string) => readonly string[] | undefined;
@@ -27,8 +29,8 @@ export type CombatGuide = Readonly<{
 function combatHit(field: HTMLElement, x: number, y: number) {
   const hit = document.elementFromPoint(x, y);
   if (!hit || !field.contains(hit)) return;
-  const node = hit.closest<HTMLElement>("[data-seat-target], [data-meridian-plinth], [data-scene-key][data-card-ref]:not([data-zone-well])");
-  if (node) return node.dataset.seatTarget ?? node.dataset.playerRef ?? node.dataset.cardRef;
+  const node = hit.closest<HTMLElement>("[data-entering-attacker], [data-seat-target], [data-meridian-plinth], [data-scene-key][data-card-ref]:not([data-zone-well])");
+  if (node) return node.dataset.enteringAttacker ?? node.dataset.seatTarget ?? node.dataset.playerRef ?? node.dataset.cardRef;
   if (!(hit instanceof HTMLCanvasElement)) return;
   for (const card of field.querySelectorAll<HTMLElement>("[data-scene-key][data-card-ref]:not([data-zone-well])")) {
     const rect = card.getBoundingClientRect();
@@ -39,6 +41,19 @@ function combatHit(field: HTMLElement, x: number, y: number) {
 export function useCombatDrag(drag: CombatGuide["drag"], activate: (ref: string) => void) {
   const press = useRef<{ id: number; x: number; y: number; source: string; scope: string; moving: boolean } | undefined>(undefined);
   const released = useRef<{ scope: string; click?: string } | undefined>(undefined);
+  useEffect(() => {
+    if (!drag) return;
+    function cancel(event: KeyboardEvent) {
+      if (event.key !== "Escape" || !press.current) return;
+      event.preventDefault();
+      event.stopPropagation();
+      press.current = undefined;
+      released.current = { scope: drag!.scope };
+      drag!.preview("");
+    }
+    window.addEventListener("keydown", cancel, true);
+    return () => window.removeEventListener("keydown", cancel, true);
+  }, [drag]);
   function finish(event: PointerEvent<HTMLElement>, drop = false) {
     const start = press.current;
     if (!start || event.pointerId !== start.id) return;

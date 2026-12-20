@@ -1,0 +1,1026 @@
+{
+  "groups": [
+    {
+      "families": [
+        "F46"
+      ],
+      "evidence": "The handler asks a responder to supply the actual win or loss. This is not a valid player answer. No UI admission until an authoritative flip and compatible producer exist.",
+      "operations": [
+        "p2_b6_48_goblin_psychopath"
+      ]
+    },
+    {
+      "families": [
+        "F46",
+        "F21"
+      ],
+      "evidence": "Replacement selection retains an index or one of the supplied mixed outcomes. Never synthesize a new flip.",
+      "operations": [
+        "p2_b3_56_krarks_thumb_flip_replacement",
+        "p2_b3_56_mirror_march_etb_trigger"
+      ]
+    },
+    {
+      "families": [
+        "F46",
+        "F26"
+      ],
+      "evidence": "The continuation offers a stop or continue decision after flipping. Only the server resolves further flips.",
+      "operations": [
+        "p2_b3_53_fiery_gambit"
+      ]
+    },
+    {
+      "families": [
+        "F45"
+      ],
+      "evidence": "Select one issued index for a retained result or a specific allocation of rolled values. The answer is not a new roll.",
+      "operations": [
+        "p2_b4_11_arcane_endeavor",
+        "p2_b4_14_grave_endeavor",
+        "p2_b4_16_reckless_endeavor",
+        "p2_b4_18_valiant_endeavor"
+      ]
+    },
+    {
+      "families": [
+        "F24",
+        "F47"
+      ],
+      "evidence": "A closed secret council ballot is represented by one player reference or vote key. No generic reveal or tally inferred.",
+      "operations": [
+        "p2_b2_05_mob_verdict_secret_council",
+        "p2_b3_05_truth_or_consequences_secret_council"
+      ]
+    },
+    {
+      "families": [
+        "F24",
+        "F04"
+      ],
+      "evidence": "The number offer and opposing guess are separate closed sets. Historical choices must not be reconstructed from another seat.",
+      "operations": [
+        "p2_b3_02_the_toymakers_trap_opponent_guess",
+        "p2_b3_02_the_toymakers_trap_upkeep"
+      ]
+    },
+    {
+      "families": [
+        "F24",
+        "F07"
+      ],
+      "evidence": "Secret alternatives use one choice key. This is distinct from a vote and requires its own reveal barrier.",
+      "operations": [
+        "p2_b2_45_prisoners_dilemma_secret_choice"
+      ]
+    },
+    {
+      "families": [
+        "F24",
+        "F04"
+      ],
+      "evidence": "Only the issued nonnegative decimal text is submitted. The collective completion payload is prepared on the server after the final commitment.",
+      "operations": [
+        "secret_number_extremes"
+      ]
+    },
+    {
+      "families": [
+        "F47",
+        "F23"
+      ],
+      "evidence": "Pick one ballot value at the issued voting point. Additional ballot entitlement and tie interpretation belong to each producer.",
+      "operations": [
+        "p2_b3_03_valeyard_extra_vote",
+        "p2_b3_16_plea_for_power_vote",
+        "p2_b6_56_split_decision_vote",
+        "public_planar_vote"
+      ]
+    },
+    {
+      "families": [
+        "F47",
+        "F11"
+      ],
+      "evidence": "Isolated registry only. A keyed map answers all vote slots together, with no admitted production outcome inferred.",
+      "operations": [
+        "cast_vote"
+      ]
+    },
+    {
+      "families": [
+        "F17",
+        "F14",
+        "F13"
+      ],
+      "evidence": "A bounded life payment precedes private card inspection. The later keep reference belongs to a separate offer.",
+      "operations": [
+        "plunge_pay_life_look_pick_exile"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F13"
+      ],
+      "evidence": "The legacy collection descriptor expands from authorized candidates. Tap selection accepts zero or exactly the issued count. Sacrifice accepts any offered subset.",
+      "operations": [
+        "plunge_sacrifice_creatures_gain_life",
+        "thousand_moons_smithy_tap_five_transform"
+      ]
+    },
+    {
+      "families": [
+        "F02"
+      ],
+      "evidence": "Keep a subset of creature references. The server enforces the combined power budget including negative power.",
+      "operations": [
+        "slaughter_the_strong_keep_power"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F18"
+      ],
+      "evidence": "The native optional land return selects zero or one authorized reference.",
+      "operations": [
+        "choose_countered_death_land"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F40"
+      ],
+      "evidence": "Native attachment instructions either reassign in order or select among eligible equipment. The original handler determines when selection can be skipped.",
+      "operations": [
+        "choose_optional_attachment_reassignment",
+        "choose_sacrificed_source_equipment"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F18"
+      ],
+      "evidence": "Native graveyard return uses scalar card, plural cards or a paired choice by stage. The actor and cardinality can change between prompts.",
+      "operations": [
+        "choose_own_graveyard_return"
+      ]
+    },
+    {
+      "families": [
+        "F09",
+        "F11"
+      ],
+      "evidence": "Each offered object is assigned to one of the three pile IDs. A subsequent random pile is not a player answer.",
+      "operations": [
+        "p2_b4_43_whims_of_the_fates"
+      ]
+    },
+    {
+      "families": [
+        "F09",
+        "F23"
+      ],
+      "evidence": "Opponent selection and pile or revealed-card selection are separate stages. Only permitted pile contents may be shown.",
+      "operations": [
+        "hostile_negotiations_piles",
+        "murmurs_from_beyond_split"
+      ]
+    },
+    {
+      "families": [
+        "F14",
+        "F18"
+      ],
+      "evidence": "The player may decline inspection before an ordered library partition. Do not expose look results to the other player.",
+      "operations": [
+        "inspect_opponent_shuffled_library_top"
+      ]
+    },
+    {
+      "families": [
+        "F08",
+        "F18"
+      ],
+      "evidence": "Order only the authorized library cohort within the named partitions. Extra surveil amounts are distinct offers.",
+      "operations": [
+        "scry",
+        "surveil"
+      ]
+    },
+    {
+      "families": [
+        "F14",
+        "F18"
+      ],
+      "evidence": "The offered placement or reveal applies to a specific top-library card. Subsequent placement does not authorize looking at other cards.",
+      "operations": [
+        "place_revealed_controller_library_top",
+        "reveal_controller_library_top_for_placement"
+      ]
+    },
+    {
+      "families": [
+        "F06",
+        "F14"
+      ],
+      "evidence": "A name field may precede a reveal. Local entry never discloses the unobserved card.",
+      "operations": [
+        "p2_b2_11_day_of_the_moon_chapter",
+        "p2_b4_37_predict",
+        "reveal_until_library_selection"
+      ]
+    },
+    {
+      "families": [
+        "F06",
+        "F19"
+      ],
+      "evidence": "A name may use free text, issued alternatives or feed a later cast offer. Preserve the issued value type.",
+      "operations": [
+        "choose_card_name"
+      ]
+    },
+    {
+      "families": [
+        "F19",
+        "F20"
+      ],
+      "evidence": "Commit to an offered copy, then use its separately scoped cast offer. Retain copy and original identities.",
+      "operations": [
+        "commit_linked_exile_copies",
+        "offer_linked_exile_copy",
+        "offer_linked_exile_copy_casts"
+      ]
+    },
+    {
+      "families": [
+        "F19",
+        "F14"
+      ],
+      "evidence": "A look or reveal decision can lead to a cast-or-decline offer.",
+      "operations": [
+        "look_top_shared_type_reveal"
+      ]
+    },
+    {
+      "families": [
+        "F19",
+        "F04"
+      ],
+      "evidence": "Payment amount and subsequent cast option are separate typed stages.",
+      "operations": [
+        "p2_b2_03_vault_112_chapter_3"
+      ]
+    },
+    {
+      "families": [
+        "F12"
+      ],
+      "evidence": "Mana is offered either as one scalar alternative or a structured bundle. Preserve the submitted bundle shape.",
+      "operations": [
+        "choose_mana"
+      ]
+    },
+    {
+      "families": [
+        "F12",
+        "F23"
+      ],
+      "evidence": "Recipient seat and color are separate answers. Do not assume the same chooser.",
+      "operations": [
+        "p2_b4_23_spectral_searchlight"
+      ]
+    },
+    {
+      "families": [
+        "F11",
+        "F40"
+      ],
+      "evidence": "Associate each permitted Aura with one of its offered attachment subjects.",
+      "operations": [
+        "p2_b3_07_retether_return_auras"
+      ]
+    },
+    {
+      "families": [
+        "F10",
+        "F11"
+      ],
+      "evidence": "A keyed assignment redistributes offered life totals among seats. Do not conflate player identities with equal totals.",
+      "operations": [
+        "p2_b4_43_reverse_the_sands"
+      ]
+    },
+    {
+      "families": [
+        "F11",
+        "F35"
+      ],
+      "evidence": "The per-object map records separate time-counter choices.",
+      "operations": [
+        "time_travel"
+      ]
+    },
+    {
+      "families": [
+        "F04",
+        "F35"
+      ],
+      "evidence": "Scalar counter kind and bounded amount occur on separate movement stages.",
+      "operations": [
+        "move_fixed_counter"
+      ]
+    },
+    {
+      "families": [
+        "F10",
+        "F35"
+      ],
+      "evidence": "The producer issues either quantity shares or a closed split. Only the announced recipients and allocation total apply.",
+      "operations": [
+        "offer_player_counter_allocation",
+        "offer_source_counter_distribution",
+        "p2_b4_06_biogenic_upgrade_distribute",
+        "p2_b6_08_defend_the_celestus_distribute",
+        "remove_chosen_counter"
+      ]
+    },
+    {
+      "families": [
+        "F04",
+        "F13"
+      ],
+      "evidence": "A numeric contribution or a pay/decline offer constrains the amount charged by the server.",
+      "operations": [
+        "mana_contribution_draw",
+        "offer_departure_x_player_damage",
+        "p2_b4_57_alliance_of_arms"
+      ]
+    },
+    {
+      "families": [
+        "F04",
+        "F46"
+      ],
+      "evidence": "The amount chooses how many flips to attempt. A numeric answer never supplies the outcomes.",
+      "operations": [
+        "p2_b3_58_squees_revenge"
+      ]
+    },
+    {
+      "families": [
+        "F04",
+        "F07"
+      ],
+      "evidence": "A draw alternative and a count prompt may occur on different branches. Only the current branch is submitted.",
+      "operations": [
+        "offer_draw"
+      ]
+    },
+    {
+      "families": [
+        "F08",
+        "F40"
+      ],
+      "evidence": "Select top or bottom of the merged permanent. This is not library placement.",
+      "operations": [
+        "mutate_merge"
+      ]
+    },
+    {
+      "families": [
+        "F28",
+        "F11"
+      ],
+      "evidence": "One assignment per token, keyed by the issued destination rows. Creation and destination can be different offers.",
+      "operations": [
+        "choose_attacking_token_destinations",
+        "choose_fixed_attacking_token_destinations",
+        "choose_myriad_token_destinations",
+        "choose_redoubled_stormsinger_destinations"
+      ]
+    },
+    {
+      "families": [
+        "F28",
+        "F02"
+      ],
+      "evidence": "Choose an attacking recipient or the specified meld partner from the issued identities.",
+      "operations": [
+        "choose_mishra_meld_attack_recipient"
+      ]
+    },
+    {
+      "families": [
+        "F11",
+        "F27"
+      ],
+      "evidence": "Two distinct roles are assigned to players. The later turn controller is a separate permission.",
+      "operations": [
+        "p2_b4_40_cruel_entertainment"
+      ]
+    },
+    {
+      "families": [
+        "F17",
+        "F19"
+      ],
+      "evidence": "Choose among the issued library or graveyard options. A later cast is still governed by its own offer.",
+      "operations": [
+        "search_cast_x_library_or_graveyard",
+        "search_named_library_or_graveyard"
+      ]
+    },
+    {
+      "families": [
+        "F16",
+        "F19"
+      ],
+      "evidence": "The player selects an offered casting method or decline. A permission is not a completed cast.",
+      "operations": [
+        "madness_cast_choice",
+        "p2_b4_02_falkenrath_gorger_madness_choice",
+        "p2_b4_32_from_under_the_floorboards_madness",
+        "p2_b6_14_tenacious_underdog_blitz",
+        "p2_b6_14_tenacious_underdog_graveyard_blitz",
+        "p2_b7_29_fires_of_invention_free_cast"
+      ]
+    },
+    {
+      "families": [
+        "F20",
+        "F07"
+      ],
+      "evidence": "Choose an offered copy, recipient, or retargeting branch. No targets are generated by the browser.",
+      "operations": [
+        "lazav_optional_copy_graveyard_creature",
+        "mysterious_stranger_copy_offer",
+        "offer_temporary_occurrence_copy",
+        "p2_b3_03_twelfth_doctor_grant_demonstrate",
+        "p2_b3_49_parnesse_copy_trigger",
+        "p2_b4_01_donal_copy",
+        "p2_b6_12_alania_new_targets",
+        "p2_b6_16_deepfathom_echo_copy",
+        "p2_b6_19_kaervek_cast_copy",
+        "unbound_flourishing_copy_x_object"
+      ]
+    },
+    {
+      "families": [
+        "F07",
+        "F35"
+      ],
+      "evidence": "Choose a counter placement or movement alternative, including a possible decline.",
+      "operations": [
+        "endure",
+        "fabricate",
+        "offer_graft_counter_movement",
+        "offer_modular_counter_transfer",
+        "offer_optional_counter_placement",
+        "optional_entry_tap_proliferate"
+      ]
+    },
+    {
+      "families": [
+        "F13",
+        "F35"
+      ],
+      "evidence": "Optional payment consumes energy only under server validation.",
+      "operations": [
+        "p2_b1_17_t45_upkeep_pay_energy",
+        "p2_b1_w05_motherlode_attack_reflexive",
+        "p2_b2_54_sentry_bot_combat_energy_pump"
+      ]
+    },
+    {
+      "families": [
+        "F13",
+        "F07"
+      ],
+      "evidence": "The effect offers a payment, sacrifice or alternative branch. Charges remain server-owned.",
+      "operations": [
+        "ashling_end_step_sacrifice_or_pay",
+        "draw_unless_opponent_sacrifice_or_pay_life",
+        "p2_b2_35_kate_stewart_attack_pump",
+        "p2_b3_49_parnesse_tax_trigger",
+        "p2_b4_36_moonlight_bargain",
+        "p2_b5_43_waterbending_lesson",
+        "p2_b6_09_giant_opportunity",
+        "p2_b6_11_whirlwind_denial",
+        "p2_b7_07_bruenor_free_equip"
+      ]
+    },
+    {
+      "families": [
+        "F05"
+      ],
+      "evidence": "Choose one legal creature type from the offered vocabulary.",
+      "operations": [
+        "choose_creature_type",
+        "p2_b3_09_harsh_mercy_resolve",
+        "p2_b4_38_kindred_charge"
+      ]
+    },
+    {
+      "families": [
+        "F08",
+        "F18"
+      ],
+      "evidence": "Placement of one selected card at top or bottom is an offered scalar, not a multi-card partition.",
+      "operations": [
+        "choose_owner_library_position",
+        "explore",
+        "mixed_target_owner_library_position",
+        "p2_b6_05_play_with_fire_scry",
+        "p2_b6_16_deepfathom_echo",
+        "p2_b6_27_elrond_lord_of_rivendell",
+        "p2_b6_49_not_forgotten_position",
+        "p2_b7_05_aether_gust_position",
+        "resolve_stack_counter_followup"
+      ]
+    },
+    {
+      "families": [
+        "F19",
+        "F07"
+      ],
+      "evidence": "The action applies to the offered cast or discover result. Only the server may resolve the revealed card.",
+      "operations": [
+        "p2_b2_13_ensnared_mara_cast",
+        "p2_b6_15_caparocti_discover",
+        "p2_b6_16_curator_discover_again"
+      ]
+    },
+    {
+      "families": [
+        "F08"
+      ],
+      "evidence": "Issued order identifiers represent full permutations. Preserve the identifier without re-sorting by label.",
+      "operations": [
+        "choose_sacrifice_type_order",
+        "p2_b6_31_gollum_scheming_guide"
+      ]
+    },
+    {
+      "families": [
+        "F01",
+        "F03"
+      ],
+      "evidence": "Mode and target selection are distinct choice fields.",
+      "operations": [
+        "p2_b7_40_invoke_the_firemind"
+      ]
+    },
+    {
+      "families": [
+        "F41",
+        "F14"
+      ],
+      "evidence": "Choice of a revealed card or a reveal branch does not authorize a private zone.",
+      "operations": [
+        "p2_b4_41_oath_of_druids"
+      ]
+    },
+    {
+      "families": [
+        "F19",
+        "F07"
+      ],
+      "evidence": "The CastOrDeclineChoice descriptor delegates an issued cast or decline branch. Binding each nested cost and target requires separate evidence.",
+      "operations": [
+        "bargain_search_cast_choice",
+        "cast_targeted_graveyard_spell",
+        "choose_budgeted_hand_graveyard_cast",
+        "discover_cast_choice",
+        "discover_finish",
+        "exile_graveyard_cards_and_cast_copies",
+        "exile_until_differently_named_nonland_cast",
+        "exile_until_differently_named_nonland_finish",
+        "exile_until_instant_or_sorcery_cast_choice",
+        "exile_until_instant_or_sorcery_finish",
+        "exile_until_nonland_cast_choice",
+        "first_spell_reveal_top",
+        "hideaway_linked_play",
+        "miracle_cast_choice",
+        "offer_graveyard_card_copies",
+        "p2_b1_25_perception_bobblehead_look_cast",
+        "p2_b2_03_counterpoint",
+        "p2_b2_16_river_songs_diary_upkeep_cast",
+        "sphinx_milled_card_cast_offer"
+      ]
+    },
+    {
+      "families": [
+        "F03"
+      ],
+      "evidence": "The producer offers one mode or mode combination token. Modes issued as one token are not independent checkboxes.",
+      "operations": [
+        "p2_b2_02_med_kit_activate",
+        "p2_b2_10_crisis_of_conscience",
+        "p2_b2_16_reverse_the_polarity_choose_one",
+        "p2_b4_48_promise_of_power",
+        "p2_b5_06_dathon_and_picard",
+        "p2_b5_13_go_nuts",
+        "p2_b5_15_doomfall",
+        "p2_b5_16_mister_hyde_upkeep",
+        "p2_b5_17_scout_the_city_choose_one",
+        "p2_b5_19_atlantis_attacks",
+        "p2_b5_25_widows_bite",
+        "p2_b5_26_call_damage_control",
+        "p2_b5_34_the_fantastic_four",
+        "p2_b5_38_casey_raph_hotheads",
+        "p2_b5_39_donnie_april",
+        "p2_b5_40_mikey_mona_etb",
+        "p2_b5_41_splinter_leo",
+        "p2_b5_42_heartless_act",
+        "p2_b5_44_bumi_bash",
+        "p2_b5_47_desperate_plea",
+        "p2_b5_53_chong_and_lily_nomads",
+        "p2_b5_56_ruinous_waterbending_additional_cost",
+        "p2_b6_13_blood_on_the_snow",
+        "p2_b6_13_burn_down_the_house",
+        "p2_b6_21_purphoross_intervention",
+        "p2_b6_22_auditore_ambush",
+        "p2_b6_28_glorfindel_dauntless_rescuer",
+        "p2_b6_28_gorbag_mode",
+        "p2_b6_29_bill_ferny",
+        "p2_b6_36_gandalf_the_grey",
+        "p2_b6_36_gixs_command",
+        "p2_b6_37_oracle_of_tragedy",
+        "p2_b6_39_sunder_the_gateway",
+        "p2_b6_51_frontier_mastodon",
+        "p2_b6_54_triskaidekaphobia",
+        "p2_b6_60_soul_transfer",
+        "p2_b7_05_masterminds_acquisition",
+        "p2_b7_13_lorehold_command",
+        "p2_b7_21_pestilent_haze",
+        "p2_b7_37_orzhov_pontiff_modal"
+      ]
+    },
+    {
+      "families": [
+        "F05"
+      ],
+      "evidence": "A scalar vocabulary, quality, color pair or land type is sent using the issued value rather than the translated label.",
+      "operations": [
+        "choose_target_basic_land_type",
+        "p2_b1_16_bigger_on_the_inside_mana_cascade",
+        "p2_b2_20_clara_pregame_color",
+        "p2_b3_19_sanctum_of_the_sun_mana",
+        "p2_b4_33_prismatic_strands_prevent",
+        "p2_b4_47_seal_choose_colors",
+        "p2_b4_55_sudden_demise",
+        "p2_b5_36_magical_hack_apply",
+        "p2_b5_36_magical_hack_from_type",
+        "p2_b5_52_animal_attendant",
+        "p2_b6_31_gollum_choose_kind",
+        "p2_b6_38_angelic_intervention_quality"
+      ]
+    },
+    {
+      "families": [
+        "F04"
+      ],
+      "evidence": "Only values within the issued variable-amount domain are candidates.",
+      "operations": [
+        "p2_b6_43_crypt_rats",
+        "p2_b6_44_talon_of_pain_activate",
+        "p2_b7_04_light_up_the_night_flashback"
+      ]
+    },
+    {
+      "families": [
+        "F13",
+        "F07"
+      ],
+      "evidence": "An offered payment or declaration is answered on the current controller's grant. Payment legality remains on the server.",
+      "operations": [
+        "counter_unless_pay",
+        "cumulative_upkeep",
+        "cumulative_upkeep_life",
+        "echo_upkeep",
+        "extort",
+        "p2_b1_16_overencumbered_begin_combat_tax",
+        "p2_b1_w02_fathom_fleet_captain_attack",
+        "p2_b3_50_protection_racket",
+        "p2_b3_55_karplusan_minotaur_cumulative_upkeep",
+        "p2_b4_37_arahbo_attack",
+        "p2_b5_03_chain_lightning_copy",
+        "p2_b5_04_genesis",
+        "p2_b5_18_we_say_thee_nay_tax",
+        "p2_b5_50_moku_meandering_drummer",
+        "p2_b6_32_nimble_hobbit",
+        "p2_b6_32_pippins_bravery_food",
+        "p2_b7_40_savra_black_sacrifice",
+        "paid_discarded_creature_zombie_copy",
+        "pay_or_lose",
+        "player_draw_mana_tax",
+        "remora_tax",
+        "springheart_landfall"
+      ]
+    },
+    {
+      "families": [
+        "F35"
+      ],
+      "evidence": "An issued counter or resource alternative is selected by its original identifier.",
+      "operations": [
+        "p2_b1_15_synth_attack_exile_energy_or_play",
+        "p2_b2_27_me_immortal_combat_counter",
+        "p2_b3_43_contractual_safeguard_spread_kind",
+        "p2_b3_45_denry_klin_enters_with",
+        "p2_b5_01_scattering_stroke_mana",
+        "place_chosen_counter"
+      ]
+    },
+    {
+      "families": [
+        "F02"
+      ],
+      "evidence": "The input picks a player, opponent, or role from supplied candidates. This structural classification does not grant targeting authority.",
+      "operations": [
+        "apply_if_public_condition",
+        "choose_control_recipient",
+        "p2_b1_w05_motherlode_etb_energy",
+        "p2_b1_w05_shaun_attack_copy_synth_dest",
+        "p2_b2_07_nacatl_attack_copies",
+        "p2_b3_02_the_toymakers_trap_pick_opponent",
+        "p2_b3_38_triarch_stalker_relay",
+        "p2_b3_58_risky_move_choose_opponent",
+        "p2_b4_27_curious_herd",
+        "p2_b4_28_nascent_metamorph",
+        "p2_b4_49_cruel_ultimatum",
+        "p2_b6_12_alania_divergent_storm",
+        "p2_b6_19_laughing_jasper_flint",
+        "p2_b6_29_bill_ferny_opponent",
+        "p2_b6_49_multiple_choice_bounce_player",
+        "reveal_until_opponent_creatures_goad_control"
+      ]
+    },
+    {
+      "families": [
+        "F02"
+      ],
+      "evidence": "An offered scalar identifies a subject, possibly beside a decline token. Preserve the original reference; target legality cannot be inferred from the field name.",
+      "operations": [
+        "balor_sacrifice_nontoken_artifact",
+        "descendants_fury_sacrifice_reveal",
+        "p2_b2_02_med_kit_radaway_target",
+        "p2_b2_53_sierra_food_sacrifice_pump",
+        "p2_b3_04_war_doctor_attack_damage",
+        "p2_b3_10_repeated_reverberation_copy",
+        "p2_b3_55_karplusan_minotaur_lose_damage",
+        "p2_b3_55_karplusan_minotaur_win_damage",
+        "p2_b5_11_shadow_of_the_enemy",
+        "p2_b5_18_unstable_experiment",
+        "p2_b5_31_powerful_broker",
+        "p2_b5_31_rhinos_rampage_destroy",
+        "p2_b5_38_casey_raph_exile_top",
+        "p2_b5_38_casey_raph_treasures",
+        "p2_b5_40_mikey_mona_counters",
+        "p2_b5_40_mikey_mona_regrow",
+        "p2_b5_41_splinter_leo_counters",
+        "p2_b5_41_splinter_leo_token",
+        "p2_b5_48_jet_rebel_leader",
+        "p2_b5_57_vengeful_villagers_sac",
+        "p2_b5_58_judgment_bolt",
+        "p2_b5_59_fiery_annihilation_equipment",
+        "p2_b6_02_recruitment_officer",
+        "p2_b6_03_fire_prophecy_rummage",
+        "p2_b6_05_play_with_fire",
+        "p2_b6_10_insatiable_appetite_food",
+        "p2_b6_13_devil_dies",
+        "p2_b6_22_auditore_ambush_player",
+        "p2_b6_22_auditore_ambush_search",
+        "p2_b6_34_volcanic_spite_tuck",
+        "p2_b6_39_fertilids_favor",
+        "p2_b6_39_fertilids_favor_counters",
+        "p2_b6_39_fertilids_favor_land",
+        "p2_b6_44_coalborn_entity",
+        "p2_b6_44_talon_of_pain_target",
+        "p2_b6_45_rampaging_growth",
+        "p2_b6_52_pirated_copy_clone",
+        "p2_b6_57_banishing_slash",
+        "p2_b6_57_voltage_surge_sac",
+        "p2_b7_04_light_up_the_night_damage",
+        "p2_b7_26_sarkhans_unsealing_power_4_6",
+        "p2_b7_35_demonfire"
+      ]
+    },
+    {
+      "families": [
+        "F07"
+      ],
+      "evidence": "One control selects an issued alternative. Resolve-only or confirmation offers must never supply a computed outcome.",
+      "operations": [
+        "blight_punisher_opponent_choice",
+        "cait_sith_lucky_slots_pump",
+        "choose_damage_dealer_token",
+        "choose_land_surplus_opponent",
+        "mysterious_stranger_exile",
+        "offer_optional_effect",
+        "offer_optional_whole_hand_redraw",
+        "offer_voyage_choice",
+        "p2_b2_04_innocuous_researcher_end_step",
+        "p2_b2_13_ensnared_mara_choice",
+        "p2_b2_13_great_intelligence_choice",
+        "p2_b2_13_hunted_by_the_family_choice",
+        "p2_b2_14_missy_end_step_villainous",
+        "p2_b2_18_master_gallifrey_choose_opponent",
+        "p2_b2_18_master_gallifrey_make_them_pay",
+        "p2_b2_18_master_gallifrey_villainous_choice",
+        "p2_b2_26_dalek_emperor_choice",
+        "p2_b2_28_caves_of_androzani_ch23",
+        "p2_b2_30_genesis_ch4_villainous_choice",
+        "p2_b3_13_elven_farsight_reveal_draw",
+        "p2_b3_15_gilraen_blink",
+        "p2_b3_27_explosion_of_riches",
+        "p2_b3_48_master_of_ceremonies",
+        "p2_b4_03_imposing_grandeur",
+        "p2_b4_17_ride_the_avalanche",
+        "p2_b4_18_vrondiss_dice_roll",
+        "p2_b4_18_vrondiss_enrage",
+        "p2_b4_56_tempt_with_reflections",
+        "p2_b5_18_we_say_thee_nay_teamwork",
+        "p2_b5_19_atlantis_attacks_teamwork",
+        "p2_b5_25_vision_of_love",
+        "p2_b5_45_combustion_man_decide",
+        "p2_b5_58_sahagin_trigger",
+        "p2_b6_07_trueheart_twins_exert",
+        "p2_b6_14_brazen_blademaster_attack",
+        "p2_b6_14_tenacious_underdog_blitz_die",
+        "p2_b6_14_tenacious_underdog_blitz_sac",
+        "p2_b6_17_druidic_ritual",
+        "p2_b6_18_faerie_slumber_party",
+        "p2_b6_18_ill_timed_explosion",
+        "p2_b6_20_projektor_inspector",
+        "p2_b6_28_gorbag_of_minas_morgul",
+        "p2_b6_33_ugluk_dies",
+        "p2_b6_35_elrond_target_draw",
+        "p2_b6_35_unseal_the_necropolis",
+        "p2_b6_36_gandalf_tap_action",
+        "p2_b6_53_spark_of_creativity_choice",
+        "p2_b7_01_tainted_indulgence",
+        "p2_b7_01_take_to_the_streets",
+        "p2_b7_19_pollywog_symbiote_loot",
+        "p2_b7_40_savra_green_sacrifice",
+        "place_optional_source_name_sticker",
+        "sycorax_villainous_choice"
+      ]
+    },
+    {
+      "families": [
+        "F43",
+        "F21"
+      ],
+      "evidence": "The offered bottom-card alternative is part of a planeswalk replacement. Available only in the corresponding profile.",
+      "operations": [
+        "p2_b2_22_susan_planeswalk_replace"
+      ]
+    },
+    {
+      "families": [
+        "F43",
+        "F07"
+      ],
+      "evidence": "The scalar planeswalk or decline option belongs to the auxiliary game variant.",
+      "operations": [
+        "p2_b2_27_optional_planeswalk"
+      ]
+    },
+    {
+      "families": [
+        "F02"
+      ],
+      "evidence": "The choice identifies one of the issued graveyard references.",
+      "operations": [
+        "p2_b2_51_ramirez_return"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F07"
+      ],
+      "evidence": "The control alternates between picking a reference and choosing among effect alternatives.",
+      "operations": [
+        "p2_b3_04_this_is_how_it_ends"
+      ]
+    },
+    {
+      "families": [
+        "F40",
+        "F07"
+      ],
+      "evidence": "Select the role token by its supplied option key.",
+      "operations": [
+        "p2_b3_07_gylwain_etb_role"
+      ]
+    },
+    {
+      "families": [
+        "F19",
+        "F20"
+      ],
+      "evidence": "The offered cast concerns a copy. Declining never casts it.",
+      "operations": [
+        "p2_b3_41_psionic_ritual_resolve"
+      ]
+    },
+    {
+      "families": [
+        "F07",
+        "F23"
+      ],
+      "evidence": "A direction key selects the order of multiplayer participation or an adjacency rule.",
+      "operations": [
+        "p2_b4_53_mystic_barrier_choose",
+        "p2_b4_53_order_of_succession_direction"
+      ]
+    },
+    {
+      "families": [
+        "F18",
+        "F07"
+      ],
+      "evidence": "Choose an offered placement or destination for the affected card. No request to reorder the rest of the library.",
+      "operations": [
+        "p2_b5_02_whirlpool_whelm_destination",
+        "p2_b5_17_tricksters_stratagem_tuck",
+        "p2_b5_45_joo_dee_one_of_many",
+        "p2_b5_49_lost_days",
+        "p2_b7_24_sweep_away"
+      ]
+    },
+    {
+      "families": [
+        "F02"
+      ],
+      "evidence": "A legal combination of players is selected using the supplied value, not a free-form player list.",
+      "operations": [
+        "p2_b5_42_turtle_tracks"
+      ]
+    },
+    {
+      "families": [
+        "F07"
+      ],
+      "evidence": "An issued destination alternative is chosen by value.",
+      "operations": [
+        "p2_b5_53_bison_whistle"
+      ]
+    },
+    {
+      "families": [
+        "F07",
+        "F28"
+      ],
+      "evidence": "An exert decision during combat is a separate choice.",
+      "operations": [
+        "p2_b6_01_battlefield_scavenger_exert"
+      ]
+    },
+    {
+      "families": [
+        "F07",
+        "F14"
+      ],
+      "evidence": "The Dragon option identifies the chosen information source. Only the server issues reveals.",
+      "operations": [
+        "p2_b6_04_dragons_fire"
+      ]
+    },
+    {
+      "families": [
+        "F17"
+      ],
+      "evidence": "Choose search zones from the supplied alternatives before picking a card.",
+      "operations": [
+        "p2_b6_22_auditore_ambush_zones"
+      ]
+    },
+    {
+      "families": [
+        "F07"
+      ],
+      "evidence": "The opponent guesses yes or no. No card information is inferred from the guess.",
+      "operations": [
+        "p2_b6_31_gollum_opponent_guess"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F18"
+      ],
+      "evidence": "The scry placement and player choice are separate stages.",
+      "operations": [
+        "p2_b6_49_multiple_choice"
+      ]
+    }
+  ]
+}

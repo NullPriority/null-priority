@@ -568,6 +568,9 @@ def _project_permanent_designations(obj, card, *, visible, cards, is_public):
         if visible and not card.face_down and is_public(card):
             from .linked_ability_exile_state import public_linked_exile_refs
 
+            chosen_name = card.annotations.get("chosen_name")
+            if isinstance(chosen_name, str) and chosen_name.strip() and not card.phased_out:
+                obj["chosen_name"] = chosen_name
             links = list(public_linked_exile_refs(card, cards, is_public))
             if CONDITIONAL_EXILE_BINDINGS in card.annotations:
                 links.extend(

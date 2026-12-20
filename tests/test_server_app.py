@@ -404,6 +404,20 @@ class ServerApplicationTests(unittest.TestCase):
         self.client.__exit__(None, None, None)
         self.temp.cleanup()
 
+    def test_discovery_files_are_static_and_only_bare_lobby_shell_is_indexable(self):
+        self.assertNotIn("x-robots-tag", self.client.get("/").headers)
+        for path in ("/tabletop", "/index.html", "/?invite=example", "/unknown"):
+            response = self.client.get(path)
+            self.assertEqual("noindex", response.headers["x-robots-tag"])
+            self.assertIn("Quorune test", response.text)
+        for name in ("robots.txt", "sitemap.xml", "llms.txt", "guide.html"):
+            body = (Path(__file__).resolve().parents[1] / "web/public" / name).read_bytes()
+            (self.settings.static_dir / name).write_bytes(body)
+            response = self.client.get("/" + name)
+            self.assertEqual(200, response.status_code)
+            self.assertEqual(body, response.content)
+            self.assertNotIn("x-robots-tag", response.headers)
+
     def test_emergency_hold_persists_and_prevents_resuming(self):
         game_id, tokens, _ = self.create_ready_game()
         runtime = self.client.app.state.runtime

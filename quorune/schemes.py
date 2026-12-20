@@ -520,9 +520,14 @@ class SchemeEngine(CommanderEngine):
             if len(sources) > 1 and owner not in orders:
                 if owner not in self.active_seats:
                     raise ValueError("Unavailable scheme owner")
+                names = {c.uid: c.english_name for z in self.schemes.plan.command for c in z.placed}
+                objects = [
+                    {"id": source, "name": f"{index}. {names[self._face(source).uid]}"}
+                    for index, source in enumerate(sources, 1)
+                ]
                 self.permissions.issue(
                     kind="scheme.bottom", role="pilot", actors=[owner], allowed_actions=["order"],
-                    payload_by_actor={owner: {"sources": sources.copy(),
+                    payload_by_actor={owner: {"sources": sources.copy(), "objects": objects,
                                               "instruction": "Order from nearest the top to bottom."}},
                     continuation={"groups": groups, "orders": orders, "priority": priority},
                 )

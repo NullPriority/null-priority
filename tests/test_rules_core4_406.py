@@ -297,7 +297,7 @@ class RulesCore4ExileConformanceTests(unittest.TestCase):
         self.assertNotIn(PENDING_POST_PAYMENT_REVEAL_ANNOTATION, engine.state.cards[card_ids[0]].annotations)
 
     def test_406_4_sequential_rng_advances_and_disambiguates_duplicate_pile_ids(self) -> None:
-        _, engine = self._make_session(4064003, players=3)
+        session, engine = self._make_session(4064003, players=3)
         hand_a = list(engine.state.players["A"].zones["hand"])
         src1 = engine.state.cards[hand_a[0]]
         src2 = engine.state.cards[hand_a[1]]
@@ -345,8 +345,13 @@ class RulesCore4ExileConformanceTests(unittest.TestCase):
             require_face_down=True,
             instruction_key="disambig:1",
         )
-        options = decision.payload_by_actor["B"]["choice_schema"]["options"]
+        options = list(decision.payload_by_actor["B"]["choice_schema"]["options"])
         self.assertEqual(2, len(set(options)))
+        projected = session.packet("pilot:B", full=True)["decision"]
+        self.assertEqual(["pile-option-1", "pile-option-2"], projected["ctx"]["choice_schema"]["options"])
+        self.assertNotIn("source_object_id", str(projected))
+        self.assertFalse(any(option in str(projected) for option in options))
+        self.assertEqual(options, decision.payload_by_actor["B"]["choice_schema"]["options"])
         cap_b = engine.permissions.capability_for("pilot:B")
         res = engine.submit(
             token=cap_b.token,

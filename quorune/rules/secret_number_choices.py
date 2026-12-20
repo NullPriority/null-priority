@@ -84,8 +84,10 @@ def completion_actor_and_response(decision, controller):
     if is_secret_number_decision(decision):
         if set(decision.responses) != set(decision.actors):
             raise ValueError("Every seat must commit before secret numbers are revealed")
+        for seat in decision.actors:
+            parse_secret_number_response(decision.responses[seat])
         return controller, {"number_commitments": tuple(
-            (seat, parse_secret_number_response(decision.responses[seat])) for seat in decision.actors
+            (seat, decision.responses[seat]["number"]) for seat in decision.actors
         )}
     seat = decision.actors[0]
     return seat, decision.responses[seat]
