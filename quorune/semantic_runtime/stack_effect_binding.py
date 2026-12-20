@@ -316,6 +316,11 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound = bind_p2_b1_15_effect(host, item, raw_effect)
             if bound is not None:
                 return item, bound
+        from .p2_b2_19_runtime import P2_B2_19_OPS, bind_p2_b2_19_effect
+        if raw_effect.get("op") in P2_B2_19_OPS:
+            bound = bind_p2_b2_19_effect(host, item, raw_effect)
+            if bound is not None:
+                return item, bound
         from .p2_b1_14_runtime import (
             CYBERSHIP_OP,
             PRYDWEN_OP,
