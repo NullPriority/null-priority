@@ -1,0 +1,84 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b4-11-arcane-endeavor",
+      "card_name": "Arcane Endeavor",
+      "face_name": "Arcane Endeavor",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Roll two d8 and choose one result. Draw cards equal to that result. Then you may cast an instant or sorcery spell with mana value less than or equal to the other result from your hand without paying its mana cost."
+          },
+          "node_index": 0,
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b4-11-arcane-endeavor-v1",
+          "effects": [
+            {
+              "op": "p2_b4_11_arcane_endeavor",
+              "p2_b4_11_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-11",
+            "cr-118-9",
+            "cr-706-2"
+          ],
+          "capability_deps": [
+            "spell.arcane_endeavor.roll_two_d8_draw_free_cast"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ArcaneEndeavorRollChoiceHandler, ArcaneEndeavorCastChoiceHandler, ArcaneEndeavorDrawIntent, and ArcaneEndeavorCastIntent: rolls two d8, lets the controller choose one result to draw that many cards, then optionally casts an instant or sorcery spell with mana value less than or equal to the other result from their hand without paying its mana cost."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b4-11-bag-of-tricks",
+      "card_name": "Bag of Tricks",
+      "face_name": "Bag of Tricks",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "{4}{G}, {T}: Roll a d8. Reveal cards from the top of your library until you reveal a creature card with mana value equal to the result. Put that card onto the battlefield and the rest on the bottom of your library in a random order."
+          },
+          "node_index": 0,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": null,
+          "cost": {
+            "mana": "{4}{G}",
+            "tap": true
+          },
+          "template_id": "p2-b4-11-bag-of-tricks-v1",
+          "effects": [
+            {
+              "op": "p2_b4_11_bag_of_tricks",
+              "p2_b4_11_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-11",
+            "cr-602-2",
+            "cr-701-16",
+            "cr-706-2"
+          ],
+          "capability_deps": [
+            "activated.bag_of_tricks.roll_d8_reveal_creature_to_battlefield"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via BagOfTricksChoiceHandler and BagOfTricksIntent: rolls a d8, reveals cards from the top of your library until revealing a creature card with mana value equal to the result, puts that card onto the battlefield, and puts the rest on the bottom of your library in a random order."
+        }
+      ]
+    }
+  ]
+}
