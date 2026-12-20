@@ -20,7 +20,7 @@ from quorune.semantic_choices.p2_b5_35_choices import (
     WisecrackChoiceHandler,
     X23DeadlyWeaponChoiceHandler,
 )
-from quorune.semantic_runtime.creation_execution import execute_semantic_intent
+from quorune.semantic_runtime.creation_execution import execute_creation_intent
 from quorune.semantic_runtime.p2_b5_35_runtime import (
     WISECRACK_ATTACKING_DAMAGE,
     WISECRACK_EVENT,
@@ -232,7 +232,7 @@ class TestP2Sb215(unittest.TestCase):
 
         comp = handler.complete(bound, {"target_ref": "obj_brute_1"}, sink)
         self.assertEqual(len(comp.intents), 1)
-        actor, details = execute_semantic_intent(sink, comp.intents[0])
+        actor, details = execute_creation_intent(sink, comp.intents[0])
         self.assertEqual(actor, "p1")
         self.assertFalse(details["fizzled"])
         self.assertFalse(details["was_attacking"])
@@ -264,7 +264,7 @@ class TestP2Sb215(unittest.TestCase):
             target_ref=attacker.ref,
             turn_sequence=2,
         )
-        actor, details = execute_semantic_intent(sink, intent)
+        actor, details = execute_creation_intent(sink, intent)
         self.assertEqual(actor, "p1")
         self.assertFalse(details["fizzled"])
         self.assertTrue(details["was_attacking"])
@@ -294,7 +294,7 @@ class TestP2Sb215(unittest.TestCase):
             target_ref=wall.ref,
             turn_sequence=3,
         )
-        _actor, details = execute_semantic_intent(sink, intent)
+        _actor, details = execute_creation_intent(sink, intent)
         self.assertFalse(details["fizzled"])
         self.assertTrue(details["was_attacking"])
         self.assertEqual(details["self_damage"], 0)
@@ -306,7 +306,7 @@ class TestP2Sb215(unittest.TestCase):
         state.players["p2"].zones["battlefield"].remove(wall.object_id)
         state.players["p2"].zones["graveyard"].append(wall.object_id)
         wall.zone = "graveyard"
-        _actor, fizzle_details = execute_semantic_intent(sink, intent)
+        _actor, fizzle_details = execute_creation_intent(sink, intent)
         self.assertTrue(fizzle_details["fizzled"])
         self.assertEqual(fizzle_details["controller_damage"], 0)
         self.assertEqual(state.players["p2"].life, 38)
@@ -326,7 +326,7 @@ class TestP2Sb215(unittest.TestCase):
         self.assertIsNone(prep.request)
         self.assertIsNotNone(prep.auto_continue)
         self.assertEqual(len(prep.preparation_intents), 1)
-        _actor, details = execute_semantic_intent(sink, prep.preparation_intents[0])
+        _actor, details = execute_creation_intent(sink, prep.preparation_intents[0])
         self.assertTrue(details["fizzled"])
 
     def test_x23_triggers_only_on_other_mutant_you_control_p2_sb_215(self) -> None:
@@ -409,7 +409,7 @@ class TestP2Sb215(unittest.TestCase):
         self.assertIsNotNone(prep.auto_continue)
         self.assertEqual(len(prep.preparation_intents), 1)
 
-        actor, details = execute_semantic_intent(sink, prep.preparation_intents[0])
+        actor, details = execute_creation_intent(sink, prep.preparation_intents[0])
         self.assertEqual(actor, "p1")
         self.assertTrue(details["applied"])
         self.assertTrue(details["entering_got_counter"])
@@ -452,7 +452,7 @@ class TestP2Sb215(unittest.TestCase):
             entering_ref=mutant.ref,
             turn_sequence=1,
         )
-        _actor, details = execute_semantic_intent(sink, intent)
+        _actor, details = execute_creation_intent(sink, intent)
         self.assertTrue(details["applied"])
         self.assertTrue(details["entering_got_counter"])
         self.assertFalse(details["self_got_counter"])
@@ -462,7 +462,7 @@ class TestP2Sb215(unittest.TestCase):
         # Case 2: X-23 is on battlefield, entering Mutant left -> X-23 still gets counter.
         x23.zone = "battlefield"
         mutant.zone = "graveyard"
-        _actor, details2 = execute_semantic_intent(sink, intent)
+        _actor, details2 = execute_creation_intent(sink, intent)
         self.assertTrue(details2["applied"])
         self.assertFalse(details2["entering_got_counter"])
         self.assertTrue(details2["self_got_counter"])
