@@ -498,7 +498,11 @@ def _execute_grab_the_reins(sink: Any, intent: GrabTheReinsIntent) -> bool:
     did_anything = False
 
     source_card = _card_by_ref(sink, intent.source_ref)
-    effect_source = resolution_effect_source(source_card) if source_card is not None else None
+    effect_source = (
+        resolution_effect_source(sink, {}, fallback_card=source_card)
+        if source_card is not None
+        else None
+    )
 
     # Mode 1: Until end of turn, you gain control of target creature and it gains haste.
     # Does NOT untap it.
