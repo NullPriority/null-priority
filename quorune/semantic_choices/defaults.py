@@ -472,10 +472,12 @@ def _selection_and_replacement_handlers():
     from .p2_b2_04_choices import InnocuousResearcherEndStepChoiceHandler
     from .p2_b2_11_choices import DayOfTheMoonChoiceHandler
     from .p2_b2_15_choices import RenegadeSilentEndStepChoiceHandler
+    from .p2_b1_24_choices import LonisRevealPutChoiceHandler
     return (
         Vault112Chapter3ChoiceHandler(),
         Vault11SecretVoteChoiceHandler(),
         CounterpointChoiceHandler(),
+        LonisRevealPutChoiceHandler(),
         SynthAttackExileChoiceHandler(),
         PerceptionBobbleheadChoiceHandler(),
         DayOfTheMoonChoiceHandler(),

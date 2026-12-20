@@ -374,6 +374,11 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             return item, bind_rassilon_upkeep(host, item, raw_effect)
         if raw_effect.get("op") == RENEGADE_SILENT_END_STEP_OP:
             return item, bind_renegade_silent_end_step(host, item, raw_effect)
+        from .p2_b1_24_runtime import P2_B1_24_OPS, bind_p2_b1_24_effect
+        if raw_effect.get("op") in P2_B1_24_OPS:
+            bound = bind_p2_b1_24_effect(host, item, raw_effect)
+            if bound is not None:
+                return item, bound
     except (TypeError, ValueError, KeyError) as exc:
         raise SemanticNodeError(str(exc)) from exc
     return None

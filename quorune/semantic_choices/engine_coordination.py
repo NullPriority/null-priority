@@ -342,6 +342,8 @@ class SemanticChoiceCoordinationMixin:
         inspected_library_refs = set(scoped_target_library_inspection_refs(self, actor, choice_effect))
         for refs in scoped_opponent_shuffle_library(self, stack_item, actor, choice_effect).values():
             inspected_library_refs.update(refs)
+        from ..semantic_runtime.p2_b1_24_runtime import scoped_lonis_revealed_refs
+        inspected_library_refs.update(scoped_lonis_revealed_refs(self, stack_item, actor, choice_effect))
 
         from .public_library_piles import scoped_searched_pile_refs
 
@@ -1272,6 +1274,7 @@ class SemanticChoiceCoordinationMixin:
         self, actor: str, choice_effect: Mapping[str, Any], stack_item: StackItem | None,
     ) -> Mapping[str, Sequence[str]]:
         from ..discover_casting import resolving_exile_library_refs
+        from ..semantic_runtime.p2_b1_24_runtime import scoped_lonis_revealed_library
 
         return {
             actor: [
@@ -1281,6 +1284,7 @@ class SemanticChoiceCoordinationMixin:
             **resolving_exile_library_refs(self, actor=actor, effect=choice_effect),
             **scoped_target_library_inspection_libraries(self, actor, choice_effect),
             **scoped_opponent_shuffle_library(self, stack_item, actor, choice_effect),
+            **scoped_lonis_revealed_library(self, stack_item, actor, choice_effect),
         }
 
     def _semantic_choice_query(
