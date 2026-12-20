@@ -89,7 +89,7 @@ def _spawn_card(
     )
     engine.state.cards[oid] = card
     if zone == "battlefield":
-        engine.state.battlefield.append(oid)
+        engine.state.players[ctrl].zones["battlefield"].append(oid)
     else:
         engine.state.players[owner].zones[zone].append(oid)
     return card
