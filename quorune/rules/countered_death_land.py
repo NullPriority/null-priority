@@ -4,6 +4,7 @@ from dataclasses import dataclass
 
 from _quorune_rules_native import CounteredDeathLand
 from ..semantic_choices.model import SemanticChoiceError
+from .rdup_5_common import call_native, is_closed_native_program
 
 OPERATION = "choose_countered_death_land"
 MECHANIC = "countered-death-optional-land-entry"
@@ -31,11 +32,7 @@ def countered_death_land_snapshot(host, actor, item):
 
 
 def is_closed_countered_death_land_program(program):
-    try:
-        required = countered_death_land_runtime_dependencies(program)
-    except (TypeError, ValueError, KeyError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_native_program(countered_death_land_runtime_dependencies, program)
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,13 +50,7 @@ class CounteredDeathLandHandler:
     test_modules: tuple[str, ...] = ("tests.test_batch_b_countered_death_land",)
 
     def prepare(self, effect, context):
-        try:
-            return CounteredDeathLand.prepare(effect, context)
-        except (ValueError, TypeError, KeyError) as exc:
-            raise SemanticChoiceError(str(exc)) from exc
+        return call_native(CounteredDeathLand.prepare, SemanticChoiceError, effect, context)
 
     def complete(self, continuation, response, query):
-        try:
-            return CounteredDeathLand.complete(continuation, response, query)
-        except (ValueError, TypeError, KeyError) as exc:
-            raise SemanticChoiceError(str(exc)) from exc
+        return call_native(CounteredDeathLand.complete, SemanticChoiceError, continuation, response, query)
