@@ -201,7 +201,7 @@ def _effective_type_parts_safe(host: Any, card: Any) -> tuple[set[str], set[str]
     if not type_line:
         init = getattr(card, "initial_identity", None)
         type_line = str(getattr(init, "type_line", "") or "")
-    from ..util import type_parts
+    from ..characteristic_evaluation import type_parts
 
     card_types, subtypes, supertypes = type_parts(type_line)
     return (
@@ -688,7 +688,7 @@ def is_historic_type_line(type_line: str | None) -> bool:
     """Return True iff ``type_line`` is historic (CR 700.6: artifact, legendary, or Saga)."""
     if not type_line:
         return False
-    from ..util import type_parts
+    from ..characteristic_evaluation import type_parts
 
     card_types, subtypes, supertypes = type_parts(str(type_line))
     return (
