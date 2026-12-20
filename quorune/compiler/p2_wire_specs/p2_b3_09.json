@@ -1,0 +1,84 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b3-09-guff-rewrites-history",
+      "card_name": "Guff Rewrites History",
+      "face_name": "Guff Rewrites History",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "For each player, choose target nonenchantment, nonland permanent that player controls. Those permanents' owners shuffle them into their libraries. Each player who controlled one of those permanents exiles cards from the top of their library until they exile a nonland card, then puts the rest on the bottom of their library in a random order. Each player may cast the nonland card they exiled without paying its mana cost."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b3-09-guff-rewrites-history-resolve-v1",
+          "effects": [
+            {
+              "op": "p2_b3_09_guff_rewrites_history_resolve",
+              "p2_b3_09_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-09",
+            "cr-101-4",
+            "cr-608-2c",
+            "cr-701-20",
+            "cr-118-9"
+          ],
+          "capability_deps": [
+            "spell.guff_rewrites_history.shuffle_exile_free_cast"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via GuffRewritesHistoryChoiceHandler choosing one nonenchantment, nonland permanent per player, shuffling them into their owners' libraries, exiling from top until nonland with rest put on bottom in random order, and offering free casts in APNAP order via commit_resolving_cast."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b3-09-harsh-mercy",
+      "card_name": "Harsh Mercy",
+      "face_name": "Harsh Mercy",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Each player chooses a creature type. Destroy all creatures that aren't of a type chosen this way. They can't be regenerated."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b3-09-harsh-mercy-resolve-v1",
+          "effects": [
+            {
+              "op": "p2_b3_09_harsh_mercy_resolve",
+              "p2_b3_09_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-09",
+            "cr-101-4",
+            "cr-205-3m",
+            "cr-608-2c",
+            "cr-701-7",
+            "cr-701-15"
+          ],
+          "capability_deps": [
+            "spell.harsh_mercy.each_player_creature_type_destroy_no_regen"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via HarshMercyChoiceHandler prompting each active player in APNAP order to choose a canonical CR 205.3m creature type, then destroying all creatures not of any chosen type with regeneration_prohibited=True."
+        }
+      ]
+    }
+  ]
+}
