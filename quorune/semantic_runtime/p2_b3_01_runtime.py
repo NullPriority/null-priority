@@ -317,8 +317,8 @@ def execute_the_rani_mark_token_intent(
             operations=(
                 ContinuousOperation("add_types", ("Aura",), field="subtypes"),
             ),
-            origin=ContinuousEffectOrigin.STATIC_ABILITY,
-            duration=ContinuousEffectDuration.UNTIL_UNATTACHED,
+            origin=ContinuousEffectOrigin.RESOLUTION,
+            duration=ContinuousEffectDuration.ZONE_OBJECT,
             applies=ObjectQuerySpec(zones=("battlefield",)),
             locked_objects=(
                 ContinuousObjectIdentity(token_card.object_id, token_card.logical_object_id),
@@ -337,8 +337,8 @@ def execute_the_rani_mark_token_intent(
             operations=(
                 ContinuousOperation("modify_power_toughness", (2, 2)),
             ),
-            origin=ContinuousEffectOrigin.STATIC_ABILITY,
-            duration=ContinuousEffectDuration.UNTIL_UNATTACHED,
+            origin=ContinuousEffectOrigin.RESOLUTION,
+            duration=ContinuousEffectDuration.ZONE_OBJECT,
             applies=ObjectQuerySpec(zones=("battlefield",)),
             locked_objects=(
                 ContinuousObjectIdentity(target.object_id, target.logical_object_id),
@@ -558,10 +558,13 @@ def bind_p2_b3_01_effect(
             return None
         hand_mvs: dict[str, int] = {}
         hand_names: dict[str, str] = {}
+        hand_is_land: dict[str, bool] = {}
         for card in host.state.cards.values():
             if card.owner == controller and card.zone == "hand":
                 hand_mvs[card.ref] = card_mana_value(host, card)
                 hand_names[card.ref] = str(card.printed_name or card.ref)
+                types, _, _ = _card_types(host, card)
+                hand_is_land[card.ref] = "land" in types
         return FrozenMap(
             {
                 "op": THE_SEVENTH_DOCTOR_OP,
@@ -573,6 +576,7 @@ def bind_p2_b3_01_effect(
                 "_phase": "choose_card",
                 "_hand_mana_values": FrozenMap(hand_mvs),
                 "_hand_names": FrozenMap(hand_names),
+                "_hand_is_land": FrozenMap(hand_is_land),
             }
         )
 

@@ -325,10 +325,12 @@ class TheSeventhDoctorAttackChoiceHandler:
         "_candidates",
         "_hand_mana_values",
         "_hand_names",
+        "_hand_is_land",
         "_chosen_ref",
         "_chosen_logical",
         "_chosen_name",
         "_chosen_mv",
+        "_chosen_is_land",
         "_artifact_count",
         "_guess",
         "_guessed_wrong",
@@ -336,10 +338,12 @@ class TheSeventhDoctorAttackChoiceHandler:
     private_data: tuple[str, ...] = (
         "_hand_mana_values",
         "_hand_names",
+        "_hand_is_land",
         "_chosen_ref",
         "_chosen_logical",
         "_chosen_name",
         "_chosen_mv",
+        "_chosen_is_land",
     )
     projected_fields: tuple[str, ...] = (
         "prompt",
@@ -524,6 +528,7 @@ class TheSeventhDoctorAttackChoiceHandler:
                 raise SemanticChoiceError(f"Chosen card {chosen_ref!r} is no longer in hand")
             hand_mvs = effect.get("_hand_mana_values")
             hand_names = effect.get("_hand_names")
+            hand_is_land = effect.get("_hand_is_land")
             if isinstance(hand_mvs, Mapping) and chosen_ref in hand_mvs:
                 chosen_mv = int(hand_mvs[chosen_ref])
             else:
@@ -532,6 +537,10 @@ class TheSeventhDoctorAttackChoiceHandler:
                 chosen_name = str(hand_names[chosen_ref])
             else:
                 chosen_name = str(getattr(row, "printed_name", None) or getattr(row, "name", None) or chosen_ref)
+            if isinstance(hand_is_land, Mapping) and chosen_ref in hand_is_land:
+                chosen_is_land = bool(hand_is_land[chosen_ref])
+            else:
+                chosen_is_land = _row_is_land(row)
             next_effect = FrozenMap(
                 {
                     "op": THE_SEVENTH_DOCTOR_OP,
@@ -545,6 +554,7 @@ class TheSeventhDoctorAttackChoiceHandler:
                     "_chosen_logical": str(candidates[chosen_ref]),
                     "_chosen_name": chosen_name,
                     "_chosen_mv": chosen_mv,
+                    "_chosen_is_land": chosen_is_land,
                 }
             )
             return SemanticChoiceCompletion(prepend_effects=(next_effect,))
@@ -591,11 +601,12 @@ class TheSeventhDoctorAttackChoiceHandler:
                 changed_players=(controller, defender),
             )
 
-            row = _find_hand_row(query, controller, chosen_ref)
-            is_castable = (
-                row is not None
-                and row.logical_object_id == chosen_logical
-                and not _row_is_land(row)
+            # Note: during defender's guess phase, the read-only query is scoped
+            # to the defending player and cannot inspect controller's hidden hand.
+            # Use the server-side snapshotted _chosen_is_land flag; the cast
+            # executor re-validates live zone/logical_object_id/castability.
+            is_castable = bool(chosen_ref and chosen_logical) and not bool(
+                effect.get("_chosen_is_land", False)
             )
 
             if guessed_wrong and is_castable:
