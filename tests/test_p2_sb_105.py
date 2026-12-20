@@ -417,10 +417,10 @@ class TestP2Sb105(unittest.TestCase):
             {"token_slot": "fish_1"},
             ctx.query,
         )
-        self.assertEqual(len(comp1.follow_up_effects), 1)
+        self.assertEqual(len(comp1.prepend_effects), 1)
 
         # Second prompt: "flying" -> choose "fish_2"
-        prep2 = handler.prepare(comp1.follow_up_effects[0], ctx)
+        prep2 = handler.prepare(comp1.prepend_effects[0], ctx)
         self.assertIsNotNone(prep2.request)
         self.assertEqual(prep2.request.public_context["counter_kind"], "flying")
         comp2 = handler.complete(

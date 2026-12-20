@@ -145,7 +145,7 @@ class DenryKlinEntersWithChoiceHandler:
                     reason=DENRY_KLIN_NAME,
                 ),
             ),
-            follow_up_effects=(),
+            prepend_effects=(),
         )
 
 
@@ -420,7 +420,7 @@ class ExoticPetsChoiceHandler:
             }
             return SemanticChoiceCompletion(
                 intents=(),
-                follow_up_effects=(follow_up,),
+                prepend_effects=(FrozenMap(follow_up),),
             )
 
         return SemanticChoiceCompletion(
@@ -432,7 +432,7 @@ class ExoticPetsChoiceHandler:
                     reason=EXOTIC_PETS_NAME,
                 ),
             ),
-            follow_up_effects=(),
+            prepend_effects=(),
         )
 
 

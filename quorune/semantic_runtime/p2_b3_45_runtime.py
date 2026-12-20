@@ -138,7 +138,7 @@ def is_creature_card(host: Any, card: Any) -> bool:
     if not tl:
         return False
     types, _, _ = type_parts(tl)
-    return "Creature" in types
+    return "creature" in types
 
 
 def is_creature_row(row: Any) -> bool:
@@ -150,7 +150,7 @@ def is_creature_row(row: Any) -> bool:
     if not isinstance(tl, str) or not tl.strip():
         return False
     types, _, _ = type_parts(tl)
-    return "Creature" in types
+    return "creature" in types
 
 
 def is_token_card(card: Any) -> bool:
