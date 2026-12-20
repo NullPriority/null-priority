@@ -123,20 +123,21 @@ def _build_session(db: CardDatabase, seed: int = 1701) -> tuple[CommanderSession
     default_reg = load_default_capability_registry()
     trusted_reg = _cloned_registry_with_sb17_trusted()
     sem = SemanticRegistry()
+    aura_records = [db.lookup("Holy Strength"), db.lookup("Pacifism")]
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
     register_generated_programs(
         db,
         sem,
-        records,
+        [*records, *aura_records],
         trust_level="provisional",
         capability_registry=default_reg,
         capability_profile="commander_review",
     )
 
     target_keys: set[str] = set()
-    for oid in _TARGET_ORACLE_IDS:
+    for oid in (*_TARGET_ORACLE_IDS, *(r.oracle_id for r in aura_records)):
         for prog in list(sem.programs_for_oracle(oid)):
-            if _is_sb17_program(prog):
+            if oid not in _TARGET_ORACLE_IDS or _is_sb17_program(prog):
                 closure = dict(prog.capability_closure or {})
                 closure["trusted"] = True
                 closure["blockers"] = []
@@ -220,17 +221,31 @@ def _add_card(
     return _attach_card(engine, record, seat, zone, ref=ref)
 
 
-def _pass_all_priority(session: CommanderSession, max_steps: int = 24) -> None:
+def _pass_all_priority(session: CommanderSession, max_steps: int = 32) -> None:
+    from quorune.trigger_processing import begin_pending_trigger_batch
+
     engine = session.engine
     for _ in range(max_steps):
+        if engine.state.pending_trigger_batches and (
+            engine.state.pending_decision is None or engine.state.pending_decision.kind == "priority"
+        ):
+            begin_pending_trigger_batch(engine)
+            if engine.state.pending_decision is not None and engine.state.pending_decision.kind != "priority":
+                break
+            engine._grant_priority(engine.state.active_player)
         dec = session.state.pending_decision
-        if dec is None or dec.kind != "priority":
+        if dec is not None and dec.kind != "priority":
             break
         if not engine.state.stack:
-            break
+            if not engine.state.pending_trigger_batches:
+                break
+            continue
         principals = session.pending_principals()
         if not principals:
-            break
+            engine._grant_priority(engine.state.active_player)
+            principals = session.pending_principals()
+            if not principals:
+                break
         res = session.act(principals[0], {"action_id": "pass"})
         if not res.ok:
             break
@@ -353,10 +368,11 @@ class P2Sb17MedKitEngineTests(unittest.TestCase):
         self.assertEqual(len(food_tokens), 1)
         self.assertEqual(med_kit_chosen_modes(med_kit), ("stimpak", "fancy_lads_snack_cakes"))
 
-        # Blink simulation: a new incarnation resets all modes (CR 400.7 / 700.2j).
+        # Blink simulation: incrementing zone_change_counter produces a new logical_object_id
+        # (CR 400.7 / 700.2j), resetting all chosen modes.
         old_lid = med_kit.logical_object_id
         med_kit.zone_change_counter += 1
-        med_kit.logical_object_id = f"{old_lid}-reenter"
+        self.assertNotEqual(med_kit.logical_object_id, old_lid)
         self.assertEqual(med_kit_chosen_modes(med_kit), ())
         self.assertEqual(med_kit_unchosen_modes(med_kit), MED_KIT_MODES)
 
@@ -669,7 +685,16 @@ class P2Sb17ThreeDogEngineTests(unittest.TestCase):
         self.assertTrue(res.ok, msg=str(res.summary))
         _pass_all_priority(s3)
         self.assertEqual(own_aura3.zone, "battlefield")
-        self.assertEqual(s3.engine.state.players["A"].mana_pool.get("C", 0), 2)
+        # Declining does not pay {2} mana (note: unspent pool mana may drain on automatic CR 500.4 step advance).
+        self.assertFalse(any(e.code == "mana.pay" for e in s3.engine.state.events))
+        self.assertEqual(
+            [
+                oid
+                for oid in s3.engine.state.players["A"].zones["battlefield"]
+                if s3.engine.state.cards[oid].is_token and s3.engine.state.cards[oid].printed_name == "Holy Strength"
+            ],
+            [],
+        )
 
     def test_three_dog_allows_shroud_and_skips_protection_from_color(self) -> None:
         session, _ = _build_session(self.db, seed=1724)
