@@ -239,6 +239,20 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             return item, bind_indulgent_tormentor(host, item, raw_effect)
         if raw_effect.get("op") == CONVOKED_CONNIVE:
             return item, bind_convoked_connive(host, item, raw_effect)
+        from ..rules.p2_b1_w06 import (
+            BRIMAZ_BLOCK_OP,
+            MIRKO_END_STEP_OP,
+            YAO_GUAI_ETB_OP,
+            bind_brimaz_block_token,
+            bind_mirko_end_step_reanimate,
+            bind_yao_guai_etb_destroy,
+        )
+        if raw_effect.get("op") == BRIMAZ_BLOCK_OP:
+            return item, bind_brimaz_block_token(host, item, raw_effect)
+        if raw_effect.get("op") == YAO_GUAI_ETB_OP:
+            return item, bind_yao_guai_etb_destroy(host, item, raw_effect)
+        if raw_effect.get("op") == MIRKO_END_STEP_OP:
+            return item, bind_mirko_end_step_reanimate(host, item, raw_effect)
     except (TypeError, ValueError, KeyError) as exc:
         raise SemanticNodeError(str(exc)) from exc
     return None

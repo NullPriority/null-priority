@@ -11,9 +11,12 @@ def ravenous_reader_present(host):
     from ..entry_x_amount_model import entry_x_amount_dependencies
     from .entry_x_graveyard_target import has_entry_x_target_limit
     from .kicked_artifact_entry import has_kicked_artifact_entry_limit
+    from .p2_b1_w06 import YAO_GUAI_ETB_OP
     return any((isinstance(program.event_condition,Mapping) and program.event_condition.get('field')==ENTRY_X_CONDITION
         or has_entry_x_target_limit(program.target_schema) or has_kicked_artifact_entry_limit(program.target_schema)
-        or entry_x_amount_dependencies(program.effects)) and host.semantic_program_is_current_trusted(program)
+        or entry_x_amount_dependencies(program.effects)
+        or any(isinstance(effect, Mapping) and effect.get("op") == YAO_GUAI_ETB_OP for effect in program.effects))
+        and host.semantic_program_is_current_trusted(program)
         for program in host.semantics.programs_for_event('permanent.enter.self'))
 
 

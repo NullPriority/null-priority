@@ -134,8 +134,10 @@ def trigger_result_source_information(host, *, source, program, event, stack_con
     from .entrant_power_branch import original_entry_counter_source_power
 
     from .source_equipment_quantity import source_equipment_trigger_context
+    from .p2_b1_w06 import capture_mirko_lki_power
 
     result = entry_x_graveyard_trigger_context(program, source, stack_context)
+    result.update(capture_mirko_lki_power(host, source, program, source_characteristics))
     result.update(source_equipment_trigger_context(program, source, event))
     result.update(original_entry_counter_source_power(program, source))
     result.update(linked_graveyard_mana_source_context(source, program, event))
