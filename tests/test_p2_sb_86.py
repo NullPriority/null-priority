@@ -207,7 +207,7 @@ class P2Sb86PhyresisOutbreakTests(unittest.TestCase):
         intent = bind_p2_b3_26_effect(engine, item, {"op": PHYRESIS_OUTBREAK_OP})
         self.assertIsInstance(intent, PhyresisOutbreakIntent)
 
-        _, result = execute_creation_intent(engine, intent)
+        result = execute_creation_intent(engine, intent)
         self.assertEqual(engine.state.players["A"].poison, 0)
         self.assertEqual(engine.state.players["B"].poison, 3)
         self.assertEqual(engine.state.players["C"].poison, 1)
