@@ -431,10 +431,13 @@ class TestElvenFarsightLiveE2E(unittest.TestCase):
         self.assertEqual(seen_ops, ["scry", ELVEN_FARSIGHT_REVEAL_OP])
         self.assertEqual(len(engine.state.players["A"].zones["hand"]), hand_before + 1)
         self.assertIn(c2.object_id, engine.state.players["A"].zones["hand"])
-        self.assertIn("B", c2.revealed_to)
-        self.assertIn("C", c2.revealed_to)
-        self.assertIn("D", c2.revealed_to)
-        self.assertTrue(any(ev.code == ELVEN_FARSIGHT_REVEAL_EVENT for ev in engine.state.events))
+        reveal_events = [ev for ev in engine.state.events if ev.code == ELVEN_FARSIGHT_REVEAL_EVENT]
+        self.assertEqual(len(reveal_events), 1)
+        rev = reveal_events[0]
+        self.assertEqual(rev.details["card_ref"], c2.ref)
+        self.assertTrue(rev.details["is_creature"])
+        for opp in ("B", "C", "D"):
+            self.assertIn(opp, rev.changed_players)
         # Verify both lands moved to bottom (index 0..1).
         lib = engine.state.players["A"].zones["library"]
         self.assertIn(c1.object_id, lib[:2])
