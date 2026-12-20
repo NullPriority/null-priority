@@ -127,12 +127,18 @@ def bound_trigger_effect_template(binding, body, *, card_name, effect_template, 
                     ({
                         "op": "apply_source_characteristics_until_end_of_turn",
                         "card": "$event.permanent_object",
-                        "power_delta": power,
-                        "toughness_delta": toughness,
+                        "power": power,
+                        "toughness": toughness,
                         "keywords": [],
+                        "set_card_types": None,
+                        "set_subtypes": None,
+                        "set_colors": None,
+                        "base_power": None,
+                        "base_toughness": None,
                     },),
                     None,
-                    ("continuous-effect-engine",),
+                    ("cr-611-continuous-effects", "fixed-source-characteristics-until-end-of-turn",
+                     "trigger-event-normalized-public-action"),
                 ), False
     if (binding.event.value == "creature.becomes_blocked"
             and binding.variant == "a_creature_you_control_becomes_blocked"

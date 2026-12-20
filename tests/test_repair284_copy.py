@@ -49,7 +49,7 @@ class CopyReplayTests(TestCase):
                       operations=(SetField("entry_copy", {"name": key}),))
         choices = [choice("a"), choice("b")]
         rows = [NS(event_id="e", effect_id=c.effect_id, path=()) for c in choices]
-        event = NS(event_id="e", payload={"entry_copy": {"name": "b"}})
+        event = NS(event_id="e", payload={"entry_copy": {"name": "b"}}, children=())
         for _ in range(2):
             self.assertIs(finalized_copy_event(event, choices, rows), event)
         choices[1].occurrence_id = "a"

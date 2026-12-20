@@ -1025,6 +1025,14 @@ def _try_unified_rust_solver(
             "modes": packed_modes,
         })
     if not packed_sources:
+        surplus_total = 0
+        for c in MANA_COLORS:
+            rem = int(starting_pool.get(c, 0)) - int(fixed_need.get(c, 0)) - int(reserve.get(c, 0))
+            if rem < 0:
+                return None
+            surplus_total += rem
+        if surplus_total >= int(generic_need):
+            return ([], {c: int(starting_pool.get(c, 0)) for c in MANA_COLORS}, normalize_mana_bundle(None))
         return None
     if color_scarcity is None:
         scarcity = [2, 2, 2, 2, 2, 0]
@@ -1159,14 +1167,14 @@ def auto_plan_payment(
                             if fixed_opt[i] > 0:
                                 sc[i] += 2
                 eff_scarcity = tuple(sc)
-            spend_order = tuple(sorted(
-                MANA_COLORS,
-                key=lambda c: (0 if c == "C" else 1, eff_scarcity[MANA_COLORS.index(c)], c),
-            ))
             for _ in range(generic_need):
-                color = next((c for c in spend_order if surplus[c] > 0), None)
-                if color is None:
+                candidates = [c for c in MANA_COLORS if surplus[c] > 0]
+                if not candidates:
                     raise ManaPlanError("Planner could not preserve requested mana reserve")
+                color = min(
+                    candidates,
+                    key=lambda c: (0 if c == "C" else 1, eff_scarcity[MANA_COLORS.index(c)], -surplus[c], c),
+                )
                 surplus[color] -= 1
                 declared[color] += 1
             _, payment = pay_mana_from_pool(

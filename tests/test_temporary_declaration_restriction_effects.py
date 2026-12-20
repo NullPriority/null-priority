@@ -1170,6 +1170,7 @@ class GroupDeclarationCompilerTests(unittest.TestCase):
                 replace(live, live_query=query)
         state = GameState.__new__(GameState)
         state.continuous_effects = [old, live]
+        state.players = {}
         self.assertEqual(2, expire_end_of_turn_continuous_effects(state))
         self.assertEqual([], state.continuous_effects)
 

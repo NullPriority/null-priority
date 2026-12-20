@@ -35,7 +35,7 @@ class CopyChainTests(TestCase):
         choices = [choice("one", None), choice("two", "one")]
         rows = [NS(effect_id=c.effect_id, event_id="e", path=()) for c in choices]
         event = NS(event_id="e", payload={"object_ref": "entrant", "entry_copy": {"name": "two"},
-                                          "entry_copy_form": "two"})
+                                          "entry_copy_form": "two"}, children=())
         self.assertIs(finalized_copy_event(event, choices, rows), event)
         with self.assertRaises(ValueError):
             finalized_copy_event(event, choices, rows + rows)

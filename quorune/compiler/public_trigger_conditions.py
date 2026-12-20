@@ -973,6 +973,8 @@ def bind_public_intervening_trigger(match, *, card_name, compile_binding, compil
         return death
     if death := _creature_death_negative_counter_binding(match, card_name=card_name, compile_binding=compile_binding):
         return death
+    if counter_binding := _counter_movement_intervening_binding(match, card_name=card_name):
+        return counter_binding
     if departure := _departure_fact_binding(match, card_name=card_name, compile_binding=compile_binding):
         return departure
     from .opposing_end_step_advantage_templates import opposing_end_step_advantage_binding
@@ -985,8 +987,6 @@ def bind_public_intervening_trigger(match, *, card_name, compile_binding, compil
 
         if binding := _public_trigger_binding(match.string, card_name=card_name):
             return binding
-    if counter_binding := _counter_movement_intervening_binding(match, card_name=card_name):
-        return counter_binding
     phase = _source_entered_end_step_phase_binding(
         match, card_name=card_name, compile_binding=compile_binding, compile_source_binding=compile_source_binding,
     )

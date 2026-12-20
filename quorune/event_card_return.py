@@ -616,12 +616,16 @@ def is_standalone_death_source_exile_program(program) -> bool:
 def death_source_exile_context(host, context, occurrence, parts):
     from .rules.event_subscriptions import event_has_capability_subscriber
 
+    semantics = getattr(host, "semantics", None)
     if (
         not any(event_has_capability_subscriber(host, "creature.dies", capability)
                 for capability in sorted(DEATH_EXILE_ARRIVAL_CAPABILITIES))
-        and not any(
-            is_standalone_death_source_exile_program(program)
-            for program in (host.semantics.programs_for_event("creature.dies") if host.semantics is not None else ())
+        and not (
+            semantics is not None
+            and any(
+                is_standalone_death_source_exile_program(program)
+                for program in semantics.programs_for_event("creature.dies")
+            )
         )
     ):
         return context
