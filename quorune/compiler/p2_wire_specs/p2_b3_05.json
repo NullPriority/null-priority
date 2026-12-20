@@ -1,0 +1,91 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b3-05-traverse-eternity",
+      "card_name": "Traverse Eternity",
+      "face_name": "Traverse Eternity",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Draw cards equal to the greatest mana value among historic permanents you control."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b3-05-traverse-eternity-resolve-v1",
+          "effects": [
+            {
+              "op": "p2_b3_05_traverse_eternity_draw",
+              "p2_b3_05_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-05",
+            "historic",
+            "cr-121-1",
+            "cr-202-3e",
+            "cr-608-2c",
+            "cr-608-2h",
+            "cr-700-6"
+          ],
+          "capability_deps": [
+            "spell.traverse_eternity.draw_greatest_historic_mv",
+            "zone.draw.library_to_hand"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via TraverseEternityDrawChoiceHandler and bind_p2_b3_05_effect computing greatest mana value among layer-evaluated historic permanents (artifacts, legendaries, and Sagas) controlled by the caster at resolution time (X counts as 0 per CR 202.3e / ruling 54436) and prepending a standard CR 121 draw effect."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b3-05-truth-or-consequences",
+      "card_name": "Truth or Consequences",
+      "face_name": "Truth or Consequences",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Secret council — Each player secretly votes for truth or consequences, then those votes are revealed. You draw cards equal to the number of truth votes. Then choose an opponent at random. Truth or Consequences deals 3 damage to that player for each consequences vote."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b3-05-truth-or-consequences-resolve-v1",
+          "effects": [
+            {
+              "op": "p2_b3_05_truth_or_consequences_secret_council",
+              "p2_b3_05_version": 1,
+              "player": "$controller",
+              "damage_per_consequences": 3
+            }
+          ],
+          "mechanics": [
+            "p2-b3-05",
+            "secret-council",
+            "cr-101-4",
+            "cr-120-1",
+            "cr-120-2",
+            "cr-121-1",
+            "cr-608-2c"
+          ],
+          "capability_deps": [
+            "spell.truth_or_consequences.secret_council_draw_random_damage",
+            "damage.batch.fixed_set",
+            "zone.draw.library_to_hand"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via TruthOrConsequencesSecretCouncilChoiceHandler using requires_round_responder secret ballots concealed until all active players vote, RecordChoiceIntent simultaneous reveal, CR 121 draw equal to truth votes, and follow-up TruthOrConsequencesRandomDamageChoiceHandler choosing an active opponent at random via deterministic RNG and dealing 3 damage per consequences vote through damage_fixed_set."
+        }
+      ]
+    }
+  ]
+}
