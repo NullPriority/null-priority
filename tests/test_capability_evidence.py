@@ -678,8 +678,7 @@ class VerifiedRegistryBackingTests(unittest.TestCase):
             ordinary = self.load()
         self.assertIn("_capability_rows", vars(ordinary))
         self.assertNotIn("_verified_backing", vars(ordinary))
-        with patch.object(capability_owner, "_quorune_rules_native", None):
-            self.assertEqual(expected, ordinary.closure([self.CAPABILITY], profile="commander_review"))
+        self.assertEqual(expected, ordinary.closure([self.CAPABILITY], profile="commander_review"))
 
     def test_same_size_restored_timestamp_and_new_shadow_cannot_reuse_backing(self):
         expected = self.load().fingerprint

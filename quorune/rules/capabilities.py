@@ -1224,7 +1224,7 @@ class CapabilityRegistry:
         )
         members = None
         state = vars(self)
-        if (_quorune_rules_native is not None and _owns_capability_rows(self) and type(profile) is str
+        if (_owns_capability_rows(self) and type(profile) is str
                 and not state.get("_capability_rows_exposed") and "_capabilities" not in state):
             members = resolve_native_capability_members(
                 self, requested_ids, profile, native_runtime=_quorune_rules_native,
