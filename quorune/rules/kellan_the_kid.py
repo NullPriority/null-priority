@@ -16,6 +16,8 @@ from dataclasses import dataclass
 from typing import Any
 
 from ..replacement.immutable import FrozenMap
+from .p2_common import PERMANENT_TYPES as _ALL_PERMANENT_TYPES, normalize_tokens, primary_types
+from .rdup_1_common import GatedNodeSpec, compile_gated_faces
 
 CAPABILITY = "trigger.cast.nonhand_free_permanent_or_land_entry"
 SOURCE_NAME = "Kellan, the Kid"
@@ -29,7 +31,7 @@ OPTION_FIELD = "kellan_free_permanent_cast"
 MARKER_FIELD = "kellan_nonhand_cast_version"
 OPERATION = "kellan_nonhand_cast_followup"
 
-PERMANENT_TYPES = frozenset({"artifact", "battle", "creature", "enchantment", "planeswalker"})
+PERMANENT_TYPES = _ALL_PERMANENT_TYPES - {"land"}
 VALID_ACTIONS = frozenset({"cast_permanent", "put_land", "decline"})
 
 DEPENDENCIES = (
@@ -48,19 +50,6 @@ COMMIT_HOOK_SPEC = {
 }
 
 
-def _normalize_types(raw_types: Iterable[str]) -> frozenset[str]:
-    return frozenset(
-        token.strip().casefold()
-        for token in raw_types
-        if isinstance(token, str) and token.strip()
-    )
-
-
-def _extract_primary_types(type_line: str) -> frozenset[str]:
-    left = type_line.split("—", 1)[0].split("-", 1)[0]
-    return _normalize_types(left.split())
-
-
 def is_nonhand_origin(origin: Any) -> bool:
     """Return True if a cast origin is anywhere other than hand."""
     return type(origin) is str and bool(origin.strip()) and origin.strip().casefold() != "hand"
@@ -68,12 +57,12 @@ def is_nonhand_origin(origin: Any) -> bool:
 
 def is_castable_permanent_type(card_types: Iterable[str]) -> bool:
     """CR 305.9: lands cannot be cast as spells; only nonland permanent types qualify."""
-    normalized = _normalize_types(card_types)
+    normalized = normalize_tokens(card_types)
     return "land" not in normalized and bool(normalized & PERMANENT_TYPES)
 
 
 def is_land_type(card_types: Iterable[str]) -> bool:
-    return "land" in _normalize_types(card_types)
+    return "land" in normalize_tokens(card_types)
 
 
 @dataclass(frozen=True, slots=True)
@@ -197,7 +186,7 @@ def _card_mana_value(host: Any, card: Any) -> int:
 
 def _card_types(host: Any, card: Any) -> frozenset[str]:
     data = host._effective_card_data(card)
-    return _extract_primary_types(str(data.get("type_line") or ""))
+    return primary_types(str(data.get("type_line") or ""))
 
 
 def collect_kellan_nonhand_cast_triggers(host: Any, cast_event: Any) -> tuple[dict[str, Any], ...]:
@@ -421,76 +410,36 @@ def compile_kellan_faces(
     capability_profile: str,
 ) -> tuple[Any, ...]:
     """Lower Kellan, the Kid's nonhand-cast trigger node under strict capability gating."""
-    from ..compiler.dependency_gate import explicit_capabilities_gate
-    from ..compiler.ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
-
-    updated = []
-    for face in faces:
-        nodes = list(face.nodes)
-        if face.face_name != SOURCE_NAME or len(nodes) != 2:
-            updated.append(face)
-            continue
-        trigger_line = " ".join(material_line_for(nodes[1].text).split())
-        if trigger_line.casefold() != KELLAN_TRIGGER_TEXT.casefold():
-            updated.append(face)
-            continue
-        if nodes[0].residual_ids:
-            updated.append(face)
-            continue
-
-        residuals: list[Any] = []
-        gate = explicit_capabilities_gate(
-            DEPENDENCIES,
-            capability_registry=capability_registry,
-            capability_profile=capability_profile,
-        )
-        closure = gate.closure
-        span = SourceSpan(nodes[1].span.start, nodes[1].span.end, nodes[1].span.line)
-        text = face.oracle_text[span.start:span.end]
-        blocked = (
-            append_residual(
-                residuals,
-                kind="dependency_contract",
-                text=text,
-                span=span,
-                reason=(
+    return compile_gated_faces(
+        faces,
+        face_name=SOURCE_NAME,
+        expected_node_count=2,
+        require_clean_node_indices=(0,),
+        dependencies=DEPENDENCIES,
+        node_specs=(
+            GatedNodeSpec(
+                index=1,
+                match_text=KELLAN_TRIGGER_TEXT,
+                kind="triggered_ability",
+                active_zone="battlefield",
+                event="spell.cast",
+                event_condition=event_condition(),
+                # Dedicated nonhand-cast StackItem emitter & commit hook; op is not a generic SemanticProgram op.
+                lowerable=False,
+                template_id=KELLAN_TEMPLATE_ID,
+                effects=(effect_spec(),),
+                mechanics=(
+                    "kellan-nonhand-cast-followup",
+                    "cr-603-handling-triggered-abilities",
+                    "cr-118-9-without-paying-mana-cost",
+                ),
+                blocked_reason=(
                     "Kellan, the Kid requires nonhand spell.cast trigger with free permanent cast "
                     "or fallback land entry from hand."
                 ),
-                blockers=gate.blockers,
             ),
-        ) if gate.blockers else ()
-        trigger_node = OracleNode(
-            node_id=nodes[1].node_id,
-            kind="triggered_ability",
-            text=text,
-            span=span,
-            active_zone="battlefield",
-            event="spell.cast",
-            event_condition=event_condition(),
-            # Dedicated nonhand-cast StackItem emitter & commit hook; op is not a generic SemanticProgram op.
-            lowerable=False,
-            exact=not blocked,
-            template_id=KELLAN_TEMPLATE_ID,
-            effects=(effect_spec(),),
-            mechanics=(
-                "kellan-nonhand-cast-followup",
-                "cr-603-handling-triggered-abilities",
-                "cr-118-9-without-paying-mana-cost",
-            ),
-            residual_ids=blocked,
-            capability_dependencies=gate.capabilities,
-            capability_closure=closure.reachable if closure else (),
-            capability_profile=closure.profile if closure else None,
-            capability_fingerprint=closure.fingerprint if closure else None,
-        )
-        updated.append(
-            OracleFaceIR(
-                face_id=face.face_id,
-                face_name=face.face_name,
-                oracle_text=face.oracle_text,
-                nodes=(nodes[0], trigger_node),
-                residuals=tuple(residuals),
-            )
-        )
-    return tuple(updated)
+        ),
+        material_line_for=material_line_for,
+        capability_registry=capability_registry,
+        capability_profile=capability_profile,
+    )

@@ -30,6 +30,13 @@ from ..linked_ability_exile_state import (
 )
 from ..linked_exile_return_model import ExiledObjectIdentity
 from ..zone_transitions import ZoneTransitionOwner
+from .p2_common import normalize_types
+from .rdup_1_common import (
+    GatedNodeSpec,
+    card_type_line,
+    compile_gated_faces,
+    iter_active_battlefield_cards,
+)
 
 POSSIBILITY_STORM_ORACLE_ID = "8586169f-cb8c-4424-ba64-a7c1cc00680e"
 POSSIBILITY_STORM_NAME = "Possibility Storm"
@@ -82,16 +89,7 @@ COMMIT_HOOK_SPEC = {
 
 def extract_possibility_storm_card_types(type_line: str | Iterable[str]) -> frozenset[str]:
     """Return canonical primary MTG card types (excluding supertypes and subtypes)."""
-    if isinstance(type_line, str):
-        left = type_line.split("—", 1)[0].split("-", 1)[0]
-        tokens = (tok.strip().casefold() for tok in left.split())
-    else:
-        tokens = (
-            tok.strip().casefold()
-            for tok in type_line
-            if isinstance(tok, str) and tok.strip()
-        )
-    return frozenset(tok for tok in tokens if tok in PRIMARY_CARD_TYPES)
+    return normalize_types(type_line) & PRIMARY_CARD_TYPES
 
 
 def is_possibility_storm_hand_cast(origin: Any) -> bool:
@@ -108,30 +106,6 @@ def shares_possibility_storm_card_type(
         extract_possibility_storm_card_types(source_types)
         & extract_possibility_storm_card_types(candidate_types)
     )
-
-
-def _card_type_line(host: Any, card: Any) -> str:
-    type_line = getattr(card, "type_line", None)
-    if isinstance(type_line, str) and type_line.strip():
-        return type_line
-    record_fn = getattr(host, "card_record", None)
-    if callable(record_fn):
-        record = record_fn(card)
-        rec_types = getattr(record, "type_line", None) if record is not None else None
-        if isinstance(rec_types, str) and rec_types.strip():
-            return rec_types
-    return ""
-
-
-def _is_possibility_storm_card(host: Any, card: Any) -> bool:
-    if getattr(card, "oracle_id", None) == POSSIBILITY_STORM_ORACLE_ID:
-        return True
-    record_fn = getattr(host, "card_record", None)
-    if callable(record_fn):
-        record = record_fn(card)
-        if record is not None and getattr(record, "oracle_id", None) == POSSIBILITY_STORM_ORACLE_ID:
-            return True
-    return False
 
 
 @dataclass(frozen=True, slots=True)
@@ -305,26 +279,15 @@ class PossibilityStormResolution:
 
 def find_active_possibility_storm_sources(host: Any) -> tuple[PossibilityStormSource, ...]:
     """Return every live, non-phased-out battlefield Possibility Storm source."""
-    sources: list[PossibilityStormSource] = []
-    for seat in getattr(host.state, "players", ()):
-        player = host.state.players[seat]
-        if not player.in_game:
-            continue
-        for object_id in player.zones.get("battlefield", ()):
-            card = host.state.cards.get(object_id)
-            if card is None or card.zone != "battlefield" or card.phased_out:
-                continue
-            if not _is_possibility_storm_card(host, card):
-                continue
-            sources.append(
-                PossibilityStormSource(
-                    source_object_id=card.object_id,
-                    source_ref=card.ref,
-                    source_logical_object_id=card.logical_object_id,
-                    controller=card.controller,
-                )
-            )
-    return tuple(sources)
+    return tuple(
+        PossibilityStormSource(
+            source_object_id=card.object_id,
+            source_ref=card.ref,
+            source_logical_object_id=card.logical_object_id,
+            controller=card.controller,
+        )
+        for card in iter_active_battlefield_cards(host, POSSIBILITY_STORM_ORACLE_ID)
+    )
 
 
 def collect_possibility_storm_triggers(
@@ -571,7 +534,7 @@ def resolve_possibility_storm_trigger(
         if moved.zone == "exile":
             _record_exile_link(host, binding.source, moved)
             exiled_cards.append(moved)
-        card_types = extract_possibility_storm_card_types(_card_type_line(host, moved))
+        card_types = extract_possibility_storm_card_types(card_type_line(host, moved))
         if shares_possibility_storm_card_type(binding.spell_types, card_types):
             matched_card = moved
             break
@@ -579,7 +542,7 @@ def resolve_possibility_storm_trigger(
     # Step 3: Optional free cast of the matched card (never cast a land).
     cast_descriptor: PossibilityStormFreeCastDescriptor | None = None
     if matched_card is not None and matched_card.zone == "exile":
-        matched_types = extract_possibility_storm_card_types(_card_type_line(host, matched_card))
+        matched_types = extract_possibility_storm_card_types(card_type_line(host, matched_card))
         can_cast_free = (
             "land" not in matched_types
             and card_has_current_exile_link(
@@ -633,7 +596,7 @@ def build_possibility_storm_free_cast_offer(
     """Create a privacy-safe free-cast offer for the matched exiled card."""
     if matched_card is None or matched_card.zone != "exile":
         return None
-    card_types = extract_possibility_storm_card_types(_card_type_line(host, matched_card))
+    card_types = extract_possibility_storm_card_types(card_type_line(host, matched_card))
     if "land" in card_types or not card_types:
         return None
     if not card_has_current_exile_link(
@@ -689,72 +652,34 @@ def compile_possibility_storm_faces(
     capability_profile: str,
 ) -> tuple[Any, ...]:
     """Lower Possibility Storm's hand-cast trigger node under strict capability gating."""
-    from ..compiler.dependency_gate import explicit_capabilities_gate
-    from ..compiler.ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
-
-    updated = []
-    for face in faces:
-        nodes = list(face.nodes)
-        if face.face_name != POSSIBILITY_STORM_NAME or len(nodes) != 1:
-            updated.append(face)
-            continue
-        trigger_line = " ".join(material_line_for(nodes[0].text).split())
-        if trigger_line.casefold() != POSSIBILITY_STORM_TRIGGER_TEXT.casefold():
-            updated.append(face)
-            continue
-
-        residuals: list[Any] = []
-        gate = explicit_capabilities_gate(
-            DEPENDENCIES,
-            capability_registry=capability_registry,
-            capability_profile=capability_profile,
-        )
-        closure = gate.closure
-        span = SourceSpan(nodes[0].span.start, nodes[0].span.end, nodes[0].span.line)
-        text = face.oracle_text[span.start:span.end]
-        blocked = (
-            append_residual(
-                residuals,
-                kind="dependency_contract",
-                text=text,
-                span=span,
-                reason=(
+    return compile_gated_faces(
+        faces,
+        face_name=POSSIBILITY_STORM_NAME,
+        expected_node_count=1,
+        dependencies=DEPENDENCIES,
+        node_specs=(
+            GatedNodeSpec(
+                index=0,
+                match_text=POSSIBILITY_STORM_TRIGGER_TEXT,
+                kind="triggered_ability",
+                active_zone="battlefield",
+                event="spell.cast",
+                # Dedicated commit.py StackItem emitter; op is not registered as a generic SemanticProgram op.
+                lowerable=False,
+                template_id="possibility-storm-hand-cast-v1",
+                effects=({"op": POSSIBILITY_STORM_OPERATION, "schema_version": 1},),
+                mechanics=(
+                    "possibility-storm-hand-cast",
+                    "cr-607-linked-abilities",
+                    "cr-603-handling-triggered-abilities",
+                ),
+                blocked_reason=(
                     "Possibility Storm requires hand-cast exile-until-shared-type, "
                     "free cast offer, and randomized bottom-of-library return authority."
                 ),
-                blockers=gate.blockers,
             ),
-        ) if gate.blockers else ()
-        node0 = OracleNode(
-            node_id=nodes[0].node_id,
-            kind="triggered_ability",
-            text=text,
-            span=span,
-            active_zone="battlefield",
-            event="spell.cast",
-            # Dedicated commit.py StackItem emitter; op is not registered as a generic SemanticProgram op.
-            lowerable=False,
-            exact=not blocked,
-            template_id="possibility-storm-hand-cast-v1",
-            effects=({"op": POSSIBILITY_STORM_OPERATION, "schema_version": 1},),
-            mechanics=(
-                "possibility-storm-hand-cast",
-                "cr-607-linked-abilities",
-                "cr-603-handling-triggered-abilities",
-            ),
-            residual_ids=blocked,
-            capability_dependencies=gate.capabilities,
-            capability_closure=closure.reachable if closure else (),
-            capability_profile=closure.profile if closure else None,
-            capability_fingerprint=closure.fingerprint if closure else None,
-        )
-        updated.append(
-            OracleFaceIR(
-                face_id=face.face_id,
-                face_name=face.face_name,
-                oracle_text=face.oracle_text,
-                nodes=(node0,),
-                residuals=tuple(residuals),
-            )
-        )
-    return tuple(updated)
+        ),
+        material_line_for=material_line_for,
+        capability_registry=capability_registry,
+        capability_profile=capability_profile,
+    )
