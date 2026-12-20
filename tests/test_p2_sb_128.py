@@ -13,7 +13,6 @@ from typing import Any
 
 import pytest
 
-from quorune.characteristic_evaluation import effective_power, effective_toughness
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
 from quorune.semantic_choices.defaults import build_default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
