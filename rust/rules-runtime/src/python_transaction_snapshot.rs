@@ -593,6 +593,202 @@ type CheckpointCardPrefix<'py> = (
     Bound<'py, PyIterator>,
 );
 
+struct CheckpointNestedTypes<'py> {
+    printing: Option<Option<(Bound<'py, PyType>, Bound<'py, PyType>)>>,
+    continuity: Option<Option<Bound<'py, PyType>>>,
+}
+
+fn is_stock_dataclass_type(ty: &Bound<'_, PyType>, module_name: &str, has_to_dict: bool) -> bool {
+    let py = ty.py();
+    let Ok(mro) = ty.getattr(intern!(py, "__mro__")) else {
+        return false;
+    };
+    let Ok(mro) = mro.cast_into_exact::<PyTuple>() else {
+        return false;
+    };
+    if mro.len() != 2 {
+        return false;
+    }
+    let Ok(dict) = ty.getattr(intern!(py, "__dict__")) else {
+        return false;
+    };
+    if dict
+        .contains(intern!(py, "__getattribute__"))
+        .unwrap_or(true)
+        || dict.contains(intern!(py, "__getattr__")).unwrap_or(true)
+    {
+        return false;
+    }
+    if has_to_dict {
+        let Ok(to_dict) = dict.get_item(intern!(py, "to_dict")) else {
+            return false;
+        };
+        let Ok(globals) = to_dict.getattr(intern!(py, "__globals__")) else {
+            return false;
+        };
+        let Ok(mod_val) = globals.get_item(intern!(py, "__name__")) else {
+            return false;
+        };
+        if mod_val.extract::<&str>().ok() != Some(module_name) {
+            return false;
+        }
+    }
+    true
+}
+
+impl<'py> CheckpointNestedTypes<'py> {
+    fn new() -> Self {
+        Self {
+            printing: None,
+            continuity: None,
+        }
+    }
+
+    fn printing_types(
+        &mut self,
+        py: Python<'py>,
+    ) -> Option<&(Bound<'py, PyType>, Bound<'py, PyType>)> {
+        if self.printing.is_none() {
+            let loaded = (|| {
+                let module = py.import(intern!(py, "quorune.card_printing")).ok()?;
+                let printing_ty = module
+                    .getattr(intern!(py, "CardPrinting"))
+                    .ok()?
+                    .cast_into_exact::<PyType>()
+                    .ok()?;
+                let marks_ty = module
+                    .getattr(intern!(py, "PrintingMarks"))
+                    .ok()?
+                    .cast_into_exact::<PyType>()
+                    .ok()?;
+                if !is_stock_dataclass_type(&printing_ty, "quorune.card_printing", true)
+                    || !is_stock_dataclass_type(&marks_ty, "quorune.card_printing", false)
+                {
+                    return None;
+                }
+                Some((printing_ty, marks_ty))
+            })();
+            self.printing = Some(loaded);
+        }
+        self.printing.as_ref().and_then(Option::as_ref)
+    }
+
+    fn continuity_type(&mut self, py: Python<'py>) -> Option<&Bound<'py, PyType>> {
+        if self.continuity.is_none() {
+            let loaded = (|| {
+                let module = py.import(intern!(py, "quorune.source_continuity")).ok()?;
+                let continuity_ty = module
+                    .getattr(intern!(py, "SourceContinuityHistory"))
+                    .ok()?
+                    .cast_into_exact::<PyType>()
+                    .ok()?;
+                if !is_stock_dataclass_type(&continuity_ty, "quorune.source_continuity", true) {
+                    return None;
+                }
+                Some(continuity_ty)
+            })();
+            self.continuity = Some(loaded);
+        }
+        self.continuity.as_ref().and_then(Option::as_ref)
+    }
+}
+
+fn serialize_plain_printing<'py>(
+    value: &Bound<'py, PyAny>,
+    marks_ty: &Bound<'py, PyType>,
+) -> PyResult<Option<Bound<'py, PyDict>>> {
+    let py = value.py();
+    let out = PyDict::new(py);
+    for field in [
+        "scryfall_id",
+        "set_code",
+        "collector_number",
+        "language",
+        "finish",
+        "provider_id",
+    ] {
+        let item = match value.getattr(field) {
+            Ok(v) => v,
+            Err(e) if e.is_instance_of::<PyAttributeError>(py) => return Ok(None),
+            Err(e) => return Err(e),
+        };
+        if !is_atom::<true>(&item) {
+            return Ok(None);
+        }
+        if item.is_truthy()? {
+            out.set_item(field, item)?;
+        }
+    }
+    let faces = match value.getattr(intern!(py, "faces")) {
+        Ok(v) => v,
+        Err(e) if e.is_instance_of::<PyAttributeError>(py) => return Ok(None),
+        Err(e) => return Err(e),
+    };
+    let Ok(faces_tuple) = faces.cast_exact::<PyTuple>() else {
+        return Ok(None);
+    };
+    if !faces_tuple.iter_borrowed().all(|item| is_atom::<true>(&item)) {
+        return Ok(None);
+    }
+    if !faces_tuple.is_empty() {
+        out.set_item(intern!(py, "faces"), faces)?;
+    }
+    let marks = match value.getattr(intern!(py, "marks")) {
+        Ok(v) => v,
+        Err(e) if e.is_instance_of::<PyAttributeError>(py) => return Ok(None),
+        Err(e) => return Err(e),
+    };
+    if !marks.is_none() {
+        if !marks.get_type().is(marks_ty) {
+            return Ok(None);
+        }
+        let marks_dict = PyDict::new(py);
+        for field in ["rarity", "promotion", "version", "credit", "legal"] {
+            let item = match marks.getattr(field) {
+                Ok(v) => v,
+                Err(e) if e.is_instance_of::<PyAttributeError>(py) => return Ok(None),
+                Err(e) => return Err(e),
+            };
+            if !is_atom::<true>(&item) {
+                return Ok(None);
+            }
+            if item.is_truthy()? {
+                marks_dict.set_item(field, item)?;
+            }
+        }
+        if !marks_dict.is_empty() {
+            out.set_item(intern!(py, "marks"), marks_dict)?;
+        }
+    }
+    Ok(Some(out))
+}
+
+fn serialize_plain_continuity<'py>(
+    value: &Bound<'py, PyAny>,
+) -> PyResult<Option<Bound<'py, PyDict>>> {
+    let py = value.py();
+    let out = PyDict::new(py);
+    for field in [
+        "control_epoch",
+        "untap_epoch",
+        "phase_epoch",
+        "last_control_timestamp",
+        "last_tap_timestamp",
+        "last_phase_in_timestamp",
+    ] {
+        let item = match value.getattr(field) {
+            Ok(v) => v,
+            Err(e) if e.is_instance_of::<PyAttributeError>(py) => return Ok(None),
+            Err(e) => return Err(e),
+        };
+        if !is_atom::<true>(&item) {
+            return Ok(None);
+        }
+        out.set_item(field, item)?;
+    }
+    Ok(Some(out))
+}
+
 #[pyfunction]
 #[pyo3(signature = (cards, card_type, members, layout, *, identity_type=None))]
 pub fn borrow_checkpoint_card_batch<'py>(
@@ -625,6 +821,7 @@ pub fn borrow_checkpoint_card_batch<'py>(
         fields.push((name, rule));
     }
     let rows = PyDict::new(py);
+    let mut nested = CheckpointNestedTypes::new();
     let remaining = cards.call_method0(intern!(py, "items"))?.try_iter()?;
     for entry in &remaining {
         let entry = entry?.cast_into_exact::<PyTuple>()?;
@@ -633,7 +830,9 @@ pub fn borrow_checkpoint_card_batch<'py>(
         if !key.is_exact_instance_of::<PyString>() || !card.get_type().is(card_type) {
             return Ok(Some((rows, Some(entry), remaining)));
         }
-        let Some(payload) = borrow_plain_checkpoint_card(&card, &fields, identity_type)? else {
+        let Some(payload) =
+            borrow_plain_checkpoint_card(&card, &fields, identity_type, &mut nested)?
+        else {
             return Ok(Some((rows, Some(entry), remaining)));
         };
         rows.set_item(key, payload)?;
@@ -645,6 +844,7 @@ fn borrow_plain_checkpoint_card<'py>(
     card: &Bound<'py, PyAny>,
     fields: &[(Bound<'py, PyString>, CheckpointCardRule)],
     identity_type: Option<&Bound<'py, PyType>>,
+    nested: &mut CheckpointNestedTypes<'py>,
 ) -> PyResult<Option<Bound<'py, PyDict>>> {
     let py = card.py();
     let payload = PyDict::new(py);
@@ -658,8 +858,9 @@ fn borrow_plain_checkpoint_card<'py>(
             if value.is_none() {
                 continue;
             }
+            let field_name = name.to_str()?;
             if let Some(id_ty) = identity_type
-                && name.to_str()? == "initial_identity"
+                && field_name == "initial_identity"
                 && value.get_type().is(id_ty)
             {
                 let chosen = value.getattr(intern!(py, "chosen"))?;
@@ -689,9 +890,30 @@ fn borrow_plain_checkpoint_card<'py>(
                 payload.set_item(name, id_dict)?;
                 continue;
             }
+            if field_name == "printing"
+                && let Some((printing_ty, marks_ty)) = nested.printing_types(py)
+                && value.get_type().is(printing_ty)
+            {
+                let Some(printing_dict) = serialize_plain_printing(&value, marks_ty)? else {
+                    return Ok(None);
+                };
+                payload.set_item(name, printing_dict)?;
+                continue;
+            }
             return Ok(None);
         }
         if !is_atom::<true>(&value) && !checkpoint_card_container_is_plain(&value) {
+            if matches!(rule, CheckpointCardRule::OmitNone)
+                && name.to_str()? == "source_continuity"
+                && let Some(continuity_ty) = nested.continuity_type(py)
+                && value.get_type().is(continuity_ty)
+            {
+                let Some(cont_dict) = serialize_plain_continuity(&value)? else {
+                    return Ok(None);
+                };
+                payload.set_item(name, cont_dict)?;
+                continue;
+            }
             return Ok(None);
         }
         let omit = match rule {
