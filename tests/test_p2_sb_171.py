@@ -150,14 +150,15 @@ class TestP2Sb171(unittest.TestCase):
         controller: str,
         indestructible: bool = False,
     ) -> CardInstance:
-        anns: dict = {"type_line": "Land"}
+        rec = self.db.lookup(name)
+        anns: dict = {"type_line": rec.type_line or "Land"}
         if indestructible:
             anns["indestructible"] = True
         card = CardInstance(
             object_id=object_id,
             ref=f"ref_{object_id}",
-            oracle_id=f"nonbasic-{object_id}",
-            printed_name=name,
+            oracle_id=rec.oracle_id,
+            printed_name=rec.name,
             zone="battlefield",
             owner=owner,
             controller=controller,
@@ -172,8 +173,16 @@ class TestP2Sb171(unittest.TestCase):
         return card
 
     def test_wire_spec_registry_and_fragment_p2_sb_171(self) -> None:
-        handlers = load_p2_wire_spec_handlers()
-        by_name = {h["card_name"]: h for h in handlers if h["handler_id"].startswith("p2-b4-51-")}
+        face_handlers = load_p2_wire_spec_handlers()
+        all_face_names: set[str] = set()
+        for fh in face_handlers:
+            all_face_names.update(fh.face_names)
+        self.assertIn(FROM_THE_ASHES_NAME, all_face_names)
+        self.assertIn(MAGUS_OF_THE_ARENA_NAME, all_face_names)
+
+        spec_path = Path("quorune/compiler/p2_wire_specs/p2_b4_51.json")
+        spec = json.loads(spec_path.read_text(encoding="utf-8"))
+        by_name = {h["card_name"]: h for h in spec["handlers"]}
         self.assertEqual(set(by_name.keys()), {FROM_THE_ASHES_NAME, MAGUS_OF_THE_ARENA_NAME})
 
         for card_name, oid, template_id, op, cap in (
