@@ -210,23 +210,13 @@ def _move_to_zone(
     cause: str,
     actor: str,
 ) -> None:
-    if hasattr(sink, "_move_card_to_zone"):
-        sink._move_card_to_zone(
-            card,
-            destination,
-            controller=controller,
-            cause=cause,
-            actor=actor,
-        )
-        return
-    from ..zone_transitions import move_card_zone
-    move_card_zone(
-        sink,
-        card,
+    del actor
+    from ..zone_transitions import ZoneTransitionOwner
+    ZoneTransitionOwner(sink).move_card(
+        card.object_id,
         destination,
         controller=controller,
-        cause=cause,
-        actor=actor,
+        reason=cause,
     )
 
 
@@ -291,7 +281,7 @@ def bind_p2_b3_08_effect(host: Any, item: Any, raw_effect: Mapping[str, Any]) ->
 def execute_p2_b3_08_intent(sink: Any, intent: Any) -> tuple[str, Any]:
     if isinstance(intent, DesecrateRealityExileIntent):
         _current_resolving_item(sink, intent.stack_ref, intent.actor, frozenset({"spell"}))
-        exiled_refs: list[str] = []
+        to_exile: list[Any] = []
         seen_opponents: set[str] = set()
         for opponent, target_ref, expected_logical in intent.targets:
             if opponent in seen_opponents:
@@ -305,14 +295,18 @@ def execute_p2_b3_08_intent(sink: Any, intent: Any) -> tuple[str, Any]:
                 continue
             if not is_legal_desecrate_exile_target(sink, card, intent.actor, opponent):
                 continue
-            _move_to_zone(
-                sink,
-                card,
-                destination="exile",
-                cause=DESECRATE_REALITY_NAME,
-                actor=intent.actor,
+            to_exile.append(card)
+        exiled_refs: list[str] = []
+        if to_exile:
+            from ..zone_transition_model import ZoneTransitionKind
+            from ..zone_transitions import ZoneTransitionOwner
+            ZoneTransitionOwner(sink).move_cards_simultaneously(
+                [(card.object_id, "exile") for card in to_exile],
+                reason=DESECRATE_REALITY_NAME,
+                transition_kinds={card.object_id: ZoneTransitionKind.ORDINARY for card in to_exile},
+                exiling_controllers={card.object_id: intent.actor for card in to_exile},
             )
-            exiled_refs.append(target_ref)
+            exiled_refs = [card.ref for card in to_exile]
         sink.state.log.append(
             f"{intent.actor}: {DESECRATE_REALITY_NAME} exiled {len(exiled_refs)} permanent(s)."
         )
