@@ -1,0 +1,98 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b3-02-the-sixth-doctor",
+      "card_name": "The Sixth Doctor",
+      "face_name": "The Sixth Doctor",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "contains": "Whenever you cast a historic spell, copy it, except the copy isn't legendary. This ability triggers only once each turn."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "spell.cast",
+          "preserve_fields": [
+            "event_condition"
+          ],
+          "trigger_limit": {
+            "schema_version": 1,
+            "kind": "once_per_turn"
+          },
+          "template_id": "p2-b3-02-the-sixth-doctor-historic-copy-v1",
+          "effects": [
+            {
+              "op": "p2_b3_02_the_sixth_doctor_copy",
+              "p2_b3_02_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-02",
+            "cr-603-2i-once-each-turn",
+            "cr-700-6-historic",
+            "cr-707-10-copying-spells-and-abilities",
+            "cr-707-10f-permanent-spell-copy-token"
+          ],
+          "capability_deps": [
+            "trigger.spell_cast.the_sixth_doctor_historic_copy",
+            "trigger.event.normalized_spell_cast",
+            "trigger.placement.apnap",
+            "trigger.usage.once_per_turn"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via The Sixth Doctor historic spell copy binder and nonlegendary copy execution; awaiting trust promotion of trigger.spell_cast.the_sixth_doctor_historic_copy."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b3-02-the-toymakers-trap",
+      "card_name": "The Toymaker's Trap",
+      "face_name": "The Toymaker's Trap",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "At the beginning of your upkeep, secretly choose a number between 1 and 5 that hasn't been chosen. If you do, an opponent guesses which number you chose, then you reveal the number you chose. If they guessed wrong, they lose life equal to the number they guessed and you draw a card. If they guessed right, sacrifice this enchantment."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "step.begin",
+          "preserve_fields": [
+            "event_condition"
+          ],
+          "template_id": "p2-b3-02-the-toymakers-trap-upkeep-v1",
+          "effects": [
+            {
+              "op": "p2_b3_02_the_toymakers_trap_upkeep",
+              "p2_b3_02_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-02",
+            "cr-603-2-upkeep-trigger",
+            "cr-608-2-resolution",
+            "cr-701-17-sacrifice",
+            "hidden-info-secret-number"
+          ],
+          "capability_deps": [
+            "trigger.upkeep.toymakers_trap_secret_number",
+            "life.change.effect",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ToymakersTrapSecretChoiceHandler, ToymakersTrapOpponentChoiceHandler, ToymakersTrapGuessChoiceHandler, and hidden-info secret reveal execution; awaiting trust promotion of trigger.upkeep.toymakers_trap_secret_number."
+        }
+      ]
+    }
+  ]
+}
