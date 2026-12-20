@@ -222,7 +222,11 @@ def _move_to_graveyard(sink: Any, card: Any) -> bool:
     from ..zone_transitions import ZoneTransitionOwner
 
     state = _resolve_state(sink)
-    if hasattr(sink, "state") and hasattr(sink, "card_db"):
+    if (
+        hasattr(sink, "state")
+        and hasattr(sink, "card_db")
+        and callable(getattr(sink, "active_seats", None))
+    ):
         ZoneTransitionOwner(sink).move_card(oid, "graveyard", controller=owner)
         return getattr(card, "zone", None) == "graveyard"
     # Lightweight state-only fallback for unit tests
