@@ -341,8 +341,8 @@ class MobVerdictSecretCouncilChoiceHandler:
             )
             reveal = RecordChoiceIntent(
                 actor=caster,
-                kind=MOB_VERDICT_REVEAL_EVENT,
-                summary=self._reveal_summary(votes),
+                event_code=MOB_VERDICT_REVEAL_EVENT,
+                message=self._reveal_summary(votes),
                 details=FrozenMap({"votes": votes, "counts": counts}),
             )
             return SemanticChoicePreparation(
@@ -351,7 +351,7 @@ class MobVerdictSecretCouncilChoiceHandler:
                 preparation_intents=(reveal,),
                 auto_continue=AutoContinue(
                     reason="All secret council votes for Mob Verdict have been revealed.",
-                    effects=prepend,
+                    prepend_effects=prepend,
                 ),
             )
         legal_targets = _mob_verdict_legal_targets(order, active, next_voter)
@@ -405,7 +405,7 @@ class MobVerdictSecretCouncilChoiceHandler:
         )
         if next_voter is None:
             raise SemanticChoiceError("All Mob Verdict votes have already been cast")
-        if set(response) - {"voted_player", "action", "choice_schema"}:
+        if set(response) - {"voted_player", "action_id", "action", "choice_schema"}:
             raise SemanticChoiceError("Unexpected fields in Mob Verdict vote response")
         if response.get("action", "choose") != "choose":
             raise SemanticChoiceError("Players cannot abstain from Mob Verdict")
@@ -443,8 +443,8 @@ class MobVerdictSecretCouncilChoiceHandler:
         )
         reveal = RecordChoiceIntent(
             actor=caster,
-            kind=MOB_VERDICT_REVEAL_EVENT,
-            summary=self._reveal_summary(updated_votes),
+            event_code=MOB_VERDICT_REVEAL_EVENT,
+            message=self._reveal_summary(updated_votes),
             details=FrozenMap({"votes": updated_votes, "counts": counts}),
         )
         return SemanticChoiceCompletion(

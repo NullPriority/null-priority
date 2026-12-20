@@ -205,7 +205,7 @@ def execute_mission_briefing_grant_intent(
     sink._log(
         intent.actor,
         "permission.cast",
-        f"{intent.actor} may cast {card.name} from their graveyard this turn (exile instead of graveyard).",
+        f"{intent.actor} may cast {card.printed_name} from their graveyard this turn (exile instead of graveyard).",
         {
             "player": intent.actor,
             "object": card.ref,
