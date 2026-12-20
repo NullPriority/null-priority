@@ -1,0 +1,85 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b6-51-engulfing-slagwurm",
+      "card_name": "Engulfing Slagwurm",
+      "face_name": "Engulfing Slagwurm",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever this creature blocks or becomes blocked by a creature, destroy that creature. You gain life equal to that creature's toughness."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "combat.blocks_or_blocked",
+          "template_id": "p2-b6-51-engulfing-slagwurm-v1",
+          "effects": [
+            {
+              "op": "p2_b6_51_engulfing_slagwurm",
+              "p2_b6_51_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-51",
+            "cr-119-3",
+            "cr-509-1h",
+            "cr-603-2",
+            "cr-608-2h",
+            "cr-701-7",
+            "cr-702-12"
+          ],
+          "capability_deps": [
+            "trigger.engulfing_slagwurm.destroy_combat_creature_gain_toughness_life"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via EngulfingSlagwurmChoiceHandler and EngulfingSlagwurmIntent: whenever this creature blocks or becomes blocked by a creature, destroys that creature (respecting indestructible) and controller gains life equal to that creature's toughness (using LKI if it already left the battlefield)."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b6-51-frontier-mastodon",
+      "card_name": "Frontier Mastodon",
+      "face_name": "Frontier Mastodon",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Ferocious — This creature enters with a +1/+1 counter on it if you control a creature with power 4 or greater."
+          },
+          "node_index": 0,
+          "kind": "replacement_effect",
+          "active_zone": "battlefield",
+          "event": "enter_battlefield",
+          "template_id": "p2-b6-51-frontier-mastodon-v1",
+          "effects": [
+            {
+              "op": "p2_b6_51_frontier_mastodon",
+              "p2_b6_51_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-51",
+            "cr-122-1a",
+            "cr-613-4c",
+            "cr-614-1c",
+            "cr-614-12"
+          ],
+          "capability_deps": [
+            "replacement.frontier_mastodon.ferocious_enter_plus_one_counter"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via FrontierMastodonChoiceHandler and FrontierMastodonIntent: checks whether controller controls another battlefield creature with effective power 4 or greater before entry; if so, enters with one +1/+1 counter."
+        }
+      ]
+    }
+  ]
+}
