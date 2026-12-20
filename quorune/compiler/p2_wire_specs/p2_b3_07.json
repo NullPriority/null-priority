@@ -1,0 +1,153 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b3-07-gylwain-casting-director",
+      "card_name": "Gylwain, Casting Director",
+      "face_name": "Gylwain, Casting Director",
+      "expected_node_count": 4,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever Gylwain or another nontoken creature you control enters, choose one —"
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "permanent.enter",
+          "template_id": "p2-b3-07-gylwain-etb-role-v1",
+          "effects": [
+            {
+              "op": "p2_b3_07_gylwain_etb_role",
+              "p2_b3_07_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b3-07",
+            "cr-111-10-predefined-tokens",
+            "cr-303-4g-attach-entering-aura",
+            "cr-603-2-triggered-abilities",
+            "cr-700-2a-modal-choice",
+            "cr-704-5z-role-uniqueness",
+            "predefined-role-token"
+          ],
+          "capability_deps": [
+            "trigger.etb.gylwain_nontoken_creature_role_modal",
+            "token.creation.predefined_role",
+            "attachment.aura.simple_object",
+            "state_based.role_attachment.uniqueness",
+            "token.creation.fixed_definition",
+            "trigger.event.normalized_zone_change",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via GylwainRoleChoiceHandler and GylwainEtbRoleIntent; awaiting trust promotion of trigger.etb.gylwain_nontoken_creature_role_modal."
+        },
+        {
+          "match": {
+            "exact_material": "• Create a Royal Role token attached to that creature."
+          },
+          "node_index": 1,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-b3-07-gylwain-mode-royal-v1",
+          "effects": [],
+          "mechanics": [
+            "p2-b3-07",
+            "cr-111-10-predefined-tokens",
+            "predefined-role-token"
+          ],
+          "capability_deps": [
+            "trigger.etb.gylwain_nontoken_creature_role_modal",
+            "token.creation.predefined_role"
+          ],
+          "lowerable": false,
+          "reason": "Modal option line executed by p2-b3-07-gylwain-etb-role-v1."
+        },
+        {
+          "match": {
+            "exact_material": "• Create a Sorcerer Role token attached to that creature."
+          },
+          "node_index": 2,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-b3-07-gylwain-mode-sorcerer-v1",
+          "effects": [],
+          "mechanics": [
+            "p2-b3-07",
+            "cr-111-10-predefined-tokens",
+            "predefined-role-token"
+          ],
+          "capability_deps": [
+            "trigger.etb.gylwain_nontoken_creature_role_modal",
+            "token.creation.predefined_role"
+          ],
+          "lowerable": false,
+          "reason": "Modal option line executed by p2-b3-07-gylwain-etb-role-v1."
+        },
+        {
+          "match": {
+            "exact_material": "• Create a Monster Role token attached to that creature."
+          },
+          "node_index": 3,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-b3-07-gylwain-mode-monster-v1",
+          "effects": [],
+          "mechanics": [
+            "p2-b3-07",
+            "cr-111-10-predefined-tokens",
+            "predefined-role-token"
+          ],
+          "capability_deps": [
+            "trigger.etb.gylwain_nontoken_creature_role_modal",
+            "token.creation.predefined_role"
+          ],
+          "lowerable": false,
+          "reason": "Modal option line executed by p2-b3-07-gylwain-etb-role-v1."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b3-07-retether",
+      "card_name": "Retether",
+      "face_name": "Retether",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Return each Aura card from your graveyard to the battlefield. Only creatures can be enchanted this way."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b3-07-retether-return-auras-v1",
+          "effects": [
+            {
+              "op": "p2_b3_07_retether_return_auras",
+              "p2_b3_07_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b3-07",
+            "cr-303-4f-aura-enter-attach",
+            "cr-608-2c-spell-resolution",
+            "attachment-aura"
+          ],
+          "capability_deps": [
+            "spell.retether.return_auras_to_creatures",
+            "attachment.aura.simple_object",
+            "zone.change.graveyard_to_battlefield"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via RetetherAuraAttachChoiceHandler and RetetherReturnAurasIntent; awaiting trust promotion of spell.retether.return_auras_to_creatures."
+        }
+      ]
+    }
+  ]
+}
