@@ -149,8 +149,8 @@ class TestP2Sb259(unittest.TestCase):
         self.assertEqual(handler_names, {KAERVEK_NAME, JASPER_NAME})
 
         db = CardDatabase(resolve_pinned_card_db())
-        kaervek_rec = db.by_oracle_id[KAERVEK_ORACLE_ID]
-        jasper_rec = db.by_oracle_id[JASPER_ORACLE_ID]
+        kaervek_rec = db.by_oracle_id(KAERVEK_ORACLE_ID)
+        jasper_rec = db.by_oracle_id(JASPER_ORACLE_ID)
         self.assertEqual(kaervek_rec.name, KAERVEK_NAME)
         self.assertEqual(jasper_rec.name, JASPER_NAME)
 
