@@ -202,7 +202,10 @@ class TestP2Sb148(unittest.TestCase):
         self.assertEqual(ea_node.active_zone, "stack")
         self.assertEqual(ea_node.template_id, EVER_AFTER_TEMPLATE_ID)
         self.assertTrue(ea_node.lowerable)
-        self.assertIn(EVER_AFTER_CAPABILITY, ea_node.capability_closure)
+        self.assertIn(
+            EVER_AFTER_CAPABILITY,
+            raw["handlers"][0]["nodes"][0]["capability_deps"],
+        )
 
         nm_node = nm_ir.faces[0].nodes[0]
         self.assertEqual(nm_node.kind, "triggered_ability")
@@ -210,7 +213,10 @@ class TestP2Sb148(unittest.TestCase):
         self.assertEqual(nm_node.event, "creature.attacks")
         self.assertEqual(nm_node.template_id, NASCENT_METAMORPH_TEMPLATE_ID)
         self.assertTrue(nm_node.lowerable)
-        self.assertIn(NASCENT_METAMORPH_CAPABILITY, nm_node.capability_closure)
+        self.assertIn(
+            NASCENT_METAMORPH_CAPABILITY,
+            raw["handlers"][1]["nodes"][0]["capability_deps"],
+        )
 
     def test_registry_and_intent_registration_p2_sb_148(self) -> None:
         registry = default_semantic_choice_registry()
