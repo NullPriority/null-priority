@@ -133,8 +133,15 @@ class LeoninArbiterIgnoreChoiceHandler:
             )
             return SemanticChoicePreparation(
                 request=None,
-                auto_continue=AutoContinue(intents=(intent,), prepend_effects=()),
-                continuation_effect=None,
+                continuation_effect=FrozenMap(
+                    {
+                        "op": LEONIN_ARBITER_OP,
+                        "p2_b4_39_version": 1,
+                        "payer": payer,
+                    }
+                ),
+                preparation_intents=(intent,),
+                auto_continue=AutoContinue(reason="explicit_arbiter_ref"),
             )
 
         unpaid = unpaid_leonin_arbiters_for_player(
@@ -155,8 +162,15 @@ class LeoninArbiterIgnoreChoiceHandler:
             )
             return SemanticChoicePreparation(
                 request=None,
-                auto_continue=AutoContinue(intents=(intent,), prepend_effects=()),
-                continuation_effect=None,
+                continuation_effect=FrozenMap(
+                    {
+                        "op": LEONIN_ARBITER_OP,
+                        "p2_b4_39_version": 1,
+                        "payer": payer,
+                    }
+                ),
+                preparation_intents=(intent,),
+                auto_continue=AutoContinue(reason="single_unpaid_arbiter"),
             )
 
         options = tuple(
@@ -164,13 +178,20 @@ class LeoninArbiterIgnoreChoiceHandler:
             for arb in unpaid
         )
         request = SemanticChoiceRequest(
-            player=payer,
             prompt=f"Choose which {LEONIN_ARBITER_NAME} to pay {{{LEONIN_ARBITER_IGNORE_COST}}} to ignore until end of turn.",
             choice=ObjectChoice(
-                options=options,
-                min_count=1,
-                max_count=1,
-                ordered=False,
+                field_name="arbiter_ref",
+                legal_refs=options,
+                zones=("battlefield",),
+                minimum=1,
+                maximum=1,
+            ),
+            public_context=FrozenMap(
+                {
+                    "card_name": LEONIN_ARBITER_NAME,
+                    "payer": payer,
+                    "unpaid_refs": options,
+                }
             ),
         )
         return SemanticChoicePreparation(
@@ -286,8 +307,17 @@ class MagusOfTheAbyssUpkeepChoiceHandler:
             )
             return SemanticChoicePreparation(
                 request=None,
-                auto_continue=AutoContinue(intents=(intent,), prepend_effects=()),
-                continuation_effect=None,
+                continuation_effect=FrozenMap(
+                    {
+                        "op": MAGUS_OF_THE_ABYSS_OP,
+                        "p2_b4_39_version": 1,
+                        "_controller": controller,
+                        "_source_ref": source_ref,
+                        "upkeep_player": upkeep_player,
+                    }
+                ),
+                preparation_intents=(intent,),
+                auto_continue=AutoContinue(reason="no_legal_target"),
             )
 
         if "target_ref" in effect and effect["target_ref"] is not None:
@@ -305,18 +335,36 @@ class MagusOfTheAbyssUpkeepChoiceHandler:
             )
             return SemanticChoicePreparation(
                 request=None,
-                auto_continue=AutoContinue(intents=(intent,), prepend_effects=()),
-                continuation_effect=None,
+                continuation_effect=FrozenMap(
+                    {
+                        "op": MAGUS_OF_THE_ABYSS_OP,
+                        "p2_b4_39_version": 1,
+                        "_controller": controller,
+                        "_source_ref": source_ref,
+                        "upkeep_player": upkeep_player,
+                    }
+                ),
+                preparation_intents=(intent,),
+                auto_continue=AutoContinue(reason="explicit_target_ref"),
             )
 
         request = SemanticChoiceRequest(
-            player=upkeep_player,
             prompt=f"Choose a nonartifact creature you control to be destroyed by {MAGUS_OF_THE_ABYSS_NAME} (it can't be regenerated).",
             choice=ObjectChoice(
-                options=legal,
-                min_count=1,
-                max_count=1,
-                ordered=False,
+                field_name="target_ref",
+                legal_refs=legal,
+                zones=("battlefield",),
+                minimum=1,
+                maximum=1,
+            ),
+            public_context=FrozenMap(
+                {
+                    "card_name": MAGUS_OF_THE_ABYSS_NAME,
+                    "source_ref": source_ref,
+                    "controller": controller,
+                    "upkeep_player": upkeep_player,
+                    "legal_refs": legal,
+                }
             ),
         )
         return SemanticChoicePreparation(

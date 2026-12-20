@@ -147,7 +147,7 @@ class TestP2Sb159(unittest.TestCase):
             self.assertNotIn("oracle_id", handler)
             self.assertNotIn("oracle_text_hash", handler)
             card_name = handler["card_name"]
-            row = db.get_by_oracle_id(expected_ids[card_name])
+            row = db.by_oracle_id(expected_ids[card_name])
             self.assertIsNotNone(row)
             self.assertEqual(row.name, card_name)
             material = handler["nodes"][0]["match"]["exact_material"]
@@ -168,12 +168,12 @@ class TestP2Sb159(unittest.TestCase):
         deck_a = DeckDefinition(
             name="A",
             entries=[DeckEntry("Plains", 98, "mainboard"), DeckEntry(LEONIN_ARBITER_NAME, 1, "mainboard")],
-            commanders=[DeckEntry("Isamaru, Hound of Konda", 1, "commander")],
+            commanders=["Isamaru, Hound of Konda"],
         )
         deck_b = DeckDefinition(
             name="B",
             entries=[DeckEntry("Swamp", 98, "mainboard"), DeckEntry(MAGUS_OF_THE_ABYSS_NAME, 1, "mainboard")],
-            commanders=[DeckEntry("Marrow-Gnawer", 1, "commander")],
+            commanders=["Marrow-Gnawer"],
         )
         engine = CommanderEngine.create(
             db,
@@ -204,7 +204,7 @@ class TestP2Sb159(unittest.TestCase):
         prep = handler.prepare({"op": LEONIN_ARBITER_OP, "p2_b4_39_version": 1, "player": "P1"}, ctx)
         self.assertIsNone(prep.request)
         self.assertIsNotNone(prep.auto_continue)
-        actor, details = execute_creation_intent(state, prep.auto_continue.intents[0])
+        actor, details = execute_creation_intent(state, prep.preparation_intents[0])
         self.assertEqual(actor, "P1")
         self.assertTrue(details["special_action"])
         self.assertFalse(details["uses_stack"])
@@ -255,7 +255,7 @@ class TestP2Sb159(unittest.TestCase):
         prep = handler.prepare({"op": LEONIN_ARBITER_OP, "p2_b4_39_version": 1, "payer": "P1"}, ctx)
         self.assertIsNotNone(prep.request)
         self.assertIsInstance(prep.request.choice, ObjectChoice)
-        self.assertEqual(set(prep.request.choice.options), {"ref-arb-1", "ref-arb-2"})
+        self.assertEqual(set(prep.request.choice.legal_refs), {"ref-arb-1", "ref-arb-2"})
 
         comp1 = handler.complete(prep.continuation_effect, {"arbiter_ref": "ref-arb-1"}, ctx)
         _, d1 = execute_creation_intent(state, comp1.intents[0])
@@ -266,7 +266,7 @@ class TestP2Sb159(unittest.TestCase):
 
         prep2 = handler.prepare({"op": LEONIN_ARBITER_OP, "p2_b4_39_version": 1, "payer": "P1"}, ctx)
         self.assertIsNone(prep2.request)
-        _, d2 = execute_creation_intent(state, prep2.auto_continue.intents[0])
+        _, d2 = execute_creation_intent(state, prep2.preparation_intents[0])
         self.assertEqual(d2["remaining_unpaid_arbiters"], 0)
         self.assertTrue(d2["can_search_now"])
         self.assertFalse(leonin_arbiter_blocks_search(state, "P1", turn_sequence=3))
@@ -353,8 +353,8 @@ class TestP2Sb159(unittest.TestCase):
         handler = MagusOfTheAbyssUpkeepChoiceHandler()
         prep = handler.prepare(bound, ctx)
         self.assertIsNotNone(prep.request)
-        self.assertEqual(prep.request.player, "P2")
-        self.assertEqual(prep.request.choice.options, ("ref-c-1", "ref-c-5"))
+        self.assertEqual(prep.request.public_context["upkeep_player"], "P2")
+        self.assertEqual(prep.request.choice.legal_refs, ("ref-c-1", "ref-c-5"))
 
         # Illegal target (hexproof) is rejected.
         with self.assertRaises(SemanticChoiceError):
@@ -396,7 +396,7 @@ class TestP2Sb159(unittest.TestCase):
         )
         self.assertIsNone(prep.request)
         self.assertIsNotNone(prep.auto_continue)
-        _, details = execute_creation_intent(state, prep.auto_continue.intents[0])
+        _, details = execute_creation_intent(state, prep.preparation_intents[0])
         self.assertFalse(details["destroyed"])
         self.assertEqual(details["reason"], "no_legal_target")
         self.assertEqual(art.zone, "battlefield")

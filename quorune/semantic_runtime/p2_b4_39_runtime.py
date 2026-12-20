@@ -164,7 +164,7 @@ def _card_type_line(state: Any, card: Any) -> str:
     oid = getattr(card, "oracle_id", None)
     if db is not None and oid:
         try:
-            row = db.get_by_oracle_id(oid) if hasattr(db, "get_by_oracle_id") else None
+            row = db.by_oracle_id(oid) if hasattr(db, "by_oracle_id") else None
             if row is not None and getattr(row, "type_line", None):
                 return str(row.type_line)
         except Exception:
