@@ -297,8 +297,34 @@ def legal_exiled_flashback_cards(
 
 def _move_to_hand(sink: Any, card: Any, owner: str) -> None:
     if hasattr(sink, "move_card"):
-        sink.move_card(card.object_id, "hand", controller=owner)
-        return
+        try:
+            sink.move_card(card.object_id, "hand", controller=owner)
+            return
+        except Exception as exc:
+            if (
+                card.zone == "command"
+                and type(exc).__name__ == "ReplacementChoiceRequired"
+                and hasattr(exc, "pending")
+            ):
+                from ..replacement.ordering import ReplacementSelection
+
+                pending = exc.pending
+                selections = (
+                    ReplacementSelection(
+                        event_id=pending.event_id,
+                        path=pending.path,
+                        chooser=pending.choice.chooser,
+                        effect_id=None,
+                    ),
+                )
+                sink.move_card(
+                    card.object_id,
+                    "hand",
+                    controller=owner,
+                    replacement_selections=selections,
+                )
+                return
+            raise
     state = _resolve_state(sink)
     old_zone = card.zone
     old_player = state.players.get(card.owner)

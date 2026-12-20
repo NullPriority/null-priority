@@ -137,14 +137,24 @@ class TestP2Sb154(unittest.TestCase):
     def _sink_for(self, engine: CommanderEngine) -> SimpleNamespace:
         def _log(actor: str, code: str, summary: str, details: dict) -> None:
             from quorune.model import Event
-            engine.state.events.append(
+            state = engine.state
+            turn_seq = (
+                state.turn_history.turn_sequence
+                if getattr(state, "turn_history", None) is not None
+                else 0
+            )
+            state.events.append(
                 Event(
+                    event_id=len(state.events) + 1,
+                    revision=getattr(state, "revision", 0),
+                    turn_sequence=turn_seq,
+                    active_player=getattr(state, "active_player", actor),
+                    phase=getattr(state, "phase", "main"),
+                    step=getattr(state, "step", "main"),
+                    actor=actor,
                     code=code,
                     summary=summary,
                     details=dict(details),
-                    turn_sequence=engine.state.turn_history.turn_sequence
-                    if getattr(engine.state, "turn_history", None) is not None
-                    else 0,
                 )
             )
 
@@ -175,7 +185,9 @@ class TestP2Sb154(unittest.TestCase):
             self.assertNotIn("oracle_text_hash", handler)
 
         loaded = load_p2_wire_spec_handlers()
-        loaded_names = {h.card_name for h in loaded}
+        loaded_names: set[str] = set()
+        for handler in loaded:
+            loaded_names.update(handler.face_names)
         self.assertIn(ROAD_OF_RETURN_NAME, loaded_names)
         self.assertIn(RUNIC_REPETITION_NAME, loaded_names)
 
