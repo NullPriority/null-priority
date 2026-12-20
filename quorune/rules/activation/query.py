@@ -96,10 +96,12 @@ def current_activation_catalog(host, card, data, *, allow_historical=False):
     abilities.sort(key=lambda ability: ability.line_index)
     from ..linked_exile_activations import linked_exile_activated_abilities
     from .battlefield_grants import graveyard_creature_activated_abilities
+    from ...semantic_runtime.p2_b1_15_runtime import rex_brain_exile_activated_abilities
 
     abilities.extend(_typed_granted_abilities(host, fragments))
     abilities.extend(linked_exile_activated_abilities(host, card, fragments))
     abilities.extend(graveyard_creature_activated_abilities(host, card, fragments))
+    abilities.extend(rex_brain_exile_activated_abilities(host, card, fragments))
     return tuple(abilities)
 
 

@@ -445,6 +445,7 @@ def default_semantic_handler_registry() -> SemanticHandlerRegistry:
     from .p2_b1_18_runtime import P2_B1_18_HANDLERS
     from .p2_b1_w05_runtime import MotherlodeReflexiveResolveHandler, ShaunLtbExileSynthsHandler
     from .p2_b1_13_runtime import P2_B1_13_HANDLERS
+    from .p2_b1_15_runtime import P2_B1_15_HANDLERS
     registry = SemanticHandlerRegistry(
         (
             BrimazBlockTokenHandler(),
@@ -454,6 +455,7 @@ def default_semantic_handler_registry() -> SemanticHandlerRegistry:
             ShaunLtbExileSynthsHandler(),
             MotherlodeReflexiveResolveHandler(),
             *P2_B1_13_HANDLERS,
+            *P2_B1_15_HANDLERS,
             GraveyardRecyclingHandler(),
             LookRandomHandCardHandler(),
             AnnouncedUnblockablePower2Handler(),

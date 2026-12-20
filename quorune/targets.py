@@ -295,7 +295,7 @@ def _target_boolean_fields(raw: Mapping[str, Any]) -> dict[str, Any]:
 
 _TARGET_COMBAT_STATES = frozenset({
     "attacking", "unblocked_attacking", "blocked_attacking", "blocking", "attacking_or_blocking",
-    "attacking_actor", "blocking_source", "blocked_by_source", "attacking_or_tapped",
+    "attacking_actor", "blocking_source", "blocked_by_source", "blocking_equipped_creature", "attacking_or_tapped",
     "attacking_actor_or_planeswalker", "blocking_or_blocked_by_source", "blocking_or_tapped",
     "nonattacking", "attacking_alone", "blocking_alone", "attacking_actor_alone",
 })

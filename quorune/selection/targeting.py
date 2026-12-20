@@ -278,7 +278,7 @@ def _target_group_combat_state_matches(
         return blocking or bool(card and card.tapped)
     if group.combat_state == "attacking_or_blocking":
         return attacking or blocking
-    if group.combat_state in {"blocking_source", "blocked_by_source", "blocking_or_blocked_by_source"}:
+    if group.combat_state in {"blocking_source", "blocked_by_source", "blocking_or_blocked_by_source", "blocking_equipped_creature"}:
         source = next(
             (
                 candidate
@@ -297,6 +297,12 @@ def _target_group_combat_state_matches(
                 current_attacker(combat, attacker) and current_blocker(combat, blocker)
                 and blocker.object_id in combat.blockers.get(attacker.object_id, ())
             )
+
+        if group.combat_state == "blocking_equipped_creature":
+            equipped = cards.get(source.attached_to) if source.attached_to else None
+            if equipped is None or equipped.zone != "battlefield" or equipped.phased_out:
+                return False
+            return blocks(card, equipped)
 
         return ((group.combat_state != "blocked_by_source" and blocks(card, source))
                 or (group.combat_state != "blocking_source" and blocks(source, card)))

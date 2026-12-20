@@ -458,7 +458,9 @@ def _selection_and_replacement_handlers():
         ShaunAttackCopyChoiceHandler,
         ShaunAttackCopyDestChoiceHandler,
     )
+    from .p2_b1_15_choices import SynthAttackExileChoiceHandler
     return (
+        SynthAttackExileChoiceHandler(),
         PlayerCounterAllocationHandler(),
         VoyageExileChoiceHandler(),
         *AMASS_CHOICE_HANDLERS,
