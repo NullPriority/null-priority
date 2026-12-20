@@ -80,10 +80,11 @@ def uses_mirror_strike(effect: object) -> bool:
     return hasattr(spec, "get") and spec.get("kind") == "unblocked_attacker_damage_redirect"
 
 
+from .rdup_3_common import validate_single_effect_branch
+
+
 def eye_mirror_runtime_dependencies(program) -> tuple[str, ...]:
     """Validate and return closed runtime capability dependencies for Eye for an Eye / Mirror Strike."""
-    from ..replacement.immutable import thaw_value
-
     has_eye = any(uses_eye_for_an_eye(e) for e in program.effects)
     has_mirror = any(uses_mirror_strike(e) for e in program.effects)
     if not has_eye and not has_mirror:
@@ -91,28 +92,53 @@ def eye_mirror_runtime_dependencies(program) -> tuple[str, ...]:
     if has_eye and has_mirror:
         raise ValueError("Eye for an Eye and Mirror Strike must be separate abilities")
     if has_eye:
-        if (
-            program.event != "resolve"
-            or program.active_zone != "stack"
-            or program.target_schema is not None
-            or program.cost_schema is not None
-            or program.handlers
-            or len(program.effects) != 1
-            or thaw_value(program.effects[0]) != eye_for_an_eye_choice_effect()
-        ):
-            raise ValueError("Eye for an Eye requires a closed resolving source-choice spell ability")
-        return EYE_FOR_AN_EYE_DEPENDENCIES
-    if (
-        program.event != "resolve"
-        or program.active_zone != "stack"
-        or thaw_value(program.target_schema) != mirror_strike_target_schema()
-        or program.cost_schema is not None
-        or program.handlers
-        or len(program.effects) != 1
-        or thaw_value(program.effects[0]) != mirror_strike_effect()
-    ):
-        raise ValueError("Mirror Strike requires a closed resolving unblocked-attacker spell ability")
-    return MIRROR_STRIKE_DEPENDENCIES
+        return validate_single_effect_branch(
+            program,
+            events={"resolve"},
+            active_zone="stack",
+            expected_effect=eye_for_an_eye_choice_effect(),
+            dependencies=EYE_FOR_AN_EYE_DEPENDENCIES,
+            error_message="Eye for an Eye requires a closed resolving source-choice spell ability",
+        )
+    return validate_single_effect_branch(
+        program,
+        events={"resolve"},
+        active_zone="stack",
+        expected_effect=mirror_strike_effect(),
+        expected_target=mirror_strike_target_schema(),
+        dependencies=MIRROR_STRIKE_DEPENDENCIES,
+        error_message="Mirror Strike requires a closed resolving unblocked-attacker spell ability",
+    )
+
+
+def _commit_shield(
+    host,
+    *,
+    capability: str,
+    label: str,
+    prefix: str,
+    source_ref: str,
+    protected_player: str,
+    capability_registry,
+    build_shield,
+):
+    from ..continuous_effect_state import commit_continuous_effect
+    from ..errors import GameRuleError
+    from .capabilities import load_default_capability_registry
+
+    registry = load_default_capability_registry() if capability_registry is None else capability_registry
+    if registry.capability(capability) is None:
+        raise GameRuleError(f"Unsupported capability: {capability}")
+    if protected_player not in host.active_seats:
+        raise GameRuleError(f"{label} requires an active protected player")
+    shield = build_shield(
+        effect_id=host._next_ref(prefix),
+        source_id=source_ref,
+        protected_player=protected_player,
+        timestamp=host._next_zone_timestamp(),
+    )
+    commit_continuous_effect(host.state, shield)
+    return shield
 
 
 def commit_eye_for_an_eye_shield(
@@ -125,25 +151,20 @@ def commit_eye_for_an_eye_shield(
     capability_registry=None,
 ) -> ResolvedNextSourceDamageReflect:
     """Commit an Eye for an Eye shield (fail-closed if capability unregistered)."""
-    from ..continuous_effect_state import commit_continuous_effect
-    from ..errors import GameRuleError
-    from .capabilities import load_default_capability_registry
-
-    registry = load_default_capability_registry() if capability_registry is None else capability_registry
-    if registry.capability(EYE_FOR_AN_EYE_CAPABILITY) is None:
-        raise GameRuleError(f"Unsupported capability: {EYE_FOR_AN_EYE_CAPABILITY}")
-    if protected_player not in host.active_seats:
-        raise GameRuleError("Eye for an Eye requires an active protected player")
-    shield = ResolvedNextSourceDamageReflect(
-        effect_id=host._next_ref("EFA"),
-        source_id=source_ref,
+    return _commit_shield(
+        host,
+        capability=EYE_FOR_AN_EYE_CAPABILITY,
+        label="Eye for an Eye",
+        prefix="EFA",
+        source_ref=source_ref,
         protected_player=protected_player,
-        chosen_source_id=chosen_source_id,
-        chosen_source_logical_id=chosen_source_logical_id,
-        timestamp=host._next_zone_timestamp(),
+        capability_registry=capability_registry,
+        build_shield=lambda **common: ResolvedNextSourceDamageReflect(
+            chosen_source_id=chosen_source_id,
+            chosen_source_logical_id=chosen_source_logical_id,
+            **common,
+        ),
     )
-    commit_continuous_effect(host.state, shield)
-    return shield
 
 
 def commit_mirror_strike_shield(
@@ -156,22 +177,17 @@ def commit_mirror_strike_shield(
     capability_registry=None,
 ) -> ResolvedUnblockedAttackerRedirect:
     """Commit a Mirror Strike shield (fail-closed if capability unregistered)."""
-    from ..continuous_effect_state import commit_continuous_effect
-    from ..errors import GameRuleError
-    from .capabilities import load_default_capability_registry
-
-    registry = load_default_capability_registry() if capability_registry is None else capability_registry
-    if registry.capability(MIRROR_STRIKE_CAPABILITY) is None:
-        raise GameRuleError(f"Unsupported capability: {MIRROR_STRIKE_CAPABILITY}")
-    if protected_player not in host.active_seats:
-        raise GameRuleError("Mirror Strike requires an active protected player")
-    shield = ResolvedUnblockedAttackerRedirect(
-        effect_id=host._next_ref("MST"),
-        source_id=source_ref,
+    return _commit_shield(
+        host,
+        capability=MIRROR_STRIKE_CAPABILITY,
+        label="Mirror Strike",
+        prefix="MST",
+        source_ref=source_ref,
         protected_player=protected_player,
-        attacker_object_id=attacker_object_id,
-        attacker_logical_object_id=attacker_logical_object_id,
-        timestamp=host._next_zone_timestamp(),
+        capability_registry=capability_registry,
+        build_shield=lambda **common: ResolvedUnblockedAttackerRedirect(
+            attacker_object_id=attacker_object_id,
+            attacker_logical_object_id=attacker_logical_object_id,
+            **common,
+        ),
     )
-    commit_continuous_effect(host.state, shield)
-    return shield
