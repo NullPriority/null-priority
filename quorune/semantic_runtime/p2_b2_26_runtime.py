@@ -240,6 +240,8 @@ def bind_dalek_emperor_choice(host: Any, item: Any, raw_effect: Mapping[str, Any
     bound["_stack_ref"] = item.ref
     if "order" in raw_effect and "current_player" in raw_effect:
         bound["player"] = raw_effect["current_player"]
+    elif raw_effect.get("op") == DALEK_SACRIFICE_OP and raw_effect.get("opponent"):
+        bound["player"] = raw_effect["opponent"]
     else:
         bound["player"] = item.controller
     return bound
