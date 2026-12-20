@@ -199,16 +199,16 @@ class TestP2Sb187(unittest.TestCase):
             engine,
             object_id="9102",
             ref="obj_target_leg_art",
-            oracle_id="6ad8011d-3471-4369-9d68-b264cc027487",
-            printed_name="Relic Sentinel",
+            oracle_id="037e7fc9-3aa6-484c-a2c8-43009e45f1d8",
+            printed_name="Sharuum the Hegemon",
             zone="battlefield",
             owner="p2",
             tapped=True,
             counters={"+1/+1": 2, "charge": 3},
             annotations={
-                "type_line": "Legendary Artifact Creature — Golem",
+                "type_line": "Legendary Artifact Creature — Sphinx",
                 "keywords": ["hexproof", "shroud"],
-                "power": "4",
+                "power": "5",
                 "toughness": "5",
             },
         )
@@ -250,13 +250,13 @@ class TestP2Sb187(unittest.TestCase):
         self.assertEqual(code, DOMINION_SABOTEUR_EVENT)
         self.assertFalse(details["declined"])
         self.assertFalse(details["is_legendary"])
-        self.assertEqual(details["type_line"], "Artifact Creature — Golem")
+        self.assertEqual(details["type_line"], "Artifact Creature — Sphinx")
         self.assertEqual(details["copied_counters"], {"+1/+1": 2, "charge": 3})
 
         # Verify card state: non-legendary overlay, untap NOT copied from tapped target, counters summed
         self.assertFalse(ds_card.tapped)
         self.assertEqual(ds_card.annotations["is_legendary"], False)
-        self.assertEqual(ds_card.annotations["type_line"], "Artifact Creature — Golem")
+        self.assertEqual(ds_card.annotations["type_line"], "Artifact Creature — Sphinx")
         self.assertEqual(ds_card.counters, {"+1/+1": 3, "charge": 3})
         self.assertEqual(len(engine.state.players["p1"].stats[DOMINION_SABOTEUR_STATS_KEY]), 1)
 
