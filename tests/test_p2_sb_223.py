@@ -12,8 +12,7 @@ import pathlib
 import unittest
 from typing import Any
 
-from quorune.config import GameConfig
-from quorune.model import CardInstance, Event, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.p2_b5_43_choices import (
