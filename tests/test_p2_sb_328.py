@@ -108,7 +108,7 @@ def _add_card(
 class TestP2Sb328(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.card_db = resolve_pinned_card_db()
+        cls.card_db = CardDatabase(resolve_pinned_card_db())
 
     def test_wire_spec_matches_db_and_registry_p2_sb_328(self) -> None:
         spec = json.loads(WIRE_SPEC_PATH.read_text(encoding="utf-8"))
