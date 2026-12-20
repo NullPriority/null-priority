@@ -136,17 +136,23 @@ def _build_session(
     target_keys: set[str] = set()
     for oid in _TARGET_ORACLE_IDS:
         for prog in list(sem.programs_for_oracle(oid)):
-            closure = dict(prog.capability_closure or {})
-            closure["trusted"] = True
-            closure["blockers"] = []
-            sem.put(
-                replace(
+            if prog.capability_closure is not None:
+                closure = dict(prog.capability_closure)
+                closure["trusted"] = True
+                closure["blockers"] = []
+                updated = replace(
                     prog,
                     trust_level="trusted",
                     requires_arbiter=False,
                     capability_closure=closure,
                 )
-            )
+            else:
+                updated = replace(
+                    prog,
+                    trust_level="trusted",
+                    requires_arbiter=False,
+                )
+            sem.put(updated)
             target_keys.add(prog.key)
 
     config = GameConfig(seed=seed)
@@ -297,19 +303,18 @@ def _rad(engine: CommanderEngine, seat: str) -> int:
 
 
 def _spell_cast_context(caster: str, card: CardInstance, stack_ref: str) -> dict:
-    return {
-        "schema_version": 2,
-        "card_ref": card.ref,
-        "object_id": card.object_id,
-        "logical_object_id": card.logical_object_id,
-        "controller": caster,
-        "origin": "hand",
-        "stack_ref": stack_ref,
-        "types": ("Instant",),
-        "subtypes": (),
-        "supertypes": (),
-        "colors": ("W",),
-    }
+    from quorune.rules.spell_cast_events import SpellCastEvent
+
+    return SpellCastEvent(
+        card_ref=card.ref,
+        object_id=card.object_id,
+        logical_object_id=card.logical_object_id,
+        controller=caster,
+        origin="hand",
+        stack_ref=stack_ref,
+        types=("instant",),
+        colors=("W",),
+    ).to_context()
 
 
 class P2Sb12WiringAndCompileTests(unittest.TestCase):
@@ -648,8 +653,8 @@ class P2Sb12T45PowerArmorEngineTests(unittest.TestCase):
         dec = _resolve_item_via_session(session, upkeep_item)
         self.assertIsNotNone(dec)
         self.assertEqual(dec.kind, "semantic.choice")
-        self.assertEqual(session.pending_principals(), ["A"])
-        res = session.act("A", {"action_id": "choose", "choice": "lifelink"})
+        self.assertEqual(session.pending_principals(), ["pilot:A"])
+        res = session.act(session.pending_principals()[0], {"action_id": "choose", "choice": "lifelink"})
         self.assertTrue(res.ok, res.summary)
         self.assertIsNone(_pass_until_choice_or_clear(session))
 
@@ -696,7 +701,7 @@ class P2Sb12T45PowerArmorEngineTests(unittest.TestCase):
         dec1 = _resolve_item_via_session(session, item1)
         self.assertIsNotNone(dec1)
         self.assertEqual(dec1.kind, "semantic.choice")
-        res1 = session.act("A", {"action_id": "choose", "choice": "decline"})
+        res1 = session.act(session.pending_principals()[0], {"action_id": "choose", "choice": "decline"})
         self.assertTrue(res1.ok, res1.summary)
         self.assertIsNone(_pass_until_choice_or_clear(session))
         self.assertEqual(engine.state.players["A"].energy, 2)
@@ -724,7 +729,7 @@ class P2Sb12T45PowerArmorEngineTests(unittest.TestCase):
         dec = _resolve_item_via_session(session, upkeep_item)
         self.assertIsNotNone(dec)
         self.assertEqual(dec.kind, "semantic.choice")
-        res = session.act("A", {"action_id": "choose", "choice": "menace"})
+        res = session.act(session.pending_principals()[0], {"action_id": "choose", "choice": "menace"})
         self.assertTrue(res.ok, res.summary)
         self.assertIsNone(_pass_until_choice_or_clear(session))
 
