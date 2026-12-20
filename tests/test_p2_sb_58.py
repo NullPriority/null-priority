@@ -181,10 +181,10 @@ class P2Sb58Tests(unittest.TestCase):
         runtime_reg = default_semantic_handler_registry()
         for h in P2_B2_49_HANDLERS:
             self.assertIn(h.operation, P2_B2_49_OPS)
-            self.assertIsNotNone(runtime_reg.get(h.operation))
+            self.assertIsNotNone(runtime_reg.describe(h.operation))
 
         choice_reg = default_semantic_choice_registry()
-        self.assertIsNotNone(choice_reg.get(VERONICA_ATTACK_OP))
+        self.assertIsNotNone(choice_reg.describe(VERONICA_ATTACK_OP))
 
         for intent_cls in P2_B2_49_INTENT_TYPES:
             self.assertIn(intent_cls, CREATION_INTENT_TYPES)
@@ -360,7 +360,8 @@ class P2Sb58Tests(unittest.TestCase):
         )
         _, res = execute_creation_intent(engine, intent)
         self.assertEqual(len(res["created_tokens"]), 1)
-        tok = engine.state.cards[res["created_tokens"][0]]
+        tok_ref = res["created_tokens"][0]
+        tok = next(c for c in engine.state.cards.values() if c.ref == tok_ref)
         self.assertEqual(tok.zone, "battlefield")
         self.assertTrue(is_junk_permanent(tok.type_line))
         self.assertEqual(junk_token_characteristics()["activated_ability_profile"], "tap_sac_impulse_one_v1")
@@ -416,7 +417,7 @@ class P2Sb58Tests(unittest.TestCase):
         _, res = execute_creation_intent(engine, intent)
         self.assertEqual(len(res["created_tokens"]), 2)
         for tref in res["created_tokens"]:
-            tok = engine.state.cards[tref]
+            tok = next(c for c in engine.state.cards.values() if c.ref == tref)
             self.assertEqual(tok.zone, "battlefield")
             self.assertTrue(is_junk_permanent(tok.type_line))
 

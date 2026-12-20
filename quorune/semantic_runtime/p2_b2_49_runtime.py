@@ -26,6 +26,7 @@ from ..characteristic_evaluation import type_parts
 from ..fixed_token_production import PREDEFINED_TOKENS
 from ..model import StackItem
 from ..rules.p2_common import non_empty_str, require_nonneg_int
+from ..trigger_batches import create_pending_trigger_batch
 from .context import ReadOnlyHandlerContext, SemanticNodeError
 from .intents import IntentPlan
 
@@ -202,6 +203,19 @@ def _next_trigger_ref(state: Any, prefix: str) -> str:
     return f"stack-{prefix}-{len(state.stack) + len(state.pending_trigger_batches) + 1}"
 
 
+def _append_pending_trigger_batch(engine: Any, item: StackItem) -> None:
+    batch_ref = f"TB-{len(engine.state.pending_trigger_batches) + 1}-{item.ref}"
+    batch = create_pending_trigger_batch(
+        batch_id=f"trigger-batch:{batch_ref}",
+        ref=batch_ref,
+        items=(item.to_dict(),),
+        apnap_order=tuple(engine.apnap_order()),
+        turn_sequence=engine.state.turn_sequence,
+        priority_epoch=engine.state.priority_epoch,
+    )
+    engine.state.pending_trigger_batches.append(batch)
+
+
 def enqueue_veronica_first_nonland_discard_trigger(
     engine: Any,
     *,
@@ -232,7 +246,7 @@ def enqueue_veronica_first_nonland_discard_trigger(
             "template_id": VERONICA_DISCARD_TEMPLATE_ID,
         },
     )
-    engine.state.pending_trigger_batches.append((item,))
+    _append_pending_trigger_batch(engine, item)
     return item
 
 
@@ -267,7 +281,7 @@ def enqueue_rose_raid_trigger(
             "attacked_opponents": list(opponents),
         },
     )
-    engine.state.pending_trigger_batches.append((item,))
+    _append_pending_trigger_batch(engine, item)
     return item
 
 
@@ -298,7 +312,7 @@ def enqueue_rose_sacrifice_junk_trigger(
             "template_id": ROSE_SAC_TEMPLATE_ID,
         },
     )
-    engine.state.pending_trigger_batches.append((item,))
+    _append_pending_trigger_batch(engine, item)
     return item
 
 
