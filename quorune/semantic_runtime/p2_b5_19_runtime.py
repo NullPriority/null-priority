@@ -20,8 +20,6 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
-from ..rules.activation_costs import FixedTapCostCandidate
-from ..rules.casting.additional_tap_costs import TeamworkDeclaration
 from .context import SemanticNodeError
 
 # ---------------------------------------------------------------------------
@@ -370,10 +368,13 @@ def _create_leviathan_token(
 
 def _build_teamwork_declaration(
     declared: bool,
-    identities: tuple[FixedTapCostCandidate, ...] | list[Any],
+    identities: tuple[Any, ...] | list[Any],
     *,
     threshold: int = ATLANTIS_ATTACKS_TEAMWORK_THRESHOLD,
-) -> TeamworkDeclaration:
+) -> Any:
+    from ..rules.activation_costs import FixedTapCostCandidate
+    from ..rules.casting.additional_tap_costs import TeamworkDeclaration
+
     parsed: list[FixedTapCostCandidate] = []
     for item in identities:
         if isinstance(item, FixedTapCostCandidate):
@@ -433,8 +434,10 @@ def legal_teamwork_creature_identities(
     seat: str,
     *,
     exclude_object_id: str | None = None,
-) -> tuple[FixedTapCostCandidate, ...]:
+) -> tuple[Any, ...]:
     """Return untapped creatures controlled by ``seat`` eligible for Teamwork."""
+    from ..rules.activation_costs import FixedTapCostCandidate
+
     state = _resolve_state(host_or_query)
     cards = getattr(state, "cards", None) or {}
     result: list[FixedTapCostCandidate] = []
@@ -463,8 +466,8 @@ def validate_atlantis_attacks_teamwork(
     source: Any,
     *,
     declared: bool,
-    identities: tuple[FixedTapCostCandidate, ...] | list[Any],
-) -> tuple[TeamworkDeclaration, tuple[Any, ...]]:
+    identities: tuple[Any, ...] | list[Any],
+) -> tuple[Any, tuple[Any, ...]]:
     """Validate an Atlantis Attacks Teamwork 4 announcement via TeamworkDeclaration."""
     declaration = _build_teamwork_declaration(
         declared,
@@ -606,6 +609,8 @@ def _execute_atlantis_attacks_teamwork(
     sink: Any,
     intent: AtlantisAttacksTeamworkIntent,
 ) -> tuple[str, dict[str, Any]]:
+    from ..rules.activation_costs import FixedTapCostCandidate
+
     actor = intent.actor
     identities = [
         FixedTapCostCandidate(oid, ref, lid)
