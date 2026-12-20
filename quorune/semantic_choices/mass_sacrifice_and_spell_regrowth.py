@@ -148,8 +148,8 @@ class EmrakulsEvangelChoiceHandler:
             choice=ObjectChoice(
                 field_name="additional_sacrifice_refs",
                 legal_refs=legal_refs,
-                min_count=0,
-                max_count=len(legal_refs),
+                minimum=0,
+                maximum=len(legal_refs),
             ),
         )
         return SemanticChoicePreparation(
@@ -276,8 +276,8 @@ class ShredsOfSanityChoiceHandler:
                         choice=ObjectChoice(
                             field_name="instant_target_ref",
                             legal_refs=legal_inst,
-                            min_count=0,
-                            max_count=1,
+                            minimum=0,
+                            maximum=1,
                         ),
                     ),
                     auto_continue=None,
@@ -310,8 +310,8 @@ class ShredsOfSanityChoiceHandler:
                         choice=ObjectChoice(
                             field_name="sorcery_target_ref",
                             legal_refs=legal_sorc,
-                            min_count=0,
-                            max_count=1,
+                            minimum=0,
+                            maximum=1,
                         ),
                     ),
                     auto_continue=None,
@@ -407,8 +407,8 @@ class ShredsOfSanityChoiceHandler:
                 choice=ObjectChoice(
                     field_name="discard_ref",
                     legal_refs=discard_candidates,
-                    min_count=1,
-                    max_count=1,
+                    minimum=1,
+                    maximum=1,
                 ),
             ),
             auto_continue=None,
