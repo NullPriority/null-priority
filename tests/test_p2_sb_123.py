@@ -203,7 +203,12 @@ class TestP2Sb123(unittest.TestCase):
         handler = registry.handler_for_operation(HAUNTING_IMITATION_OP)
         prep = handler.prepare(bound, engine)
         self.assertIsInstance(prep, AutoContinue)
-        intent = prep.prepend_effects[0]["intent"]
+        payload = prep.prepend_effects[0]
+        intent = HauntingImitationIntent(
+            actor=payload["_actor"],
+            stack_ref=payload["_stack_ref"],
+            reason=f"{HAUNTING_IMITATION_NAME} resolved",
+        )
         created_refs = execute_creation_intent(engine, intent)
 
         self.assertEqual(len(created_refs), 2)
@@ -314,7 +319,7 @@ class TestP2Sb123(unittest.TestCase):
         self.assertEqual(prep3.request.public_context["commander_mv"], 5)
         comp3 = handler.complete(prep3.continuation_effect, {"discard_and_draw": "yes"}, engine)
 
-        intent = comp3.prepend_effects[0]["intent"]
+        intent = comp3.intents[0]
         self.assertIsInstance(intent, ImposingGrandeurIntent)
         self.assertEqual(intent.choosing_players, ("p1", "p3"))
 

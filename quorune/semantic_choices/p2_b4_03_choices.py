@@ -77,18 +77,16 @@ class HauntingImitationChoiceHandler:
         if type(stack_ref) is not str or not stack_ref:
             raise SemanticChoiceError("Haunting Imitation requires a valid stack_ref")
 
-        intent = HauntingImitationIntent(
-            actor=actor,
-            stack_ref=stack_ref,
-            reason=f"{HAUNTING_IMITATION_NAME} resolved",
-        )
         return AutoContinue(
             reason=f"{HAUNTING_IMITATION_NAME}: reveal top cards and create Spirit token copies or return to hand",
             prepend_effects=(
                 FrozenMap(
                     {
-                        "op": "execute_intent",
-                        "intent": intent,
+                        "op": HAUNTING_IMITATION_OP,
+                        "p2_b4_03_version": 1,
+                        "_actor": actor,
+                        "_stack_ref": stack_ref,
+                        "_execute": True,
                     }
                 ),
             ),
@@ -157,19 +155,17 @@ class ImposingGrandeurChoiceHandler:
         choosing = tuple(effect.get("_choosing_players") or ())
 
         if not players:
-            intent = ImposingGrandeurIntent(
-                actor=actor,
-                stack_ref=stack_ref,
-                choosing_players=choosing,
-                reason=f"{IMPOSING_GRANDEUR_NAME} resolved",
-            )
             return AutoContinue(
                 reason=f"{IMPOSING_GRANDEUR_NAME}: no remaining players to choose",
                 prepend_effects=(
                     FrozenMap(
                         {
-                            "op": "execute_intent",
-                            "intent": intent,
+                            "op": IMPOSING_GRANDEUR_OP,
+                            "p2_b4_03_version": 1,
+                            "_actor": actor,
+                            "_stack_ref": stack_ref,
+                            "_choosing_players": list(choosing),
+                            "_execute": True,
                         }
                     ),
                 ),
@@ -185,8 +181,8 @@ class ImposingGrandeurChoiceHandler:
                 "_actor": actor,
                 "_stack_ref": stack_ref,
                 "_current_player": current_player,
-                "_remaining_players": tuple(remaining),
-                "_choosing_players": tuple(choosing),
+                "_remaining_players": list(remaining),
+                "_choosing_players": list(choosing),
             }
         )
         return SemanticChoicePreparation(
@@ -207,8 +203,8 @@ class ImposingGrandeurChoiceHandler:
                         "controller": actor,
                         "player": current_player,
                         "commander_mv": commander_mv,
-                        "remaining_players": remaining,
-                        "choosing_players": choosing,
+                        "remaining_players": list(remaining),
+                        "choosing_players": list(choosing),
                     }
                 ),
             ),
@@ -245,8 +241,8 @@ class ImposingGrandeurChoiceHandler:
                     "p2_b4_03_version": 1,
                     "_actor": actor,
                     "_stack_ref": stack_ref,
-                    "_remaining_players": remaining,
-                    "_choosing_players": choosing_tuple,
+                    "_remaining_players": list(remaining),
+                    "_choosing_players": list(choosing_tuple),
                 }
             )
             return SemanticChoiceCompletion(prepend_effects=(next_effect,))
@@ -257,16 +253,7 @@ class ImposingGrandeurChoiceHandler:
             choosing_players=choosing_tuple,
             reason=f"{IMPOSING_GRANDEUR_NAME} resolved",
         )
-        return SemanticChoiceCompletion(
-            prepend_effects=(
-                FrozenMap(
-                    {
-                        "op": "execute_intent",
-                        "intent": intent,
-                    }
-                ),
-            )
-        )
+        return SemanticChoiceCompletion(intents=(intent,))
 
 
 P2_B4_03_CHOICE_HANDLERS: tuple[Any, ...] = (
