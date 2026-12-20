@@ -3124,7 +3124,7 @@ class LoopShortcut:
             # may decline a hold when the engine finds no useful response.
             exact_ballot = (exact_ballot or interval or proposal.interval_requested
                             or (selected_step is not None and intervention is None)
-                            or data.get("hold_after") is True
+                            or (data.get("hold_after") is True and intervention is None)
                             or (intervention is not None and intervention.action_id is not None))
             deferred = False
             if (isinstance(proposal.pattern, (_MillCycle, _DrawCycle, _KnownTopTurnCycle))
