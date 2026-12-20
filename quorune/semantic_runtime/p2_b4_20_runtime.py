@@ -632,6 +632,17 @@ def _execute_living_lore_cda(
     return intent.actor, details
 
 
+def _move_exiled_card_to_stack(state: Any, card: Any, actor: str) -> None:
+    """Move a card from exile onto the stack when cast without paying its mana cost."""
+    oid = card.object_id
+    for pstate in state.players.values():
+        exile = pstate.zones.get("exile")
+        if isinstance(exile, list) and oid in exile:
+            exile.remove(oid)
+    card.zone = "stack"
+    card.controller = actor
+
+
 def _execute_living_lore_combat_damage(
     sink: Any,
     intent: LivingLoreCombatDamageIntent,
@@ -697,12 +708,7 @@ def _execute_living_lore_combat_damage(
             cast_card_ref = exiled_card.ref
             cast_card_name = exiled_card.printed_name
             link_oid = exiled_card.object_id
-            ZoneTransitionOwner(sink).move_card(
-                link_oid,
-                "stack",
-                controller=intent.actor,
-                reason=f"{LIVING_LORE_NAME} free cast",
-            )
+            _move_exiled_card_to_stack(state, exiled_card, intent.actor)
             cast_stack_id = f"stack:{intent.source_ref}:{cast_card_ref}"
             from ..model import StackItem
 
@@ -823,12 +829,7 @@ def _execute_muse_vortex(
             cast_ref = intent.cast_ref
             cast_name = candidate.printed_name
             cast_oid = candidate.object_id
-            zto.move_card(
-                cast_oid,
-                "stack",
-                controller=intent.actor,
-                reason=f"{MUSE_VORTEX_NAME} free cast",
-            )
+            _move_exiled_card_to_stack(state, candidate, intent.actor)
             from ..model import StackItem
 
             stack = getattr(state, "stack", None)
