@@ -126,12 +126,12 @@ class TestP2Sb145(unittest.TestCase):
             ref=ref,
             oracle_id=oracle_id,
             printed_name=printed_name,
+            owner=owner,
+            controller=owner,
             marked_damage=0,
             annotations={"type_line": type_line},
             zone="battlefield",
         )
-        card.owner = owner
-        card.controller = owner
         engine.state.cards[object_id] = card
         bf = engine.state.players[owner].zones.setdefault("battlefield", [])
         if object_id not in bf:
@@ -155,12 +155,12 @@ class TestP2Sb145(unittest.TestCase):
                 ref=ref,
                 oracle_id=OPEN_INTO_WONDER_ORACLE_ID,
                 printed_name="Island",
+                owner=owner,
+                controller=owner,
                 marked_damage=0,
                 annotations={"type_line": "Basic Land — Island"},
                 zone="library",
             )
-            c.owner = owner
-            c.controller = owner
             engine.state.cards[oid] = c
             lib.insert(0, oid)
             refs.append(ref)
