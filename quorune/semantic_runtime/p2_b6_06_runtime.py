@@ -146,13 +146,24 @@ def _card_controller(card: Any) -> str:
 
 
 def _card_power(host_or_query: Any, card: Any) -> int:
-    from ..characteristic_evaluation import effective_power
-
-    if hasattr(host_or_query, "state") and hasattr(host_or_query, "card_db"):
-        val = effective_power(host_or_query, card, _maximum_layer=None)
-        if isinstance(val, int) and not isinstance(val, bool):
-            return val
-    # Fallback when called with a bare GameState (no full host/card_db)
+    if hasattr(host_or_query, "_numeric_stat"):
+        try:
+            raw_num = host_or_query._numeric_stat(card.object_id, "power")
+            if isinstance(raw_num, int) and not isinstance(raw_num, bool):
+                return raw_num
+        except Exception:
+            pass
+    if hasattr(host_or_query, "_effective_card_data"):
+        try:
+            effective = host_or_query._effective_card_data(card)
+            raw_p = effective.get("power") if isinstance(effective, Mapping) else None
+            if isinstance(raw_p, int) and not isinstance(raw_p, bool):
+                return raw_p
+            if isinstance(raw_p, str) and raw_p.strip().lstrip("-").isdigit():
+                return int(raw_p.strip())
+        except Exception:
+            pass
+    # Fallback when called with a minimal host or bare GameState
     raw = getattr(card, "power", None)
     if raw is None:
         card_db = getattr(host_or_query, "card_db", None)

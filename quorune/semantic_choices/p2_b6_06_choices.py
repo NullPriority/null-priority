@@ -177,6 +177,7 @@ class GomaFadaVanguardChoiceHandler:
                 f"controls with power <= {warrior_count} that can't block this turn."
             ),
             choice=ObjectChoice(
+                field_name="target_ref",
                 zones=("battlefield",),
                 legal_refs=legal_refs,
                 minimum=1,
@@ -344,6 +345,7 @@ class GraveStrengthChoiceHandler:
         request = SemanticChoiceRequest(
             prompt=f"{GRAVE_STRENGTH_NAME}: choose target creature.",
             choice=ObjectChoice(
+                field_name="target_ref",
                 zones=("battlefield",),
                 legal_refs=legal_refs,
                 minimum=1,
