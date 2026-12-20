@@ -10,7 +10,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from quorune.model import CardInstance, PlayerState, StackItem
-from quorune.semantic_choices.defaults import default_semantic_choice_handlers
+from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.p2_b4_30_choices import (
     TayamEtbVigilanceCounterChoiceHandler,
     TayamMillReturnChoiceHandler,
@@ -136,8 +136,9 @@ class TestP2Sb150(unittest.TestCase):
                 for eff in node["effects"]:
                     self.assertIn(eff["op"], P2_B4_30_OPS)
 
-        registered_ops = {h.operation for h in default_semantic_choice_handlers()}
-        self.assertTrue(P2_B4_30_OPS.issubset(registered_ops))
+        registry = default_semantic_choice_registry()
+        for op in P2_B4_30_OPS:
+            self.assertIsNotNone(registry.handler_for_operation(op))
         for itype in P2_B4_30_INTENT_TYPES:
             self.assertIn(itype, CREATION_INTENT_TYPES)
 
