@@ -216,10 +216,9 @@ class RulesB8W7Tests(unittest.TestCase):
         self.assertFalse(card_a.face_down)
         self.assertFalse(card_b.face_down)
         self.assertEqual(["A", "B"], card_a.revealed_to)
-        # Both holds set reveal_requested=True, so releasing them on scope
-        # completion discloses both cards without clobbering revealed_to
-        # (matching test_rules_b8w6_121_8_close.py:437 and test_miracle_model.py).
-        self.assertEqual(["A", "B"], card_b.revealed_to)
+        # Miracle-only deferred reveal does not populate revealed_to (CR 121.9
+        # ongoing disclosure is derived from the miracle trigger's live presence).
+        self.assertEqual([], card_b.revealed_to)
 
     def test_b8w7_121_8_deferred_semantic_events_suppressed_on_reversal_and_incarnation_change(self) -> None:
         session = _make_duel(self.db, self.mishra, self.zimone, seed=870102)

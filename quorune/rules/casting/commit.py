@@ -897,6 +897,7 @@ def _release_process_draw_holds(
     frame.newly_revealed = newly_revealed
     revealed_keys = {(hold.object_id, hold.logical_object_id) for hold in newly_revealed}
     released_revealed_keys: set[tuple[str, str]] = set()
+    prior_revealed_by_key: dict[tuple[str, str], list[str]] = {}
     state = getattr(host, "state", None)
     cards = getattr(state, "cards", None)
     players = getattr(state, "players", None)
@@ -913,7 +914,9 @@ def _release_process_draw_holds(
         hold_key = (hold.object_id, hold.logical_object_id)
         if hold_key in revealed_keys:
             released_revealed_keys.add(hold_key)
-            card.revealed_to = sorted({*(getattr(card, "revealed_to", None) or ()), *all_seats})
+            prior_revealed = list(getattr(card, "revealed_to", None) or ())
+            prior_revealed_by_key[hold_key] = prior_revealed
+            card.revealed_to = sorted({*prior_revealed, *all_seats})
             if callable(log):
                 log(
                     hold.player,
@@ -933,11 +936,22 @@ def _release_process_draw_holds(
         elif outcome == "reversed":
             card.revealed_to = []
     if outcome == "completed" and pending_events:
+        deferred_event_names_by_key: dict[tuple[str, str], set[str]] = {}
+        for hold, event, _context in pending_events:
+            deferred_event_names_by_key.setdefault(
+                (hold.object_id, hold.logical_object_id), set()
+            ).add(event)
         dispatch = getattr(host, "_dispatch_semantic_event", None)
         if callable(dispatch):
             for hold, event, context in pending_events:
                 if (hold.object_id, hold.logical_object_id) in released_revealed_keys:
                     dispatch(event, copy.deepcopy(context))
+        if isinstance(cards, Mapping):
+            for hold_key in released_revealed_keys:
+                if deferred_event_names_by_key.get(hold_key) == {_MIRACLE_DISPATCH_EVENT}:
+                    card = cards.get(hold_key[0])
+                    if card is not None and getattr(card, "logical_object_id", None) == hold_key[1]:
+                        card.revealed_to = prior_revealed_by_key.get(hold_key, [])
 
 
 @contextmanager

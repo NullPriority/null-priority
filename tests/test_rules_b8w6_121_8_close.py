@@ -434,7 +434,11 @@ class RulesB8W6CR1218EndToEndTests(unittest.TestCase):
 
         self.assertFalse(top_card.face_down)
         self.assertNotIn(PROCESS_DRAW_HOLD_ANNOTATION, top_card.annotations)
-        self.assertEqual(["A", "B"], top_card.revealed_to)
+        # Miracle-only deferred reveal clears revealed_to after dispatching
+        # (matching test_p1_24_miracle_only_deferred_draw_clears_revealed_to_after_dispatch
+        # and test_rules_b8w7_406_3_121_8.py:221; CR 121.9 ongoing disclosure is
+        # derived from the miracle trigger's live presence).
+        self.assertEqual([], top_card.revealed_to)
         reveal_events = [
             ev for ev in engine.state.events[events_before:] if ev.code == "card.draw.reveal"
         ]
