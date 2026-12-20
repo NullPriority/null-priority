@@ -482,6 +482,7 @@ def default_semantic_handler_registry() -> SemanticHandlerRegistry:
     from .p2_b2_35_runtime import P2_B2_35_HANDLERS
     from .p2_b2_29_runtime import P2_B2_29_HANDLERS
     from .p2_b2_37_runtime import P2_B2_37_HANDLERS
+    from .p2_b2_43_runtime import P2_B2_43_HANDLERS
     registry = SemanticHandlerRegistry(
         (
             *P2_B2_04_HANDLERS,
@@ -530,6 +531,7 @@ def default_semantic_handler_registry() -> SemanticHandlerRegistry:
             *P2_B2_35_HANDLERS,
             *P2_B2_29_HANDLERS,
             *P2_B2_37_HANDLERS,
+            *P2_B2_43_HANDLERS,
             GraveyardRecyclingHandler(),
             LookRandomHandCardHandler(),
             AnnouncedUnblockablePower2Handler(),

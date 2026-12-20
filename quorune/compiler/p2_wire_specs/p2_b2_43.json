@@ -1,0 +1,88 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b2-43-bygone-marvels",
+      "card_name": "Bygone Marvels",
+      "face_name": "Bygone Marvels",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Descend 8 — When you cast this spell"
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "stack",
+          "event": "spell.cast",
+          "template_id": "p2-b2-43-bygone-marvels-descend-copy-v1",
+          "effects": [
+            {
+              "op": "p2_b2_43_bygone_marvels_descend_copy",
+              "p2_b2_43_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b2-43",
+            "cr-207-2c-ability-word",
+            "cr-603-4-intervening-if",
+            "cr-707-10-copying-spells"
+          ],
+          "capability_deps": [
+            "trigger.cast.descend_copy_spell_twice",
+            "card.return.own_graveyard_to_owner_hand",
+            "target.revalidate_resolution",
+            "zone.exile.resolving_spell"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via BygoneMarvelsDescendCopyHandler and BygoneMarvelsCopyTargetsChoiceHandler; awaiting trust promotion of trigger.cast.descend_copy_spell_twice."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b2-43-adipose-offspring",
+      "card_name": "Adipose Offspring",
+      "face_name": "Adipose Offspring",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "When this creature enters, create a 2/2 white Alien creature token."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "permanent.enter.self",
+          "template_id": "p2-b2-43-adipose-offspring-etb-v1",
+          "effects": [
+            {
+              "op": "p2_b2_43_adipose_offspring_etb",
+              "p2_b2_43_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b2-43",
+            "cr-111-1-tokens",
+            "cr-603-handling-triggered-abilities",
+            "cr-702-119-emerge"
+          ],
+          "capability_deps": [
+            "trigger.etb.adipose_offspring_alien_tokens",
+            "casting.alternative_cost.emerge_fixed_mana",
+            "token.creation.fixed_definition",
+            "trigger.event.normalized_zone_change",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via AdiposeOffspringEtbHandler and pay_adipose_offspring_emerge_cost; awaiting trust promotion of trigger.etb.adipose_offspring_alien_tokens."
+        }
+      ]
+    }
+  ]
+}
