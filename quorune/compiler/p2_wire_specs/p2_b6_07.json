@@ -1,0 +1,109 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b6-07-pyrophobia",
+      "card_name": "Pyrophobia",
+      "face_name": "Pyrophobia",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Pyrophobia deals 3 damage to target creature. Cowards can't block this turn."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b6-07-pyrophobia-v1",
+          "effects": [
+            {
+              "op": "p2_b6_07_pyrophobia",
+              "p2_b6_07_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-07",
+            "cr-115-1",
+            "cr-120-3",
+            "cr-509-1b",
+            "cr-608-2b"
+          ],
+          "capability_deps": [
+            "spell.pyrophobia.deal_3_damage_cowards_cant_block"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via PyrophobiaChoiceHandler and PyrophobiaIntent: deals 3 damage to target creature and records a turn-scoped restriction preventing Cowards from blocking this turn."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b6-07-trueheart-twins",
+      "card_name": "Trueheart Twins",
+      "face_name": "Trueheart Twins",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "You may exert this creature as it attacks."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "attack",
+          "template_id": "p2-b6-07-trueheart-twins-exert-v1",
+          "effects": [
+            {
+              "op": "p2_b6_07_trueheart_twins_exert",
+              "p2_b6_07_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-07",
+            "cr-508-1",
+            "cr-701-43"
+          ],
+          "capability_deps": [
+            "static.trueheart_twins.optional_attack_exert"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via TrueheartTwinsExertChoiceHandler and TrueheartTwinsExertIntent: offers the optional exert action as Trueheart Twins attacks, marking it so it won't untap during its controller's next untap step and emitting permanent.exerted."
+        },
+        {
+          "match": {
+            "exact_material": "Whenever you exert a creature, creatures you control get +1/+0 until end of turn."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "permanent.exerted",
+          "template_id": "p2-b6-07-trueheart-twins-pump-v1",
+          "effects": [
+            {
+              "op": "p2_b6_07_trueheart_twins_pump",
+              "p2_b6_07_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-07",
+            "cr-603-2",
+            "cr-613-4c",
+            "cr-701-43"
+          ],
+          "capability_deps": [
+            "trigger.trueheart_twins.exert_creature_team_pump"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via TrueheartTwinsPumpChoiceHandler and TrueheartTwinsPumpIntent: whenever you exert a creature, creatures you control get +1/+0 until end of turn."
+        }
+      ]
+    }
+  ]
+}
