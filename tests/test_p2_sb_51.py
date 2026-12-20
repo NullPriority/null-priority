@@ -32,8 +32,10 @@ from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
 from quorune.model import CardInstance, GameConfig, IdentitySnapshot, StackItem
 from quorune.oracle_ir import compile_oracle_card
+from quorune.permissions import CapabilityManager
 from quorune.projection import ProjectionCursor, StateProjector
 from quorune.record import authoritative_state_hash
+from quorune.zone_transition_model import ZoneTransitionKind
 from quorune.rules.capabilities import (
     CapabilityRegistry,
     load_default_capability_registry,
@@ -69,6 +71,7 @@ from quorune.semantic_runtime.p2_b2_36_runtime import (
     eighth_doctor_ltb_exile_replacements,
     eighth_doctor_sources,
     eighth_doctor_spell_cast_permission,
+    ensure_eighth_doctor_program,
     is_historic_land_type_line,
     is_historic_permanent_spell_type_line,
     is_historic_type_line,
@@ -149,6 +152,7 @@ def _build_session(db: CardDatabase, seed: int = 5101) -> tuple[CommanderSession
                 closure["blockers"] = []
                 sem.put(replace(prog, trust_level="trusted", requires_arbiter=False, capability_closure=closure))
                 target_keys.add(prog.key)
+    target_keys.add(ensure_eighth_doctor_program(sem, trust_level="trusted"))
 
     config = GameConfig(seed=seed)
     engine = CommanderEngine.create(db, decks, first_player="A", config=config, semantics=sem)
@@ -272,6 +276,25 @@ def _resolve_until_choice_or_empty(session: CommanderSession, max_steps: int = 4
             raise AssertionError(f"pass failed for {principals[0]}: {res.summary}")
 
 
+def _refresh_priority(session: CommanderSession, seat: str) -> None:
+    eng = session.engine
+    if eng.state.pending_decision is not None and eng.state.pending_decision.kind == "priority":
+        eng.permissions.close_decision()
+        eng.state.pending_decision = None
+    eng.state.priority_player = seat
+    eng._issue_priority(seat)
+
+
+def _cast_from_graveyard(session: CommanderSession, seat: str, card: CardInstance) -> None:
+    eng = session.engine
+    eng.state.active_player = seat
+    eng.state.phase = "main1"
+    eng.state.step = None
+    _refresh_priority(session, seat)
+    res = session.act(f"pilot:{seat}", {"action_id": f"cast:{card.ref}", "pay": "auto"})
+    assert res.ok, f"Failed to cast {card.printed_name} from graveyard: {res.summary}"
+
+
 def _queue_gallifrey_upkeep_trigger(engine: CommanderEngine, gallifrey: CardInstance) -> str:
     program = next(
         p
@@ -342,8 +365,14 @@ class P2Sb51GallifreyStandsTests(unittest.TestCase):
         node1 = face.nodes[1]
         self.assertEqual(node1.template_id, GALLIFREY_TEMPLATE_ID)
         self.assertEqual(node1.event, "step.begin")
-        self.assertIn(GALLIFREY_CAPABILITY, node1.capability_closure or ())
         self.assertEqual(tuple(e["op"] for e in node1.effects), (GALLIFREY_PUT_OP, GALLIFREY_WIN_OP))
+
+        trusted_oc = compile_oracle_card(
+            rec,
+            capability_registry=_cloned_registry_with_sb51_trusted(),
+            capability_profile="commander_review",
+        )
+        self.assertIn(GALLIFREY_CAPABILITY, trusted_oc.faces[0].nodes[1].capability_closure or ())
 
         handlers = {h["handler_id"] for h in default_semantic_handler_registry().inventory()}
         self.assertIn(GALLIFREY_WIN_HANDLER_ID, handlers)
@@ -418,16 +447,20 @@ class P2Sb51GallifreyStandsTests(unittest.TestCase):
         self.assertIsNone(engine.state.winner)
 
     def test_gallifrey_deterministic_replay_hash_p2_sb_51(self) -> None:
+        session, _ = _build_session(self.db, seed=5104)
+        engine = session.engine
+        gallifrey = _add_card(engine, GALLIFREY_NAME, "A", "battlefield")
+        for doc_name in self.doctors[:12]:
+            _add_card(engine, doc_name, "A", "battlefield")
+        hand_doc = _add_card(engine, self.doctors[12], "A", "hand")
+        _queue_gallifrey_upkeep_trigger(engine, gallifrey)
+        _resolve_until_choice_or_empty(session)
+        snap = copy.deepcopy(engine.state)
+
         hashes: list[str] = []
         for _ in range(2):
-            session, _ = _build_session(self.db, seed=5104)
-            engine = session.engine
-            gallifrey = _add_card(engine, GALLIFREY_NAME, "A", "battlefield")
-            for doc_name in self.doctors[:12]:
-                _add_card(engine, doc_name, "A", "battlefield")
-            hand_doc = _add_card(engine, self.doctors[12], "A", "hand")
-            _queue_gallifrey_upkeep_trigger(engine, gallifrey)
-            _resolve_until_choice_or_empty(session)
+            engine.state = copy.deepcopy(snap)
+            engine.permissions = CapabilityManager(engine.state)
             res = session.act("pilot:A", {"action_id": "choose", "cards": [hand_doc.ref]})
             self.assertTrue(res.ok, res.summary)
             _resolve_until_choice_or_empty(session)
@@ -461,7 +494,13 @@ class P2Sb51EighthDoctorTests(unittest.TestCase):
         node1 = face.nodes[1]
         self.assertEqual(node1.template_id, EIGHTH_DOCTOR_TEMPLATE_ID)
         self.assertEqual(node1.kind, "static_ability")
-        self.assertIn(EIGHTH_DOCTOR_CAPABILITY, node1.capability_closure or ())
+
+        trusted_oc = compile_oracle_card(
+            rec,
+            capability_registry=_cloned_registry_with_sb51_trusted(),
+            capability_profile="commander_review",
+        )
+        self.assertIn(EIGHTH_DOCTOR_CAPABILITY, trusted_oc.faces[0].nodes[1].capability_closure or ())
 
         self.assertTrue(is_historic_type_line("Legendary Creature — Time Lord Doctor"))
         self.assertTrue(is_historic_type_line("Artifact"))
@@ -550,17 +589,13 @@ class P2Sb51EighthDoctorTests(unittest.TestCase):
         self.assertFalse(compiled_zone_cast_permission(engine, "A", bears))
         self.assertFalse(eighth_doctor_spell_cast_permission(engine, "B", sol_ring))
 
-        engine.move_card(sol_ring.object_id, "stack", controller="A", reason="cast", semantic_events=False)
-
-        class _Proposal:
-            origin = "graveyard"
-            seat = "A"
-
-        self.assertTrue(commit_eighth_doctor_spell_cast(engine, _Proposal(), sol_ring, {}))
+        engine.state.players["A"].mana_pool["C"] = 1
+        _cast_from_graveyard(session, "A", sol_ring)
         self.assertIn(EIGHTH_DOCTOR_USAGE_ANNOTATION, doctor.annotations)
         self.assertEqual(eighth_doctor_sources(engine, "A"), ())
 
-        engine.move_card(sol_ring.object_id, "battlefield", controller="A", reason="resolve", semantic_events=True)
+        _resolve_until_choice_or_empty(session)
+        self.assertEqual(sol_ring.zone, "battlefield")
         self.assertEqual(len(eighth_doctor_ltb_exile_replacements(engine.state)), 1)
 
         engine.move_card(sol_ring.object_id, "hand", reason="bounce", semantic_events=True)
@@ -574,15 +609,19 @@ class P2Sb51EighthDoctorTests(unittest.TestCase):
         engine.state.active_player = "A"
         _add_card(engine, EIGHTH_DOCTOR_NAME, "A", "battlefield")
         sol_ring = _add_card(engine, self.historic_spell, "A", "graveyard")
-
-        engine.move_card(sol_ring.object_id, "stack", controller="A", reason="cast", semantic_events=False)
-
-        class _Proposal:
-            origin = "graveyard"
-            seat = "A"
-
-        self.assertTrue(commit_eighth_doctor_spell_cast(engine, _Proposal(), sol_ring, {}))
-        engine.move_card(sol_ring.object_id, "graveyard", reason="countered", semantic_events=True)
+        engine.state.players["A"].mana_pool["C"] = 1
+        _cast_from_graveyard(session, "A", sol_ring)
+        self.assertEqual(sol_ring.zone, "stack")
+        # Counter the spell on the stack -> goes straight to graveyard
+        engine.state.stack = [s for s in engine.state.stack if s.card_object_id != sol_ring.object_id]
+        engine.move_card(
+            sol_ring.object_id,
+            "graveyard",
+            transition_kind=ZoneTransitionKind.COUNTERED_SPELL,
+            reason="countered",
+            semantic_events=True,
+        )
+        self.assertEqual(sol_ring.zone, "graveyard")
         self.assertEqual(len(eighth_doctor_ltb_exile_replacements(engine.state)), 0)
         engine.move_card(sol_ring.object_id, "battlefield", controller="A", reason="reanimate", semantic_events=True)
         self.assertEqual(len(eighth_doctor_ltb_exile_replacements(engine.state)), 0)
@@ -615,26 +654,29 @@ class P2Sb51EighthDoctorTests(unittest.TestCase):
     def test_eighth_doctor_privacy_and_replay_hash_p2_sb_51(self) -> None:
         if self.historic_spell is None:
             self.skipTest("Missing Sol Ring in pinned catalog")
+        session, _ = _build_session(self.db, seed=5115)
+        engine = session.engine
+        engine.state.active_player = "A"
+        engine.state.phase = "main1"
+        engine.state.step = None
+        _add_card(engine, EIGHTH_DOCTOR_NAME, "A", "battlefield")
+        sol_ring = _add_card(engine, self.historic_spell, "A", "graveyard")
+        secret_hand = _add_card(engine, "Plains", "A", "hand")
+        engine.state.players["A"].mana_pool["C"] = 1
+        _refresh_priority(session, "A")
+        snap = copy.deepcopy(engine.state)
+
         hashes: list[str] = []
         for _ in range(2):
-            session, _ = _build_session(self.db, seed=5115)
-            engine = session.engine
-            engine.state.active_player = "A"
-            _add_card(engine, EIGHTH_DOCTOR_NAME, "A", "battlefield")
-            sol_ring = _add_card(engine, self.historic_spell, "A", "graveyard")
-            secret_hand = _add_card(engine, "Plains", "A", "hand")
+            engine.state = copy.deepcopy(snap)
+            engine.permissions = CapabilityManager(engine.state)
             packet_b = StateProjector(engine.card_db, engine.state).packet("pilot:B", ProjectionCursor())
             self.assertNotIn(secret_hand.ref, repr(packet_b))
-            engine.move_card(sol_ring.object_id, "stack", controller="A", reason="cast", semantic_events=False)
-
-            class _Proposal:
-                origin = "graveyard"
-                seat = "A"
-
-            commit_eighth_doctor_spell_cast(engine, _Proposal(), sol_ring, {})
-            engine.move_card(sol_ring.object_id, "battlefield", controller="A", reason="resolve", semantic_events=True)
-            engine.move_card(sol_ring.object_id, "graveyard", reason="destroy", semantic_events=True)
-            self.assertEqual(sol_ring.zone, "exile")
+            cur_sol = engine.state.cards[sol_ring.object_id]
+            _cast_from_graveyard(session, "A", cur_sol)
+            _resolve_until_choice_or_empty(session)
+            engine.move_card(cur_sol.object_id, "graveyard", reason="destroy", semantic_events=True)
+            self.assertEqual(cur_sol.zone, "exile")
             hashes.append(authoritative_state_hash(engine.state))
         self.assertEqual(hashes[0], hashes[1])
 

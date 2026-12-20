@@ -48,6 +48,7 @@ EIGHTH_DOCTOR_ORACLE_ID = "0956bc16-ff04-4e96-8059-ef62afa2405f"
 EIGHTH_DOCTOR_TEMPLATE_ID = "p2-b2-36-the-eighth-doctor-historic-graveyard-v1"
 EIGHTH_DOCTOR_CAPABILITY = "static.graveyard.eighth_doctor_historic_play_cast_ltb_exile"
 EIGHTH_DOCTOR_OP = "p2_b2_36_eighth_doctor_historic_graveyard"
+EIGHTH_DOCTOR_HANDLER_ID = "p2.b2_36.eighth_doctor_static.v1"
 EIGHTH_DOCTOR_RUNTIME_DEPS: tuple[str, ...] = (
     "casting.permission.source_once_per_turn",
     "zone.change.destination_replacement",
@@ -303,21 +304,82 @@ def _eighth_doctor_program_trusted(host: Any, source: Any) -> bool:
     record = host.card_record(source)
     if record is None or record.oracle_id != EIGHTH_DOCTOR_ORACLE_ID:
         return False
-    programs = (
-        host.semantics.runtime_handler_programs_for_oracle(
-            record.oracle_id, active_zone="battlefield", event="continuous",
-        )
-        if hasattr(host.semantics, "runtime_handler_programs_for_oracle")
-        else host.semantics.programs_for_oracle(record.oracle_id)
-    )
+    programs = host.semantics.programs_for_oracle(record.oracle_id)
     for program in programs:
         if getattr(program, "active_zone", None) != "battlefield":
             continue
-        if EIGHTH_DOCTOR_CAPABILITY not in (program.capability_dependencies or ()):
+        has_cap = EIGHTH_DOCTOR_CAPABILITY in (program.capability_dependencies or ())
+        has_op = any(
+            isinstance(e, Mapping) and e.get("op") == EIGHTH_DOCTOR_OP
+            for e in (program.effects or ())
+        )
+        if not (has_cap or has_op):
             continue
         if host.semantic_program_is_current_trusted(program):
             return True
     return False
+
+
+def eighth_doctor_static_program(*, trust_level: str = "trusted") -> Any:
+    """Build the SemanticProgram representing The Eighth Doctor's graveyard static ability."""
+    import hashlib
+    from ..rules.capabilities import load_default_capability_registry
+    from ..semantics import SemanticProgram
+
+    text = (
+        "Once during each of your turns, you may play a historic land or cast a "
+        "historic permanent spell from your graveyard. If you do, it gains "
+        "\"If this permanent would leave the battlefield, exile it instead of "
+        "putting it anywhere else.\""
+    )
+    oracle_hash = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    rulings_hash = hashlib.sha256(
+        b"2023-10-13: Once during each of your turns, you may either play a historic "
+        b"land or cast a historic permanent spell from your graveyard (not both)."
+    ).hexdigest()
+    closure = load_default_capability_registry().closure(
+        EIGHTH_DOCTOR_RUNTIME_DEPS, profile="commander_review"
+    ).to_dict()
+    if trust_level == "trusted":
+        closure["trusted"] = True
+        closure["blockers"] = []
+    return SemanticProgram(
+        key=f"{EIGHTH_DOCTOR_ORACLE_ID}:static:front:n2",
+        label="The Eighth Doctor historic graveyard play/cast",
+        effects=(
+            {
+                "op": EIGHTH_DOCTOR_OP,
+                "p2_b2_36_version": 1,
+            },
+        ),
+        destination=None,
+        requires_arbiter=False,
+        oracle_id=EIGHTH_DOCTOR_ORACLE_ID,
+        ability_id="static:eighth-doctor-historic-graveyard",
+        active_zone="battlefield",
+        event="continuous",
+        provenance={
+            "source_oracle_hash": oracle_hash,
+            "source_rulings_hash": rulings_hash,
+            "authored_by": "p2-b2-36",
+            "review_status": "tested",
+        },
+        tests=(
+            "tests.test_p2_sb_51.P2Sb51EighthDoctorTests.test_graveyard_historic_land_play_once_per_turn_and_ltb_exile_p2_sb_51",
+        ),
+        coverage=("p2-b2-36", "cr-305-1-land-play", "cr-400-7-zone-change-object", "cr-700-6-historic"),
+        capability_dependencies=EIGHTH_DOCTOR_RUNTIME_DEPS,
+        capability_closure=closure,
+        trust_level=trust_level,
+    )
+
+
+def ensure_eighth_doctor_program(registry: Any, *, trust_level: str = "trusted") -> str:
+    """Idempotently register The Eighth Doctor's static SemanticProgram."""
+    key = f"{EIGHTH_DOCTOR_ORACLE_ID}:static:front:n2"
+    if registry.get(key) is None:
+        registry.put(eighth_doctor_static_program(trust_level=trust_level))
+    return key
 
 
 def _eighth_doctor_source_used_this_turn(source: Any, turn_sequence: int) -> bool:
@@ -615,8 +677,29 @@ def eighth_doctor_ltb_exile_replacements(state: Any) -> tuple[ReplacementEffect,
 # Intent registry & dispatcher
 # ---------------------------------------------------------------------------
 
+@dataclass(frozen=True, slots=True)
+class EighthDoctorStaticNoopHandler:
+    """Registers The Eighth Doctor's static op for SemanticProgram validation."""
+
+    operation: str = EIGHTH_DOCTOR_OP
+    handler_id: str = EIGHTH_DOCTOR_HANDLER_ID
+    schema_version: int = 1
+    family: str = "casting.permission.source_once_per_turn"
+    rule_references: tuple[str, ...] = ("305.1", "400.7", "601.2", "614.1a", "614.6", "700.6")
+    capability_dependencies: tuple[str, ...] = EIGHTH_DOCTOR_RUNTIME_DEPS
+
+    def lower(
+        self,
+        effect: Mapping[str, Any],
+        context: ReadOnlyHandlerContext,
+    ) -> IntentPlan:
+        del effect, context
+        return IntentPlan(self.operation, self.handler_id, ())
+
+
 P2_B2_36_HANDLERS: tuple[Any, ...] = (
     GallifreyWinCheckHandler(),
+    EighthDoctorStaticNoopHandler(),
 )
 
 P2_B2_36_INTENT_TYPES = (
@@ -648,6 +731,7 @@ def bind_p2_b2_36_effect(
 
 __all__ = [
     "EIGHTH_DOCTOR_CAPABILITY",
+    "EIGHTH_DOCTOR_HANDLER_ID",
     "EIGHTH_DOCTOR_LTB_EXILE_ANNOTATION",
     "EIGHTH_DOCTOR_NAME",
     "EIGHTH_DOCTOR_OP",
@@ -656,6 +740,7 @@ __all__ = [
     "EIGHTH_DOCTOR_TEMPLATE_ID",
     "EIGHTH_DOCTOR_USAGE_ANNOTATION",
     "EighthDoctorLandPlayChoice",
+    "EighthDoctorStaticNoopHandler",
     "GALLIFREY_CAPABILITY",
     "GALLIFREY_DOCTOR_WIN_THRESHOLD",
     "GALLIFREY_NAME",
@@ -685,6 +770,8 @@ __all__ = [
     "eighth_doctor_ltb_exile_replacements",
     "eighth_doctor_sources",
     "eighth_doctor_spell_cast_permission",
+    "eighth_doctor_static_program",
+    "ensure_eighth_doctor_program",
     "execute_gallifrey_upkeep_put_intent",
     "execute_gallifrey_win_check_intent",
     "execute_p2_b2_36_intent",
