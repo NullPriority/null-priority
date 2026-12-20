@@ -157,7 +157,6 @@ class HexgoldSlashChoiceHandler:
             stack_ref=stack_ref,
         )
         return SemanticChoiceCompletion(
-            normalized_response=FrozenMap({"target": target_ref}),
             intents=(intent,),
             prepend_effects=(),
         )
@@ -214,7 +213,6 @@ class ChandrasPyrelingChoiceHandler:
             is_combat=bool(effect.get("is_combat", False)),
         )
         return SemanticChoiceCompletion(
-            normalized_response=FrozenMap({"apply": True}),
             intents=(intent,),
             prepend_effects=(),
         )
