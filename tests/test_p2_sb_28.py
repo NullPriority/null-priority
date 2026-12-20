@@ -341,13 +341,14 @@ def _cast_spell(
     card: CardInstance,
     *,
     targets: list[str] | None = None,
+    priority_window_holds: dict | None = None,
 ) -> None:
     _refresh_priority(session, seat)
     principal = seat if seat.startswith("pilot:") else f"pilot:{seat}"
     payload: dict = {"action_id": f"cast:{card.ref}", "pay": "auto"}
     if targets is not None:
         payload["targets"] = targets
-    res = session.act(principal, payload)
+    res = session.act(principal, payload, priority_window_holds=priority_window_holds)
     assert res.ok, f"Failed to cast {card.printed_name}: {res.summary}"
 
 
@@ -582,16 +583,27 @@ class P2Sb28GreatIntelligencesPlanTests(unittest.TestCase):
         )
 
     def test_fizzles_when_target_opponent_leaves_before_resolution(self) -> None:
+        from quorune.turn_priority_model import PriorityWindowHolds
+
         session, _ = _build_session(self.db, seed=2824)
         eng = session.engine
         a_hand_before = len(eng.state.players["A"].zones["hand"])
         gip = _add_card(eng, GREAT_INTELLIGENCE_NAME, "A", "hand")
         _grant_mana(eng, "A", {"C": 4, "U": 1, "B": 1})
-        _cast_spell(session, "A", gip, targets=["B"])
+        _cast_spell(
+            session,
+            "A",
+            gip,
+            targets=["B"],
+            priority_window_holds={"A": PriorityWindowHolds(steps=(), preserve_empty=True)},
+        )
         self.assertEqual(eng.state.stack[-1].targets, ["B"])
+        self.assertFalse(eng.state.stack[-1].context.get("targets_revalidated"))
         eng._eliminate_players(["B"], reason="test_elimination")
         _pass_priority_until_decision(session)
         self.assertEqual(len(eng.state.players["A"].zones["hand"]), a_hand_before)
+        self.assertEqual(eng.state.cards[gip.object_id].zone, "graveyard")
+        self.assertEqual(eng.state.stack, [])
 
 
 class P2Sb28HuntedByTheFamilyTests(unittest.TestCase):

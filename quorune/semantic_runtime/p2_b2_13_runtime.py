@@ -101,13 +101,17 @@ P2_B2_13_OPS: frozenset[str] = frozenset({
 # ---------------------------------------------------------------------------
 
 def _require_resolving_item(sink: Any, stack_ref: str, actor: str, label: str) -> Any:
-    item = sink.state.stack[-1] if sink.state.stack else None
-    if (
-        item is None
-        or item.ref != stack_ref
-        or item.controller != actor
-        or item.context.get("currently_resolving") is not True
-    ):
+    item = next(
+        (
+            entry
+            for entry in reversed(sink.state.stack)
+            if entry.ref == stack_ref
+            and entry.controller == actor
+            and entry.context.get("currently_resolving") is True
+        ),
+        None,
+    )
+    if item is None:
         raise SemanticNodeError(f"{label} requires its current resolving stack item")
     return item
 
@@ -570,8 +574,16 @@ def execute_great_intelligence_discard_intent(
     from ..zone_transitions import ZoneTransitionOwner
     from ..zone_trigger_events import ZoneTransitionKind
 
-    item = sink.state.stack[-1] if sink.state.stack else None
-    if item is None or item.ref != intent.stack_ref or item.context.get("currently_resolving") is not True:
+    item = next(
+        (
+            entry
+            for entry in reversed(sink.state.stack)
+            if entry.ref == intent.stack_ref
+            and entry.context.get("currently_resolving") is True
+        ),
+        None,
+    )
+    if item is None:
         raise SemanticNodeError(f"{GREAT_INTELLIGENCE_NAME} discard requires its current resolving stack item")
     if intent.actor not in sink.active_seats:
         return ()
