@@ -387,8 +387,10 @@ def execute_death_in_heaven_reanimate_cybermen_intent(
         Layer,
     )
     from ..continuous_effect_state import commit_continuous_effect
+    from ..characteristic_read_frames import invalidate_characteristic_reads
     from ..manifest import MANIFEST_MARKER
     from ..object_predicate import ObjectQuerySpec
+    from ..zone_object_state import turn_card_face_down
     from ..zone_transitions import ZoneTransitionOwner
     from ..zone_trigger_events import ZoneTransitionKind
     from .p2_b1_14_runtime import CYBERSHIP_EFFECT_PREFIX
@@ -422,14 +424,16 @@ def execute_death_in_heaven_reanimate_cybermen_intent(
             "battlefield",
             controller=intent.actor,
             tapped=False,
-            manifest_entry=True,
             reason=intent.reason,
-            semantic_events=True,
+            semantic_events=False,
             transition_kind=ZoneTransitionKind.ORDINARY,
         )
         if moved is None or moved.zone != "battlefield":
             continue
-        # Not manifested: clear MANIFEST_MARKER so non-morph cards cannot turn face up for mana cost.
+        # Native manifest_entry only authorizes library/graveyard/hand source zones;
+        # Death in Heaven puts exiled cards directly onto the battlefield face down
+        # (including double-faced cards; Scryfall 2023-10-13) and is NOT manifested.
+        turn_card_face_down(moved, timestamp=sink._next_zone_timestamp())
         moved.annotations.pop(MANIFEST_MARKER, None)
         # Strict privacy: controller may look at any time; owner (if different) may NOT.
         moved.known_to = [intent.actor]
@@ -450,6 +454,7 @@ def execute_death_in_heaven_reanimate_cybermen_intent(
             locked_objects=(ContinuousObjectIdentity(moved.object_id, moved.logical_object_id),),
         )
         commit_continuous_effect(sink.state, effect)
+        invalidate_characteristic_reads(sink)
         entered_refs.append(moved.ref)
     return tuple(entered_refs)
 
@@ -682,6 +687,9 @@ def bind_doomsday_confluence_resolve(
         raise ValueError("Doomsday Confluence effect requires p2_b2_12_version == 1")
     if item.context.get("currently_resolving") is not True:
         raise ValueError("Doomsday Confluence requires a resolving stack spell")
+    # Preserve continuation payloads emitted by DoomsdayConfluenceChoiceHandler.complete().
+    if "_remaining_steps" in raw_effect:
+        return dict(raw_effect)
     default_x = item.x_value
     cast_x = item.context.get("chosen_x", item.context.get("cast_x", item.context.get("x", 0 if default_x is None else default_x)))
     if type(cast_x) is not int or cast_x < 0:
@@ -719,7 +727,7 @@ def bind_doomsday_confluence_resolve(
                 steps.append([MODE_DISCARD, seat])
 
     bound = dict(raw_effect)
-    bound["player"] = item.controller
+    bound["player"] = steps[0][1] if steps else item.controller
     bound["_controller"] = item.controller
     bound["stack_ref"] = item.ref
     bound["cast_x"] = cast_x

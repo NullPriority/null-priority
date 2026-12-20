@@ -204,7 +204,8 @@ def _attach_card(
         entered_battlefield_turn_sequence=max(0, engine.state.turn_sequence - 1) if zone == "battlefield" else None,
     )
     engine.state.cards[object_id] = card
-    engine.state.players[seat].zones[zone].append(object_id)
+    if zone != "stack":
+        engine.state.players[seat].zones[zone].append(object_id)
     return card
 
 
@@ -483,7 +484,7 @@ class P2Sb27DisplacedDinosaursEngineTests(unittest.TestCase):
 
         art = _add_card(eng, "Sol Ring", "A", "hand", ref="A-sol-ring")
         leg = _add_card(eng, "Yavimaya, Cradle of Growth", "A", "hand", ref="A-yavimaya")
-        saga = _add_card(eng, "Elspeth Conquers Death", "A", "hand", ref="A-ecd")
+        saga = _add_card(eng, "Death in Heaven", "A", "hand", ref="A-dih-saga")
 
         for card in (art, leg, saga):
             owner.move_card(card.object_id, "battlefield", controller="A", reason="test entry", semantic_events=True, transition_kind=ZoneTransitionKind.ORDINARY)

@@ -18,7 +18,9 @@
           "active_zone": "battlefield",
           "event": "saga.chapter.1_2",
           "target_schema": {
-            "zones": [],
+            "zones": [
+              "player"
+            ],
             "categories": [
               "player"
             ],

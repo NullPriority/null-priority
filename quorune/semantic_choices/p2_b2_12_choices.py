@@ -164,6 +164,33 @@ def _next_confluence_step(
                 continuation_effect=cont,
             )
         if step_kind == MODE_DISCARD:
+            if seat != effect.get("player"):
+                # Hand contents are private to ``seat``: flush prior auto-steps
+                # (e.g., Dalek creation) and switch actor to ``seat`` before querying.
+                auto_intents = tuple(
+                    _auto_intent_from_entry(entry, stack_ref=stack_ref, reason=reason)
+                    for entry in pending_auto
+                )
+                next_eff = FrozenMap({
+                    "op": DOOMSDAY_CONFLUENCE_OP,
+                    "p2_b2_12_version": 1,
+                    "player": seat,
+                    "_controller": controller,
+                    "stack_ref": stack_ref,
+                    "cast_x": effect.get("cast_x", 0),
+                    "ordered_modes": effect.get("ordered_modes", ()),
+                    "_remaining_steps": remaining_steps[idx - 1:],
+                    "_pending_auto_steps": (),
+                })
+                return SemanticChoicePreparation(
+                    request=None,
+                    continuation_effect=next_eff,
+                    preparation_intents=auto_intents,
+                    auto_continue=AutoContinue(
+                        reason=f"Advance Doomsday Confluence discard to {seat}.",
+                        prepend_effects=(next_eff,),
+                    ),
+                )
             eligible = _eligible_hand_cards(query, seat, excluded_refs=excluded_refs)
             if not eligible:
                 continue
@@ -197,7 +224,7 @@ def _next_confluence_step(
                         minimum=1,
                         maximum=1,
                         optional=False,
-                        visibility="private",
+                        visibility="actor_private",
                         owner_relation="actor",
                     ),
                     public_context=FrozenMap({"mode": MODE_DISCARD}),
