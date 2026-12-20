@@ -31,6 +31,10 @@ TURN_CAST_RETRACE_CAPABILITY = "casting.permission.source_graveyard_retrace"
 TURN_CAST_RETRACE_HANDLER = "permission.cast.source-graveyard-retrace.v1"
 TURN_CAST_RETRACE_DEPENDENCIES = (TURN_CAST_RETRACE_CAPABILITY,
     "casting.additional_cost.zone_change.fixed_discard", FIXED_DISCARD_SACRIFICE_CAPABILITY)
+TURN_CAST_SUBTYPE_RETRACE_CAPABILITY = "casting.permission.source_graveyard_subtype_retrace"
+TURN_CAST_SUBTYPE_RETRACE_HANDLER = "permission.cast.source-graveyard-subtype-retrace.v1"
+TURN_CAST_SUBTYPE_RETRACE_DEPENDENCIES = (TURN_CAST_SUBTYPE_RETRACE_CAPABILITY,
+    "casting.additional_cost.zone_change.fixed_discard", FIXED_DISCARD_SACRIFICE_CAPABILITY)
 TURN_CAST_THREE_EXILE_HANDLER = 'permission.cast.own-turn-creature-three-other-exile.v1'
 TURN_CAST_THREE_EXILE_CAPABILITY = 'casting.permission.own_turn_creature_graveyard_three_other_exile'
 TURN_CAST_SERRA_HANDLER = 'permission.cast.source-once-graveyard-mv3-death-exile-life.v1'
@@ -39,6 +43,7 @@ GRAVEYARD_SPELL_PERMANENT_TYPES = ('artifact', 'battle', 'creature', 'enchantmen
 TURN_CAST_GRANT_HANDLERS = frozenset({TURN_CAST_GRANT_HANDLER, TURN_CAST_EXILE_HANDLER, TURN_CAST_TAPPED_HANDLER,
     TURN_CAST_MILL_HANDLER, TURN_CAST_LIBRARY_SHARED_HANDLER, TURN_CAST_NONBATTLEFIELD_HANDLER,
     COMMAND_GRAVEYARD_CAST_HANDLER, TURN_CAST_PERMANENT_TYPE_HANDLER, TURN_CAST_RETRACE_HANDLER,
+    TURN_CAST_SUBTYPE_RETRACE_HANDLER,
     TURN_CAST_THREE_EXILE_HANDLER, TURN_CAST_SERRA_HANDLER})
 TURN_CAST_RIDER_HANDLERS = {'none': TURN_CAST_GRANT_HANDLER,
     'graveyard_exile': TURN_CAST_EXILE_HANDLER, 'tapped_entry': TURN_CAST_TAPPED_HANDLER}
@@ -52,6 +57,7 @@ class TurnCastGrantScope(StrEnum):
     RESOLVED_LINKED_CREATURE = "resolved_linked_creature"
     PER_PERMANENT_TYPE_ON_OWN_TURN = "per_permanent_type_on_own_turn"
     RETRACE_ON_OWN_TURN = "retrace_on_own_turn"
+    RETRACE_SUBTYPES_ANY_TURN = "retrace_subtypes_any_turn"
     THREE_OTHER_EXILE_ON_OWN_TURN = "three_other_exile_on_own_turn"
     ONCE_GRAVEYARD_MV3_DEATH_EXILE_LIFE = "once_graveyard_mv3_death_exile_life"
 
@@ -86,6 +92,10 @@ class TurnCastGrantSpec:
                     zones=predicate.zones,
                     token=predicate.token,
                     mana_value_max=predicate.mana_value_max,
+                )
+            if self.grants_subtype_retrace:
+                allowed_fields.update(
+                    subtypes_any=predicate.subtypes_any,
                 )
             if not isinstance(predicate, ObjectQuerySpec) or predicate != ObjectQuerySpec(**allowed_fields):
                 raise ValueError('Turn casting grant selector is outside the closed spell grammar')
@@ -122,11 +132,20 @@ class TurnCastGrantSpec:
             or self.qualification != "none" or not self.allow_land_play
         ):
             raise ValueError("Graveyard MV<=3 death-exile-life grants require the exact own-turn permanent scope")
-        if self.grants_retrace and (
+        if self.grants_retrace and not self.grants_subtype_retrace and (
             self.origins != ("graveyard",) or self.predicates_any != (_retrace_card_query(),)
             or self.without_mana_cost or self.cast_rider != "none" or self.qualification != "none"
         ):
             raise ValueError("Retrace grants require the exact own-turn nonland permanent card scope")
+        if self.grants_subtype_retrace and (
+            self.origins != ("graveyard",)
+            or len(self.predicates_any) != 1
+            or not self.predicates_any[0].subtypes_any
+            or "land" not in self.predicates_any[0].excluded_types
+            or self.without_mana_cost or self.cast_rider != "none" or self.qualification != "none"
+            or self.allow_land_play
+        ):
+            raise ValueError("Subtype retrace grants require a nonland subtype graveyard selector")
         if self.source_scope is TurnCastGrantScope.COMMAND_UNLIMITED and (
             self.origins != ("graveyard",)
             or self.predicates_any != (ObjectQuerySpec(types_any=("instant", "sorcery")),)
@@ -160,8 +179,15 @@ class TurnCastGrantSpec:
         return self.source_scope is TurnCastGrantScope.THREE_OTHER_EXILE_ON_OWN_TURN
 
     @property
+    def grants_subtype_retrace(self):
+        return self.source_scope is TurnCastGrantScope.RETRACE_SUBTYPES_ANY_TURN
+
+    @property
     def grants_retrace(self):
-        return self.source_scope is TurnCastGrantScope.RETRACE_ON_OWN_TURN
+        return self.source_scope in (
+            TurnCastGrantScope.RETRACE_ON_OWN_TURN,
+            TurnCastGrantScope.RETRACE_SUBTYPES_ANY_TURN,
+        )
 
     @property
     def grants_death_exile_life(self):
@@ -172,6 +198,8 @@ class TurnCastGrantSpec:
         if self.grants_death_exile_life:
             return TURN_CAST_SERRA_HANDLER
         if self.grants_three_other_exile:return TURN_CAST_THREE_EXILE_HANDLER
+        if self.grants_subtype_retrace:
+            return TURN_CAST_SUBTYPE_RETRACE_HANDLER
         if self.grants_retrace:
             return TURN_CAST_RETRACE_HANDLER
         if self.per_permanent_type:
@@ -188,6 +216,8 @@ class TurnCastGrantSpec:
         if self.grants_death_exile_life:
             return (TURN_CAST_GRANT_CAPABILITY, TURN_CAST_SERRA_CAPABILITY)
         if self.grants_three_other_exile:return (TURN_CAST_GRANT_CAPABILITY, TURN_CAST_THREE_EXILE_CAPABILITY, "casting.additional_cost.zone_change.fixed_exile")
+        if self.grants_subtype_retrace:
+            return TURN_CAST_SUBTYPE_RETRACE_DEPENDENCIES
         if self.grants_retrace:
             return TURN_CAST_RETRACE_DEPENDENCIES
         if self.per_permanent_type:
@@ -205,6 +235,8 @@ class TurnCastGrantSpec:
             version = 10
         elif self.grants_three_other_exile:
             version = 8
+        elif self.grants_subtype_retrace:
+            version = 11
         elif self.grants_retrace:
             version = 6
         elif self.is_linked_creature:
@@ -226,7 +258,7 @@ class TurnCastGrantSpec:
             'without_mana_cost': self.without_mana_cost,
             **({'cast_rider': self.cast_rider} if self.cast_rider != 'none' else {}),
             **({'qualification': self.qualification, 'allow_land_play': self.allow_land_play} if version == 3 else {}),
-            **({'source_scope': self.source_scope.value} if version in (4, 5, 6, 7, 8, 9, 10) else {}),
+            **({'source_scope': self.source_scope.value} if version in (4, 5, 6, 7, 8, 9, 10, 11) else {}),
             **({'allow_land_play': self.allow_land_play} if version in (5, 10) else {}),
         }
 
@@ -247,6 +279,7 @@ class TurnCastGrantSpec:
             8: {'source_scope'},
             9: {'source_scope'},
             10: {'source_scope', 'allow_land_play'},
+            11: {'source_scope'},
         }
         if (
             type(version) is not int or version not in extended_fields
@@ -300,6 +333,15 @@ def _retrace_card_query():
 def own_turn_graveyard_retrace_grant():
     return TurnCastGrantSpec(("graveyard",), (_retrace_card_query(),),
                              source_scope=TurnCastGrantScope.RETRACE_ON_OWN_TURN)
+
+
+def subtype_graveyard_retrace_grant(subtypes):
+    normalized = tuple(sorted({str(s).strip().casefold() for s in subtypes if str(s).strip()}))
+    return TurnCastGrantSpec(
+        ("graveyard",),
+        (ObjectQuerySpec(subtypes_any=normalized, excluded_types=("land",)),),
+        source_scope=TurnCastGrantScope.RETRACE_SUBTYPES_ANY_TURN,
+    )
 
 
 def resolved_graveyard_creature_grant(*, linked=False):

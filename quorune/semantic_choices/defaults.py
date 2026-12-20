@@ -483,6 +483,7 @@ def _selection_and_replacement_handlers():
         MissionBriefingChoiceHandler,
         MobVerdictSecretCouncilChoiceHandler,
     )
+    from .p2_b2_08_choices import ClavilenoAttackChoiceHandler
     return (
         Vault112Chapter3ChoiceHandler(),
         Vault11SecretVoteChoiceHandler(),
@@ -563,4 +564,5 @@ def _selection_and_replacement_handlers():
         TaggerdyBattalionEntryChoiceHandler(),
         MissionBriefingChoiceHandler(),
         MobVerdictSecretCouncilChoiceHandler(),
+        ClavilenoAttackChoiceHandler(),
     )
