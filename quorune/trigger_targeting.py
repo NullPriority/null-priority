@@ -165,7 +165,7 @@ def _loop_card_links(card, records, participants):
 
 def _linked_loop_position(state, item, schema, participants):
     """Compare a closed loop position separately from exact replay identity."""
-    payload = deepcopy(state.to_dict(include_ephemeral=False))
+    payload = deepcopy(state.to_dict(include_ephemeral=False, copy_journal_context=False))
     for field in ("mandatory_linked_loop", "revision", "event_sequence", "priority_epoch", "ref_counters",
                   "timestamp_sequence", "action_opportunities", "opportunity_sequence"):
         payload.pop(field)
