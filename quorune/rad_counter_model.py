@@ -143,3 +143,53 @@ def validate_vault_12_chapter_2_token_effect(effect: Mapping, *, actor: str = "$
     expected = vault_12_chapter_2_token_effect(controller=actor)
     if material != expected:
         raise ValueError("Total rad counter token effect requires the exact Zombie Mutant definition")
+
+
+RAD_TWO_OR_PROLIFERATE_OP = "rad_two_or_proliferate"
+RAD_TWO_OR_PROLIFERATE_FIELD = "rad_or_proliferate_version"
+RAD_TWO_OR_PROLIFERATE_VERSION = 1
+RAD_TWO_OR_PROLIFERATE_CAPABILITY = "trigger.combat_damage.player_rad_two_or_proliferate"
+
+
+def rad_two_or_proliferate_effect(*, player: str = "$context.player", amount: int = 2) -> dict[str, object]:
+    """Return the canonical conditional rad-or-proliferate effect (Vexing Radgull)."""
+    if type(amount) is not int or amount <= 0:
+        raise ValueError("Rad counter amount must be a positive integer")
+    if type(player) is not str or not player:
+        raise ValueError("Rad-or-proliferate player reference must be a non-empty string")
+    return {
+        "op": RAD_TWO_OR_PROLIFERATE_OP,
+        "player": player,
+        "amount": amount,
+        RAD_TWO_OR_PROLIFERATE_FIELD: RAD_TWO_OR_PROLIFERATE_VERSION,
+    }
+
+
+def validate_rad_two_or_proliferate_effect(
+    effect: Mapping,
+    *,
+    resolved_player: str | None = None,
+) -> tuple[str, int]:
+    """Validate the closed versioned rad-or-proliferate effect descriptor."""
+    expected_keys = {"op", "player", "amount", RAD_TWO_OR_PROLIFERATE_FIELD}
+    material = {
+        key: value
+        for key, value in effect.items()
+        if key not in {"_runtime_source", "_replacement_selections", "reason"}
+    }
+    if set(material) != expected_keys:
+        raise ValueError("rad_two_or_proliferate has a closed field set")
+    if material["op"] != RAD_TWO_OR_PROLIFERATE_OP:
+        raise ValueError("Unexpected op for rad_two_or_proliferate")
+    version = material[RAD_TWO_OR_PROLIFERATE_FIELD]
+    if type(version) is not int or version != RAD_TWO_OR_PROLIFERATE_VERSION:
+        raise ValueError("Unsupported rad_two_or_proliferate version")
+    amount = material["amount"]
+    if type(amount) is not int or amount <= 0:
+        raise ValueError("rad_two_or_proliferate amount must be a positive integer")
+    player = material["player"]
+    if type(player) is not str or not player:
+        raise ValueError("rad_two_or_proliferate player must be a non-empty string")
+    if resolved_player is not None and player != resolved_player:
+        raise ValueError("rad_two_or_proliferate player mismatch")
+    return player, amount

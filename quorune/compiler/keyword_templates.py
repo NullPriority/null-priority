@@ -164,6 +164,8 @@ def keyword_mechanics(
         return ('morph',)
     if 'kicker' in known and re.match(r'Kicker—',material,re.I):
         return ('kicker',)
+    if 'squad' in known and re.match(r'Squad\s*[—–-]', material, re.I):
+        return ('squad',)
     if "evoke" in known and re.match(r"Evoke\s*[—–-]", material, re.I):
         return ("evoke",)
     if "echo" in known:

@@ -461,6 +461,20 @@ def _apply_create_token(
             effect.get("_replacement_selections") or ()
         ),
     )
+    chars = effect.get("characteristics") or {}
+    if (
+        copy_source is None
+        and token_name in {"Clue", "Clue Token"}
+        and isinstance(chars, Mapping)
+        and chars.get("activated_ability_profile") == "two_sac_draw_card_v1"
+        and int(effect.get("quantity", 1)) >= 1
+    ):
+        _record_and_dispatch_investigate(
+            host,
+            controller=controller,
+            count=int(effect.get("quantity", 1)),
+            reason=reason,
+        )
     if reflexive is not None:
         from ..rules.reflexive_triggers import enqueue_token_creation_reflexive
         from ..rules.token_creation_reflexive import committed_token_creation_triggers
@@ -468,6 +482,41 @@ def _apply_create_token(
         if committed_token_creation_triggers(host, reflexive[1], created, creator=actor):
             enqueue_token_creation_reflexive(host, *reflexive)
     return created
+
+
+def _record_and_dispatch_investigate(
+    host: Any,
+    *,
+    controller: str,
+    count: int,
+    reason: str,
+) -> None:
+    """Record per-turn investigate actions and emit ``keyword_action.investigate`` triggers."""
+    from ..trigger_processing import enqueue_trigger_batch
+
+    player = host.state.players.get(controller)
+    if player is None:
+        return
+    tracker = player.stats.setdefault("investigated_count_by_turn", {})
+    turn_key = str(host.state.turn_sequence)
+    trigger_batch: list[Any] = []
+    for _ in range(count):
+        previous = int(tracker.get(turn_key, 0))
+        tracker[turn_key] = previous + 1
+        host._dispatch_semantic_event(
+            "keyword_action.investigate",
+            {
+                "player": controller,
+                "controller": controller,
+                "first_time_this_turn": previous == 0,
+                "investigated_count_before": previous,
+                "investigated_count_after": previous + 1,
+                "reason": reason,
+            },
+            trigger_batch=trigger_batch,
+        )
+    if trigger_batch:
+        enqueue_trigger_batch(host, trigger_batch)
 
 
 def _apply_create_token_batch(

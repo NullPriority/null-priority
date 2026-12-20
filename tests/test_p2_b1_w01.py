@@ -43,12 +43,12 @@ def capability_registry():
 
 
 EXPECTED_TEMPLATES = {
-    "Ruthless Radrat": ("p2-b1-w01-ruthless-radrat-squad-v1", 0),
-    "Vexing Radgull": ("p2-b1-w01-vexing-radgull-rad-or-proliferate-v1", 1),
-    "Young Deathclaws": ("p2-b1-w01-young-deathclaws-grant-scavenge-v1", 1),
-    "Erdwal Illuminator": ("p2-b1-w01-erdwal-illuminator-investigate-v1", 1),
-    "Eye of Duskmantle": ("p2-b1-w01-eye-of-duskmantle-surveil-gy-v1", 1),
-    "Feather, Radiant Arbiter": ("p2-b1-w01-feather-radiant-arbiter-copy-v1", 1),
+    "Ruthless Radrat": ("p2-b1-w01-ruthless-radrat-squad-v1", 0, 3, (2,), True),
+    "Vexing Radgull": ("p2-b1-w01-vexing-radgull-rad-or-proliferate-v1", 1, 2, (0,), True),
+    "Young Deathclaws": ("p2-b1-w01-young-deathclaws-grant-scavenge-v1", 1, 2, (0,), False),
+    "Erdwal Illuminator": ("p2-b1-w01-erdwal-illuminator-investigate-v1", 1, 2, (0,), True),
+    "Eye of Duskmantle": ("p2-b1-w01-eye-of-duskmantle-surveil-gy-v1", 1, 2, (0,), False),
+    "Feather, Radiant Arbiter": ("p2-b1-w01-feather-radiant-arbiter-copy-v1", 1, 2, (0,), False),
 }
 
 
@@ -77,17 +77,18 @@ def test_compile_wire_spec_matches_and_fails_closed(
     data = ir.to_dict()
     assert len(data["faces"]) == 1
     nodes = data["faces"][0]["nodes"]
-    assert len(nodes) == 2
 
-    expected_tpl, target_idx = EXPECTED_TEMPLATES[card_name]
-    sibling_idx = 1 - target_idx
-    assert nodes[sibling_idx]["exact"] is True
-    assert nodes[sibling_idx]["template_id"] == "printed-keyword-list-v1"
+    expected_tpl, target_idx, expected_count, exact_indices, expected_lowerable = EXPECTED_TEMPLATES[card_name]
+    assert len(nodes) == expected_count
+
+    for sibling_idx in exact_indices:
+        assert nodes[sibling_idx]["exact"] is True
+        assert nodes[sibling_idx]["template_id"] == "printed-keyword-list-v1"
 
     target = nodes[target_idx]
     assert target["template_id"] == expected_tpl
     assert target["exact"] is False
-    assert target["lowerable"] is False
+    assert target["lowerable"] is expected_lowerable
     assert len(target["residual_ids"]) >= 1
 
 
