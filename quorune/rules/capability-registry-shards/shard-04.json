@@ -22077,6 +22077,88 @@
     {
       "applicability": {
         "exclusions": [
+          "token creatures dying",
+          "opponents' creatures dying",
+          "summing slime counters across multiple Gutter Grimes"
+        ],
+        "inputs": [
+          "nontoken creature controlled by enchantment controller dying",
+          "linked Gutter Grime permanent reference and its slime counter count"
+        ],
+        "outputs": [
+          "one slime counter added to that specific Gutter Grime if still on battlefield and a green Ooze token whose P/T dynamically equals that source's slime counters"
+        ],
+        "summary": "A triggered ability that puts a slime counter on this enchantment whenever a nontoken creature you control dies, then creates a green Ooze creature token linked exclusively to that enchantment's slime counters (0/0 if it leaves the battlefield)."
+      },
+      "blockers": [],
+      "dependencies": [
+        "counter.producer.fixed_effect",
+        "trigger.effect.fixed_event",
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "Rejects tokens, opponents' creatures, phased-out sources, and interactive complete() calls in tests.test_exile_gy_power_burn_and_death_slime_token.ExileGyPowerBurnAndDeathSlimeTokenTests.test_gutter_grime_triggers_only_for_nontoken_creatures_you_control.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.nontoken_creature_dies_counter_and_linked_ooze_token",
+      "implementation_components": [
+        "quorune.semantic_runtime.exile_gy_power_burn_and_death_slime_token.bind_exile_gy_power_burn_and_death_slime_token_effect",
+        "quorune.semantic_runtime.exile_gy_power_burn_and_death_slime_token.execute_exile_gy_power_burn_and_death_slime_token_intent",
+        "quorune.semantic_choices.exile_gy_power_burn_and_death_slime_token.GutterGrimeChoiceHandler"
+      ],
+      "implementation_mutation_rationale": "Mutation checks verify per-instance counter isolation and 0/0 collapse on battlefield departure in tests.test_exile_gy_power_burn_and_death_slime_token.ExileGyPowerBurnAndDeathSlimeTokenTests.test_gutter_grime_leaving_battlefield_sets_linked_oozes_to_zero_zero.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_gutter_grime_accumulates_slime_counters_and_updates_existing_tokens",
+        "test_gutter_grime_leaving_battlefield_sets_linked_oozes_to_zero_zero"
+      ],
+      "multiplayer_tests": [
+        "test_gutter_grime_multiple_instances_track_separate_slime_counters"
+      ],
+      "negative_tests": [
+        "test_gutter_grime_triggers_only_for_nontoken_creatures_you_control",
+        "test_gutter_grime_complete_rejects_interaction_and_replays_deterministically"
+      ],
+      "official_rules": [
+        "111.1",
+        "111.6",
+        "122.1",
+        "122.1a",
+        "208.1",
+        "208.2",
+        "603.2",
+        "603.10a",
+        "608.2h",
+        "700.4",
+        "704.5f"
+      ],
+      "positive_tests": [
+        "test_registry_and_exports_register_cleanly",
+        "test_gutter_grime_accumulates_slime_counters_and_updates_existing_tokens"
+      ],
+      "privacy_tests": [
+        "test_gutter_grime_multiple_instances_track_separate_slime_counters"
+      ],
+      "replay_tests": [
+        "test_gutter_grime_complete_rejects_interaction_and_replays_deterministically"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "does not draw if no attacked player is poisoned",
           "attacking multiple poisoned opponents in one declaration draws only one card"
         ],
@@ -35052,6 +35134,75 @@
         "test_p2_wire_b34_saboteur_util_all_cards_compile_exact",
         "test_p2_wire_b34_saboteur_util_preserved_exact_nodes",
         "test_p2_wire_b34_saboteur_util_deekah_and_guiltfeeder_rulings"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "creatures that are blocked by one or more creatures or removed from combat before blockers are declared"
+        ],
+        "inputs": [
+          "attacking unblocked source creature (including put onto battlefield attacking), defending player seat, defending player library top card"
+        ],
+        "outputs": [
+          "actor-private look at top card of defending player's library and optional move to bottom of that library"
+        ],
+        "summary": "Triggers in the declare blockers step when Coral Fighters attacks and isn't blocked, letting its controller privately look at the top card of defending player's library and optionally put it on the bottom."
+      },
+      "blockers": [],
+      "dependencies": [
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "Empty library, missing defending player, and invalid choice responses are rejected or cleanly no-op in tests.test_unblocked_top_library_peek_and_counter_strip_pump.UnblockedTopLibraryPeekAndCounterStripPumpTests.test_coral_fighters_leave_on_top_and_empty_library.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.unblocked_look_top_defending_library_may_bottom",
+      "implementation_components": [
+        "quorune.semantic_runtime.unblocked_top_library_peek_and_counter_strip_pump.execute_unblocked_top_library_peek_and_counter_strip_pump_intent",
+        "quorune.semantic_runtime.unblocked_top_library_peek_and_counter_strip_pump.bind_unblocked_top_library_peek_and_counter_strip_pump_effect",
+        "quorune.semantic_choices.unblocked_top_library_peek_and_counter_strip_pump.CoralFightersChoiceHandler"
+      ],
+      "implementation_mutation_rationale": "Privacy and library-order mutations are caught by tests.test_unblocked_top_library_peek_and_counter_strip_pump.UnblockedTopLibraryPeekAndCounterStripPumpTests.test_coral_fighters_look_and_put_on_bottom_preserves_privacy.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_coral_fighters_trigger_qualification_including_entered_attacking"
+      ],
+      "multiplayer_tests": [
+        "test_coral_fighters_look_and_put_on_bottom_preserves_privacy"
+      ],
+      "negative_tests": [
+        "test_coral_fighters_leave_on_top_and_empty_library"
+      ],
+      "official_rules": [
+        "401.1",
+        "401.3",
+        "509.1",
+        "509.1h",
+        "603.2"
+      ],
+      "positive_tests": [
+        "test_coral_fighters_look_and_put_on_bottom_preserves_privacy",
+        "test_choice_registry_registers_both_handlers"
+      ],
+      "privacy_tests": [
+        "test_coral_fighters_look_and_put_on_bottom_preserves_privacy"
+      ],
+      "replay_tests": [
+        "test_hex_parasite_negative_x_and_replay_determinism"
       ],
       "required_evidence": [
         "positive",

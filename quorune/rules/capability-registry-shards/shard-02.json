@@ -3,202 +3,6 @@
     {
       "applicability": {
         "exclusions": [
-          "other permanent designations",
-          "effects that directly make a permanent renowned outside the represented typed intent",
-          "copied or granted Renown outside typed ability propagation",
-          "listeners whose own behavior is not capability closed"
-        ],
-        "inputs": [
-          "current physical permanent and logical incarnation",
-          "authoritative actor and resolution reason"
-        ],
-        "outputs": [
-          "one public renowned designation",
-          "normalized becomes-renowned semantic event",
-          "deterministic replay"
-        ],
-        "summary": "Mark one identity-pinned battlefield permanent renowned as a public noncopiable designation, preserve it across control changes and phasing, and clear it when that object changes zones."
-      },
-      "blockers": [],
-      "dependencies": [],
-      "dependency_fail_closed_rationale": "The bounded renowned designation owner has no capability dependency and never discovers or mutates counters itself.",
-      "dependency_fail_closed_status": "not_applicable",
-      "id": "permanent.designation.renowned",
-      "implementation_components": [
-        "quorune.permanent_designations.BecomeRenownedRequest",
-        "quorune.permanent_designations.become_renowned",
-        "quorune.semantic_runtime.intents.BecomeRenownedIntent",
-        "quorune.semantic_choices.intent_host.SemanticChoiceIntentHostMixin.become_renowned_intent",
-        "quorune.model.CardInstance.renowned"
-      ],
-      "implementation_mutation_rationale": "The focused designation mutation suppresses the typed transition and designation, event, projection, and replay assertions reject the survivor.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_actual_relic_and_valeron_public_designation_draw_and_private_equipment_search_compose",
-        "test_actual_valeron_observes_its_own_renown_but_not_foreign_renown",
-        "test_counter_replacement_and_zero_result_still_create_renowned_designation",
-        "test_designation_occurrence_keeps_sealed_identity_and_strict_public_vocabulary",
-        "test_designation_publisher_preserves_legacy_payload_and_broadcasts_typed_creature_facts_once",
-        "test_designation_runtime_minimum_survives_missing_coverage_and_legacy_stream_is_distinct",
-        "test_new_designation_compilation_keeps_actual_result_owners_and_old_enum_import",
-        "test_source_designation_and_public_renowned_heads_have_different_closed_predicates",
-        "test_verified_designation_owner_withdrawal_keeps_unrelated_entry_draw"
-      ],
-      "multiplayer_tests": [
-        "test_actual_relic_and_valeron_public_designation_draw_and_private_equipment_search_compose",
-        "test_actual_valeron_observes_its_own_renown_but_not_foreign_renown",
-        "test_designation_occurrence_keeps_sealed_identity_and_strict_public_vocabulary",
-        "test_designation_publisher_preserves_legacy_payload_and_broadcasts_typed_creature_facts_once",
-        "test_designation_runtime_minimum_survives_missing_coverage_and_legacy_stream_is_distinct",
-        "test_four_player_renown_trigger_is_public_and_replay_exact",
-        "test_new_designation_compilation_keeps_actual_result_owners_and_old_enum_import",
-        "test_source_designation_and_public_renowned_heads_have_different_closed_predicates",
-        "test_verified_designation_owner_withdrawal_keeps_unrelated_entry_draw"
-      ],
-      "negative_tests": [
-        "test_actual_relic_and_valeron_public_designation_draw_and_private_equipment_search_compose",
-        "test_actual_valeron_observes_its_own_renown_but_not_foreign_renown",
-        "test_designation_occurrence_keeps_sealed_identity_and_strict_public_vocabulary",
-        "test_designation_publisher_preserves_legacy_payload_and_broadcasts_typed_creature_facts_once",
-        "test_designation_runtime_minimum_survives_missing_coverage_and_legacy_stream_is_distinct",
-        "test_new_designation_compilation_keeps_actual_result_owners_and_old_enum_import",
-        "test_renowned_designation_is_strict_identity_pinned_and_zone_scoped",
-        "test_source_designation_and_public_renowned_heads_have_different_closed_predicates",
-        "test_verified_designation_owner_withdrawal_keeps_unrelated_entry_draw"
-      ],
-      "official_rules": [
-        "400.7",
-        "702.112b"
-      ],
-      "positive_tests": [
-        "test_actual_relic_and_valeron_public_designation_draw_and_private_equipment_search_compose",
-        "test_actual_valeron_observes_its_own_renown_but_not_foreign_renown",
-        "test_designation_occurrence_keeps_sealed_identity_and_strict_public_vocabulary",
-        "test_designation_publisher_preserves_legacy_payload_and_broadcasts_typed_creature_facts_once",
-        "test_designation_runtime_minimum_survives_missing_coverage_and_legacy_stream_is_distinct",
-        "test_new_designation_compilation_keeps_actual_result_owners_and_old_enum_import",
-        "test_renowned_designation_survives_control_change_and_phasing",
-        "test_source_designation_and_public_renowned_heads_have_different_closed_predicates",
-        "test_verified_designation_owner_withdrawal_keeps_unrelated_entry_draw"
-      ],
-      "privacy_tests": [
-        "test_actual_relic_and_valeron_public_designation_draw_and_private_equipment_search_compose",
-        "test_actual_valeron_observes_its_own_renown_but_not_foreign_renown",
-        "test_designation_occurrence_keeps_sealed_identity_and_strict_public_vocabulary",
-        "test_designation_publisher_preserves_legacy_payload_and_broadcasts_typed_creature_facts_once",
-        "test_designation_runtime_minimum_survives_missing_coverage_and_legacy_stream_is_distinct",
-        "test_four_player_renown_trigger_is_public_and_replay_exact",
-        "test_new_designation_compilation_keeps_actual_result_owners_and_old_enum_import",
-        "test_source_designation_and_public_renowned_heads_have_different_closed_predicates",
-        "test_verified_designation_owner_withdrawal_keeps_unrelated_entry_draw"
-      ],
-      "replay_tests": [
-        "test_actual_relic_and_valeron_public_designation_draw_and_private_equipment_search_compose",
-        "test_actual_valeron_observes_its_own_renown_but_not_foreign_renown",
-        "test_designation_occurrence_keeps_sealed_identity_and_strict_public_vocabulary",
-        "test_designation_publisher_preserves_legacy_payload_and_broadcasts_typed_creature_facts_once",
-        "test_designation_runtime_minimum_survives_missing_coverage_and_legacy_stream_is_distinct",
-        "test_four_player_renown_trigger_is_public_and_replay_exact",
-        "test_new_designation_compilation_keeps_actual_result_owners_and_old_enum_import",
-        "test_source_designation_and_public_renowned_heads_have_different_closed_predicates",
-        "test_verified_designation_owner_withdrawal_keeps_unrelated_entry_draw"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 2
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "destruction without an actual graveyard arrival, off-target copies, unrepresented result quantities and alternative outcomes"
-        ],
-        "inputs": [
-          "one revalidated battlefield creature target",
-          "the committed destruction death receipt and predestruction copiable values"
-        ],
-        "outputs": [
-          "two simultaneous copied objects for the last controller with new copiable base stats"
-        ],
-        "summary": "A single target creature destroyed into a graveyard creates two copies for its prior controller with both last battlefield stats halved and rounded up."
-      },
-      "blockers": [],
-      "dependencies": [
-        "permanent.destroy.effect",
-        "target.revalidate_resolution",
-        "token.creation.fixed_copy",
-        "token.creation.fixed_definition",
-        "zone.change.destination_replacement"
-      ],
-      "dependency_fail_closed_rationale": "The exact documented runtime binder rejects the absent destruction and copy authority.",
-      "dependency_fail_closed_status": "passed",
-      "id": "permanent.destroy.actual_death_copy_tokens",
-      "implementation_components": [
-        "quorune.compiler.destruction_followup_templates._destroyed_creature_half_copy_template",
-        "quorune.rules.destroyed_creature_copy.commit_destroyed_creature_copy",
-        "quorune.rules.destroyed_creature_copy.apply_committed_death_copy",
-        "quorune.token_copy_recipes.apply_copy_exception"
-      ],
-      "implementation_mutation_rationale": "Dropping the committed death receipt suppresses both expected native copies.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_actual_indestructible_and_redirected_destruction_never_copy",
-        "test_actual_copiable_aura_uses_the_death_controller_for_two_replayable_entries"
-      ],
-      "multiplayer_tests": [
-        "test_actual_negative_last_known_stats_use_the_borrowing_controller_and_replay"
-      ],
-      "negative_tests": [
-        "test_exact_original_rejects_an_undeclared_death_copy_owner",
-        "test_actual_indestructible_and_redirected_destruction_never_copy"
-      ],
-      "official_rules": [
-        "107.1b",
-        "400.7",
-        "608.2h",
-        "700.4",
-        "701.8a",
-        "707.2",
-        "707.9"
-      ],
-      "positive_tests": [
-        "test_actual_negative_last_known_stats_use_the_borrowing_controller_and_replay"
-      ],
-      "privacy_tests": [],
-      "replay_tests": [
-        "test_actual_negative_last_known_stats_use_the_borrowing_controller_and_replay",
-        "test_actual_indestructible_and_redirected_destruction_never_copy",
-        "test_actual_copiable_aura_uses_the_death_controller_for_two_replayable_entries"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
           "Counting a newly entered artifact",
           "Filtering the life result to successfully destroyed artifacts",
           "Using the owner of a departed artifact instead of its controller"
@@ -42450,6 +42254,74 @@
     {
       "applicability": {
         "exclusions": [
+          "naming a land card name, choosing a card name on cast instead of resolution, or inserting a priority window between naming and discarding"
+        ],
+        "inputs": [
+          "target player on stack resolution, chosen nonland card name, target player's current hand contents"
+        ],
+        "outputs": [
+          "atomic hand reveal and discard of every card matching the chosen nonland name, or fizzle if the target player is illegal on resolution"
+        ],
+        "summary": "On resolution, controller chooses a nonland card name and the targeted player reveals their hand and discards all cards with that name atomically."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Rejects land card names and illegal targets fail-closed in test_cabal_therapy_rejects_land_card_name and test_cabal_therapy_illegal_target_fizzles_without_naming_or_reveal.",
+      "dependency_fail_closed_status": "passed",
+      "id": "spell.choose_nonland_name_target_reveal_discard_all",
+      "implementation_components": [
+        "quorune.semantic_runtime.named_card_hand_discard_and_self_discard_strip.execute_named_card_hand_discard_and_self_discard_strip_intent",
+        "quorune.semantic_runtime.named_card_hand_discard_and_self_discard_strip.bind_named_card_hand_discard_and_self_discard_strip_effect",
+        "quorune.semantic_choices.named_card_hand_discard_and_self_discard_strip.CabalTherapyChoiceHandler"
+      ],
+      "implementation_mutation_rationale": "Mutation of the nonland-name gate or atomic reveal-discard resolution is killed by test_cabal_therapy_names_on_resolution_reveals_and_discards_all_copies and test_cabal_therapy_rejects_land_card_name.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_cabal_therapy_names_on_resolution_reveals_and_discards_all_copies"
+      ],
+      "multiplayer_tests": [
+        "test_multiplayer_target_player_selection_includes_all_active_seats"
+      ],
+      "negative_tests": [
+        "test_cabal_therapy_rejects_land_card_name",
+        "test_cabal_therapy_illegal_target_fizzles_without_naming_or_reveal"
+      ],
+      "official_rules": [
+        "115.1a",
+        "201.4",
+        "608.2b",
+        "701.8",
+        "701.16"
+      ],
+      "positive_tests": [
+        "test_named_card_choice_handlers_register_cleanly",
+        "test_cabal_therapy_names_on_resolution_reveals_and_discards_all_copies"
+      ],
+      "privacy_tests": [
+        "test_cabal_therapy_names_on_resolution_reveals_and_discards_all_copies"
+      ],
+      "replay_tests": [
+        "test_cabal_therapy_names_on_resolution_reveals_and_discards_all_copies"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Illegal targets, invalid costs, or phased-out/absent sources."
         ],
         "inputs": [
@@ -46457,6 +46329,74 @@
     {
       "applicability": {
         "exclusions": [
+          "choosing land cards from the revealed hand, choosing cards the controller already discarded when targeting self, or exceeding the self-discard count"
+        ],
+        "inputs": [
+          "target player on stack resolution, controller's chosen subset of cards to discard (0..hand size), and target player's remaining hand"
+        ],
+        "outputs": [
+          "discards the chosen self cards, reveals target player's remaining hand, and discards one chosen nonland card per self-discarded card (capped at available nonland cards)"
+        ],
+        "summary": "Controller discards any number of cards, target player reveals their hand, and controller chooses one nonland card per discarded card for that player to discard."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Rejects land selections and mismatched counts fail-closed in test_last_rites_rejects_land_in_target_discard.",
+      "dependency_fail_closed_status": "passed",
+      "id": "spell.discard_any_target_reveal_discard_nonland_each",
+      "implementation_components": [
+        "quorune.semantic_runtime.named_card_hand_discard_and_self_discard_strip.execute_named_card_hand_discard_and_self_discard_strip_intent",
+        "quorune.semantic_runtime.named_card_hand_discard_and_self_discard_strip.bind_named_card_hand_discard_and_self_discard_strip_effect",
+        "quorune.semantic_choices.named_card_hand_discard_and_self_discard_strip.LastRitesChoiceHandler"
+      ],
+      "implementation_mutation_rationale": "Omitting the nonland filter, self-target exclusion, or available-count cap is killed by test_last_rites_discards_two_and_strips_two_nonland_cards, test_last_rites_caps_target_discard_at_available_nonland_count, and test_last_rites_targeting_self_excludes_already_discarded_cards.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_last_rites_discards_two_and_strips_two_nonland_cards",
+        "test_last_rites_targeting_self_excludes_already_discarded_cards"
+      ],
+      "multiplayer_tests": [
+        "test_last_rites_discards_two_and_strips_two_nonland_cards"
+      ],
+      "negative_tests": [
+        "test_last_rites_rejects_land_in_target_discard"
+      ],
+      "official_rules": [
+        "115.1a",
+        "608.2b",
+        "701.8",
+        "701.16"
+      ],
+      "positive_tests": [
+        "test_last_rites_discards_two_and_strips_two_nonland_cards",
+        "test_last_rites_caps_target_discard_at_available_nonland_count",
+        "test_last_rites_zero_self_discard_still_reveals_hand"
+      ],
+      "privacy_tests": [
+        "test_last_rites_discards_two_and_strips_two_nonland_cards"
+      ],
+      "replay_tests": [
+        "test_last_rites_discards_two_and_strips_two_nonland_cards"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "never leaks prior opponents' discard choices in public_context"
         ],
         "inputs": [
@@ -49701,6 +49641,85 @@
       ],
       "replay_tests": [
         "test_p2_wire_sa_72_heartless_conscription_rulings"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "exiling more or fewer than one creature card from your graveyard",
+          "exiling cards from opponents' graveyards",
+          "noncreature cards in your graveyard"
+        ],
+        "inputs": [
+          "controller graveyard creature card exiled as an atomic additional cost",
+          "target creature on the battlefield"
+        ],
+        "outputs": [
+          "exiled graveyard creature card moved to owner's exile zone and damage equal to its power dealt to target creature (or fizzle keeping card exiled)"
+        ],
+        "summary": "An instant that requires exiling exactly one creature card from your graveyard as an additional cost and deals damage equal to the exiled card's power to target creature."
+      },
+      "blockers": [],
+      "dependencies": [
+        "casting.additional_cost.declared_instance",
+        "casting.additional_cost.announced_x_graveyard_exile",
+        "quantity_expression.scalar_effect_amount"
+      ],
+      "dependency_fail_closed_rationale": "Rejects zero, multiple, noncreature, or opponent-graveyard choices and fails closed when no graveyard creature exists in tests.test_exile_gy_power_burn_and_death_slime_token.ExileGyPowerBurnAndDeathSlimeTokenTests.test_corpse_lunge_rejects_zero_multiple_or_noncreature_graveyard_choices.",
+      "dependency_fail_closed_status": "passed",
+      "id": "spell.exile_graveyard_creature_cost_power_damage",
+      "implementation_components": [
+        "quorune.semantic_runtime.exile_gy_power_burn_and_death_slime_token.bind_exile_gy_power_burn_and_death_slime_token_effect",
+        "quorune.semantic_runtime.exile_gy_power_burn_and_death_slime_token.execute_exile_gy_power_burn_and_death_slime_token_intent",
+        "quorune.semantic_choices.exile_gy_power_burn_and_death_slime_token.CorpseLungeChoiceHandler"
+      ],
+      "implementation_mutation_rationale": "Mutation checks confirm single-card cost enforcement, fizzle retention in exile, and card_db power fallback via tests.test_exile_gy_power_burn_and_death_slime_token.ExileGyPowerBurnAndDeathSlimeTokenTests.test_corpse_lunge_fizzles_after_cost_paid_and_exiled_card_stays_exiled.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_corpse_lunge_fizzles_after_cost_paid_and_exiled_card_stays_exiled"
+      ],
+      "multiplayer_tests": [
+        "test_corpse_lunge_multiplayer_ignores_other_players_graveyards_and_replays_cleanly"
+      ],
+      "negative_tests": [
+        "test_corpse_lunge_rejects_zero_multiple_or_noncreature_graveyard_choices",
+        "test_corpse_lunge_cannot_cast_without_gy_creature_and_uses_card_db_power"
+      ],
+      "official_rules": [
+        "115.1a",
+        "118.8",
+        "118.12",
+        "120.1",
+        "120.3",
+        "601.2c",
+        "601.2h",
+        "601.2i",
+        "608.2b"
+      ],
+      "positive_tests": [
+        "test_registry_and_exports_register_cleanly",
+        "test_corpse_lunge_exiles_exactly_one_gy_creature_and_deals_power_damage"
+      ],
+      "privacy_tests": [
+        "test_corpse_lunge_exiles_exactly_one_gy_creature_and_deals_power_damage"
+      ],
+      "replay_tests": [
+        "test_corpse_lunge_multiplayer_ignores_other_players_graveyards_and_replays_cleanly"
       ],
       "required_evidence": [
         "positive",
@@ -65771,6 +65790,148 @@
     {
       "applicability": {
         "exclusions": [
+          "noncreature cards in graveyards or noncreature permanents",
+          "phased-out creatures on the battlefield",
+          "casting without legal targets for both slots"
+        ],
+        "inputs": [
+          "target creature card ref in any graveyard",
+          "target creature ref on the battlefield"
+        ],
+        "outputs": [
+          "simultaneous return of each still-legal target to its owner's hand with stats record"
+        ],
+        "summary": "Rise (half of Rise // Fall) returns target creature card from any graveyard and target creature on the battlefield to their owners' hands."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Independent target legality on resolution (CR 608.2b) is verified in test_rise_partial_and_full_fizzle_cr_608_2b.",
+      "dependency_fail_closed_status": "passed",
+      "id": "spell.split_return_graveyard_creature_and_battlefield_creature_to_owners_hands",
+      "implementation_components": [
+        "quorune.semantic_runtime.nonhuman_protection_and_split_bounce_regrow_discard.execute_nonhuman_protection_and_split_bounce_regrow_discard_intent",
+        "quorune.semantic_runtime.nonhuman_protection_and_split_bounce_regrow_discard.bind_nonhuman_protection_and_split_bounce_regrow_discard_effect",
+        "quorune.semantic_choices.nonhuman_protection_and_split_bounce_regrow_discard.RiseBounceRegrowChoiceHandler"
+      ],
+      "implementation_mutation_rationale": "Owner-hand routing, partial legality, and full fizzle boundaries are verified by test_rise_returns_both_targets_to_owners_hands and test_rise_partial_and_full_fizzle_cr_608_2b.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_rise_returns_both_targets_to_owners_hands"
+      ],
+      "multiplayer_tests": [
+        "test_rise_returns_both_targets_to_owners_hands"
+      ],
+      "negative_tests": [
+        "test_rise_partial_and_full_fizzle_cr_608_2b"
+      ],
+      "official_rules": [
+        "115.1a",
+        "400.3",
+        "601.2c",
+        "608.2b",
+        "609.3",
+        "709"
+      ],
+      "positive_tests": [
+        "test_registration_and_exports_match_contract",
+        "test_rise_returns_both_targets_to_owners_hands"
+      ],
+      "privacy_tests": [
+        "test_rise_returns_both_targets_to_owners_hands"
+      ],
+      "replay_tests": [
+        "test_rise_returns_both_targets_to_owners_hands"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "discarding revealed land cards",
+          "revealing more than two cards",
+          "non-deterministic unseeded sampling"
+        ],
+        "inputs": [
+          "target player seat",
+          "target player hand refs",
+          "deterministic replay seed"
+        ],
+        "outputs": [
+          "public reveal of up to two random cards and discard of each nonland card revealed this way"
+        ],
+        "summary": "Fall (half of Rise // Fall) makes target player reveal two cards at random from their hand and discard each nonland card revealed this way."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Illegal target player fizzles cleanly and land cards are retained in hand, verified in test_fall_explicit_land_and_nonland_plus_small_and_empty_hands_and_fizzle.",
+      "dependency_fail_closed_status": "passed",
+      "id": "spell.split_target_player_reveal_two_random_discard_nonland",
+      "implementation_components": [
+        "quorune.semantic_runtime.nonhuman_protection_and_split_bounce_regrow_discard.execute_nonhuman_protection_and_split_bounce_regrow_discard_intent",
+        "quorune.semantic_runtime.nonhuman_protection_and_split_bounce_regrow_discard.bind_nonhuman_protection_and_split_bounce_regrow_discard_effect",
+        "quorune.semantic_choices.nonhuman_protection_and_split_bounce_regrow_discard.FallRandomDiscardChoiceHandler"
+      ],
+      "implementation_mutation_rationale": "Deterministic reveal selection, nonland-only discard, small/empty hands, and illegal target player fizzling are verified in the Fall test suite.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_fall_explicit_land_and_nonland_plus_small_and_empty_hands_and_fizzle"
+      ],
+      "multiplayer_tests": [
+        "test_fall_explicit_land_and_nonland_plus_small_and_empty_hands_and_fizzle"
+      ],
+      "negative_tests": [
+        "test_fall_explicit_land_and_nonland_plus_small_and_empty_hands_and_fizzle"
+      ],
+      "official_rules": [
+        "115.1a",
+        "608.2b",
+        "701.9",
+        "701.12",
+        "709"
+      ],
+      "positive_tests": [
+        "test_registration_and_exports_match_contract",
+        "test_fall_reveals_two_at_random_discards_nonland_keeps_land_replay_deterministic"
+      ],
+      "privacy_tests": [
+        "test_fall_reveals_two_at_random_discards_nonland_keeps_land_replay_deterministic"
+      ],
+      "replay_tests": [
+        "test_fall_reveals_two_at_random_discards_nonland_keeps_land_replay_deterministic"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Illegal targets, invalid costs, or phased-out/absent sources."
         ],
         "inputs": [
@@ -67550,6 +67711,76 @@
     {
       "applicability": {
         "exclusions": [
+          "creatures that enter or change control after resolution",
+          "Human creatures including Humans with additional subtypes or changeling",
+          "noncreature spells and permanents"
+        ],
+        "inputs": [
+          "controller seat",
+          "current unphased creatures on the battlefield controlled at resolution",
+          "current turn sequence"
+        ],
+        "outputs": [
+          "end-of-turn protection from non-Human creatures snapshot annotation and stats record"
+        ],
+        "summary": "Spare from Evil snapshots creatures you control on resolution and grants them protection from non-Human creatures until end of turn."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Self-contained snapshot protection grant handler verified in test_spare_from_evil_nonhuman_classification_and_negative_cases.",
+      "dependency_fail_closed_status": "passed",
+      "id": "spell.team_gain_protection_from_nonhuman_creatures_eot",
+      "implementation_components": [
+        "quorune.semantic_runtime.nonhuman_protection_and_split_bounce_regrow_discard.execute_nonhuman_protection_and_split_bounce_regrow_discard_intent",
+        "quorune.semantic_runtime.nonhuman_protection_and_split_bounce_regrow_discard.bind_nonhuman_protection_and_split_bounce_regrow_discard_effect",
+        "quorune.semantic_choices.nonhuman_protection_and_split_bounce_regrow_discard.SpareFromEvilChoiceHandler"
+      ],
+      "implementation_mutation_rationale": "Mutation checks on snapshot timing, Human subtype exclusion, and noncreature source exclusion are covered by test_spare_from_evil_snapshots_current_creatures_only and test_spare_from_evil_nonhuman_classification_and_negative_cases.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_spare_from_evil_nonhuman_classification_and_negative_cases"
+      ],
+      "multiplayer_tests": [
+        "test_spare_from_evil_snapshots_current_creatures_only"
+      ],
+      "negative_tests": [
+        "test_spare_from_evil_nonhuman_classification_and_negative_cases"
+      ],
+      "official_rules": [
+        "514.2",
+        "608.2h",
+        "702.16",
+        "702.16a"
+      ],
+      "positive_tests": [
+        "test_registration_and_exports_match_contract",
+        "test_spare_from_evil_snapshots_current_creatures_only"
+      ],
+      "privacy_tests": [
+        "test_spare_from_evil_snapshots_current_creatures_only"
+      ],
+      "replay_tests": [
+        "test_spare_from_evil_snapshots_current_creatures_only"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Does not force any creature to attack",
           "Does not require opponents to pay optional costs to block",
           "Does not grant +3/+3 to creatures that enter or change control after resolution"
@@ -69202,131 +69433,6 @@
       "replay_tests": [
         "test_p2_wire_sa_02_all_cards_exact_with_caps",
         "test_p2_wire_sa_02_ruling_borg_incursion"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "Illegal targets, invalid costs, or phased-out/absent sources."
-        ],
-        "inputs": [
-          "Stage B verified inputs for spell.too_evil_to_stay_dead.reanimate_mv4_or_teamwork_any"
-        ],
-        "outputs": [
-          "Canonical CommanderEngine execution for spell.too_evil_to_stay_dead.reanimate_mv4_or_teamwork_any"
-        ],
-        "summary": "Stage B verified capability spell.too_evil_to_stay_dead.reanimate_mv4_or_teamwork_any (p2_sb_214)."
-      },
-      "blockers": [],
-      "dependencies": [],
-      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_214.TestP2Sb214.test_too_evil_to_stay_dead_no_legal_targets_fizzles_p2_sb_214.",
-      "dependency_fail_closed_status": "passed",
-      "id": "spell.too_evil_to_stay_dead.reanimate_mv4_or_teamwork_any",
-      "implementation_components": [
-        "quorune.semantic_runtime.mana_casting_04_runtime"
-      ],
-      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_214.TestP2Sb214.test_too_evil_to_stay_dead_keyword_and_bind_p2_sb_214.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_too_evil_to_stay_dead_keyword_and_bind_p2_sb_214",
-        "test_too_evil_to_stay_dead_no_legal_targets_fizzles_p2_sb_214",
-        "test_too_evil_to_stay_dead_without_and_with_teamwork_p2_sb_214"
-      ],
-      "multiplayer_tests": [
-        "test_too_evil_to_stay_dead_keyword_and_bind_p2_sb_214"
-      ],
-      "negative_tests": [
-        "test_too_evil_to_stay_dead_no_legal_targets_fizzles_p2_sb_214"
-      ],
-      "official_rules": [
-        "603.2",
-        "608.2"
-      ],
-      "positive_tests": [
-        "test_too_evil_to_stay_dead_keyword_and_bind_p2_sb_214"
-      ],
-      "privacy_tests": [
-        "test_too_evil_to_stay_dead_keyword_and_bind_p2_sb_214"
-      ],
-      "replay_tests": [
-        "test_too_evil_to_stay_dead_keyword_and_bind_p2_sb_214"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "Illegal targets, invalid costs, or phased-out/absent sources."
-        ],
-        "inputs": [
-          "Stage B verified inputs for spell.tragic_lesson.draw_two_bounce_land_or_discard"
-        ],
-        "outputs": [
-          "Canonical CommanderEngine execution for spell.tragic_lesson.draw_two_bounce_land_or_discard"
-        ],
-        "summary": "Stage B verified capability spell.tragic_lesson.draw_two_bounce_land_or_discard (p2_sb_293)."
-      },
-      "blockers": [],
-      "dependencies": [],
-      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_293.TestP2Sb293.test_tragic_lesson_draw_and_return_stolen_land_to_owner_p2_sb_293.",
-      "dependency_fail_closed_status": "passed",
-      "id": "spell.tragic_lesson.draw_two_bounce_land_or_discard",
-      "implementation_components": [
-        "quorune.semantic_runtime.bounce_exile_04_runtime"
-      ],
-      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_293.TestP2Sb293.test_tragic_lesson_discard_and_forced_discard_no_lands_p2_sb_293.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_tragic_lesson_discard_and_forced_discard_no_lands_p2_sb_293",
-        "test_tragic_lesson_draw_and_return_stolen_land_to_owner_p2_sb_293"
-      ],
-      "multiplayer_tests": [
-        "test_tragic_lesson_discard_and_forced_discard_no_lands_p2_sb_293"
-      ],
-      "negative_tests": [
-        "test_tragic_lesson_draw_and_return_stolen_land_to_owner_p2_sb_293"
-      ],
-      "official_rules": [
-        "603.2",
-        "608.2"
-      ],
-      "positive_tests": [
-        "test_tragic_lesson_discard_and_forced_discard_no_lands_p2_sb_293"
-      ],
-      "privacy_tests": [
-        "test_tragic_lesson_discard_and_forced_discard_no_lands_p2_sb_293"
-      ],
-      "replay_tests": [
-        "test_tragic_lesson_discard_and_forced_discard_no_lands_p2_sb_293"
       ],
       "required_evidence": [
         "positive",

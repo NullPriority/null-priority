@@ -294,7 +294,7 @@
       "mechanic_id": "vanishing"
     }
   ],
-  "capability_count": 4346,
+  "capability_count": 4356,
   "effective_date": "2026-11-06",
   "format": "sharded-v1",
   "profiles": [
@@ -302,44 +302,44 @@
     "commander_duel",
     "commander_review"
   ],
-  "registry_version": 1478,
+  "registry_version": 1479,
   "schema_version": 1,
   "shard_count": 5,
   "shards": [
     {
-      "count": 870,
+      "count": 872,
       "first_id": "ability.grant.attack_double_source_counter_power_draw",
       "last_id": "continuous.characteristics.query_power_toughness_definition",
       "path": "capability-registry-shards/shard-00.json",
-      "sha256": "891f44c0402b66ec0afadf0eb7985defe6381b405675296b716906333471f1cb"
+      "sha256": "0dfc63d049b0eed64142847807755912183c37ca6859f7402a78fb80e096df03"
     },
     {
-      "count": 869,
+      "count": 871,
       "first_id": "continuous.characteristics.self_chosen_creature_type_addition",
-      "last_id": "permanent.designation.monstrous",
+      "last_id": "permanent.destroy.actual_death_copy_tokens",
       "path": "capability-registry-shards/shard-01.json",
-      "sha256": "bebd65002914e2d1df5b694881e371bcc1151bc34630ec9ce540154af4b126bd"
+      "sha256": "996718b543014821f7eeb214880e840dea00ad22e478e58890b3403e6f1b4279"
     },
     {
-      "count": 869,
-      "first_id": "permanent.designation.renowned",
-      "last_id": "spell.tragic_lesson.draw_two_bounce_land_or_discard",
+      "count": 871,
+      "first_id": "permanent.destroy.affected_artifacts_controller_mana_value_life",
+      "last_id": "spell.tokens_and_artifact_creature_protection_choice",
       "path": "capability-registry-shards/shard-02.json",
-      "sha256": "2af4bbcc46fcba2cdac17b92ffcd2945ff38000611d507c1ef66ec3f59fd88b8"
+      "sha256": "9c2d9f9510427122af48dda2d87cd4a48db6e017ff7e3ac032b004595fe2a2ef"
     },
     {
-      "count": 869,
-      "first_id": "spell.travel_through_caradhras.councils_dilemma_vote",
+      "count": 871,
+      "first_id": "spell.too_evil_to_stay_dead.reanimate_mv4_or_teamwork_any",
       "last_id": "trigger.etb.reanimate_mv_le_3_then_counters_per_creature",
       "path": "capability-registry-shards/shard-03.json",
-      "sha256": "c372e49e7fb978314051daa047462cb47502e90bd70615b6ad468cd2b12fa8d2"
+      "sha256": "86bd260847203a87965ef7631ce026acf11a3ebc674a7fefda98d1d155fac24b"
     },
     {
-      "count": 869,
+      "count": 871,
       "first_id": "trigger.etb.return_graveyard_creatures_put_this_turn_to_hand",
       "last_id": "zone.turn_history.permanent_death",
       "path": "capability-registry-shards/shard-04.json",
-      "sha256": "c5a421bf8533698b26b126147268953e55e442ef4be965d820bb3a2eb895945f"
+      "sha256": "f7036b4ac62ad9d0e3430cd1b9c3ee82a91c6b76860b30f832a6c5864aa74e26"
     }
   ],
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829"

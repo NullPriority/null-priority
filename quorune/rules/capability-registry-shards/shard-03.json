@@ -6,6 +6,131 @@
           "Illegal targets, invalid costs, or phased-out/absent sources."
         ],
         "inputs": [
+          "Stage B verified inputs for spell.too_evil_to_stay_dead.reanimate_mv4_or_teamwork_any"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for spell.too_evil_to_stay_dead.reanimate_mv4_or_teamwork_any"
+        ],
+        "summary": "Stage B verified capability spell.too_evil_to_stay_dead.reanimate_mv4_or_teamwork_any (p2_sb_214)."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_214.TestP2Sb214.test_too_evil_to_stay_dead_no_legal_targets_fizzles_p2_sb_214.",
+      "dependency_fail_closed_status": "passed",
+      "id": "spell.too_evil_to_stay_dead.reanimate_mv4_or_teamwork_any",
+      "implementation_components": [
+        "quorune.semantic_runtime.mana_casting_04_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_214.TestP2Sb214.test_too_evil_to_stay_dead_keyword_and_bind_p2_sb_214.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_too_evil_to_stay_dead_keyword_and_bind_p2_sb_214",
+        "test_too_evil_to_stay_dead_no_legal_targets_fizzles_p2_sb_214",
+        "test_too_evil_to_stay_dead_without_and_with_teamwork_p2_sb_214"
+      ],
+      "multiplayer_tests": [
+        "test_too_evil_to_stay_dead_keyword_and_bind_p2_sb_214"
+      ],
+      "negative_tests": [
+        "test_too_evil_to_stay_dead_no_legal_targets_fizzles_p2_sb_214"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_too_evil_to_stay_dead_keyword_and_bind_p2_sb_214"
+      ],
+      "privacy_tests": [
+        "test_too_evil_to_stay_dead_keyword_and_bind_p2_sb_214"
+      ],
+      "replay_tests": [
+        "test_too_evil_to_stay_dead_keyword_and_bind_p2_sb_214"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
+          "Stage B verified inputs for spell.tragic_lesson.draw_two_bounce_land_or_discard"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for spell.tragic_lesson.draw_two_bounce_land_or_discard"
+        ],
+        "summary": "Stage B verified capability spell.tragic_lesson.draw_two_bounce_land_or_discard (p2_sb_293)."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_293.TestP2Sb293.test_tragic_lesson_draw_and_return_stolen_land_to_owner_p2_sb_293.",
+      "dependency_fail_closed_status": "passed",
+      "id": "spell.tragic_lesson.draw_two_bounce_land_or_discard",
+      "implementation_components": [
+        "quorune.semantic_runtime.bounce_exile_04_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_293.TestP2Sb293.test_tragic_lesson_discard_and_forced_discard_no_lands_p2_sb_293.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_tragic_lesson_discard_and_forced_discard_no_lands_p2_sb_293",
+        "test_tragic_lesson_draw_and_return_stolen_land_to_owner_p2_sb_293"
+      ],
+      "multiplayer_tests": [
+        "test_tragic_lesson_discard_and_forced_discard_no_lands_p2_sb_293"
+      ],
+      "negative_tests": [
+        "test_tragic_lesson_draw_and_return_stolen_land_to_owner_p2_sb_293"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_tragic_lesson_discard_and_forced_discard_no_lands_p2_sb_293"
+      ],
+      "privacy_tests": [
+        "test_tragic_lesson_discard_and_forced_discard_no_lands_p2_sb_293"
+      ],
+      "replay_tests": [
+        "test_tragic_lesson_discard_and_forced_discard_no_lands_p2_sb_293"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
           "Stage B verified inputs for spell.travel_through_caradhras.councils_dilemma_vote"
         ],
         "outputs": [

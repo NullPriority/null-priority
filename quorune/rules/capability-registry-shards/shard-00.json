@@ -3505,6 +3505,78 @@
     {
       "applicability": {
         "exclusions": [
+          "illegal targets with hexproof or shroud, negative X values, and removing more counters than X or more than available"
+        ],
+        "inputs": [
+          "controller, source permanent, target permanent on battlefield, non-negative X, Phyrexian black payment mode, counter removal selection"
+        ],
+        "outputs": [
+          "up to X counters removed across chosen counter kinds on target permanent and +1/+0 until end of turn per counter actually removed"
+        ],
+        "summary": "Activated ability {X}{B/P} removes up to X counters chosen across counter types from target permanent at resolution and gives Hex Parasite +1/+0 until end of turn for each counter actually removed."
+      },
+      "blockers": [],
+      "dependencies": [
+        "counter.producer.fixed_effect"
+      ],
+      "dependency_fail_closed_rationale": "Over-removal, negative X, insufficient life for Phyrexian payment, and illegal hexproof targets fail closed in tests.test_unblocked_top_library_peek_and_counter_strip_pump.UnblockedTopLibraryPeekAndCounterStripPumpTests.test_hex_parasite_illegal_target_hexproof_and_insufficient_life.",
+      "dependency_fail_closed_status": "passed",
+      "id": "activated.phyrexian_x_remove_counters_pump_eot",
+      "implementation_components": [
+        "quorune.semantic_runtime.unblocked_top_library_peek_and_counter_strip_pump.execute_unblocked_top_library_peek_and_counter_strip_pump_intent",
+        "quorune.semantic_runtime.unblocked_top_library_peek_and_counter_strip_pump.bind_unblocked_top_library_peek_and_counter_strip_pump_effect",
+        "quorune.semantic_choices.unblocked_top_library_peek_and_counter_strip_pump.HexParasiteChoiceHandler"
+      ],
+      "implementation_mutation_rationale": "X-exceeding-counters and multi-counter selection mutations are caught by tests.test_unblocked_top_library_peek_and_counter_strip_pump.UnblockedTopLibraryPeekAndCounterStripPumpTests.test_hex_parasite_x_greater_than_counters_only_pumps_removed.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_hex_parasite_multi_counter_choice_and_validation"
+      ],
+      "multiplayer_tests": [
+        "test_hex_parasite_illegal_target_hexproof_and_insufficient_life"
+      ],
+      "negative_tests": [
+        "test_hex_parasite_illegal_target_hexproof_and_insufficient_life",
+        "test_hex_parasite_negative_x_and_replay_determinism"
+      ],
+      "official_rules": [
+        "107.4f",
+        "115.1c",
+        "122.1",
+        "514.2",
+        "602.2",
+        "608.2b",
+        "613.4c"
+      ],
+      "positive_tests": [
+        "test_hex_parasite_x_greater_than_counters_only_pumps_removed",
+        "test_hex_parasite_multi_counter_choice_and_validation"
+      ],
+      "privacy_tests": [
+        "test_coral_fighters_look_and_put_on_bottom_preserves_privacy"
+      ],
+      "replay_tests": [
+        "test_hex_parasite_negative_x_and_replay_determinism"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Illegal targets, invalid costs, or phased-out/absent sources."
         ],
         "inputs": [
@@ -40030,6 +40102,73 @@
       ],
       "replay_tests": [
         "test_past_in_flames_printed_flashback_and_original_card_round_trip_replay"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "casting from a zone other than graveyard, sacrificing a permanent not controlled by the caster, or returning a flashback spell to graveyard on leaving the stack"
+        ],
+        "inputs": [
+          "card in controller's graveyard with flashback sacrifice-a-creature cost and a legal creature controlled by controller"
+        ],
+        "outputs": [
+          "sacrifices the chosen creature, marks the cast spell as cast with flashback, and exiles it instead of putting it anywhere else whenever it leaves the stack"
+        ],
+        "summary": "Alternative flashback cost that sacrifices a creature to cast the card from the controller's graveyard and exiles it whenever it leaves the stack."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Rejects flashback casting when no legal creature is available to sacrifice in test_cabal_therapy_flashback_requires_creature_to_sacrifice.",
+      "dependency_fail_closed_status": "passed",
+      "id": "casting.flashback.sacrifice_creature_cost",
+      "implementation_components": [
+        "quorune.semantic_runtime.named_card_hand_discard_and_self_discard_strip.execute_named_card_hand_discard_and_self_discard_strip_intent",
+        "quorune.semantic_runtime.named_card_hand_discard_and_self_discard_strip.exile_flashback_spell_on_leave_stack",
+        "quorune.semantic_choices.named_card_hand_discard_and_self_discard_strip.CabalTherapyFlashbackChoiceHandler"
+      ],
+      "implementation_mutation_rationale": "Removing the exile-on-leave-stack replacement or sacrifice legality check is killed by test_cabal_therapy_flashback_sacrifices_creature_and_exiles_on_leave_stack and test_cabal_therapy_flashback_exiles_when_countered.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_cabal_therapy_flashback_sacrifices_creature_and_exiles_on_leave_stack",
+        "test_cabal_therapy_flashback_exiles_when_countered"
+      ],
+      "multiplayer_tests": [
+        "test_cabal_therapy_flashback_sacrifices_creature_and_exiles_on_leave_stack"
+      ],
+      "negative_tests": [
+        "test_cabal_therapy_flashback_requires_creature_to_sacrifice"
+      ],
+      "official_rules": [
+        "601.2b",
+        "601.2f",
+        "701.17a",
+        "702.34a"
+      ],
+      "positive_tests": [
+        "test_cabal_therapy_flashback_sacrifices_creature_and_exiles_on_leave_stack",
+        "test_cabal_therapy_flashback_exiles_when_countered"
+      ],
+      "privacy_tests": [
+        "test_cabal_therapy_flashback_sacrifices_creature_and_exiles_on_leave_stack"
+      ],
+      "replay_tests": [
+        "test_cabal_therapy_flashback_sacrifices_creature_and_exiles_on_leave_stack"
       ],
       "required_evidence": [
         "positive",
