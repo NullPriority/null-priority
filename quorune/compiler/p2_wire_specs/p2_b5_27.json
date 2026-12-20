@@ -1,0 +1,90 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b5-27-doomsday",
+      "card_name": "Doomsday",
+      "face_name": "Doomsday",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Search your library and graveyard for five cards and exile the rest. Put the chosen cards on top of your library in any order. You lose half your life, rounded up."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b5-27-doomsday-v1",
+          "effects": [
+            {
+              "op": "p2_b5_27_doomsday",
+              "p2_b5_27_version": 1,
+              "player": "$controller",
+              "choose_count": 5
+            }
+          ],
+          "mechanics": [
+            "p2-b5-27",
+            "cr-107-1a",
+            "cr-119-4",
+            "cr-401-2",
+            "cr-406",
+            "cr-608-2c",
+            "cr-701-19"
+          ],
+          "capability_deps": [
+            "spell.doomsday.search_library_graveyard_five_exile_rest_lose_half_life"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via DoomsdayChoiceHandler and DoomsdayIntent: searches controller's library and graveyard for five cards (or all if fewer than five), exiles the rest, puts the chosen cards on top of the library in the chosen order, and causes controller to lose half their life rounded up."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b5-27-doorman",
+      "card_name": "Doorman",
+      "face_name": "Doorman",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "{T}: Until end of turn, target creature can't be blocked by creatures with power 2 or less and/or Walls."
+          },
+          "node_index": 0,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": "activate",
+          "template_id": "p2-b5-27-doorman-v1",
+          "effects": [
+            {
+              "op": "p2_b5_27_doorman",
+              "p2_b5_27_version": 1,
+              "player": "$controller",
+              "max_blocker_power": 2,
+              "forbidden_blocker_subtypes": [
+                "wall"
+              ]
+            }
+          ],
+          "mechanics": [
+            "p2-b5-27",
+            "cr-509-1b",
+            "cr-602-2",
+            "cr-608-2b",
+            "cr-611-2a"
+          ],
+          "capability_deps": [
+            "activated.doorman.tap_grant_unblockable_by_power_2_or_less_and_walls"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via DoormanChoiceHandler and DoormanIntent: targets one creature on the battlefield and registers an end-of-turn blocking restriction forbidding creatures with power 2 or less and/or Walls from blocking it."
+        }
+      ]
+    }
+  ]
+}
