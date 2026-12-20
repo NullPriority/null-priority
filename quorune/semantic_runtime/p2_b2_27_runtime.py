@@ -377,9 +377,18 @@ def execute_run_for_your_life_intent(
     if not legal_targets:
         return ()
 
+    source_oid = item.card_object_id or item.source_object_id
+    source_card = sink.state.cards.get(source_oid) if source_oid else None
+    source_lid = (
+        source_card.logical_object_id
+        if source_card is not None
+        else item.context.get("source_logical_object_id")
+    )
     source = ResolutionEffectSource(
         stack_ref=item.ref,
-        object_id=item.card_object_id or item.source_object_id,
+        object_id=source_oid if source_lid is not None else None,
+        logical_object_id=str(source_lid) if source_lid is not None else None,
+        card_ref=source_card.ref if source_card is not None else None,
     )
     blocker_spec = FixedBlockerRestrictionSpec(
         schema_version=2,

@@ -485,7 +485,7 @@ class P2Sb40RunForYourLifeEngineTests(unittest.TestCase):
             semantic_key=prog.key,
             targets=[attacker_1.ref, attacker_2.ref],
             visibility=list(engine.seats),
-            context={},
+            context={"source_logical_object_id": spell_card.logical_object_id},
         )
         engine.permissions.close_decision()
         engine.state.stack.append(item)
@@ -535,7 +535,7 @@ class P2Sb40RunForYourLifeEngineTests(unittest.TestCase):
             semantic_key=prog.key,
             targets=[attacker_1.ref, attacker_2.ref],
             visibility=list(engine.seats),
-            context={},
+            context={"source_logical_object_id": spell_card.logical_object_id},
         )
         # Remove second target before resolution; first must still get effects.
         engine.move_card(attacker_2.object_id, "graveyard", reason="test removal")
@@ -606,7 +606,13 @@ class P2Sb40StartTheTardisEngineTests(unittest.TestCase):
             },
         )
         self.assertTrue(res.ok, res.summary)
-        self.assertEqual(len(engine.state.players["A"].zones["graveyard"]), gy_before + 1)
+        gy_refs = {engine.state.cards[oid].ref for oid in engine.state.players["A"].zones["graveyard"]}
+        hand_refs = {engine.state.cards[oid].ref for oid in engine.state.players["A"].zones["hand"]}
+        # 1 surveilled card + resolved Start the TARDIS sorcery itself = +2 in graveyard.
+        self.assertEqual(len(engine.state.players["A"].zones["graveyard"]), gy_before + 2)
+        self.assertIn(top_two[0], gy_refs)
+        self.assertIn(spell_card.ref, gy_refs)
+        self.assertIn(top_two[1], hand_refs)
         self.assertEqual(len(engine.state.players["A"].zones["hand"]), hand_before + 1)
         self.assertEqual(len(engine.state.players["A"].zones["library"]), lib_before - 2)
         self.assertEqual(_state_roundtrip_hash(engine.state), authoritative_state_hash(engine.state))
