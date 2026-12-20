@@ -1,0 +1,84 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b6-60-scrap-welder",
+      "card_name": "Scrap Welder",
+      "face_name": "Scrap Welder",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "{T}, Sacrifice an artifact with mana value X: Return target artifact card with mana value less than X from your graveyard to the battlefield. It gains haste until end of turn."
+          },
+          "node_index": 0,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": "activate",
+          "template_id": "p2-b6-60-scrap-welder-v1",
+          "effects": [
+            {
+              "op": "p2_b6_60_scrap_welder",
+              "p2_b6_60_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-60",
+            "cr-202-3",
+            "cr-400-7",
+            "cr-602-2",
+            "cr-608-2",
+            "cr-701-17",
+            "cr-702-10"
+          ],
+          "capability_deps": [
+            "activated.scrap_welder.sac_artifact_reanimate_lesser_haste"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ScrapWelderChoiceHandler: sacrifices an artifact with mana value X controlled by the activating player, returns target artifact card with mana value strictly less than X from that player's graveyard to the battlefield, and grants it haste until end of turn."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b6-60-soul-transfer",
+      "card_name": "Soul Transfer",
+      "face_name": "Soul Transfer",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Choose one. If you control an artifact and an enchantment as you cast this spell, you may choose both instead.\n\u2022 Exile target creature or planeswalker.\n\u2022 Return target creature or planeswalker card from your graveyard to your hand."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b6-60-soul-transfer-v1",
+          "effects": [
+            {
+              "op": "p2_b6_60_soul_transfer",
+              "p2_b6_60_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-60",
+            "cr-400-7",
+            "cr-608-2",
+            "cr-700-2"
+          ],
+          "capability_deps": [
+            "spell.soul_transfer.modal_exile_or_regrow_both_if_artifact_enchantment"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via SoulTransferModeChoiceHandler: chooses one mode (exile target creature or planeswalker, or return target creature or planeswalker card from your graveyard to your hand), or both modes if the controller controls an artifact and an enchantment."
+        }
+      ]
+    }
+  ]
+}
