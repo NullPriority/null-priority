@@ -73,7 +73,7 @@
       ],
       "blockers": [],
       "notes": [
-        "Scoped honestly to all 33/33 printed Commander-legal non-sticker Storm keyword lines (already exact) plus Storm grants: Ral, Crackling Wit emblem grant (exact), Crackling Spellslinger (already wired in p2_wire_sa_71.py), Prismari, the Inspiration and Storm, Force of Nature (wired in p2_wire_kw2_msc.py + quorune.rules.kw2_msc_helpers).",
+        "Scoped honestly to all 33/33 printed Commander-legal non-sticker Storm keyword lines (already exact) plus Storm grants: Ral, Crackling Wit emblem grant (exact), Crackling Spellslinger (already wired in quorune/compiler/p2_wire_specs/sa_71_80.json), Prismari, the Inspiration and Storm, Force of Nature (wired in p2_wire_kw2_msc.py + quorune.rules.kw2_msc_helpers).",
         "Staged capability pending Hub wiring: trigger.keyword.storm.granted in cap-fragments/KW2_suspend_goad_msc_capabilities.json. Hub wave test execution pending for tests.test_rules_kw2_suspend_goad_msc; update tests/test_rules_kw_goad_mssc.py:361 once wired.",
         "Unrelated non-Storm body residuals remain on 5/33 Storm cards (Aeve, Progenitor Ooze, Ignite Memories, Mordor on the March, Fiery Encore, Galvanic Relay). Unprinted, copied, text-changed, un-set, and sticker cards are excluded."
       ]
