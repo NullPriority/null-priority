@@ -138,10 +138,14 @@ def _spawn_permanent(
         ref=ref,
         oracle_id=rec.oracle_id,
         printed_name=rec.name,
-        controller=controller,
         owner=owner or controller,
-        counters=dict(counters or {}),
+        controller=controller,
+        zone="battlefield",
     )
+    if counters:
+        card.counters.update(counters)
+    if rec.type_line:
+        card.annotations.setdefault("type_line", rec.type_line)
     if attached_to is not None:
         card.attached_to = attached_to
     engine.state.cards[object_id] = card
