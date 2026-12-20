@@ -11,7 +11,7 @@ import json
 import unittest
 from pathlib import Path
 
-from quorune.model import CardInstance, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem, TurnHistory
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
@@ -40,18 +40,37 @@ from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurre
 
 
 def _make_state() -> GameState:
-    p1 = PlayerState(seat="P1", name="P1", in_game=True)
-    p2 = PlayerState(seat="P2", name="P2", in_game=True)
-    p1.life = 40
-    p2.life = 40
+    players = {}
+    for seat in ("P1", "P2"):
+        p = PlayerState(seat=seat, name=seat, in_game=True, life=40)
+        p.zones = {
+            "library": [],
+            "hand": [],
+            "battlefield": [],
+            "graveyard": [],
+            "exile": [],
+            "command": [],
+        }
+        players[seat] = p
     state = GameState(
-        players={"P1": p1, "P2": p2},
+        game_id="test-p2-sb-212",
+        config=GameConfig(seed=212),
+        players=players,
+        cards={},
+        deck_names={"P1": "P1-deck", "P2": "P2-deck"},
+        commander_oracle_ids={"P1": [], "P2": []},
         turn_order=["P1", "P2"],
-        active_player="P1",
-        phase="main",
-        step="main_1",
         current_turn=None,
         last_normal_turn_player=None,
+        active_player="P1",
+        priority_player="P1",
+        phase="main",
+        step="precombat_main",
+        turn_sequence=1,
+        stack=[],
+        events=[],
+        annotations=[],
+        turn_history=TurnHistory(schema_version=1),
     )
     return state
 
