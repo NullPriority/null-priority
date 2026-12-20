@@ -484,7 +484,7 @@ class TezzeretAnimateArtifactHandler:
             raise SemanticNodeError("Tezzeret animate artifact requires expected logical_object_id")
         if type(is_vehicle) is not bool:
             raise SemanticNodeError("Tezzeret animate artifact requires resolved is_vehicle boolean")
-        source_object_id = str(effect.get("_source_object_id") or context.source.source_object_id or "")
+        source_object_id = str(effect.get("_source_object_id") or context.source.object_id or "")
         intent = TezzeretAnimateArtifactIntent(
             actor=actor,
             stack_ref=str(effect.get("_stack_ref") or context.source.stack_ref),
@@ -683,7 +683,7 @@ class SorinDestroyReturnHandler:
         intent = SorinDestroyReturnIntent(
             actor=actor,
             stack_ref=str(effect.get("_stack_ref") or context.source.stack_ref),
-            source_object_id=str(effect.get("_source_object_id") or context.source.source_object_id or ""),
+            source_object_id=str(effect.get("_source_object_id") or context.source.object_id or ""),
             target_entries=tuple(entries),
             reason=context.default_reason,
         )

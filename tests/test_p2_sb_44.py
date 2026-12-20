@@ -305,6 +305,24 @@ def _push_resolving_stack_item(
     return item
 
 
+def _make_handler_context(
+    engine: CommanderEngine,
+    actor: str,
+    item: StackItem,
+    reason: str,
+):
+    from quorune.semantic_runtime.context import ReadOnlyHandlerContext, semantic_source_context
+
+    return ReadOnlyHandlerContext.from_sequences(
+        actor=actor,
+        default_reason=reason,
+        seats=engine.seats,
+        active_seats=engine.active_seats,
+        apnap_order=engine.apnap_order(),
+        source=semantic_source_context(item, engine.state.cards),
+    )
+
+
 def _pop_stack_item(engine: CommanderEngine, item: StackItem) -> None:
     if item in engine.state.stack:
         engine.state.stack.remove(item)
@@ -454,13 +472,7 @@ class P2Sb44TezzeretBetrayerOfFleshTests(unittest.TestCase):
         bound1 = bind_p2_b2_29_effect(eng, item1, raw)
         self.assertIsNotNone(bound1)
         from quorune.semantic_runtime import default_semantic_handler_registry
-        from quorune.semantic_runtime.context import ReadOnlyHandlerContext, ReadOnlyRulesQuery, SemanticSourceContext
-        ctx1 = ReadOnlyHandlerContext(
-            actor="A",
-            source=SemanticSourceContext(stack_ref=item1.ref, source_object_id=tezzeret.object_id),
-            query=ReadOnlyRulesQuery(eng),
-            default_reason="tezzeret -2",
-        )
+        ctx1 = _make_handler_context(eng, "A", item1, "tezzeret -2")
         plan1 = default_semantic_handler_registry().lower(bound1, ctx1)
         _actor, out1 = execute_p2_b2_29_intent(eng, plan1.intents[0])
         _pop_stack_item(eng, item1)
@@ -490,12 +502,7 @@ class P2Sb44TezzeretBetrayerOfFleshTests(unittest.TestCase):
         )
         bound2 = bind_p2_b2_29_effect(eng, item2, raw)
         self.assertIsNotNone(bound2)
-        ctx2 = ReadOnlyHandlerContext(
-            actor="A",
-            source=SemanticSourceContext(stack_ref=item2.ref, source_object_id=tezzeret.object_id),
-            query=ReadOnlyRulesQuery(eng),
-            default_reason="tezzeret -2",
-        )
+        ctx2 = _make_handler_context(eng, "A", item2, "tezzeret -2")
         plan2 = default_semantic_handler_registry().lower(bound2, ctx2)
         _actor2, out2 = execute_p2_b2_29_intent(eng, plan2.intents[0])
         _pop_stack_item(eng, item2)
@@ -523,7 +530,6 @@ class P2Sb44TezzeretBetrayerOfFleshTests(unittest.TestCase):
         snap = copy.deepcopy(eng.state)
 
         from quorune.semantic_runtime import default_semantic_handler_registry
-        from quorune.semantic_runtime.context import ReadOnlyHandlerContext, ReadOnlyRulesQuery, SemanticSourceContext
         raw = {"op": TEZZERET_ANIMATE_OP, "p2_b2_29_version": 1, "target": "$target"}
 
         # Illegal target moved off battlefield -> bind returns None cleanly.
@@ -557,12 +563,7 @@ class P2Sb44TezzeretBetrayerOfFleshTests(unittest.TestCase):
                 stack_id="tez-anim-replay",
             )
             bound_r = bind_p2_b2_29_effect(eng, item_r, raw)
-            ctx_r = ReadOnlyHandlerContext(
-                actor="A",
-                source=SemanticSourceContext(stack_ref=item_r.ref, source_object_id=tez_r.object_id),
-                query=ReadOnlyRulesQuery(eng),
-                default_reason="tezzeret -2 replay",
-            )
+            ctx_r = _make_handler_context(eng, "A", item_r, "tezzeret -2 replay")
             plan_r = default_semantic_handler_registry().lower(bound_r, ctx_r)
             execute_p2_b2_29_intent(eng, plan_r.intents[0])
             _pop_stack_item(eng, item_r)
@@ -586,7 +587,6 @@ class P2Sb44SorinLordOfInnistradTests(unittest.TestCase):
 
         raw = {"op": SORIN_ULTIMATE_OP, "p2_b2_29_version": 1, "targets": "$targets"}
         from quorune.semantic_runtime import default_semantic_handler_registry
-        from quorune.semantic_runtime.context import ReadOnlyHandlerContext, ReadOnlyRulesQuery, SemanticSourceContext
 
         item = _push_resolving_stack_item(
             eng,
@@ -598,12 +598,7 @@ class P2Sb44SorinLordOfInnistradTests(unittest.TestCase):
         )
         bound = bind_p2_b2_29_effect(eng, item, raw)
         self.assertIsNotNone(bound)
-        ctx = ReadOnlyHandlerContext(
-            actor="A",
-            source=SemanticSourceContext(stack_ref=item.ref, source_object_id=sorin.object_id),
-            query=ReadOnlyRulesQuery(eng),
-            default_reason="sorin -6",
-        )
+        ctx = _make_handler_context(eng, "A", item, "sorin -6")
         plan = default_semantic_handler_registry().lower(bound, ctx)
         _actor, out = execute_p2_b2_29_intent(eng, plan.intents[0])
         _pop_stack_item(eng, item)
@@ -627,7 +622,6 @@ class P2Sb44SorinLordOfInnistradTests(unittest.TestCase):
         indestr = _add_card(eng, "Darksteel Myr", "B", "battlefield")  # indestructible artifact creature
         raw = {"op": SORIN_ULTIMATE_OP, "p2_b2_29_version": 1, "targets": "$targets"}
         from quorune.semantic_runtime import default_semantic_handler_registry
-        from quorune.semantic_runtime.context import ReadOnlyHandlerContext, ReadOnlyRulesQuery, SemanticSourceContext
 
         # Self-targeting Sorin is excluded from bound legal targets.
         item_self = _push_resolving_stack_item(
@@ -652,12 +646,7 @@ class P2Sb44SorinLordOfInnistradTests(unittest.TestCase):
             stack_id="sorin-ult-zero",
         )
         bound_zero = bind_p2_b2_29_effect(eng, item_zero, raw)
-        ctx_zero = ReadOnlyHandlerContext(
-            actor="A",
-            source=SemanticSourceContext(stack_ref=item_zero.ref, source_object_id=sorin.object_id),
-            query=ReadOnlyRulesQuery(eng),
-            default_reason="sorin -6 zero",
-        )
+        ctx_zero = _make_handler_context(eng, "A", item_zero, "sorin -6 zero")
         plan_zero = default_semantic_handler_registry().lower(bound_zero, ctx_zero)
         _actor_z, out_z = execute_p2_b2_29_intent(eng, plan_zero.intents[0])
         _pop_stack_item(eng, item_zero)
@@ -673,12 +662,7 @@ class P2Sb44SorinLordOfInnistradTests(unittest.TestCase):
             stack_id="sorin-ult-ind",
         )
         bound_ind = bind_p2_b2_29_effect(eng, item_ind, raw)
-        ctx_ind = ReadOnlyHandlerContext(
-            actor="A",
-            source=SemanticSourceContext(stack_ref=item_ind.ref, source_object_id=sorin.object_id),
-            query=ReadOnlyRulesQuery(eng),
-            default_reason="sorin -6 ind",
-        )
+        ctx_ind = _make_handler_context(eng, "A", item_ind, "sorin -6 ind")
         plan_ind = default_semantic_handler_registry().lower(bound_ind, ctx_ind)
         _actor_i, out_i = execute_p2_b2_29_intent(eng, plan_ind.intents[0])
         _pop_stack_item(eng, item_ind)
@@ -697,7 +681,6 @@ class P2Sb44SorinLordOfInnistradTests(unittest.TestCase):
 
         raw = {"op": SORIN_ULTIMATE_OP, "p2_b2_29_version": 1, "targets": "$targets"}
         from quorune.semantic_runtime import default_semantic_handler_registry
-        from quorune.semantic_runtime.context import ReadOnlyHandlerContext, ReadOnlyRulesQuery, SemanticSourceContext
 
         hashes = []
         for _run in range(2):
@@ -714,12 +697,7 @@ class P2Sb44SorinLordOfInnistradTests(unittest.TestCase):
                 stack_id="sorin-ult-replay",
             )
             bound_r = bind_p2_b2_29_effect(eng, item_r, raw)
-            ctx_r = ReadOnlyHandlerContext(
-                actor="A",
-                source=SemanticSourceContext(stack_ref=item_r.ref, source_object_id=sorin_r.object_id),
-                query=ReadOnlyRulesQuery(eng),
-                default_reason="sorin -6 replay",
-            )
+            ctx_r = _make_handler_context(eng, "A", item_r, "sorin -6 replay")
             plan_r = default_semantic_handler_registry().lower(bound_r, ctx_r)
             execute_p2_b2_29_intent(eng, plan_r.intents[0])
             _pop_stack_item(eng, item_r)
