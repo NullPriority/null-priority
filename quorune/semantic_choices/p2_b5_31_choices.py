@@ -106,19 +106,14 @@ class PowerfulBrokerChoiceHandler:
                 continuation_effect=None,
             )
         request = SemanticChoiceRequest(
-            request_id=f"{self.handler_id}:{source_ref}",
-            actor=controller,
-            source_ref=source_ref,
-            handler_id=self.handler_id,
-            operation=self.operation,
             prompt=f"{POWERFUL_BROKER_NAME}: Choose target permanent or player.",
             choice=ScalarChoice(
-                key="target",
+                field_name="target",
                 legal_values=targets,
-                prompt="Choose a permanent on the battlefield or a player in the game.",
             ),
-            metadata=FrozenMap(
+            public_context=FrozenMap(
                 {
+                    "card_name": POWERFUL_BROKER_NAME,
                     "capability": self.capability,
                     "controller": controller,
                     "source_ref": source_ref,
@@ -177,20 +172,18 @@ class RhinosRampageChoiceHandler:
                 continuation_effect=None,
             )
         request = SemanticChoiceRequest(
-            request_id=f"{self.handler_id}:{source_ref}",
-            actor=controller,
-            source_ref=source_ref,
-            handler_id=self.handler_id,
-            operation=self.operation,
             prompt=f"{RHINOS_RAMPAGE_NAME}: Choose target creature you control.",
             choice=ObjectChoice(
-                key="own_creature_ref",
-                candidate_refs=own_refs,
-                min_count=1,
-                max_count=1,
+                field_name="own_creature_ref",
+                legal_refs=own_refs,
+                zones=("battlefield",),
+                minimum=1,
+                maximum=1,
+                controller_relation="self",
             ),
-            metadata=FrozenMap(
+            public_context=FrozenMap(
                 {
+                    "card_name": RHINOS_RAMPAGE_NAME,
                     "capability": self.capability,
                     "controller": controller,
                     "source_ref": source_ref,
@@ -250,20 +243,18 @@ class RhinosRampageRivalChoiceHandler:
                 continuation_effect=None,
             )
         request = SemanticChoiceRequest(
-            request_id=f"{self.handler_id}:{source_ref}",
-            actor=controller,
-            source_ref=source_ref,
-            handler_id=self.handler_id,
-            operation=self.operation,
             prompt=f"{RHINOS_RAMPAGE_NAME}: Choose target creature an opponent controls to fight.",
             choice=ObjectChoice(
-                key="opponent_creature_ref",
-                candidate_refs=opp_refs,
-                min_count=1,
-                max_count=1,
+                field_name="opponent_creature_ref",
+                legal_refs=opp_refs,
+                zones=("battlefield",),
+                minimum=1,
+                maximum=1,
+                controller_relation="opponent",
             ),
-            metadata=FrozenMap(
+            public_context=FrozenMap(
                 {
+                    "card_name": RHINOS_RAMPAGE_NAME,
                     "capability": self.capability,
                     "controller": controller,
                     "source_ref": source_ref,
@@ -346,19 +337,14 @@ class RhinosRampageDestroyArtifactChoiceHandler:
                 continuation_effect=None,
             )
         request = SemanticChoiceRequest(
-            request_id=f"{self.handler_id}:{source_ref}",
-            actor=controller,
-            source_ref=source_ref,
-            handler_id=self.handler_id,
-            operation=self.operation,
             prompt=f"{RHINOS_RAMPAGE_NAME}: Destroy up to one target noncreature artifact with mana value 3 or less.",
             choice=ScalarChoice(
-                key="artifact_ref",
+                field_name="artifact_ref",
                 legal_values=(RHINOS_OPTION_DECLINE, *candidates),
-                prompt="Choose a noncreature artifact with mana value 3 or less to destroy, or decline.",
             ),
-            metadata=FrozenMap(
+            public_context=FrozenMap(
                 {
+                    "card_name": RHINOS_RAMPAGE_NAME,
                     "capability": self.capability,
                     "controller": controller,
                     "source_ref": source_ref,

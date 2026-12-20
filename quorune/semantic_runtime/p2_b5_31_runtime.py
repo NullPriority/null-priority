@@ -231,6 +231,14 @@ def _effective_int_stat(host_or_query: Any, card: Any, stat: str) -> int:
         elif isinstance(raw, str) and raw.lstrip("-").isdigit():
             base = int(raw)
     if base is None:
+        ann = getattr(card, "annotations", None)
+        if isinstance(ann, Mapping):
+            raw = ann.get(stat)
+            if isinstance(raw, int) and not isinstance(raw, bool):
+                base = raw
+            elif isinstance(raw, str) and raw.lstrip("-").isdigit():
+                base = int(raw)
+    if base is None:
         rec = _card_record_for(host_or_query, card)
         if rec is not None:
             raw = getattr(rec, stat, None)
