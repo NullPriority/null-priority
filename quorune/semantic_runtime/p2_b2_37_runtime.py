@@ -107,8 +107,12 @@ def _is_creature_on_battlefield(sink: Any, card: Any) -> bool:
     return "creature" in types_set
 
 
-def _is_creature_card_type(card: Any) -> bool:
+def _is_creature_card_type(card: Any, sink: Any = None) -> bool:
     raw_type_line = getattr(card, "type_line", "") or ""
+    if not raw_type_line and sink is not None and hasattr(sink, "card_db"):
+        rec = sink.card_db.get_by_oracle_id(getattr(card, "oracle_id", ""))
+        if rec is not None:
+            raw_type_line = getattr(rec, "type_line", "") or ""
     if not raw_type_line:
         raw_types = getattr(card, "types", ()) or ()
         return any(str(t).casefold() == "creature" for t in raw_types)
@@ -244,6 +248,7 @@ class MidnightCrusaderShuttleApplyHandler:
     operation: str = SHUTTLE_APPLY_OP
     handler_id: str = SHUTTLE_APPLY_HANDLER_ID
     schema_version: int = 1
+    family: str = "trigger.attack.villainous_choice"
     rule_references: tuple[str, ...] = ("508.4", "508.4c", "603.2", "608.2b", "701.17a", "701.55a", "701.55b")
     capability_dependencies: tuple[str, ...] = SHUTTLE_DEPS
 
@@ -273,6 +278,7 @@ class DontBlinkReplacementHandler:
     operation: str = DONT_BLINK_OP
     handler_id: str = DONT_BLINK_HANDLER_ID
     schema_version: int = 1
+    family: str = "spell.replacement.exile_entry_shuffle"
     rule_references: tuple[str, ...] = ("614.1", "614.12", "701.20a", "702.29a")
     capability_dependencies: tuple[str, ...] = DONT_BLINK_DEPS
 
@@ -539,7 +545,7 @@ def apply_dont_blink_entry_replacement(
         card = _card_by_ref(sink, item.ref if hasattr(item, "ref") else str(item))
         if card is None:
             continue
-        if not _is_creature_card_type(card):
+        if not _is_creature_card_type(card, sink):
             passed_refs.append(card.ref)
             continue
         owner_tx.move_card(

@@ -16,19 +16,26 @@ Covers 2 single-card bundles:
 from __future__ import annotations
 
 import copy
-import hashlib
 import json
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
 
+from quorune.carddb import CardRecord
 from quorune.continuous_effect_state import expire_end_of_turn_continuous_effects
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, GameState, StackItem
+from quorune.model import (
+    CONTROL_HISTORY_VERSION,
+    CardInstance,
+    GameConfig,
+    GameState,
+    PlayerState,
+    StackItem,
+    TurnEntry,
+)
 from quorune.permissions import CapabilityManager
 from quorune.projection import ProjectionCursor, StateProjector
 from quorune.record import authoritative_state_hash
-from quorune.replacement.immutable import FrozenMap
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.p2_b2_37_choices import (
@@ -38,22 +45,16 @@ from quorune.semantic_runtime import default_semantic_handler_registry
 from quorune.semantic_runtime.context import ReadOnlyHandlerContext, SemanticNodeError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
 from quorune.semantic_runtime.p2_b2_37_runtime import (
-    DONT_BLINK_CAPABILITY,
-    DONT_BLINK_DEPS,
     DONT_BLINK_NAME,
     DONT_BLINK_OP,
     DONT_BLINK_ORACLE_ID,
-    DONT_BLINK_SHIELD_KEY,
     DontBlinkReplacementHandler,
     DontBlinkReplacementIntent,
     MidnightCrusaderShuttleIntent,
     OPTION_GAIN_CONTROL,
     OPTION_SACRIFICE,
     P2_B2_37_CAPABILITIES,
-    P2_B2_37_OPS,
-    SHUTTLE_CAPABILITY,
     SHUTTLE_CHOICE_OP,
-    SHUTTLE_DEPS,
     SHUTTLE_NAME,
     SHUTTLE_ORACLE_ID,
     apply_dont_blink_entry_replacement,
@@ -65,10 +66,94 @@ from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurre
 _ROOT = Path(__file__).resolve().parents[1]
 _SPEC_PATH = _ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b2_37.json"
 _FRAGMENT_PATH = _ROOT / "local" / "cap-fragments" / "p2_sb_52.json"
-_RULE_INDEX_PATH = _ROOT / "rules" / "rule-index.json"
 
 
-def _make_card(
+class _StubCardDB:
+    """Minimal in-memory CardDatabase stub for synthetic CommanderEngine unit fixtures."""
+
+    def __init__(self) -> None:
+        self._by_oid: dict[str, CardRecord] = {}
+        self._by_name: dict[str, CardRecord] = {}
+        self.db_path = Path("stub.sqlite3")
+        self.source_sha256 = "0" * 64
+
+    def put(self, rec: CardRecord) -> CardRecord:
+        self._by_oid[rec.oracle_id] = rec
+        self._by_name[rec.name.casefold()] = rec
+        return rec
+
+    def get_by_oracle_id(self, oracle_id: str) -> CardRecord | None:
+        return self._by_oid.get(oracle_id)
+
+    def get_by_name(self, name: str) -> CardRecord | None:
+        return self._by_name.get(name.casefold())
+
+    def rulings_for_oracle(self, oracle_id: str) -> tuple[object, ...]:
+        return ()
+
+
+def _make_record(
+    oid: str,
+    name: str,
+    *,
+    type_line: str = "Creature — Human",
+    oracle_text: str = "",
+    power: str | None = "2",
+    toughness: str | None = "2",
+    mana_cost: str = "{2}",
+    keywords: tuple[str, ...] = (),
+) -> CardRecord:
+    return CardRecord(
+        oracle_id=oid,
+        name=name,
+        mana_cost=mana_cost,
+        mana_value=2.0,
+        type_line=type_line,
+        oracle_text=oracle_text,
+        power=power,
+        toughness=toughness,
+        loyalty=None,
+        defense=None,
+        colors=(),
+        color_identity=(),
+        keywords=keywords,
+        produced_mana=(),
+        layout="normal",
+        released_at="2023-10-13",
+        legalities={"commander": "legal"},
+        faces=(),
+        raw={},
+    )
+
+
+def _make_engine(seats: tuple[str, ...] = ("A", "B", "C")) -> CommanderEngine:
+    config = GameConfig(seed=52)
+    players = {seat: PlayerState(seat=seat, name=f"Player {seat}") for seat in seats}
+    state = GameState(
+        game_id="p2-sb-52-test",
+        config=config,
+        players=players,
+        cards={},
+        deck_names={seat: f"Deck {seat}" for seat in seats},
+        commander_oracle_ids={seat: [] for seat in seats},
+        turn_order=list(seats),
+        current_turn=TurnEntry(turn_id="turn-1", player=seats[0], extra=False),
+        last_normal_turn_player=seats[0],
+        control_history_version=CONTROL_HISTORY_VERSION,
+        active_player=seats[0],
+        priority_player=seats[0],
+        turn_sequence=1,
+        phase="combat",
+        step="declare_attackers",
+        started=True,
+    )
+    db = _StubCardDB()
+    engine = CommanderEngine(db, state)
+    return engine
+
+
+def _add_card(
+    engine: CommanderEngine,
     oid: str,
     name: str,
     *,
@@ -83,66 +168,69 @@ def _make_card(
     tapped: bool = False,
     keywords: tuple[str, ...] = (),
 ) -> CardInstance:
-    return CardInstance(
-        object_id=oid,
-        logical_object_id=f"log-{oid}",
-        name=name,
-        owner=owner,
-        controller=controller or owner,
-        zone=zone,
-        oracle_id=oracle_id or f"oid-{oid}",
+    actual_oid = oracle_id or f"oid-{oid}"
+    rec = _make_record(
+        actual_oid,
+        name,
         type_line=type_line,
         power=power,
         toughness=toughness,
         mana_cost=mana_cost,
-        tapped=tapped,
-        keywords=list(keywords),
+        keywords=keywords,
     )
-
-
-def _make_engine(seats: tuple[str, ...] = ("A", "B", "C")) -> CommanderEngine:
-    config = GameConfig(players=list(seats), format="commander", seed=52)
-    engine = CommanderEngine.new_game(config) if hasattr(CommanderEngine, "new_game") else CommanderEngine(config)
-    engine.state.started = True
-    engine.state.phase = "combat"
-    engine.state.step = "declare_attackers"
-    engine.state.active_player = seats[0]
-    engine.state.priority_player = seats[0]
-    engine.state.turn_sequence = 1
-    engine.permissions = CapabilityManager(engine.state)
-    return engine
-
-
-def _add_card(engine: CommanderEngine, card: CardInstance) -> CardInstance:
+    engine.card_db.put(rec)
+    card = CardInstance(
+        object_id=oid,
+        ref=oid,
+        oracle_id=actual_oid,
+        printed_name=name,
+        owner=owner,
+        controller=controller or owner,
+        zone=zone,
+        tapped=tapped,
+    )
     engine.state.cards[card.object_id] = card
-    player = engine.state.players[card.owner if card.zone in ("hand", "library", "graveyard", "command") else card.controller]
-    zone_list = getattr(player, card.zone, None)
-    if isinstance(zone_list, list) and card.object_id not in zone_list:
-        zone_list.append(card.object_id)
+    seat = card.controller if zone == "battlefield" else card.owner
+    if zone in engine.state.players[seat].zones:
+        zone_list = engine.state.players[seat].zones[zone]
+        if card.object_id not in zone_list:
+            zone_list.append(card.object_id)
     return card
 
 
-def _push_trigger_stack(engine: CommanderEngine, controller: str, source: CardInstance, ref: str = "stk-shuttle-1") -> StackItem:
+def _push_trigger_stack(
+    engine: CommanderEngine,
+    controller: str,
+    source: CardInstance,
+    ref: str = "stk-shuttle-1",
+) -> StackItem:
     item = StackItem(
+        stack_id=ref,
         ref=ref,
         kind="triggered_ability",
         controller=controller,
-        name=SHUTTLE_NAME,
-        source_object_id=source.object_id,
+        label=SHUTTLE_NAME,
         card_object_id=None,
+        source_object_id=source.object_id,
     )
     engine.state.stack.append(item)
     return item
 
 
-def _push_spell_stack(engine: CommanderEngine, controller: str, source: CardInstance, ref: str = "stk-blink-1") -> StackItem:
+def _push_spell_stack(
+    engine: CommanderEngine,
+    controller: str,
+    source: CardInstance,
+    ref: str = "stk-blink-1",
+) -> StackItem:
     item = StackItem(
+        stack_id=ref,
         ref=ref,
         kind="spell",
         controller=controller,
-        name=DONT_BLINK_NAME,
-        source_object_id=source.object_id,
+        label=DONT_BLINK_NAME,
         card_object_id=source.object_id,
+        source_object_id=source.object_id,
     )
     engine.state.stack.append(item)
     return item
@@ -156,7 +244,10 @@ def _query_for(engine: CommanderEngine):
                 continue
             if controller is not None and card.controller != controller:
                 continue
-            types = [t.strip() for t in (card.type_line or "").split("—")[0].split() if t.strip()]
+            rec = engine.card_db.get_by_oracle_id(card.oracle_id)
+            type_line = rec.type_line if rec is not None else ""
+            keywords = rec.keywords if rec is not None else ()
+            types = [t.strip() for t in type_line.split("—")[0].split() if t.strip()]
             rows.append(
                 SimpleNamespace(
                     ref=card.ref,
@@ -166,13 +257,13 @@ def _query_for(engine: CommanderEngine):
                     owner=card.owner,
                     zone=card.zone,
                     types=tuple(types),
-                    keywords=tuple(card.keywords or ()),
+                    keywords=tuple(keywords),
                     phased_out=bool(getattr(card, "phased_out", False)),
                 )
             )
         return rows
 
-    active = tuple(p for p in engine.state.players if p not in engine.state.eliminated_players)
+    active = tuple(p for p in engine.state.turn_order if engine.state.players[p].in_game)
     return SimpleNamespace(objects=_objects, active_seats=active, apnap_order=active)
 
 
@@ -195,10 +286,10 @@ class P2Sb52EngineTests(unittest.TestCase):
 
         runtime_reg = default_semantic_handler_registry()
         for op in ("p2_b2_37_midnight_crusader_shuttle_apply", DONT_BLINK_OP):
-            self.assertIn(op, runtime_reg._handlers)
+            self.assertIn(op, runtime_reg._by_operation)
 
         choice_reg = default_semantic_choice_registry()
-        self.assertIn(SHUTTLE_CHOICE_OP, choice_reg._handlers)
+        self.assertIn(SHUTTLE_CHOICE_OP, choice_reg._by_operation)
 
     def test_cap_fragment_schema_and_rules_p2_sb_52(self) -> None:
         if not _FRAGMENT_PATH.exists():
@@ -221,19 +312,17 @@ class P2Sb52EngineTests(unittest.TestCase):
         engine = _make_engine(("A", "B", "C"))
         shuttle = _add_card(
             engine,
-            _make_card(
-                "shuttle-1",
-                SHUTTLE_NAME,
-                owner="A",
-                type_line="Artifact — Vehicle",
-                oracle_id=SHUTTLE_ORACLE_ID,
-                power="3",
-                toughness="4",
-                mana_cost="{4}",
-                keywords=("Crew", "Midnight Entity"),
-            ),
+            "shuttle-1",
+            SHUTTLE_NAME,
+            owner="A",
+            type_line="Artifact — Vehicle",
+            oracle_id=SHUTTLE_ORACLE_ID,
+            power="3",
+            toughness="4",
+            mana_cost="{4}",
+            keywords=("Crew", "Midnight Entity"),
         )
-        defender_creature = _add_card(engine, _make_card("b-cr-1", "Dalek Drone", owner="B"))
+        defender_creature = _add_card(engine, "b-cr-1", "Dalek Drone", owner="B")
         engine.state.combat.attackers[shuttle.object_id] = "B"
         item = _push_trigger_stack(engine, "A", shuttle)
 
@@ -272,27 +361,23 @@ class P2Sb52EngineTests(unittest.TestCase):
         engine = _make_engine(("A", "B", "C"))
         shuttle = _add_card(
             engine,
-            _make_card(
-                "shuttle-2",
-                SHUTTLE_NAME,
-                owner="A",
-                type_line="Artifact — Vehicle",
-                oracle_id=SHUTTLE_ORACLE_ID,
-                power="3",
-                toughness="4",
-                mana_cost="{4}",
-            ),
+            "shuttle-2",
+            SHUTTLE_NAME,
+            owner="A",
+            type_line="Artifact — Vehicle",
+            oracle_id=SHUTTLE_ORACLE_ID,
+            power="3",
+            toughness="4",
+            mana_cost="{4}",
         )
         wall = _add_card(
             engine,
-            _make_card(
-                "b-wall-1",
-                "Wall of Tears",
-                owner="B",
-                power="0",
-                toughness="4",
-                keywords=("Defender",),
-            ),
+            "b-wall-1",
+            "Wall of Tears",
+            owner="B",
+            power="0",
+            toughness="4",
+            keywords=("Defender",),
         )
         engine.state.combat.attackers[shuttle.object_id] = "B"
         item = _push_trigger_stack(engine, "A", shuttle, ref="stk-shuttle-2")
@@ -331,9 +416,13 @@ class P2Sb52EngineTests(unittest.TestCase):
         engine = _make_engine(("A", "B"))
         shuttle = _add_card(
             engine,
-            _make_card("shuttle-3", SHUTTLE_NAME, owner="A", type_line="Artifact — Vehicle", oracle_id=SHUTTLE_ORACLE_ID),
+            "shuttle-3",
+            SHUTTLE_NAME,
+            owner="A",
+            type_line="Artifact — Vehicle",
+            oracle_id=SHUTTLE_ORACLE_ID,
         )
-        defender_cr = _add_card(engine, _make_card("b-cr-3", "Sentry", owner="B", keywords=("Defender",)))
+        defender_cr = _add_card(engine, "b-cr-3", "Sentry", owner="B", keywords=("Defender",))
         _push_trigger_stack(engine, "A", shuttle, ref="stk-shuttle-3")
         before_batches = len(engine.state.pending_trigger_batches)
         intent = MidnightCrusaderShuttleIntent(
@@ -355,7 +444,11 @@ class P2Sb52EngineTests(unittest.TestCase):
         engine = _make_engine(("A", "B"))
         shuttle = _add_card(
             engine,
-            _make_card("shuttle-4", SHUTTLE_NAME, owner="A", type_line="Artifact — Vehicle", oracle_id=SHUTTLE_ORACLE_ID),
+            "shuttle-4",
+            SHUTTLE_NAME,
+            owner="A",
+            type_line="Artifact — Vehicle",
+            oracle_id=SHUTTLE_ORACLE_ID,
         )
         _push_trigger_stack(engine, "A", shuttle, ref="stk-shuttle-4")
         bound = bind_p2_b2_37_effect(
@@ -377,10 +470,14 @@ class P2Sb52EngineTests(unittest.TestCase):
         engine = _make_engine(("A", "B"))
         shuttle = _add_card(
             engine,
-            _make_card("shuttle-5", SHUTTLE_NAME, owner="A", type_line="Artifact — Vehicle", oracle_id=SHUTTLE_ORACLE_ID),
+            "shuttle-5",
+            SHUTTLE_NAME,
+            owner="A",
+            type_line="Artifact — Vehicle",
+            oracle_id=SHUTTLE_ORACLE_ID,
         )
-        _add_card(engine, _make_card("b-cr-5", "Targetable", owner="B"))
-        own_cr = _add_card(engine, _make_card("a-cr-5", "Own Creature", owner="A"))
+        _add_card(engine, "b-cr-5", "Targetable", owner="B")
+        own_cr = _add_card(engine, "a-cr-5", "Own Creature", owner="A")
         _push_trigger_stack(engine, "A", shuttle, ref="stk-shuttle-5")
         bound = bind_p2_b2_37_effect(
             engine,
@@ -402,14 +499,36 @@ class P2Sb52EngineTests(unittest.TestCase):
         engine = _make_engine(("A", "B"))
         blink = _add_card(
             engine,
-            _make_card("blink-1", DONT_BLINK_NAME, owner="A", zone="stack", type_line="Instant", oracle_id=DONT_BLINK_ORACLE_ID, power=None, toughness=None, mana_cost="{1}{U}"),
+            "blink-1",
+            DONT_BLINK_NAME,
+            owner="A",
+            zone="stack",
+            type_line="Instant",
+            oracle_id=DONT_BLINK_ORACLE_ID,
+            power=None,
+            toughness=None,
+            mana_cost="{1}{U}",
         )
-        exiled_cr = _add_card(engine, _make_card("b-ex-1", "Weeping Angel", owner="B", zone="exile"))
+        exiled_cr = _add_card(engine, "b-ex-1", "Weeping Angel", owner="B", zone="exile")
         _push_spell_stack(engine, "A", blink, ref="stk-blink-1")
 
         handler = DontBlinkReplacementHandler()
-        ctx = ReadOnlyHandlerContext(actor="A", default_reason=DONT_BLINK_NAME)
-        plan = handler.lower({"_controller": "A", "_stack_ref": "stk-blink-1", "_source_object_id": blink.object_id, "_source_logical_object_id": blink.logical_object_id}, ctx)
+        ctx = ReadOnlyHandlerContext.from_sequences(
+            actor="A",
+            default_reason=DONT_BLINK_NAME,
+            seats=("A", "B"),
+            active_seats=("A", "B"),
+            apnap_order=("A", "B"),
+        )
+        plan = handler.lower(
+            {
+                "_controller": "A",
+                "_stack_ref": "stk-blink-1",
+                "_source_object_id": blink.object_id,
+                "_source_logical_object_id": blink.logical_object_id,
+            },
+            ctx,
+        )
         _, reg_result = execute_creation_intent(engine, plan.intents[0])
         self.assertTrue(reg_result["active"])
         self.assertTrue(dont_blink_active_for_turn(engine.state))
@@ -423,9 +542,17 @@ class P2Sb52EngineTests(unittest.TestCase):
         engine = _make_engine(("A", "B"))
         blink = _add_card(
             engine,
-            _make_card("blink-2", DONT_BLINK_NAME, owner="A", zone="stack", type_line="Instant", oracle_id=DONT_BLINK_ORACLE_ID, power=None, toughness=None, mana_cost="{1}{U}"),
+            "blink-2",
+            DONT_BLINK_NAME,
+            owner="A",
+            zone="stack",
+            type_line="Instant",
+            oracle_id=DONT_BLINK_ORACLE_ID,
+            power=None,
+            toughness=None,
+            mana_cost="{1}{U}",
         )
-        cast_cr = _add_card(engine, _make_card("b-cast-2", "Suspended Beast", owner="B", zone="stack"))
+        cast_cr = _add_card(engine, "b-cast-2", "Suspended Beast", owner="B", zone="stack")
         _push_spell_stack(engine, "A", blink, ref="stk-blink-2")
         execute_creation_intent(engine, DontBlinkReplacementIntent(actor="A", stack_ref="stk-blink-2"))
 
@@ -437,10 +564,27 @@ class P2Sb52EngineTests(unittest.TestCase):
         engine = _make_engine(("A", "B"))
         blink = _add_card(
             engine,
-            _make_card("blink-3", DONT_BLINK_NAME, owner="A", zone="stack", type_line="Instant", oracle_id=DONT_BLINK_ORACLE_ID, power=None, toughness=None, mana_cost="{1}{U}"),
+            "blink-3",
+            DONT_BLINK_NAME,
+            owner="A",
+            zone="stack",
+            type_line="Instant",
+            oracle_id=DONT_BLINK_ORACLE_ID,
+            power=None,
+            toughness=None,
+            mana_cost="{1}{U}",
         )
-        exiled_art = _add_card(engine, _make_card("b-art-3", "Sol Ring", owner="B", zone="exile", type_line="Artifact", power=None, toughness=None))
-        gy_cr = _add_card(engine, _make_card("b-gy-3", "Reanimated Bear", owner="B", zone="graveyard"))
+        exiled_art = _add_card(
+            engine,
+            "b-art-3",
+            "Sol Ring",
+            owner="B",
+            zone="exile",
+            type_line="Artifact",
+            power=None,
+            toughness=None,
+        )
+        gy_cr = _add_card(engine, "b-gy-3", "Reanimated Bear", owner="B", zone="graveyard")
         _push_spell_stack(engine, "A", blink, ref="stk-blink-3")
         execute_creation_intent(engine, DontBlinkReplacementIntent(actor="A", stack_ref="stk-blink-3"))
 
@@ -458,9 +602,17 @@ class P2Sb52EngineTests(unittest.TestCase):
         engine = _make_engine(("A", "B"))
         blink = _add_card(
             engine,
-            _make_card("blink-4", DONT_BLINK_NAME, owner="A", zone="stack", type_line="Instant", oracle_id=DONT_BLINK_ORACLE_ID, power=None, toughness=None, mana_cost="{1}{U}"),
+            "blink-4",
+            DONT_BLINK_NAME,
+            owner="A",
+            zone="stack",
+            type_line="Instant",
+            oracle_id=DONT_BLINK_ORACLE_ID,
+            power=None,
+            toughness=None,
+            mana_cost="{1}{U}",
         )
-        exiled_cr = _add_card(engine, _make_card("b-ex-4", "Late Returner", owner="B", zone="exile"))
+        exiled_cr = _add_card(engine, "b-ex-4", "Late Returner", owner="B", zone="exile")
         _push_spell_stack(engine, "A", blink, ref="stk-blink-4")
         execute_creation_intent(engine, DontBlinkReplacementIntent(actor="A", stack_ref="stk-blink-4"))
         self.assertTrue(dont_blink_active_for_turn(engine.state))
@@ -475,11 +627,19 @@ class P2Sb52EngineTests(unittest.TestCase):
         engine = _make_engine(("A", "B", "C"))
         blink = _add_card(
             engine,
-            _make_card("blink-5", DONT_BLINK_NAME, owner="A", zone="stack", type_line="Instant", oracle_id=DONT_BLINK_ORACLE_ID, power=None, toughness=None, mana_cost="{1}{U}"),
+            "blink-5",
+            DONT_BLINK_NAME,
+            owner="A",
+            zone="stack",
+            type_line="Instant",
+            oracle_id=DONT_BLINK_ORACLE_ID,
+            power=None,
+            toughness=None,
+            mana_cost="{1}{U}",
         )
-        b1 = _add_card(engine, _make_card("b-ex-5a", "Creature B1", owner="B", zone="exile"))
-        b2 = _add_card(engine, _make_card("b-ex-5b", "Creature B2", owner="B", zone="exile"))
-        c1 = _add_card(engine, _make_card("c-ex-5a", "Creature C1", owner="C", zone="exile"))
+        b1 = _add_card(engine, "b-ex-5a", "Creature B1", owner="B", zone="exile")
+        b2 = _add_card(engine, "b-ex-5b", "Creature B2", owner="B", zone="exile")
+        c1 = _add_card(engine, "c-ex-5a", "Creature C1", owner="C", zone="exile")
         _push_spell_stack(engine, "A", blink, ref="stk-blink-5")
         execute_creation_intent(engine, DontBlinkReplacementIntent(actor="A", stack_ref="stk-blink-5"))
 
@@ -496,9 +656,17 @@ class P2Sb52EngineTests(unittest.TestCase):
 
     def test_shuttle_and_dont_blink_privacy_projection_p2_sb_52(self) -> None:
         engine = _make_engine(("A", "B"))
-        hidden_b = _add_card(engine, _make_card("b-hand-1", "Secret Counter", owner="B", zone="hand", type_line="Instant", power=None, toughness=None))
-        projector = StateProjector()
-        pkt = projector.project(engine.state, "A", cursor=ProjectionCursor())
+        hidden_b = _add_card(
+            engine,
+            "b-hand-1",
+            "Secret Counter",
+            owner="B",
+            zone="hand",
+            type_line="Instant",
+            power=None,
+            toughness=None,
+        )
+        pkt = StateProjector(engine.card_db, engine.state).packet("pilot:A", ProjectionCursor())
         b_view = pkt["state"]["players"]["B"]
         self.assertNotIn("zones", b_view)
         self.assertNotIn("hand", b_view)
@@ -509,9 +677,17 @@ class P2Sb52EngineTests(unittest.TestCase):
         engine = _make_engine(("A", "B"))
         blink = _add_card(
             engine,
-            _make_card("blink-r", DONT_BLINK_NAME, owner="A", zone="stack", type_line="Instant", oracle_id=DONT_BLINK_ORACLE_ID, power=None, toughness=None, mana_cost="{1}{U}"),
+            "blink-r",
+            DONT_BLINK_NAME,
+            owner="A",
+            zone="stack",
+            type_line="Instant",
+            oracle_id=DONT_BLINK_ORACLE_ID,
+            power=None,
+            toughness=None,
+            mana_cost="{1}{U}",
         )
-        exiled_cr = _add_card(engine, _make_card("b-ex-r", "Angel", owner="B", zone="exile"))
+        exiled_cr = _add_card(engine, "b-ex-r", "Angel", owner="B", zone="exile")
         _push_spell_stack(engine, "A", blink, ref="stk-blink-r")
         snap = copy.deepcopy(engine.state)
 
