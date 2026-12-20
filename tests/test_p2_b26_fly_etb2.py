@@ -360,7 +360,7 @@ class P2B26FlyEtb2Tests(unittest.TestCase):
         self.assertTrue(death_res["triggered"])
         self.assertEqual(death_res["quantity"], 4)
         self.assertTrue(death_res["tapped"])
-        self.assertEqual(death_res["token"]["name"], "Inkling")
+        self.assertEqual(death_res["token"]["name"], "Inkling Token")
         self.assertEqual(death_res["token"]["characteristics"]["colors"], ["W", "B"])
 
         # Token dying does NOT trigger Felisa
