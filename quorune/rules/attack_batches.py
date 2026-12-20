@@ -198,23 +198,17 @@ def attacking_opponent_draw_effects():
 
 
 def _attacking_opponent_draw_program_dependencies(program):
-    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
-    from .effect_shape_walkers import contains_nested_key
+    from .rdup_3_common import attached_player_attack_program_dependencies
 
-    if (ATTACHED_PLAYER_ATTACK_DRAW_CAPABILITY not in program.capability_dependencies
-            and not contains_nested_key((program.effects, program.handlers), ATTACHED_PLAYER_ATTACK_DRAW_FIELD)):
-        return ()
-    if ((program.event, program.active_zone) != (DIRECT_PLAYER_ATTACK_EVENT, "battlefield")
-            or thaw_value(program.event_condition) != direct_player_attack_condition(ATTACHED_PLAYER_ATTACK_VARIANT)
-            or program.target_schema is not None or program.cost_schema is not None or program.handlers
-            or program.trigger_limit is not None or "intervening_condition" in program.coverage
-            or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
-            or tuple(thaw_value(effect) for effect in program.effects) != attacking_opponent_draw_effects()
-            or type(program.effects[0]["count"]) is not int
-            or program.effects[0]["private"] is not True
-            or type(program.effects[1][ATTACHED_PLAYER_ATTACK_DRAW_FIELD]) is not int):
-        raise ValueError("Enchanted-player draws require their original untargeted direct-player attack")
-    return ATTACHED_PLAYER_ATTACK_DRAW_DEPENDENCIES
+    return attached_player_attack_program_dependencies(
+        program,
+        capability=ATTACHED_PLAYER_ATTACK_DRAW_CAPABILITY,
+        field=ATTACHED_PLAYER_ATTACK_DRAW_FIELD,
+        expected_effects=attacking_opponent_draw_effects(),
+        first_effect_check=lambda eff: type(eff["count"]) is int and eff["private"] is True,
+        dependencies=ATTACHED_PLAYER_ATTACK_DRAW_DEPENDENCIES,
+        error_message="Enchanted-player draws require their original untargeted direct-player attack",
+    )
 
 
 def bind_attacking_opponent_draw(host, item, effect):
