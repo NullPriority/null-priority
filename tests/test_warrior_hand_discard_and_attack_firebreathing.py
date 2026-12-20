@@ -207,9 +207,12 @@ class WarriorHandDiscardAndAttackFirebreathingTests(unittest.TestCase):
         )
 
     def test_oracle_card_metadata_matches_pinned_db(self) -> None:
-        db = resolve_pinned_card_db()
-        if db is None:
+        from quorune.carddb import CardDatabase
+
+        db_path = resolve_pinned_card_db()
+        if db_path is None:
             self.skipTest("Pinned card DB not available")
+        db = CardDatabase(db_path)
         diplomacy = db.lookup(DIPLOMACY_OF_THE_WASTES_NAME)
         self.assertEqual(diplomacy.oracle_id, DIPLOMACY_OF_THE_WASTES_ORACLE_ID)
         dragonrage = db.lookup(DRAGONRAGE_NAME)
