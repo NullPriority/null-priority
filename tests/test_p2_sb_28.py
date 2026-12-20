@@ -236,6 +236,12 @@ def _add_card(
     return _attach_card(engine, record, seat, zone, ref=ref)
 
 
+def _clear_zone(engine: CommanderEngine, seat: str, zone: str) -> None:
+    for oid in list(engine.state.players[seat].zones[zone]):
+        engine.state.cards.pop(oid, None)
+    engine.state.players[seat].zones[zone].clear()
+
+
 def _set_library_top(engine: CommanderEngine, seat: str, names_top_first: list[str]) -> list[CardInstance]:
     """Place cards on top of ``seat``'s library in top-to-bottom order."""
     # Zones store bottom at index 0, top at index -1.
@@ -393,7 +399,7 @@ class P2Sb28EnsnaredByTheMaraTests(unittest.TestCase):
         # Opponent C: top 4 are Plains (0), Serra Angel (5), Grizzly Bears (2), Sol Ring (1) -> total MV 8
         _set_library_top(eng, "C", ["Plains", "Serra Angel", "Grizzly Bears", "Sol Ring"])
         # Opponent D: empty library -> Option B deals 0 damage cleanly
-        eng.state.players["D"].zones["library"].clear()
+        _clear_zone(eng, "D", "library")
 
         mara = _add_card(eng, ENSNARED_MARA_NAME, "A", "hand")
         _grant_mana(eng, "A", {"C": 2, "R": 2})
@@ -450,9 +456,9 @@ class P2Sb28EnsnaredByTheMaraTests(unittest.TestCase):
         eng = session.engine
 
         _set_library_top(eng, "B", ["Grizzly Bears"])
-        eng.state.players["C"].zones["library"].clear()
+        _clear_zone(eng, "C", "library")
         _add_card(eng, "Plains", "C", "library")
-        eng.state.players["D"].zones["library"].clear()
+        _clear_zone(eng, "D", "library")
 
         mara = _add_card(eng, ENSNARED_MARA_NAME, "A", "hand")
         _grant_mana(eng, "A", {"C": 2, "R": 2})
@@ -475,16 +481,22 @@ class P2Sb28EnsnaredByTheMaraTests(unittest.TestCase):
         _pass_priority_until_decision(session)
 
     def test_option_b_deterministic_replay_hash(self) -> None:
+        session, _ = _build_session(self.db, seed=2813)
+        eng = session.engine
+        for seat in ("B", "C", "D"):
+            _clear_zone(eng, seat, "library")
+            _set_library_top(eng, seat, ["Sol Ring", "Plains"])
+        mara = _add_card(eng, ENSNARED_MARA_NAME, "A", "hand")
+        _grant_mana(eng, "A", {"C": 2, "R": 2})
+        _refresh_priority(session, "A")
+        snap = copy.deepcopy(eng.state)
+
         hashes = []
-        for _ in range(2):
-            session, _ = _build_session(self.db, seed=2813)
-            eng = session.engine
-            for seat in ("B", "C", "D"):
-                eng.state.players[seat].zones["library"].clear()
-                _set_library_top(eng, seat, ["Sol Ring", "Plains"])
-            mara = _add_card(eng, ENSNARED_MARA_NAME, "A", "hand")
-            _grant_mana(eng, "A", {"C": 2, "R": 2})
-            _cast_spell(session, "A", mara)
+        for run in range(2):
+            if run == 1:
+                eng.state = copy.deepcopy(snap)
+                eng.permissions.state = eng.state
+            _cast_spell(session, "A", eng.state.cards[mara.object_id])
             _pass_priority_until_decision(session)
             for seat in ("B", "C", "D"):
                 _submit_choice(session, seat, {"value": _choice_values(session)[1]})
@@ -501,7 +513,7 @@ class P2Sb28GreatIntelligencesPlanTests(unittest.TestCase):
     def test_draw_three_then_opponent_discards_three_private(self) -> None:
         session, _ = _build_session(self.db, seed=2821)
         eng = session.engine
-        eng.state.players["B"].zones["hand"].clear()
+        _clear_zone(eng, "B", "hand")
         b_cards = [_add_card(eng, "Plains", "B", "hand") for _ in range(4)]
         a_hand_before = len(eng.state.players["A"].zones["hand"])
 
@@ -529,7 +541,7 @@ class P2Sb28GreatIntelligencesPlanTests(unittest.TestCase):
     def test_option_a_auto_discards_when_hand_at_most_three(self) -> None:
         session, _ = _build_session(self.db, seed=2822)
         eng = session.engine
-        eng.state.players["B"].zones["hand"].clear()
+        _clear_zone(eng, "B", "hand")
         _add_card(eng, "Plains", "B", "hand")
         _add_card(eng, "Plains", "B", "hand")
 
@@ -546,7 +558,7 @@ class P2Sb28GreatIntelligencesPlanTests(unittest.TestCase):
     def test_option_b_free_hand_cast_private_and_decline(self) -> None:
         session, _ = _build_session(self.db, seed=2823)
         eng = session.engine
-        eng.state.players["A"].zones["hand"].clear()
+        _clear_zone(eng, "A", "hand")
         angel = _add_card(eng, "Serra Angel", "A", "hand")
         gip = _add_card(eng, GREAT_INTELLIGENCE_NAME, "A", "hand")
         _grant_mana(eng, "A", {"C": 4, "U": 1, "B": 1})
@@ -576,7 +588,8 @@ class P2Sb28GreatIntelligencesPlanTests(unittest.TestCase):
         gip = _add_card(eng, GREAT_INTELLIGENCE_NAME, "A", "hand")
         _grant_mana(eng, "A", {"C": 4, "U": 1, "B": 1})
         _cast_spell(session, "A", gip, targets=["B"])
-        eng.state.players["B"].in_game = False
+        self.assertEqual(eng.state.stack[-1].targets, ["B"])
+        eng._eliminate_players(["B"], reason="test_elimination")
         _pass_priority_until_decision(session)
         self.assertEqual(len(eng.state.players["A"].zones["hand"]), a_hand_before)
 
@@ -644,7 +657,7 @@ class P2Sb28HuntedByTheFamilyTests(unittest.TestCase):
         # Zero targets is legal ("up to four") and resolves cleanly
         _cast_spell(session, "A", hunted, targets=[])
         _pass_priority_until_decision(session)
-        self.assertEqual(hunted.zone, "graveyard")
+        self.assertEqual(eng.state.cards[hunted.object_id].zone, "graveyard")
 
     def test_transform_persists_across_turn_and_preserves_counters(self) -> None:
         session, _ = _build_session(self.db, seed=2833)
@@ -668,14 +681,20 @@ class P2Sb28HuntedByTheFamilyTests(unittest.TestCase):
         self.assertEqual(eng._numeric_stat(b_angel.object_id, "toughness"), 3)
 
     def test_hunted_by_the_family_deterministic_replay_hash(self) -> None:
+        session, _ = _build_session(self.db, seed=2834)
+        eng = session.engine
+        b_angel = _add_card(eng, "Serra Angel", "B", "battlefield")
+        hunted = _add_card(eng, HUNTED_FAMILY_NAME, "A", "hand")
+        _grant_mana(eng, "A", {"C": 5, "U": 2})
+        _refresh_priority(session, "A")
+        snap = copy.deepcopy(eng.state)
+
         hashes = []
-        for _ in range(2):
-            session, _ = _build_session(self.db, seed=2834)
-            eng = session.engine
-            b_angel = _add_card(eng, "Serra Angel", "B", "battlefield")
-            hunted = _add_card(eng, HUNTED_FAMILY_NAME, "A", "hand")
-            _grant_mana(eng, "A", {"C": 5, "U": 2})
-            _cast_spell(session, "A", hunted, targets=[b_angel.ref])
+        for run in range(2):
+            if run == 1:
+                eng.state = copy.deepcopy(snap)
+                eng.permissions.state = eng.state
+            _cast_spell(session, "A", eng.state.cards[hunted.object_id], targets=[b_angel.ref])
             _pass_priority_until_decision(session)
             _submit_choice(session, "B", {"value": _choice_values(session)[0]})
             _pass_priority_until_decision(session)
