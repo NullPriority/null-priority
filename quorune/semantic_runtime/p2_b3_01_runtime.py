@@ -117,14 +117,9 @@ def count_controlled_artifacts(host: Any, seat: str) -> int:
 
 def card_mana_value(host: Any, card: Any) -> int:
     """Return the integer mana value (CMC) of ``card``."""
-    data = host._effective_card_data(card)
-    raw = data.get("cmc")
-    if raw is None:
-        raw = data.get("mana_value", 0)
-    try:
-        return int(raw)
-    except (TypeError, ValueError):
-        return 0
+    from .p2_b2_13_runtime import _card_mana_value
+
+    return int(_card_mana_value(host, card))
 
 
 def is_creature_goaded(host: Any, card: Any) -> bool:
@@ -322,7 +317,7 @@ def execute_the_rani_mark_token_intent(
             operations=(
                 ContinuousOperation("add_types", ("Aura",), field="subtypes"),
             ),
-            origin=ContinuousEffectOrigin.STATIC,
+            origin=ContinuousEffectOrigin.STATIC_ABILITY,
             duration=ContinuousEffectDuration.UNTIL_UNATTACHED,
             applies=ObjectQuerySpec(zones=("battlefield",)),
             locked_objects=(
@@ -342,7 +337,7 @@ def execute_the_rani_mark_token_intent(
             operations=(
                 ContinuousOperation("modify_power_toughness", (2, 2)),
             ),
-            origin=ContinuousEffectOrigin.STATIC,
+            origin=ContinuousEffectOrigin.STATIC_ABILITY,
             duration=ContinuousEffectDuration.UNTIL_UNATTACHED,
             applies=ObjectQuerySpec(zones=("battlefield",)),
             locked_objects=(
@@ -561,6 +556,12 @@ def bind_p2_b3_01_effect(
         defender = _resolve_defending_player(host, item, controller)
         if defender is None:
             return None
+        hand_mvs: dict[str, int] = {}
+        hand_names: dict[str, str] = {}
+        for card in host.state.cards.values():
+            if card.owner == controller and card.zone == "hand":
+                hand_mvs[card.ref] = card_mana_value(host, card)
+                hand_names[card.ref] = str(card.printed_name or card.ref)
         return FrozenMap(
             {
                 "op": THE_SEVENTH_DOCTOR_OP,
@@ -570,6 +571,8 @@ def bind_p2_b3_01_effect(
                 "_defender": defender,
                 "_stack_ref": item.ref,
                 "_phase": "choose_card",
+                "_hand_mana_values": FrozenMap(hand_mvs),
+                "_hand_names": FrozenMap(hand_names),
             }
         )
 

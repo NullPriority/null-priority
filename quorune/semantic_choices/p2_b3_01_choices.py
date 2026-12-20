@@ -323,6 +323,8 @@ class TheSeventhDoctorAttackChoiceHandler:
         "_stack_ref",
         "_phase",
         "_candidates",
+        "_hand_mana_values",
+        "_hand_names",
         "_chosen_ref",
         "_chosen_logical",
         "_chosen_name",
@@ -332,6 +334,8 @@ class TheSeventhDoctorAttackChoiceHandler:
         "_guessed_wrong",
     )
     private_data: tuple[str, ...] = (
+        "_hand_mana_values",
+        "_hand_names",
         "_chosen_ref",
         "_chosen_logical",
         "_chosen_name",
@@ -518,8 +522,16 @@ class TheSeventhDoctorAttackChoiceHandler:
             row = _find_hand_row(query, controller, chosen_ref)
             if row is None:
                 raise SemanticChoiceError(f"Chosen card {chosen_ref!r} is no longer in hand")
-            chosen_mv = _row_mana_value(row)
-            chosen_name = str(getattr(row, "printed_name", None) or getattr(row, "name", None) or chosen_ref)
+            hand_mvs = effect.get("_hand_mana_values")
+            hand_names = effect.get("_hand_names")
+            if isinstance(hand_mvs, Mapping) and chosen_ref in hand_mvs:
+                chosen_mv = int(hand_mvs[chosen_ref])
+            else:
+                chosen_mv = _row_mana_value(row)
+            if isinstance(hand_names, Mapping) and chosen_ref in hand_names:
+                chosen_name = str(hand_names[chosen_ref])
+            else:
+                chosen_name = str(getattr(row, "printed_name", None) or getattr(row, "name", None) or chosen_ref)
             next_effect = FrozenMap(
                 {
                     "op": THE_SEVENTH_DOCTOR_OP,
