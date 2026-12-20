@@ -576,7 +576,7 @@
             "trigger.event.normalized_spell_cast",
             "trigger.placement.apnap"
           ],
-          "lowerable": true,
+          "lowerable": false,
           "preserve_fields": [
             "cost"
           ],
@@ -592,7 +592,7 @@
       "nodes": [
         {
           "match": {
-            "startswith": "Ceaseless Tempest — Whenever Storm deals combat damage to a player,"
+            "startswith": "Ceaseless Tempest \u2014 Whenever Storm deals combat damage to a player,"
           },
           "kind": "triggered_ability",
           "active_zone": "battlefield",
@@ -614,7 +614,7 @@
             "trigger.event.normalized_spell_cast",
             "trigger.placement.apnap"
           ],
-          "lowerable": true,
+          "lowerable": false,
           "preserve_fields": [
             "cost"
           ],
@@ -650,7 +650,7 @@
             "combat.goad.fixed_instruction",
             "target.revalidate_resolution"
           ],
-          "lowerable": true,
+          "lowerable": false,
           "preserve_fields": [
             "cost"
           ],
@@ -688,7 +688,7 @@
             "zone.change.destination_replacement",
             "zone.move.fixed_public_set"
           ],
-          "lowerable": true,
+          "lowerable": false,
           "preserve_fields": [
             "cost"
           ],
@@ -727,7 +727,7 @@
             "zone.change.destination_replacement",
             "zone.move.fixed_public_set"
           ],
-          "lowerable": true,
+          "lowerable": false,
           "preserve_fields": [
             "cost"
           ],
@@ -764,7 +764,7 @@
             "zone.change.destination_replacement",
             "zone.move.fixed_public_set"
           ],
-          "lowerable": true,
+          "lowerable": false,
           "preserve_fields": [
             "cost"
           ],
@@ -803,7 +803,7 @@
             "zone.change.destination_replacement",
             "zone.move.fixed_public_set"
           ],
-          "lowerable": true,
+          "lowerable": false,
           "preserve_fields": [
             "cost"
           ],
@@ -840,7 +840,7 @@
             "zone.change.destination_replacement",
             "zone.move.fixed_public_set"
           ],
-          "lowerable": true,
+          "lowerable": false,
           "preserve_fields": [
             "cost"
           ],
@@ -880,7 +880,7 @@
             "zone.change.destination_replacement",
             "trigger.placement.apnap"
           ],
-          "lowerable": true,
+          "lowerable": false,
           "preserve_fields": [
             "cost"
           ],
@@ -896,7 +896,7 @@
       "nodes": [
         {
           "match": {
-            "startswith": "Allons-y! — Whenever you attack,"
+            "startswith": "Allons-y! \u2014 Whenever you attack,"
           },
           "kind": "triggered_ability",
           "active_zone": "battlefield",
@@ -919,7 +919,7 @@
             "zone.change.destination_replacement",
             "trigger.placement.apnap"
           ],
-          "lowerable": true,
+          "lowerable": false,
           "preserve_fields": [
             "cost"
           ],
@@ -958,7 +958,7 @@
             "zone.change.destination_replacement",
             "trigger.placement.apnap"
           ],
-          "lowerable": true,
+          "lowerable": false,
           "preserve_fields": [
             "cost"
           ],
@@ -974,7 +974,7 @@
       "nodes": [
         {
           "match": {
-            "startswith": "The Last Centurion — When you cast this spell from anywhere other than exile,"
+            "startswith": "The Last Centurion \u2014 When you cast this spell from anywhere other than exile,"
           },
           "kind": "triggered_ability",
           "active_zone": "stack",
@@ -997,7 +997,7 @@
             "zone.change.destination_replacement",
             "trigger.placement.apnap"
           ],
-          "lowerable": true,
+          "lowerable": false,
           "preserve_fields": [
             "cost"
           ],
@@ -1036,7 +1036,7 @@
             "zone.change.destination_replacement",
             "trigger.placement.apnap"
           ],
-          "lowerable": true,
+          "lowerable": false,
           "preserve_fields": [
             "cost"
           ],
@@ -1075,7 +1075,7 @@
             "zone.change.destination_replacement",
             "trigger.placement.apnap"
           ],
-          "lowerable": true,
+          "lowerable": false,
           "preserve_fields": [
             "cost"
           ],
@@ -1114,7 +1114,7 @@
             "zone.change.destination_replacement",
             "trigger.placement.apnap"
           ],
-          "lowerable": true,
+          "lowerable": false,
           "preserve_fields": [
             "cost"
           ],
@@ -1130,7 +1130,7 @@
       "nodes": [
         {
           "match": {
-            "startswith": "I. AM. TALKING! — Whenever The Eleventh Doctor deals combat damage to a player,"
+            "startswith": "I. AM. TALKING! \u2014 Whenever The Eleventh Doctor deals combat damage to a player,"
           },
           "kind": "triggered_ability",
           "active_zone": "battlefield",
@@ -1152,7 +1152,7 @@
             "zone.change.destination_replacement",
             "trigger.placement.apnap"
           ],
-          "lowerable": true,
+          "lowerable": false,
           "preserve_fields": [
             "cost"
           ],
@@ -1168,7 +1168,7 @@
       "nodes": [
         {
           "match": {
-            "startswith": "Temporal Foresight — When this creature enters,"
+            "startswith": "Temporal Foresight \u2014 When this creature enters,"
           },
           "kind": "triggered_ability",
           "active_zone": "battlefield",
@@ -1191,7 +1191,7 @@
             "zone.change.destination_replacement",
             "trigger.placement.apnap"
           ],
-          "lowerable": true,
+          "lowerable": false,
           "preserve_fields": [
             "cost"
           ],
@@ -1229,7 +1229,7 @@
             "zone.change.destination_replacement",
             "zone.move.fixed_public_set"
           ],
-          "lowerable": true,
+          "lowerable": false,
           "preserve_fields": [
             "cost"
           ],
@@ -1237,7 +1237,7 @@
         },
         {
           "match": {
-            "startswith": "• Destroy target artifact."
+            "startswith": "\u2022 Destroy target artifact."
           },
           "kind": "spell_effect",
           "active_zone": "stack",
@@ -1259,7 +1259,7 @@
             "zone.change.destination_replacement",
             "zone.move.fixed_public_set"
           ],
-          "lowerable": true,
+          "lowerable": false,
           "preserve_fields": [
             "cost"
           ],
@@ -1267,7 +1267,7 @@
         },
         {
           "match": {
-            "startswith": "• Target creature gets +1/+1 and gains trample"
+            "startswith": "\u2022 Target creature gets +1/+1 and gains trample"
           },
           "kind": "spell_effect",
           "active_zone": "stack",
@@ -1291,7 +1291,7 @@
             "zone.change.destination_replacement",
             "zone.move.fixed_public_set"
           ],
-          "lowerable": true,
+          "lowerable": false,
           "preserve_fields": [
             "cost"
           ],
@@ -1299,7 +1299,7 @@
         },
         {
           "match": {
-            "startswith": "• Remove two time counters from target permanent or suspended card."
+            "startswith": "\u2022 Remove two time counters from target permanent or suspended card."
           },
           "kind": "spell_effect",
           "active_zone": "stack",
@@ -1322,7 +1322,7 @@
             "zone.change.destination_replacement",
             "zone.move.fixed_public_set"
           ],
-          "lowerable": true,
+          "lowerable": false,
           "preserve_fields": [
             "cost"
           ],
@@ -1360,7 +1360,7 @@
             "zone.change.destination_replacement",
             "zone.move.fixed_public_set"
           ],
-          "lowerable": true,
+          "lowerable": false,
           "preserve_fields": [
             "cost"
           ],
@@ -1368,7 +1368,7 @@
         },
         {
           "match": {
-            "startswith": "• Remove two time counters from each permanent and each suspended card."
+            "startswith": "\u2022 Remove two time counters from each permanent and each suspended card."
           },
           "kind": "spell_effect",
           "active_zone": "stack",
@@ -1390,7 +1390,7 @@
             "zone.change.destination_replacement",
             "zone.move.fixed_public_set"
           ],
-          "lowerable": true,
+          "lowerable": false,
           "preserve_fields": [
             "cost"
           ],
@@ -1398,7 +1398,7 @@
         },
         {
           "match": {
-            "startswith": "• Put two time counters on each permanent with a time counter on it and each suspended card."
+            "startswith": "\u2022 Put two time counters on each permanent with a time counter on it and each suspended card."
           },
           "kind": "spell_effect",
           "active_zone": "stack",
@@ -1420,7 +1420,7 @@
             "zone.change.destination_replacement",
             "zone.move.fixed_public_set"
           ],
-          "lowerable": true,
+          "lowerable": false,
           "preserve_fields": [
             "cost"
           ],
@@ -1458,7 +1458,7 @@
             "zone.change.destination_replacement",
             "zone.move.fixed_public_set"
           ],
-          "lowerable": true,
+          "lowerable": false,
           "preserve_fields": [
             "cost"
           ],
@@ -1466,7 +1466,7 @@
         },
         {
           "match": {
-            "startswith": "• Remove X time counters from target permanent or suspended card."
+            "startswith": "\u2022 Remove X time counters from target permanent or suspended card."
           },
           "kind": "spell_effect",
           "active_zone": "stack",
@@ -1488,7 +1488,7 @@
             "zone.change.destination_replacement",
             "zone.move.fixed_public_set"
           ],
-          "lowerable": true,
+          "lowerable": false,
           "preserve_fields": [
             "cost"
           ],
@@ -1496,7 +1496,7 @@
         },
         {
           "match": {
-            "startswith": "• Put X time counters on target permanent with a time counter on it or suspended card."
+            "startswith": "\u2022 Put X time counters on target permanent with a time counter on it or suspended card."
           },
           "kind": "spell_effect",
           "active_zone": "stack",
@@ -1518,7 +1518,7 @@
             "zone.change.destination_replacement",
             "zone.move.fixed_public_set"
           ],
-          "lowerable": true,
+          "lowerable": false,
           "preserve_fields": [
             "cost"
           ],
@@ -1556,7 +1556,7 @@
             "zone.change.destination_replacement",
             "zone.move.fixed_public_set"
           ],
-          "lowerable": true,
+          "lowerable": false,
           "preserve_fields": [
             "cost"
           ],
@@ -1564,7 +1564,7 @@
         },
         {
           "match": {
-            "startswith": "• Remove two time counters from target permanent or suspended card."
+            "startswith": "\u2022 Remove two time counters from target permanent or suspended card."
           },
           "kind": "triggered_ability",
           "active_zone": "battlefield",
@@ -1586,7 +1586,7 @@
             "zone.change.destination_replacement",
             "zone.move.fixed_public_set"
           ],
-          "lowerable": true,
+          "lowerable": false,
           "preserve_fields": [
             "cost"
           ],
@@ -1594,7 +1594,7 @@
         },
         {
           "match": {
-            "startswith": "• Put two time counters on target permanent with a time counter on it or suspended card."
+            "startswith": "\u2022 Put two time counters on target permanent with a time counter on it or suspended card."
           },
           "kind": "triggered_ability",
           "active_zone": "battlefield",
@@ -1616,7 +1616,7 @@
             "zone.change.destination_replacement",
             "zone.move.fixed_public_set"
           ],
-          "lowerable": true,
+          "lowerable": false,
           "preserve_fields": [
             "cost"
           ],
