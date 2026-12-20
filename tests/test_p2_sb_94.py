@@ -116,8 +116,8 @@ def _put_on_battlefield(
         controller=seat,
         zone="battlefield",
         tapped=tapped,
-        summoning_sick=summoning_sick,
     )
+    card.summoning_sick = summoning_sick  # type: ignore[attr-defined]
     card.type_line = type_line  # type: ignore[attr-defined]
     card.characteristics = {"type_line": type_line}  # type: ignore[attr-defined]
     engine.state.cards[object_id] = card
@@ -186,7 +186,7 @@ class P2Sb94NecronOverlordTests(unittest.TestCase):
         self.assertTrue(art2.tapped)
         self.assertEqual(engine.state.players["P1"].mana_pool["B"], 0)
 
-        raw_effect = item.metadata["effects"][0]
+        raw_effect = item.context["effects"][0]
         intent = bind_p2_b3_34_effect(engine, item, raw_effect)
         self.assertIsInstance(intent, NecronOverlordIntent)
         actor, details = execute_creation_intent(engine, intent)
@@ -218,7 +218,7 @@ class P2Sb94NecronOverlordTests(unittest.TestCase):
             [],
             "P3",
         )
-        intent = bind_p2_b3_34_effect(engine, item, item.metadata["effects"][0])
+        intent = bind_p2_b3_34_effect(engine, item, item.context["effects"][0])
         _, details = execute_p2_b3_34_intent(engine, intent)
         self.assertTrue(overlord.tapped)
         self.assertEqual(details["life_lost"], 0)
@@ -298,7 +298,7 @@ class P2Sb94NecronOverlordTests(unittest.TestCase):
         engine.state.players["P2"].eliminated = True  # type: ignore[attr-defined]
         life_before = engine.state.players["P2"].life
 
-        intent = bind_p2_b3_34_effect(engine, item, item.metadata["effects"][0])
+        intent = bind_p2_b3_34_effect(engine, item, item.context["effects"][0])
         _, details = execute_p2_b3_34_intent(engine, intent)
         self.assertTrue(details["fizzled"])
         self.assertEqual(details["life_lost"], 0)
@@ -393,7 +393,7 @@ class P2Sb94NexosTests(unittest.TestCase):
         self.assertEqual(engine.state.players["P1"].mana_pool["C"], 0)
         self.assertEqual(list(mana_provenance_lots(engine.state.players["P1"])), [])
 
-        intent = bind_p2_b3_34_effect(engine, item, item.metadata["effects"][0])
+        intent = bind_p2_b3_34_effect(engine, item, item.context["effects"][0])
         _, details = execute_creation_intent(engine, intent)
         self.assertEqual(details["life_lost"], 2)
         self.assertEqual(engine.state.players["P2"].life, life_before - 2)

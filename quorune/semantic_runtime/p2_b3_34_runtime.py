@@ -474,16 +474,17 @@ def activate_necron_overlord_ability(
     for oid in chosen_ids:
         legal_map[oid].tapped = True
 
-    stack_id = _next_stack_id(state)
+    stack_id = str(_next_stack_id(state))
     item = StackItem(
         stack_id=stack_id,
+        ref=str(getattr(source, "ref", None) or f"stack:{stack_id}"),
         kind="ability",
         controller=controller,
-        source_id=source_id,
         label=NECRON_OVERLORD_ABILITY_LABEL,
-        ref=getattr(source, "ref", None),
-        targets=(f"player:{target_opponent}",),
-        metadata={
+        source_object_id=source_id,
+        targets=[f"player:{target_opponent}"],
+        x_value=x_value,
+        context={
             "source_name": NECRON_OVERLORD_NAME,
             "template_id": NECRON_OVERLORD_TEMPLATE_ID,
             "x_value": x_value,
@@ -759,9 +760,14 @@ def bind_p2_b3_34_effect(host: Any, item: Any, raw_effect: Mapping[str, Any]) ->
     op = str(raw_effect.get("op") or "")
     if op not in P2_B3_34_OPS:
         return None
-    meta = getattr(item, "metadata", None) or {}
+    meta = getattr(item, "context", None) or getattr(item, "metadata", None) or {}
     controller = str(getattr(item, "controller", "") or meta.get("controller") or "")
-    source_id = str(raw_effect.get("source_id") or getattr(item, "source_id", "") or "")
+    source_id = str(
+        raw_effect.get("source_id")
+        or getattr(item, "source_object_id", "")
+        or getattr(item, "source_id", "")
+        or ""
+    )
 
     if op == NECRON_OVERLORD_OP:
         x_value = int(raw_effect.get("x_value", meta.get("x_value", 0)) or 0)
