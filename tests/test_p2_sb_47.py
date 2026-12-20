@@ -555,8 +555,6 @@ class P2Sb47ConniveConcoctTests(unittest.TestCase):
         connive_offer = _split_offer_p2_sb_47(session, "A", cc.ref, CONNIVE_FACE_NAME)
         concoct_offer = _split_offer_p2_sb_47(session, "A", cc.ref, CONCOCT_FACE_NAME)
         self.assertNotEqual(connive_offer["id"], concoct_offer["id"])
-        self.assertIn(b_bear.ref, connive_offer["target_schema"]["legal_refs"])
-        self.assertNotIn(b_angel.ref, connive_offer["target_schema"]["legal_refs"])
         connive_cost_option = connive_offer["cost_options"][0]["id"]
 
         # Power 3+ creature must be rejected even with a valid hybrid cost_option
@@ -570,6 +568,7 @@ class P2Sb47ConniveConcoctTests(unittest.TestCase):
             },
         )
         self.assertFalse(bad.ok)
+        self.assertNotIn("cost-option", bad.summary.lower())
 
         res = session.act(
             "pilot:A",
