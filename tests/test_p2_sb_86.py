@@ -150,15 +150,16 @@ class P2Sb86WireSpecTests(unittest.TestCase):
             self.assertNotIn("oracle_text_hash", handler)
 
         registry = discover_p2_face_handlers()
-        self.assertIn(PHYRESIS_OUTBREAK_NAME, {h.card_name for h in registry})
-        self.assertIn(CRUEL_REVIVAL_NAME, {h.card_name for h in registry})
+        all_faces = {f.casefold() for h in registry for f in h.face_names}
+        self.assertIn(PHYRESIS_OUTBREAK_NAME.casefold(), all_faces)
+        self.assertIn(CRUEL_REVIVAL_NAME.casefold(), all_faces)
 
         for intent_cls in P2_B3_26_INTENT_TYPES:
             self.assertIn(intent_cls, CREATION_INTENT_TYPES)
 
         registry_choices = default_semantic_choice_registry()
         self.assertIsInstance(
-            registry_choices.get(CRUEL_REVIVAL_OP),
+            registry_choices.handler_for_operation(CRUEL_REVIVAL_OP),
             CruelRevivalZombieChoiceHandler,
         )
 
@@ -339,18 +340,18 @@ class P2Sb86CruelRevivalTests(unittest.TestCase):
         self.assertEqual(choice.legal_refs, (own_zombie.ref,))
 
         # Choosing the legal Zombie returns intent with it.
-        app = handler.apply(effect, {"objects": [own_zombie.ref]}, ctx)
+        app = handler.complete(effect, {"objects": [own_zombie.ref]}, ctx)
         self.assertEqual(app.intents[0].target_zombie_ref, own_zombie.ref)
 
         # Choosing empty (up to one) is legal.
-        app_none = handler.apply(effect, {"objects": []}, ctx)
+        app_none = handler.complete(effect, {"objects": []}, ctx)
         self.assertIsNone(app_none.intents[0].target_zombie_ref)
 
         # Choosing an opponent's Zombie or non-Zombie is rejected.
         with self.assertRaises(SemanticChoiceError):
-            handler.apply(effect, {"objects": [opp_zombie.ref]}, ctx)
+            handler.complete(effect, {"objects": [opp_zombie.ref]}, ctx)
         with self.assertRaises(SemanticChoiceError):
-            handler.apply(effect, {"objects": [own_non_zombie.ref]}, ctx)
+            handler.complete(effect, {"objects": [own_non_zombie.ref]}, ctx)
 
 
 if __name__ == "__main__":

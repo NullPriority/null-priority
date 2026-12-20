@@ -154,7 +154,7 @@ class CruelRevivalZombieChoiceHandler:
             }),
         )
 
-    def apply(
+    def complete(
         self,
         effect: Mapping[str, Any],
         response: Any,
