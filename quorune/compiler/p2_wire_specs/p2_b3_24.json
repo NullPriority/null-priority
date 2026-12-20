@@ -1,0 +1,105 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b3-24-vulpine-harvester",
+      "card_name": "Vulpine Harvester",
+      "face_name": "Vulpine Harvester",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever one or more Phyrexians you control attack, return target artifact card from your graveyard to the battlefield if its mana value is less than or equal to their total power."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.attacks",
+          "preserve_fields": [
+            "event_condition"
+          ],
+          "target_schema": {
+            "zones": [
+              "graveyard"
+            ],
+            "categories": [
+              "artifact"
+            ],
+            "controller_relation": "you",
+            "owner_relation": "you",
+            "source_exclusion": false,
+            "count": 1
+          },
+          "template_id": "p2-b3-24-vulpine-harvester-attack-reanimate-v1",
+          "effects": [
+            {
+              "op": "p2_b3_24_vulpine_harvester_reanimate",
+              "p2_b3_24_version": 1,
+              "player": "$controller",
+              "target": "$target.0"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-24",
+            "batch-attack-trigger",
+            "cr-400-7",
+            "cr-508-3a",
+            "cr-603-2",
+            "cr-608-2c"
+          ],
+          "capability_deps": [
+            "trigger.vulpine_harvester.phyrexians_attack_reanimate_artifact"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via VulpineHarvesterReanimateChoiceHandler: triggers once when one or more Phyrexians you control attack (preserving compiler event_condition with qualified_attack_match_count) and returns target artifact card from your graveyard to the battlefield if its mana value is less than or equal to the total power of the attacking Phyrexians (using last known power for any that left the battlefield before resolution)."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b3-24-expand-the-sphere",
+      "card_name": "Expand the Sphere",
+      "face_name": "Expand the Sphere",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Look at the top six cards of your library. Put up to two land cards from among them onto the battlefield tapped and the rest on the bottom of your library in a random order. If you put fewer than two lands onto the battlefield this way, proliferate a number of times equal to the difference."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b3-24-expand-the-sphere-v1",
+          "effects": [
+            {
+              "op": "p2_b3_24_expand_the_sphere",
+              "p2_b3_24_version": 1,
+              "player": "$controller"
+            },
+            {
+              "op": "p2_b3_24_expand_the_sphere_proliferate",
+              "p2_b3_24_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-24",
+            "cr-400-7",
+            "cr-608-2c",
+            "cr-701-20",
+            "cr-701-27"
+          ],
+          "capability_deps": [
+            "spell.expand_the_sphere.look_six_two_lands_or_proliferate"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ExpandTheSphereChoiceHandler and ExpandTheSphereProliferateChoiceHandler: privately shows the top six cards of controller's library, puts up to two land cards from among them onto the battlefield tapped, puts the rest on the bottom of the library in a random order, and proliferates a number of times equal to (2 - lands_put) using native ProliferateIntent."
+        }
+      ]
+    }
+  ]
+}
