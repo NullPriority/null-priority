@@ -1,0 +1,90 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "graveyard-regrow-power-burn-morgue-burst",
+      "card_name": "Morgue Burst",
+      "face_name": "Morgue Burst",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Return target creature card from your graveyard to your hand. Morgue Burst deals damage to any target equal to the power of the card returned this way."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "morgue-burst-regrow-power-burn-v1",
+          "effects": [
+            {
+              "op": "morgue_burst_regrow_creature_deal_power_damage",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "graveyard-to-hand",
+            "last-known-information-power",
+            "damage-any-target",
+            "illegal-target-fizzle",
+            "cr-115-1a",
+            "cr-120-3a",
+            "cr-120-3e",
+            "cr-404-1",
+            "cr-608-2b",
+            "cr-608-2h"
+          ],
+          "capability_deps": [
+            "spell.regrow_creature_deal_power_damage_any_target"
+          ],
+          "lowerable": true,
+          "reason": "Wired via MorgueBurstChoiceHandler: return target creature card from controller's graveyard to hand, snapshotting its last-known power in the graveyard before moving it, and deal that much damage to any target (no return and no damage if the creature target is illegal on resolution)."
+        }
+      ]
+    },
+    {
+      "handler_id": "combat-mass-bounce-restore-the-peace",
+      "card_name": "Restore the Peace",
+      "face_name": "Restore the Peace",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Return each creature that dealt damage this turn to its owner's hand."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "restore-the-peace-combat-mass-bounce-v1",
+          "effects": [
+            {
+              "op": "restore_the_peace_bounce_damage_dealers",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "mass-bounce",
+            "damage-dealt-this-turn",
+            "owner-zone-destination",
+            "battlefield-only",
+            "cr-400-7",
+            "cr-510-2",
+            "cr-701-1"
+          ],
+          "capability_deps": [
+            "spell.return_each_creature_that_dealt_damage_this_turn"
+          ],
+          "lowerable": true,
+          "reason": "Wired via RestoreThePeaceChoiceHandler: return each phased-in creature currently on the battlefield that dealt damage this turn to its owner's hand without affecting damage already dealt or returning creatures that left the battlefield."
+        }
+      ]
+    }
+  ]
+}
