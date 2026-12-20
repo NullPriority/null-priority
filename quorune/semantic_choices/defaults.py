@@ -512,6 +512,7 @@ def _selection_and_replacement_handlers():
         GreatIntelligenceVillainousChoiceHandler,
         HuntedByTheFamilyChoiceHandler,
     )
+    from .p2_b2_36_choices import GallifreyUpkeepPutChoiceHandler
     return (
         Vault112Chapter3ChoiceHandler(),
         Vault11SecretVoteChoiceHandler(),
@@ -613,4 +614,5 @@ def _selection_and_replacement_handlers():
         GreatIntelligenceDiscardChoiceHandler(),
         GreatIntelligenceHandCastChoiceHandler(),
         HuntedByTheFamilyChoiceHandler(),
+        GallifreyUpkeepPutChoiceHandler(),
     )

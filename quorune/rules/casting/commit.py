@@ -2616,6 +2616,9 @@ def _commit_cast_costs_and_stack_body(
     commit_loyalty_graveyard_cast_use(selected_option, card, proposal)
     from ..opponents_graveyards_exile_cast import commit_targeted_exile_rider
     commit_targeted_exile_rider(selected_option, card, proposal)
+    if proposal.origin == "graveyard":
+        from ...semantic_runtime.p2_b2_36_runtime import commit_eighth_doctor_spell_cast
+        commit_eighth_doctor_spell_cast(host, proposal, card, selected_option)
     finalized.validate(host, card, selected_option, response)
     current_payment.validate()
     _finish_cast_event_dispatch(
