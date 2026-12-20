@@ -7,6 +7,7 @@ from typing import Any
 
 from ..errors import GameRuleError
 from ..zone_transitions import ZoneTransitionOwner
+from .scope_store_common import card_by_id_or_ref
 
 
 CAPABILITY = "trigger.etb.x_threshold_destroy_draw_double_counters"
@@ -44,14 +45,7 @@ def resolve_x_value(host, item) -> int:
         if type(val) is int and val >= 0:
             return val
     source_ref = getattr(item, "source", None) or ctx.get("source_ref") or ctx.get("source")
-    source_card = None
-    if type(source_ref) is str and source_ref:
-        source_card = host.state.cards.get(source_ref)
-        if source_card is None:
-            for c in host.state.cards.values():
-                if c.ref == source_ref:
-                    source_card = c
-                    break
+    source_card = card_by_id_or_ref(host, source_ref)
     if source_card is not None:
         for attr in ("chosen_x", "cast_x", "x_value"):
             val = getattr(source_card, attr, None)
@@ -76,16 +70,6 @@ def card_mana_value(host, card) -> int:
     if type(mv) in (int, float):
         return int(mv)
     return 0
-
-
-def _card_by_ref(host, ref: str):
-    card = host.state.cards.get(ref)
-    if card is not None:
-        return card
-    for candidate in host.state.cards.values():
-        if candidate.ref == ref:
-            return candidate
-    return None
 
 
 def _is_artifact_or_enchantment(host, card) -> bool:
@@ -114,7 +98,7 @@ def _source_object_id(host, item) -> str | None:
             return val
     source_ref = getattr(item, "source", None) or ctx.get("source_ref") or ctx.get("source")
     if type(source_ref) is str and source_ref:
-        c = _card_by_ref(host, source_ref)
+        c = card_by_id_or_ref(host, source_ref)
         if c is not None:
             return c.object_id
     return None
@@ -145,7 +129,7 @@ def execute_kinetic_ooze_etb(
 
     destroyed_ref: str | None = None
     if type(destroy_ref) is str and destroy_ref:
-        target = _card_by_ref(host, destroy_ref)
+        target = card_by_id_or_ref(host, destroy_ref)
         if target is None or target.zone != "battlefield":
             raise GameRuleError(f"Kinetic Ooze target is no longer on the battlefield: {destroy_ref!r}")
         if not _is_artifact_or_enchantment(host, target):
@@ -183,7 +167,7 @@ def execute_kinetic_ooze_etb(
             if type(ref) is not str or not ref or ref in seen:
                 continue
             seen.add(ref)
-            target = _card_by_ref(host, ref)
+            target = card_by_id_or_ref(host, ref)
             if target is None or target.zone != "battlefield":
                 continue
             if source_oid is not None and target.object_id == source_oid:
