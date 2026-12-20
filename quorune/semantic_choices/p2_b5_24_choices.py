@@ -149,21 +149,17 @@ class ThwipChoiceHandler:
                 continuation_effect=None,
             )
         request = SemanticChoiceRequest(
-            request_id=f"{self.handler_id}:{actor}:{source_ref}",
-            handler_id=self.handler_id,
-            actor=actor,
             prompt=f"{THWIP_NAME}: choose target creature (+2/+2 and flying until end of turn; gain 2 life if Spider).",
-            fields=(
-                ObjectChoice(
-                    name="target_ref",
-                    minimum=1,
-                    maximum=1,
-                    legal_refs=legal,
-                    zone="battlefield",
-                    label="Target creature",
-                ),
+            choice=ObjectChoice(
+                field_name="target_ref",
+                legal_refs=legal,
+                zones=("battlefield",),
+                minimum=1,
+                maximum=1,
+                distinct=True,
+                visibility="public",
             ),
-            metadata=FrozenMap(
+            public_context=FrozenMap(
                 {
                     "card_name": THWIP_NAME,
                     "source_ref": source_ref,
@@ -388,21 +384,17 @@ class TimelineInquiryDiscardChoiceHandler:
                 continuation_effect=None,
             )
         request = SemanticChoiceRequest(
-            request_id=f"{self.handler_id}:{actor}:{source_ref}",
-            handler_id=self.handler_id,
-            actor=actor,
             prompt=f"{TIMELINE_INQUIRY_NAME}: discard a card from your hand.",
-            fields=(
-                ObjectChoice(
-                    name="discard_ref",
-                    minimum=1,
-                    maximum=1,
-                    legal_refs=legal,
-                    zone="hand",
-                    label="Card to discard",
-                ),
+            choice=ObjectChoice(
+                field_name="discard_ref",
+                legal_refs=legal,
+                zones=("hand",),
+                minimum=1,
+                maximum=1,
+                distinct=True,
+                visibility="private",
             ),
-            metadata=FrozenMap(
+            public_context=FrozenMap(
                 {
                     "card_name": TIMELINE_INQUIRY_NAME,
                     "source_ref": source_ref,
