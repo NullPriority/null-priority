@@ -6,79 +6,6 @@
           "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
         ],
         "inputs": [
-          "Compiled card program node gated by trigger.etb.reveal_top_five_land_to_bf_rest_graveyard and its trusted dependencies."
-        ],
-        "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_40_all_cards_exact_with_caps, test_p2_wire_sa_40_fail_closed_without_caps_or_none, test_p2_wire_sa_40_preserves_exact_nodes, test_p2_wire_sa_40_ruling_burning_curiosity_and_cavalier."
-        ],
-        "summary": "Hub-verified P2 wiring capability trigger.etb.reveal_top_five_land_to_bf_rest_graveyard (P2_wire_sa_40_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
-      },
-      "blockers": [],
-      "dependencies": [
-        "trigger.event.normalized_zone_change",
-        "trigger.placement.apnap"
-      ],
-      "dependency_fail_closed_rationale": "All dependencies (trigger.event.normalized_zone_change, trigger.placement.apnap) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_40_capabilities.json.",
-      "dependency_fail_closed_status": "passed",
-      "id": "trigger.etb.reveal_top_five_land_to_bf_rest_graveyard",
-      "implementation_components": [
-        "quorune.compiler.p2_wire_sa_40.compile_cavalier_of_thorns_faces",
-        "quorune.rules.p2_sa_40.resolve_cavalier_etb_trigger"
-      ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_40_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_p2_wire_sa_40_ruling_burning_curiosity_and_cavalier"
-      ],
-      "multiplayer_tests": [
-        "test_p2_wire_sa_40_ruling_burning_curiosity_and_cavalier"
-      ],
-      "negative_tests": [
-        "test_p2_wire_sa_40_fail_closed_without_caps_or_none"
-      ],
-      "official_rules": [
-        "401.1",
-        "401.3",
-        "404.1",
-        "603.2",
-        "603.6a",
-        "608.2c"
-      ],
-      "positive_tests": [
-        "test_p2_wire_sa_40_all_cards_exact_with_caps",
-        "test_p2_wire_sa_40_preserves_exact_nodes",
-        "test_p2_wire_sa_40_ruling_burning_curiosity_and_cavalier"
-      ],
-      "privacy_tests": [
-        "test_p2_wire_sa_40_fail_closed_without_caps_or_none"
-      ],
-      "replay_tests": [
-        "test_p2_wire_sa_40_all_cards_exact_with_caps",
-        "test_p2_wire_sa_40_preserves_exact_nodes",
-        "test_p2_wire_sa_40_ruling_burning_curiosity_and_cavalier"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
-        ],
-        "inputs": [
           "Compiled card program node gated by trigger.etb.royal_guard_legendary_indestructible_while_controlled and its trusted dependencies."
         ],
         "outputs": [
@@ -14513,6 +14440,78 @@
     {
       "applicability": {
         "exclusions": [
+          "non-Goblin permanents dying other than Skirk Drill Sergeant itself",
+          "non-permanent Goblin kindred instants or sorceries entering the battlefield"
+        ],
+        "inputs": [
+          "dying permanent reference or last-known-information snapshot",
+          "controller optional {2}{R} payment decision and top card of controller's library"
+        ],
+        "outputs": [
+          "on payment, reveals the top library card and puts Goblin permanent cards onto the battlefield or all other cards into the graveyard; on decline, leaves the library untouched"
+        ],
+        "summary": "Triggers whenever Skirk Drill Sergeant or another Goblin dies, offering an optional {2}{R} payment to reveal the top card of the controller's library and put it onto the battlefield if it is a Goblin permanent card or into the graveyard otherwise."
+      },
+      "blockers": [],
+      "dependencies": [
+        "library.top.private_fixed_take_or_graveyard"
+      ],
+      "dependency_fail_closed_rationale": "Fails closed when {2}{R} cannot be paid and routes non-permanent Goblin kindred spells to the graveyard in tests.test_entwine_land_animation_and_goblin_death_flip.EntwineLandAnimationAndGoblinDeathFlipTests.test_skirk_drill_sergeant_empty_library_and_insufficient_mana_fail_closed.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.goblin_dies_pay_reveal_top_battlefield_or_graveyard",
+      "implementation_components": [
+        "quorune.semantic_runtime.entwine_land_animation_and_goblin_death_flip.execute_entwine_land_animation_and_goblin_death_flip_intent",
+        "quorune.semantic_choices.entwine_land_animation_and_goblin_death_flip.SkirkDrillSergeantChoiceHandler"
+      ],
+      "implementation_mutation_rationale": "Mutating the permanent card check or optional payment check fails tests.test_entwine_land_animation_and_goblin_death_flip.EntwineLandAnimationAndGoblinDeathFlipTests.test_skirk_drill_sergeant_goblin_permanent_to_battlefield_and_kindred_instant_to_graveyard.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_skirk_drill_sergeant_goblin_permanent_to_battlefield_and_kindred_instant_to_graveyard"
+      ],
+      "multiplayer_tests": [
+        "test_skirk_drill_sergeant_trigger_filter_self_and_other_goblins_only"
+      ],
+      "negative_tests": [
+        "test_skirk_drill_sergeant_empty_library_and_insufficient_mana_fail_closed"
+      ],
+      "official_rules": [
+        "110.4a",
+        "118.12",
+        "404.2",
+        "603.10a",
+        "700.4",
+        "701.16a"
+      ],
+      "positive_tests": [
+        "test_skirk_drill_sergeant_trigger_filter_self_and_other_goblins_only",
+        "test_skirk_drill_sergeant_goblin_permanent_to_battlefield_and_kindred_instant_to_graveyard",
+        "test_compile_oracle_cards_match_pinned_db_for_both_cards"
+      ],
+      "privacy_tests": [
+        "test_skirk_drill_sergeant_decline_keeps_top_card_hidden_and_hash_deterministic"
+      ],
+      "replay_tests": [
+        "test_skirk_drill_sergeant_decline_keeps_top_card_hidden_and_hash_deterministic"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Illegal targets, invalid costs, or phased-out/absent sources."
         ],
         "inputs": [
@@ -14844,6 +14843,80 @@
       ],
       "replay_tests": [
         "test_robot_domination_empty_library_and_already_gone_p2_sb_212"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Cards exiled instead of being put into a graveyard via replacement effects",
+          "Cards exiled from opponents' graveyards or non-graveyard zones"
+        ],
+        "inputs": [
+          "Single-action batch of cards moved from the controller's graveyard to exile"
+        ],
+        "outputs": [
+          "One trigger per exile action placing that many +1/+1 counters on the source creature"
+        ],
+        "summary": "Batched triggered ability that triggers once per action when one or more cards are put into exile from its controller's graveyard (including delve payments) and puts that many +1/+1 counters on the creature."
+      },
+      "blockers": [],
+      "dependencies": [
+        "counter.producer.fixed_effect",
+        "trigger.effect.fixed_event",
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "Excludes replacement-effect exiles, opponent graveyard exiles, and source-left-battlefield resolutions in tests.test_modal_charm_and_graveyard_exile_growth.ModalCharmAndGraveyardExileGrowthTests.test_rakshasa_vizier_replacement_effect_does_not_trigger.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.graveyard_to_exile_batch_plus_one_counters",
+      "implementation_components": [
+        "quorune.semantic_runtime.modal_charm_and_graveyard_exile_growth.execute_modal_charm_and_graveyard_exile_growth_intent",
+        "quorune.semantic_choices.modal_charm_and_graveyard_exile_growth.RakshasaVizierChoiceHandler",
+        "quorune.semantic_runtime.modal_charm_and_graveyard_exile_growth.exile_cards_from_graveyard_batch"
+      ],
+      "implementation_mutation_rationale": "Splitting a delve batch into per-card triggers or triggering on replacement effects is caught by tests.test_modal_charm_and_graveyard_exile_growth.ModalCharmAndGraveyardExileGrowthTests.test_rakshasa_vizier_delve_batch_triggers_once.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_rakshasa_vizier_separate_actions_trigger_separately"
+      ],
+      "multiplayer_tests": [
+        "test_rakshasa_vizier_ignores_opponent_graveyard_exile"
+      ],
+      "negative_tests": [
+        "test_rakshasa_vizier_replacement_effect_does_not_trigger"
+      ],
+      "official_rules": [
+        "122.1a",
+        "406.2",
+        "603.2",
+        "603.2c",
+        "614.1a",
+        "701.13",
+        "702.66"
+      ],
+      "positive_tests": [
+        "test_rakshasa_vizier_delve_batch_triggers_once",
+        "test_rakshasa_vizier_separate_actions_trigger_separately"
+      ],
+      "privacy_tests": [
+        "test_rakshasa_vizier_ignores_opponent_graveyard_exile"
+      ],
+      "replay_tests": [
+        "test_modal_charm_and_graveyard_exile_growth_state_hash_determinism"
       ],
       "required_evidence": [
         "positive",
@@ -34620,6 +34693,78 @@
         "test_p2_wire_b34_saboteur_util_all_cards_compile_exact",
         "test_p2_wire_b34_saboteur_util_preserved_exact_nodes",
         "test_p2_wire_b34_saboteur_util_deekah_and_guiltfeeder_rulings"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "blocked creatures do not trigger, declining the optional draw does not suppress combat damage, failed draws (empty library) do not suppress combat damage, and subsequent turns are unaffected"
+        ],
+        "inputs": [
+          "attacking creature with zero declared blockers (including put-onto-battlefield attacking), optional draw choice, and current turn sequence"
+        ],
+        "outputs": [
+          "optional single card draw and same-turn combat damage assignment suppression only if a card was drawn"
+        ],
+        "summary": "A creature trigger on attacking and not being blocked offers an optional card draw; if drawn, the creature assigns no combat damage this turn."
+      },
+      "blockers": [],
+      "dependencies": [
+        "zone.draw.library_to_hand",
+        "trigger.effect.fixed_event",
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "Rejects invalid optional draw scalar values in tests.test_no_regen_burn_and_unblocked_draw.NoRegenBurnAndUnblockedDrawTests.test_ophidian_rejects_invalid_choice_value.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.unblocked_optional_draw_suppress_combat_damage",
+      "implementation_components": [
+        "quorune.semantic_runtime.no_regen_burn_and_unblocked_draw.execute_no_regen_burn_and_unblocked_draw_intent",
+        "quorune.semantic_choices.no_regen_burn_and_unblocked_draw.OphidianChoiceHandler"
+      ],
+      "implementation_mutation_rationale": "If-you-do gating on actual card draw and turn boundary are verified in tests.test_no_regen_burn_and_unblocked_draw.NoRegenBurnAndUnblockedDrawTests.test_ophidian_empty_library_does_not_suppress_damage.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_ophidian_draw_suppresses_combat_damage_this_turn"
+      ],
+      "multiplayer_tests": [
+        "test_ophidian_unblocked_trigger_accepts_put_into_battlefield_attacking"
+      ],
+      "negative_tests": [
+        "test_ophidian_decline_keeps_combat_damage",
+        "test_ophidian_empty_library_does_not_suppress_damage",
+        "test_ophidian_rejects_invalid_choice_value"
+      ],
+      "official_rules": [
+        "121.1",
+        "509.1h",
+        "510.1a",
+        "603.2",
+        "603.12"
+      ],
+      "positive_tests": [
+        "test_ophidian_draw_suppresses_combat_damage_this_turn",
+        "test_ophidian_unblocked_trigger_accepts_put_into_battlefield_attacking"
+      ],
+      "privacy_tests": [
+        "test_ophidian_public_context_exposes_no_private_card_names"
+      ],
+      "replay_tests": [
+        "test_ophidian_replay_deterministic_records"
       ],
       "required_evidence": [
         "positive",

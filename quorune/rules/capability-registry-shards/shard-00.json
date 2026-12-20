@@ -78624,6 +78624,211 @@
         "commander_review"
       ],
       "version": 25
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Dynamic or chosen types",
+          "Basic land subtype setting through this replacement production",
+          "Filtered recipient queries invalidated by type replacement",
+          "Unknown settings and inner bodies"
+        ],
+        "inputs": [
+          "Current attachment incarnation",
+          "Explicit closed type/color/ability operations",
+          "Pinned correlated subtype vocabulary and optional independent children"
+        ],
+        "outputs": [
+          "Shared layer4/5/6 plan and ordinary state-based stabilization",
+          "Recipient-controller activation and source-independent stacked results",
+          "Numeric noncreature boundary, rollback, privacy and replay"
+        ],
+        "summary": "Version2 fixed attached replacement sets one represented noncreature permanent card type, removes only uncorrelated subtypes, optionally sets a canonical nonland subtype/colorless result, and preserves or replaces abilities with independently closed quoted children. Supertypes, counters, controller, name and token status stay independent."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Verified registry/evidence withdrawal removes replacement, composite or inner mana authority with unrelated Monarch positive control. Runtime binding requires the registered version2 owner.",
+      "dependency_fail_closed_status": "passed",
+      "id": "continuous.characteristics.fixed_type_replacement",
+      "implementation_components": [
+        "quorune.semantic_runtime.composite_grants.FixedTypeReplacementGrantHandler",
+        "quorune.compiler.composite_grant_nodes._type_replacement_shell",
+        "quorune.type_subtype_vocabulary.correlated_subtypes",
+        "quorune.continuous_effects._apply_operation"
+      ],
+      "implementation_mutation_rationale": "Omitting correlated subtype cleanup is killed by the original Moon creature-to-land witness.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_actual_containment_sacrifices_nontoken_treasure_for_its_controller_and_keeps_colors",
+        "test_actual_deep_retains_split_second_then_a_tapped_nontoken_clue_draws_for_its_controller",
+        "test_actual_moon_preserves_land_types_and_supertypes_detaches_equipment_and_restores_on_departure",
+        "test_actual_stars_keeps_printed_mana_and_color_without_creature_stats",
+        "test_actual_sugar_cost_and_stacked_life_gain_survive_source_and_aura_departure"
+      ],
+      "multiplayer_tests": [
+        "test_actual_containment_sacrifices_nontoken_treasure_for_its_controller_and_keeps_colors",
+        "test_actual_deep_retains_split_second_then_a_tapped_nontoken_clue_draws_for_its_controller",
+        "test_actual_moon_preserves_land_types_and_supertypes_detaches_equipment_and_restores_on_departure",
+        "test_actual_stars_keeps_printed_mana_and_color_without_creature_stats",
+        "test_actual_sugar_cost_and_stacked_life_gain_survive_source_and_aura_departure"
+      ],
+      "negative_tests": [
+        "test_actual_containment_sacrifices_nontoken_treasure_for_its_controller_and_keeps_colors",
+        "test_actual_deep_retains_split_second_then_a_tapped_nontoken_clue_draws_for_its_controller",
+        "test_actual_moon_preserves_land_types_and_supertypes_detaches_equipment_and_restores_on_departure",
+        "test_actual_stars_keeps_printed_mana_and_color_without_creature_stats",
+        "test_actual_sugar_cost_and_stacked_life_gain_survive_source_and_aura_departure",
+        "test_complete_replacement_quotes_and_plain_type_change_use_explicit_new_handler",
+        "test_runtime_type_replacement_owner_cannot_be_omitted",
+        "test_type_replacement_cleanup_retains_only_correlated_subtypes_and_independent_supertypes",
+        "test_verified_replacement_and_child_owners_withdraw_with_unrelated_positive_control"
+      ],
+      "official_rules": [
+        "205.1a",
+        "205.1b",
+        "205.3g",
+        "205.3h",
+        "208.3",
+        "305.6",
+        "613.1d",
+        "613.1e",
+        "613.1f",
+        "613.6"
+      ],
+      "positive_tests": [
+        "test_actual_containment_sacrifices_nontoken_treasure_for_its_controller_and_keeps_colors",
+        "test_actual_deep_retains_split_second_then_a_tapped_nontoken_clue_draws_for_its_controller",
+        "test_actual_moon_preserves_land_types_and_supertypes_detaches_equipment_and_restores_on_departure",
+        "test_actual_stars_keeps_printed_mana_and_color_without_creature_stats",
+        "test_actual_sugar_cost_and_stacked_life_gain_survive_source_and_aura_departure",
+        "test_complete_replacement_quotes_and_plain_type_change_use_explicit_new_handler",
+        "test_type_replacement_cleanup_retains_only_correlated_subtypes_and_independent_supertypes"
+      ],
+      "privacy_tests": [
+        "test_actual_deep_retains_split_second_then_a_tapped_nontoken_clue_draws_for_its_controller",
+        "test_actual_moon_preserves_land_types_and_supertypes_detaches_equipment_and_restores_on_departure"
+      ],
+      "replay_tests": [
+        "test_actual_containment_sacrifices_nontoken_treasure_for_its_controller_and_keeps_colors",
+        "test_actual_deep_retains_split_second_then_a_tapped_nontoken_clue_draws_for_its_controller",
+        "test_actual_moon_preserves_land_types_and_supertypes_detaches_equipment_and_restores_on_departure",
+        "test_actual_stars_keeps_printed_mana_and_color_without_creature_stats",
+        "test_actual_sugar_cost_and_stacked_life_gain_survive_source_and_aura_departure"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Class, Room, Prototype, and non-Leveler layouts",
+          "missing, overlapping, noncontiguous, variable, negative, or more-than-two printed ranges",
+          "variable or nonintegral power and toughness",
+          "independently unsupported child abilities",
+          "granted or text-changed level symbols",
+          "merged permanents and arbitrary striation layouts",
+          "dynamic characteristic counts and affected type-changing interactions outside the cycle-safe current characteristic boundary"
+        ],
+        "inputs": [
+          "one source-spanned fixed-mana Level up ability",
+          "exactly one finite LEVEL N-M row followed by one contiguous LEVEL N+ row",
+          "fixed nonnegative power and toughness in each striation",
+          "current nonnegative level-counter count",
+          "independently capability-closed keyword, static, triggered, mana, or activated child programs"
+        ],
+        "outputs": [
+          "current range-selected base power and toughness",
+          "current range-selected keyword and static-component set",
+          "matching activated-ability offer and command legality",
+          "copyable printed band descriptors",
+          "exact replay"
+        ],
+        "summary": "Compile one ordinary two-striation Leveler card so its fixed level-counter ranges set base power and toughness in layer 7b and expose only the printed abilities in the active range through the shared layer-6 applicability query."
+      },
+      "blockers": [],
+      "dependencies": [
+        "activation.counter_keyword.fixed"
+      ],
+      "dependency_fail_closed_rationale": "Blocking either the existing Level up activation/counter transaction or the typed band capability keeps the complete Leveler CardProgram unresolved before any band characteristic or child ability can become runtime authority.",
+      "dependency_fail_closed_status": "passed",
+      "id": "continuous.characteristics.leveler_bands",
+      "implementation_components": [
+        "quorune.leveler_bands.LevelerBandsSpec",
+        "quorune.ability_fragments.StaticComponentScopeSpec",
+        "quorune.ability_fragments.static_component_keys",
+        "quorune.ability_fragments.static_keyword_scope_keywords",
+        "quorune.ability_fragment_host.AbilityFragmentHostMixin._compiled_base_characteristics",
+        "quorune.compiler.leveler_context_nodes.parse_leveler_context",
+        "quorune.compiler.leveler_context_nodes.apply_leveler_context",
+        "quorune.semantic_runtime.ability_fragments.StaticComponentScopeAbilityFragmentHandler",
+        "quorune.semantic_runtime.continuous_components.LevelerBandsHandler",
+        "quorune.characteristic_evaluation_host.CharacteristicEvaluationHostMixin._effective_static_component_key_map",
+        "quorune.characteristic_evaluation_host.CharacteristicEvaluationHostMixin._static_component_applicability_effects",
+        "quorune.compiled_activated_abilities.compiled_activated_abilities",
+        "quorune.continuous_effects._apply_ability_operation",
+        "quorune.continuous_effects.evaluate_continuous_effects"
+      ],
+      "implementation_mutation_rationale": "Focused compiler, range-boundary, layer-6 membership, layer-7b base-setting, activated-discovery, copy, and replay mutations are rejected by the typed Leveler witnesses.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_level_counters_gate_power_keywords_static_and_activated_abilities",
+        "test_leveler_copy_ability_removal_and_layer_ordering"
+      ],
+      "multiplayer_tests": [
+        "test_leveler_four_player_replacement_replay_and_privacy"
+      ],
+      "negative_tests": [
+        "test_leveler_parser_rejects_malformed_ranges_and_open_children"
+      ],
+      "official_rules": [
+        "711.1",
+        "711.2",
+        "711.2a",
+        "711.2b",
+        "711.3",
+        "711.4",
+        "711.5",
+        "711.6",
+        "711.7"
+      ],
+      "positive_tests": [
+        "test_leveler_rows_compile_typed_bands_and_preserve_child_membership",
+        "test_level_counters_gate_power_keywords_static_and_activated_abilities"
+      ],
+      "privacy_tests": [
+        "test_leveler_four_player_replacement_replay_and_privacy"
+      ],
+      "replay_tests": [
+        "test_leveler_four_player_replacement_replay_and_privacy"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
     }
   ]
 }
