@@ -297,7 +297,7 @@ class P2Sb15WireAndCompileTests(unittest.TestCase):
         cls.db = CardDatabase(resolve_pinned_card_db())
         cls.trusted_reg = _cloned_registry_with_sb15_trusted()
 
-    def test_native_rules_extension_and_wire_discovery(self) -> None:
+    def test_native_rules_extension_and_wire_discovery_p2_sb_15(self) -> None:
         self.assertIs(native_rules.native, _quorune_rules_native)
         native_name = Path(str(_quorune_rules_native.__file__)).name
         self.assertTrue(

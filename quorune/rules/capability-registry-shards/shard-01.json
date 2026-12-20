@@ -3,6 +3,171 @@
     {
       "applicability": {
         "exclusions": [
+          "noncreature or noncard donors",
+          "any donor zone beyond graveyard",
+          "nonactivated abilities",
+          "activation timing or zones unavailable to the recipient",
+          "donor ability programs outside the supported profiles"
+        ],
+        "inputs": [
+          "the current battlefield recipient's Layer 6 grant",
+          "all current graveyards and their represented creature activation catalogs"
+        ],
+        "outputs": [
+          "incarnation-bound activation options and ordinary accepted activations using the recipient as source"
+        ],
+        "summary": "Give the current battlefield recipient the represented activated abilities of every creature card in every current graveyard."
+      },
+      "blockers": [],
+      "dependencies": [
+        "continuous.ability.fixed_query_grant",
+        "activation.tap_untap_cost.haste"
+      ],
+      "dependency_fail_closed_rationale": "Runtime bindings reject an omitted grant owner, malformed donor domain or untrusted donor ability.",
+      "dependency_fail_closed_status": "passed",
+      "id": "continuous.ability.graveyard_creature_activation_grant",
+      "implementation_components": [
+        "quorune.compiler.battlefield_activation_grant_nodes.battlefield_activation_grant_node",
+        "quorune.rules.activation.battlefield_grants.GraveyardCreatureActivationGrantHandler",
+        "quorune.rules.activation.battlefield_grants.graveyard_creature_activated_abilities",
+        "quorune.rules.activation.query.bind_creature_donor_activations",
+        "quorune.rules.activation.query.current_activation_catalog"
+      ],
+      "implementation_mutation_rationale": "Omitting the source-spanned static grant leaves the original printed card inexact.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "tests.test_battlefield_activation_grants.GraveyardCreatureActivationGrantTests.test_actual_ooze_uses_all_graveyards_without_inheriting_state_triggers",
+        "tests.test_battlefield_activation_grants.GraveyardCreatureActivationGrantTests.test_actual_ooze_stale_offer_disappears_and_paid_occurrence_survives_donor_exile"
+      ],
+      "multiplayer_tests": [
+        "tests.test_battlefield_activation_grants.GraveyardCreatureActivationGrantTests.test_actual_ooze_uses_all_graveyards_without_inheriting_state_triggers",
+        "tests.test_battlefield_activation_grants.GraveyardCreatureActivationGrantTests.test_actual_ooze_stale_offer_disappears_and_paid_occurrence_survives_donor_exile"
+      ],
+      "negative_tests": [
+        "tests.test_battlefield_activation_grants.GraveyardCreatureActivationGrantTests.test_original_graveyard_static_binds_and_malformed_domain_fails_closed",
+        "tests.test_battlefield_activation_grants.GraveyardCreatureActivationGrantTests.test_actual_ooze_uses_all_graveyards_without_inheriting_state_triggers",
+        "tests.test_battlefield_activation_grants.GraveyardCreatureActivationGrantTests.test_actual_ooze_stale_offer_disappears_and_paid_occurrence_survives_donor_exile"
+      ],
+      "official_rules": [
+        "113.6",
+        "113.7a",
+        "201.5b",
+        "400.7",
+        "404.2",
+        "602.1",
+        "602.2",
+        "604.1",
+        "605.1a",
+        "611.3b",
+        "613.1f"
+      ],
+      "positive_tests": [
+        "tests.test_battlefield_activation_grants.GraveyardCreatureActivationGrantTests.test_actual_ooze_uses_all_graveyards_without_inheriting_state_triggers"
+      ],
+      "privacy_tests": [
+        "tests.test_battlefield_activation_grants.GraveyardCreatureActivationGrantTests.test_actual_ooze_uses_all_graveyards_without_inheriting_state_triggers",
+        "tests.test_battlefield_activation_grants.GraveyardCreatureActivationGrantTests.test_actual_ooze_stale_offer_disappears_and_paid_occurrence_survives_donor_exile"
+      ],
+      "replay_tests": [
+        "tests.test_battlefield_activation_grants.GraveyardCreatureActivationGrantTests.test_actual_ooze_uses_all_graveyards_without_inheriting_state_triggers",
+        "tests.test_battlefield_activation_grants.GraveyardCreatureActivationGrantTests.test_actual_ooze_stale_offer_disappears_and_paid_occurrence_survives_donor_exile"
+      ],
+      "required_evidence": [
+        "interaction",
+        "multiplayer",
+        "negative",
+        "positive",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "other active zones",
+          "hidden information conditions",
+          "quoted or transferred triggered procedures",
+          "dynamic and unsupported sibling bodies"
+        ],
+        "inputs": [
+          "actual graveyard source zone",
+          "current owner-relative public condition",
+          "live battlefield recipients",
+          "source graveyard timestamp"
+        ],
+        "outputs": [
+          "source-bound layer-six grant",
+          "current legal combat or targeting behavior"
+        ],
+        "summary": "Explicit graveyard-active static grant of represented ordinary keywords to a live battlefield query under the source owner and one closed public condition."
+      },
+      "blockers": [],
+      "dependencies": [
+        "continuous.characteristics.fixed_public_state",
+        "continuous.ability.fixed_query_keyword_grant"
+      ],
+      "dependency_fail_closed_rationale": "Blocked zone-active or keyword/query capabilities reject the source-spanned node before admission.",
+      "dependency_fail_closed_status": "passed",
+      "id": "continuous.ability.graveyard_static_grant",
+      "implementation_components": [
+        "quorune.compiler.conditional_granted_ability_templates.graveyard_static_characteristics_handler",
+        "quorune.semantic_runtime.conditional_continuous.GraveyardStaticCharacteristicsHandler",
+        "quorune.card_programs.runtime.collect_card_program_continuous_effects"
+      ],
+      "implementation_mutation_rationale": "Omitting the graveyard compiler production violates exact source-zone admission in the distinguishing compiler witness.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_actual_graveyard_wonder_tracks_owner_land_source_departure_and_replay"
+      ],
+      "multiplayer_tests": [
+        "test_actual_graveyard_wonder_tracks_owner_land_source_departure_and_replay"
+      ],
+      "negative_tests": [
+        "test_graveyard_grant_rejects_unrepresented_zone_condition_and_malformed_descriptor"
+      ],
+      "official_rules": [
+        "109.5",
+        "113.6b",
+        "611.3a",
+        "611.3b",
+        "613.1f",
+        "613.7"
+      ],
+      "positive_tests": [
+        "test_graveyard_static_grant_keeps_explicit_active_zone_and_owner_relative_query"
+      ],
+      "privacy_tests": [
+        "test_actual_graveyard_wonder_tracks_owner_land_source_departure_and_replay"
+      ],
+      "replay_tests": [
+        "test_actual_graveyard_wonder_tracks_owner_land_source_departure_and_replay"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Other source zones",
           "Unknown conditions and inner bodies",
           "Unsupported nested static characteristic grants"
@@ -67533,6 +67698,493 @@
         "test_real_search_prohibition_skips_optional_search_without_shuffle",
         "test_real_search_window_limits_the_new_query_and_still_shuffles_the_entire_library",
         "test_battlefield_result_uses_real_entry_and_queues_its_original_trigger"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Casting price",
+          "Source identity dispatch",
+          "Search permission without canonical scope",
+          "Unsupported effects that control an opposing player during search"
+        ],
+        "inputs": [
+          "One untargeted resolving spell and one exact eligible controlled artifact",
+          "Qualified artifact search and exact selected library incarnation"
+        ],
+        "outputs": [
+          "Battlefield entry for lower or equal mana value or paid positive difference, owner graveyard on decline or inability, one final controller shuffle"
+        ],
+        "summary": "Resolve one mandatory controlled artifact sacrifice, retain its exact battlefield mana value, perform one qualified private artifact search, and resolve a positive generic difference before movement and terminal shuffle."
+      },
+      "blockers": [],
+      "dependencies": [
+        "choice.affected_player.fixed_sacrifice",
+        "effect.choice.optional_fixed_mana_payment",
+        "library.search.fixed_to_battlefield",
+        "library.shuffle.fixed_controller",
+        "zone.change.destination_replacement"
+      ],
+      "dependency_fail_closed_rationale": "Removing the independent resolution artifact exchange declaration fails the ordinary strict runtime binder.",
+      "dependency_fail_closed_status": "passed",
+      "id": "library.search.resolution_artifact_exchange",
+      "implementation_components": [
+        "quorune.rules.artifact_search_exchange.artifact_search_exchange_template",
+        "quorune.rules.artifact_search_exchange.artifact_search_exchange_program_dependencies",
+        "quorune.semantic_choices.artifact_search_exchange.ArtifactSearchExchangeChoiceHandler"
+      ],
+      "implementation_mutation_rationale": "Changing the exact paid subject, terminal result, or shuffle retains a material compiler residual.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_transmute_artifact_restricted_mandatory_search_shuffles_and_replays",
+        "test_transmute_artifact_orders_candidates_and_replays_decline_after_reload"
+      ],
+      "multiplayer_tests": [
+        "test_transmute_artifact_restricted_mandatory_search_shuffles_and_replays"
+      ],
+      "negative_tests": [
+        "test_transmute_artifact_requires_exchange_owner_and_exact_grammar",
+        "test_transmute_artifact_restricted_mandatory_search_shuffles_and_replays"
+      ],
+      "official_rules": [
+        "118.11",
+        "118.12",
+        "400.7",
+        "608.2c",
+        "608.2g",
+        "609.3",
+        "701.21a",
+        "701.23a",
+        "701.23b",
+        "701.24a"
+      ],
+      "positive_tests": [
+        "test_transmute_artifact_resolution_payment_and_decline",
+        "test_transmute_artifact_orders_candidates_and_replays_decline_after_reload",
+        "test_transmute_artifact_native_shuffles_without_a_legal_artifact"
+      ],
+      "privacy_tests": [
+        "test_transmute_artifact_restricted_mandatory_search_shuffles_and_replays",
+        "test_transmute_artifact_orders_candidates_and_replays_decline_after_reload"
+      ],
+      "replay_tests": [
+        "test_transmute_artifact_restricted_mandatory_search_shuffles_and_replays",
+        "test_transmute_artifact_orders_candidates_and_replays_decline_after_reload",
+        "test_transmute_artifact_native_shuffles_without_a_legal_artifact"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "special-action payments to ignore a source",
+          "causal-controller search prohibitions",
+          "unowned search control or replacement variants",
+          "extra-turn and independently unsupported source bodies"
+        ],
+        "inputs": [
+          "complete current static source or resolved turn-duration prohibition",
+          "searching player and actual searched zones",
+          "immutable private candidate and visible-window snapshots"
+        ],
+        "outputs": [
+          "prohibited searches issue no inspection/choice",
+          "bounded library candidates and actor-private visible window",
+          "mandatory shuffle and optional-search distinction",
+          "ordinary cleanup and exact replay"
+        ],
+        "summary": "Current typed library search prohibitions or fixed opponent top-N windows preserve private inspection, legitimate choices, canonical shuffles and independent results."
+      },
+      "blockers": [],
+      "dependencies": [
+        "library.search.fixed_counted"
+      ],
+      "dependency_fail_closed_rationale": "Closed static/temporary schemas, independent registered runtime minima and canonically verified withdrawal leave incomplete owners residual.",
+      "dependency_fail_closed_status": "passed",
+      "id": "library.search.restriction.static",
+      "implementation_components": [
+        "quorune.library_search_model.LibrarySearchRuleSpec",
+        "quorune.rules.library_search_rules.library_search_constraint",
+        "quorune.rules.library_search_rules.library_search_object_ids",
+        "quorune.selection.searching.HiddenSearchOwnerMixin._finish_prohibited_library_search",
+        "quorune.semantic_runtime.library_search_rules.LibrarySearchRuleHandler"
+      ],
+      "implementation_mutation_rationale": "Fresh complete-source admission and real mandatory, bounded private and optional-search witnesses detect omitted source production, prohibition, top window and impossible-choice suppression.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_actual_mindlock_prevents_tutor_choice_but_keeps_mandatory_shuffle",
+        "test_actual_shadow_draws_privately_blocks_search_and_expires_at_cleanup",
+        "test_actual_mindcensor_flash_restricts_opponent_to_four_private_cards",
+        "test_mindcensor_controller_searches_the_whole_library",
+        "test_actual_optional_search_cannot_be_chosen_and_does_not_shuffle",
+        "test_bound_multi_card_search_keeps_one_window_and_shuffles_entire_library",
+        "test_current_ability_loss_restores_searching_and_prohibition_overrides_bounds",
+        "test_actual_scry_and_private_draw_remain_available_under_prohibition",
+        "test_actual_search_activation_cost_is_paid_even_when_search_is_prohibited",
+        "test_actual_builtin_fetch_pays_life_and_sacrifice_when_prohibited",
+        "test_actual_builtin_fetch_uses_the_same_private_top_window"
+      ],
+      "multiplayer_tests": [
+        "test_actual_mindlock_prevents_tutor_choice_but_keeps_mandatory_shuffle",
+        "test_actual_shadow_draws_privately_blocks_search_and_expires_at_cleanup",
+        "test_actual_mindcensor_flash_restricts_opponent_to_four_private_cards",
+        "test_mindcensor_controller_searches_the_whole_library",
+        "test_actual_optional_search_cannot_be_chosen_and_does_not_shuffle",
+        "test_bound_multi_card_search_keeps_one_window_and_shuffles_entire_library",
+        "test_current_ability_loss_restores_searching_and_prohibition_overrides_bounds",
+        "test_actual_scry_and_private_draw_remain_available_under_prohibition",
+        "test_actual_search_activation_cost_is_paid_even_when_search_is_prohibited",
+        "test_actual_builtin_fetch_pays_life_and_sacrifice_when_prohibited",
+        "test_actual_builtin_fetch_uses_the_same_private_top_window"
+      ],
+      "negative_tests": [
+        "test_closed_rule_and_duration_models_reject_malformed_data",
+        "test_independent_runtime_owners_and_verified_withdrawal_fail_closed",
+        "test_prohibition_does_not_filter_nonlibrary_search_queries",
+        "test_actual_mindlock_prevents_tutor_choice_but_keeps_mandatory_shuffle",
+        "test_actual_shadow_draws_privately_blocks_search_and_expires_at_cleanup",
+        "test_actual_mindcensor_flash_restricts_opponent_to_four_private_cards",
+        "test_mindcensor_controller_searches_the_whole_library",
+        "test_actual_optional_search_cannot_be_chosen_and_does_not_shuffle",
+        "test_bound_multi_card_search_keeps_one_window_and_shuffles_entire_library",
+        "test_current_ability_loss_restores_searching_and_prohibition_overrides_bounds",
+        "test_actual_scry_and_private_draw_remain_available_under_prohibition",
+        "test_actual_search_activation_cost_is_paid_even_when_search_is_prohibited",
+        "test_actual_builtin_fetch_pays_life_and_sacrifice_when_prohibited",
+        "test_actual_builtin_fetch_uses_the_same_private_top_window"
+      ],
+      "official_rules": [
+        "101.2",
+        "609.3",
+        "701.23a",
+        "701.23b",
+        "701.23d",
+        "701.23e",
+        "701.23f",
+        "701.23h",
+        "611.2c",
+        "611.3b",
+        "514.2",
+        "400.7"
+      ],
+      "positive_tests": [
+        "test_complete_library_search_rule_originals_have_normal_admission",
+        "test_closed_rule_and_duration_models_reject_malformed_data",
+        "test_prohibition_does_not_filter_nonlibrary_search_queries",
+        "test_actual_mindlock_prevents_tutor_choice_but_keeps_mandatory_shuffle",
+        "test_actual_shadow_draws_privately_blocks_search_and_expires_at_cleanup",
+        "test_actual_mindcensor_flash_restricts_opponent_to_four_private_cards",
+        "test_mindcensor_controller_searches_the_whole_library",
+        "test_actual_optional_search_cannot_be_chosen_and_does_not_shuffle",
+        "test_bound_multi_card_search_keeps_one_window_and_shuffles_entire_library",
+        "test_current_ability_loss_restores_searching_and_prohibition_overrides_bounds",
+        "test_actual_scry_and_private_draw_remain_available_under_prohibition",
+        "test_actual_search_activation_cost_is_paid_even_when_search_is_prohibited",
+        "test_actual_builtin_fetch_pays_life_and_sacrifice_when_prohibited",
+        "test_actual_builtin_fetch_uses_the_same_private_top_window"
+      ],
+      "privacy_tests": [
+        "test_actual_mindlock_prevents_tutor_choice_but_keeps_mandatory_shuffle",
+        "test_actual_shadow_draws_privately_blocks_search_and_expires_at_cleanup",
+        "test_actual_mindcensor_flash_restricts_opponent_to_four_private_cards",
+        "test_actual_scry_and_private_draw_remain_available_under_prohibition"
+      ],
+      "replay_tests": [
+        "test_actual_mindlock_prevents_tutor_choice_but_keeps_mandatory_shuffle",
+        "test_actual_shadow_draws_privately_blocks_search_and_expires_at_cleanup",
+        "test_actual_mindcensor_flash_restricts_opponent_to_four_private_cards",
+        "test_mindcensor_controller_searches_the_whole_library",
+        "test_actual_optional_search_cannot_be_chosen_and_does_not_shuffle",
+        "test_bound_multi_card_search_keeps_one_window_and_shuffles_entire_library",
+        "test_current_ability_loss_restores_searching_and_prohibition_overrides_bounds",
+        "test_actual_scry_and_private_draw_remain_available_under_prohibition",
+        "test_actual_search_activation_cost_is_paid_even_when_search_is_prohibited",
+        "test_actual_builtin_fetch_pays_life_and_sacrifice_when_prohibited",
+        "test_actual_builtin_fetch_uses_the_same_private_top_window"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "noncreature or multiple selected cards",
+          "other destinations, searching players, or search zones"
+        ],
+        "inputs": [
+          "one resolving controller’s creature-card library search",
+          "mandatory public reveal of any found card"
+        ],
+        "outputs": [
+          "searching player chooses hand or graveyard for the exact revealed incarnation",
+          "one library shuffle even on failure to find"
+        ],
+        "summary": "Reveal the single found creature and privately offer its searching player its hand or graveyard placement before the shuffle."
+      },
+      "blockers": [],
+      "dependencies": [
+        "library.search.conditional_placement",
+        "zone.change.destination_replacement"
+      ],
+      "dependency_fail_closed_rationale": "The exact versioned payload independently requires destination-choice authority during runtime binding.",
+      "dependency_fail_closed_status": "passed",
+      "id": "library.search.revealed_hand_or_graveyard",
+      "implementation_components": [
+        "quorune.compiler.conditional_search_templates.conditional_search_effect_template",
+        "quorune.conditional_search_model.ConditionalSearchSpec",
+        "quorune.conditional_search_placement.begin_optional_search_placement",
+        "quorune.conditional_search_placement.materialize_optional_search_completion"
+      ],
+      "implementation_mutation_rationale": "The original instant’s native offer rejects an implementation that omits its graveyard destination.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_dina_reveals_only_the_selected_creature_and_replays_both_destinations",
+        "test_dina_graveyard_placement_obeys_the_ordinary_replacement_and_shuffles"
+      ],
+      "multiplayer_tests": [
+        "test_dina_reveals_only_the_selected_creature_and_replays_both_destinations"
+      ],
+      "negative_tests": [
+        "test_revealed_creature_destination_is_a_closed_search_with_its_own_authority",
+        "test_dina_choice_requires_the_typed_authority_and_catches_an_omitted_destination"
+      ],
+      "official_rules": [
+        "109.5",
+        "400.2",
+        "400.7",
+        "608.2c",
+        "608.2d",
+        "701.23a",
+        "701.23b"
+      ],
+      "positive_tests": [
+        "test_revealed_creature_destination_is_a_closed_search_with_its_own_authority",
+        "test_dina_reveals_only_the_selected_creature_and_replays_both_destinations",
+        "test_dina_may_fail_to_find_and_shuffles_without_a_public_choice"
+      ],
+      "privacy_tests": [
+        "test_dina_reveals_only_the_selected_creature_and_replays_both_destinations",
+        "test_dina_may_fail_to_find_and_shuffles_without_a_public_choice"
+      ],
+      "replay_tests": [
+        "test_dina_reveals_only_the_selected_creature_and_replays_both_destinations",
+        "test_dina_may_fail_to_find_and_shuffles_without_a_public_choice",
+        "test_dina_graveyard_placement_obeys_the_ordinary_replacement_and_shuffles"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "invalid initial targets, owner substitution, same-name battlefield copies and input type filters on later matches",
+          "unoffered hidden references, mandatory hidden finds and sharing private candidate identities",
+          "searching a prohibited library and skipping the printed shuffle while its owner remains in game"
+        ],
+        "inputs": [
+          "one original currently legal typed permanent target",
+          "captured current names, controller and incarnation before the ordinary exile",
+          "actual authorized searcher and target controller zones"
+        ],
+        "outputs": [
+          "ordinary target exile and one replacement-aware search move batch",
+          "actor-private authorized hand/library view and optional matching hidden selection",
+          "mandatory public graveyard matches and shuffle of the captured controller"
+        ],
+        "summary": "Use a legal battlefield target’s original current rules names and controller, exile the target, then search that controller’s graveyard, hand, and permitted library window. Exile mandatory public matches and the authorized actor’s optional hidden matches, then shuffle the captured controller’s library."
+      },
+      "blockers": [],
+      "dependencies": [
+        "library.search.fixed_counted",
+        "library.search.restriction.static",
+        "permanent.exile.effect",
+        "target.revalidate_resolution",
+        "zone.change.destination_replacement"
+      ],
+      "dependency_fail_closed_rationale": "The original target’s typed legality, captured current roles and the hidden search selection each retain their existing authority.",
+      "dependency_fail_closed_status": "passed",
+      "id": "library.search.target_name_multizone_exile",
+      "implementation_components": [
+        "quorune.compiler.targeted_library_exile_templates.targeted_library_exile_template",
+        "quorune.rules.targeted_library_exile.TargetNameMultizoneExileSpec",
+        "quorune.rules.targeted_library_exile.prepare_target_name_multizone_exile",
+        "quorune.rules.targeted_library_exile.move_targeted_library_exile",
+        "quorune.selection.searching.HiddenSearchOwnerMixin._begin_semantic_search"
+      ],
+      "implementation_mutation_rationale": "tests.test_target_name_multizone_exile_search.TargetNameMultizoneExileSearchTests.test_four_complete_originals_require_exact_target_and_search_authority",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_actual_coated_creature_uses_effective_name_without_matching_card_type",
+        "test_actual_mindlock_orb_suppresses_library_search_but_not_the_shuffle"
+      ],
+      "multiplayer_tests": [
+        "test_actual_control_change_searches_and_shuffles_controller_not_owner"
+      ],
+      "negative_tests": [
+        "test_actual_four_spells_exile_required_public_matches_and_only_chosen_hidden_match",
+        "test_actual_face_down_eradicate_target_has_no_matches_but_controller_shuffles",
+        "test_four_complete_originals_require_exact_target_and_search_authority"
+      ],
+      "official_rules": [
+        "201.2a",
+        "400.7",
+        "608.2b",
+        "608.2h",
+        "701.23a",
+        "701.23b",
+        "701.23e",
+        "701.24a",
+        "708.9"
+      ],
+      "positive_tests": [
+        "test_actual_four_spells_exile_required_public_matches_and_only_chosen_hidden_match"
+      ],
+      "privacy_tests": [
+        "test_actual_four_spells_exile_required_public_matches_and_only_chosen_hidden_match"
+      ],
+      "replay_tests": [
+        "test_actual_control_change_searches_and_shuffles_controller_not_owner",
+        "test_actual_mindlock_orb_suppresses_library_search_but_not_the_shuffle"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Other search quantities or predicates",
+          "Face-down exile",
+          "Mana values requiring fractional life"
+        ],
+        "inputs": [
+          "One revalidated opponent and the resolving controller's private search choice"
+        ],
+        "outputs": [
+          "Replacement-aware exile and life change followed by the targeted opponent's deterministic shuffle"
+        ],
+        "summary": "The resolving controller searches the targeted opponent's library privately and exiles one unqualified result face up. The controller gains life equal to the result's mana value before the target shuffles."
+      },
+      "blockers": [],
+      "dependencies": [
+        "library.search.targeted_fixed_exile",
+        "library.shuffle.fixed_target_player",
+        "life.change.effect"
+      ],
+      "dependency_fail_closed_rationale": "Removing the exact result capability from the normally registered program blocks strict binding.",
+      "dependency_fail_closed_status": "passed",
+      "id": "library.search.target_opponent_exile_mana_value_life",
+      "implementation_components": [
+        "quorune.compiler.targeted_library_exile_templates.targeted_library_exile_spec",
+        "quorune.rules.targeted_library_exile.require_opponent_target_library_search",
+        "quorune.rules.targeted_library_exile.targeted_library_exile_life_followups",
+        "quorune.selection.searching.HiddenSearchOwnerMixin._record_semantic_search_result",
+        "quorune.semantic_runtime.library_shuffle.FixedLibraryShuffleHandler"
+      ],
+      "implementation_mutation_rationale": "A focused native witness rejects a mutant that omits the selected result's positive life change.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_zero_value_and_prohibited_search_still_shuffle_the_target",
+        "test_life_replacement_resumes_once_before_the_target_shuffles",
+        "test_target_departure_after_the_search_preserves_the_pending_life_event"
+      ],
+      "multiplayer_tests": [
+        "test_original_seek_privately_exiles_the_selected_split_card_then_gains_its_combined_value_and_shuffles"
+      ],
+      "negative_tests": [
+        "test_original_seek_privately_exiles_the_selected_split_card_then_gains_its_combined_value_and_shuffles",
+        "test_search_shape_and_authority_fail_closed"
+      ],
+      "official_rules": [
+        "202.3",
+        "400.7",
+        "406.3",
+        "608.2b",
+        "608.2c",
+        "608.2h",
+        "616.1",
+        "701.23a",
+        "701.23d",
+        "701.24a",
+        "709.4b"
+      ],
+      "positive_tests": [
+        "test_original_seek_privately_exiles_the_selected_split_card_then_gains_its_combined_value_and_shuffles",
+        "test_original_hide_bottoms_an_artifact_without_search_or_life_gain"
+      ],
+      "privacy_tests": [
+        "test_original_seek_privately_exiles_the_selected_split_card_then_gains_its_combined_value_and_shuffles"
+      ],
+      "replay_tests": [
+        "test_original_seek_privately_exiles_the_selected_split_card_then_gains_its_combined_value_and_shuffles",
+        "test_original_hide_bottoms_an_artifact_without_search_or_life_gain"
       ],
       "required_evidence": [
         "positive",

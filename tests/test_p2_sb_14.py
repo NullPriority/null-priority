@@ -303,7 +303,7 @@ class P2Sb14CompilationAndBindingTests(unittest.TestCase):
         cls.default_reg = load_default_capability_registry()
         cls.trusted_reg = _cloned_registry_with_sb14_trusted()
 
-    def test_native_extension_loaded_and_registries_wired(self) -> None:
+    def test_native_extension_loaded_and_registries_wired_p2_sb_14(self) -> None:
         self.assertIsNotNone(_quorune_rules_native)
         hreg = default_semantic_handler_registry()
         creg = default_semantic_choice_registry()
@@ -371,7 +371,7 @@ class P2Sb14CompilationAndBindingTests(unittest.TestCase):
             if isinstance(closure, dict):
                 self.assertFalse(closure.get("trusted", False))
 
-    def test_cap_fragment_schema_valid(self) -> None:
+    def test_cap_fragment_schema_valid_p2_sb_14(self) -> None:
         if not _FRAGMENT_PATH.exists():
             self.skipTest(f"Gitignored local fragment {_FRAGMENT_PATH.name} absent in clean checkout")
         doc = json.loads(_FRAGMENT_PATH.read_text(encoding="utf-8"))

@@ -294,7 +294,7 @@
       "mechanic_id": "vanishing"
     }
   ],
-  "capability_count": 3570,
+  "capability_count": 3605,
   "effective_date": "2026-11-06",
   "format": "sharded-v1",
   "profiles": [
@@ -302,44 +302,44 @@
     "commander_duel",
     "commander_review"
   ],
-  "registry_version": 1452,
+  "registry_version": 1453,
   "schema_version": 1,
   "shard_count": 5,
   "shards": [
     {
-      "count": 714,
+      "count": 721,
       "first_id": "ability.grant.attack_double_source_counter_power_draw",
-      "last_id": "continuous.ability.graveyard_static_grant",
+      "last_id": "continuous.ability.grant_artifact_spells_replicate_2u",
       "path": "capability-registry-shards/shard-00.json",
-      "sha256": "846c6450e01928bcf374969477639cee468a541641d1f16c20c86e544e5a3733"
+      "sha256": "3e56d0d22e022d235ded4bed2164878fabe398b4bc6753d769f44116da798a07"
     },
     {
-      "count": 714,
-      "first_id": "continuous.ability.graveyard_typed_grant",
-      "last_id": "library.search.qualified_card",
+      "count": 721,
+      "first_id": "continuous.ability.graveyard_creature_activation_grant",
+      "last_id": "library.search.target_opponent_exile_mana_value_life",
       "path": "capability-registry-shards/shard-01.json",
-      "sha256": "1604695d625cf72f1bd6ba8d0de7853f6a1370a1ebd77d261e5871b9ada4bea0"
+      "sha256": "f987456c99c7eeec4029c59cf1827de535990611a7ae9e68ecc0e9be159c20ee"
     },
     {
-      "count": 714,
-      "first_id": "library.search.resolution_artifact_exchange",
-      "last_id": "spell.sacrifice_creature_reflexive_minus_x_toughness",
+      "count": 721,
+      "first_id": "library.search.target_opponent_private_exile_play",
+      "last_id": "spell.tempting_offer.plus_one_counters_per_creature",
       "path": "capability-registry-shards/shard-02.json",
-      "sha256": "858877e96d831990a92c4c8772130d0806ad40144a8ce5a2ecd605364c7145d0"
+      "sha256": "e2983c2d86f87d3146ed1fe5c30154f8727ac4a04d6ca7ed4b7e72b8081ecd74"
     },
     {
-      "count": 714,
-      "first_id": "spell.self_discount.avenge_wrath_gain_life",
-      "last_id": "trigger.event.artifact_or_creature_nonmana_activation",
+      "count": 721,
+      "first_id": "spell.three_distinct_creatures_one_two_three_minus_counters",
+      "last_id": "trigger.etb_upkeep.random_player_exile_copy_free_cast",
       "path": "capability-registry-shards/shard-03.json",
-      "sha256": "c773dcd806eb09605b750bccfcb7315e24e2fa9def32818676600d8033cf4a8a"
+      "sha256": "d81f1bacbaf6cfd4e8e29d14b1a46bc5cace5930f51f8637449e7d979c56e368"
     },
     {
-      "count": 714,
-      "first_id": "trigger.event.block_counterpart_characteristics",
+      "count": 721,
+      "first_id": "trigger.event.active_player_second_draw_or_cast",
       "last_id": "zone.turn_history.permanent_death",
       "path": "capability-registry-shards/shard-04.json",
-      "sha256": "83f216a13224b4298930f4d4fb9bb3e41678a6f89a921a1cc23033d9581b3b81"
+      "sha256": "bede0f3da70fcd0f3ee8f903364ade5cb01c96868c2f77dd1304b6ffe0f5678f"
     }
   ],
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829"

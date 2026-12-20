@@ -3,6 +3,176 @@
     {
       "applicability": {
         "exclusions": [
+          "Draws and casts on another player's turn",
+          "A draw attempt that never commits",
+          "A spell copied onto the stack",
+          "A land play"
+        ],
+        "inputs": [
+          "Current active seat",
+          "Committed drawer or caster and public occurrence number",
+          "Printed fixed controller result"
+        ],
+        "outputs": [
+          "One ordinary triggered ability per qualifying occurrence",
+          "A private controller draw or fixed token definition"
+        ],
+        "summary": "Observe exactly one active player's second committed draw or genuine spell cast during the current turn."
+      },
+      "blockers": [],
+      "dependencies": [
+        "trigger.effect.fixed_event",
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "Removing the active seat, original event, result, or registered authority prevents exact compiler or runtime binding.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.event.active_player_second_draw_or_cast",
+      "implementation_components": [
+        "quorune.compiler.active_turn_ordinal_nodes.active_turn_second_action_node",
+        "quorune.rules.active_turn_second_action.active_turn_second_action_runtime_dependencies",
+        "quorune.player_result_events.dispatch_card_draw_event",
+        "quorune.trigger_discovery.semantic_event_value"
+      ],
+      "implementation_mutation_rationale": "Removing the active seat, original event, result, or registered authority prevents exact compiler or runtime binding.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_native_second_draw_is_one_private_result_per_own_turn",
+        "test_native_second_cast_excludes_copies_land_plays_and_other_turns"
+      ],
+      "multiplayer_tests": [
+        "test_native_second_draw_is_one_private_result_per_own_turn",
+        "test_native_second_cast_excludes_copies_land_plays_and_other_turns"
+      ],
+      "negative_tests": [
+        "test_native_second_draw_is_one_private_result_per_own_turn",
+        "test_native_second_cast_excludes_copies_land_plays_and_other_turns",
+        "test_native_prohibited_second_draw_stays_uncommitted_and_private",
+        "test_source_spans_and_active_player_predicates_are_required"
+      ],
+      "official_rules": [
+        "111.2",
+        "111.4",
+        "121.2",
+        "121.5",
+        "305.1",
+        "500.1",
+        "504.1",
+        "601.2i",
+        "603.2",
+        "603.2c",
+        "603.2g",
+        "603.3a",
+        "603.3b",
+        "707.10"
+      ],
+      "positive_tests": [
+        "test_native_second_draw_is_one_private_result_per_own_turn",
+        "test_native_second_cast_excludes_copies_land_plays_and_other_turns"
+      ],
+      "privacy_tests": [
+        "test_native_second_draw_is_one_private_result_per_own_turn",
+        "test_native_prohibited_second_draw_stays_uncommitted_and_private"
+      ],
+      "replay_tests": [
+        "test_native_second_draw_is_one_private_result_per_own_turn",
+        "test_native_second_cast_excludes_copies_land_plays_and_other_turns",
+        "test_native_prohibited_second_draw_stays_uncommitted_and_private"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "privacy",
+        "replay",
+        "multiplayer"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "mana abilities, unsuccessful activations, stack copies and sources outside the battlefield"
+        ],
+        "inputs": [
+          "activating player and original public effective source types"
+        ],
+        "outputs": [
+          "one source-local triggered modifier"
+        ],
+        "summary": "Observe a committed nonmana activation of a controlled artifact or creature permanent and give the observer a temporary source modifier."
+      },
+      "blockers": [],
+      "dependencies": [
+        "continuous.resolution.fixed_characteristics_until_end_of_turn",
+        "trigger.effect.fixed_event",
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "Removing the qualified activation capability leaves the observer material.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.event.artifact_or_creature_nonmana_activation",
+      "implementation_components": [
+        "quorune.compiler.nonmana_activation_copy.nonmana_activation_copy_binding",
+        "quorune.rules.creature_ability_activation.capture_creature_ability_activation",
+        "quorune.rules.nonmana_activation_copy.publish_nonmana_activation_copy_occurrence",
+        "quorune.rules.nonmana_activation_copy._qualified_nonmana_activation_dependencies"
+      ],
+      "implementation_mutation_rationale": "Removing the qualified condition production restores a material residual.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_only_committed_own_nonmana_permanent_activation_pumps_once_after_source_sacrifice"
+      ],
+      "multiplayer_tests": [
+        "test_only_committed_own_nonmana_permanent_activation_pumps_once_after_source_sacrifice"
+      ],
+      "negative_tests": [
+        "test_only_committed_own_nonmana_permanent_activation_pumps_once_after_source_sacrifice",
+        "test_partial_subjects_and_withdrawn_authority_do_not_admit_the_trigger"
+      ],
+      "official_rules": [
+        "109.2",
+        "113.7a",
+        "602.2b",
+        "603.2",
+        "605.1a",
+        "611.2a",
+        "707.10"
+      ],
+      "positive_tests": [
+        "test_only_committed_own_nonmana_permanent_activation_pumps_once_after_source_sacrifice",
+        "test_source_type_union_and_nonmana_trigger_keep_exact_scope"
+      ],
+      "privacy_tests": [
+        "test_only_committed_own_nonmana_permanent_activation_pumps_once_after_source_sacrifice"
+      ],
+      "replay_tests": [
+        "test_only_committed_own_nonmana_permanent_activation_pumps_once_after_source_sacrifice"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "One-or-more aggregation",
           "Unrepresented state-relative queries",
           "Unrepresented result bodies"
@@ -17268,6 +17438,73 @@
     {
       "applicability": {
         "exclusions": [
+          "replacement effects ('as [this permanent] is turned face up')",
+          "opponents' triggered abilities",
+          "Panoptic Projektor while turned face down or phased out"
+        ],
+        "inputs": [
+          "permanent.turned_face_up event observed by a battlefield permanent controlled by Panoptic Projektor's controller"
+        ],
+        "outputs": [
+          "one StaticTriggerParticipation per active Panoptic Projektor (N copies => 1 + N triggers)"
+        ],
+        "summary": "Static trigger participation multiplier causing triggered abilities of permanents you control triggered by turning a face-down permanent face up to trigger an additional time per active copy."
+      },
+      "blockers": [],
+      "dependencies": [
+        "trigger.participation.typed_source_event"
+      ],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_21.P2Sb21PanopticProjektorEngineTests.test_panoptic_projektor_does_not_double_opponent_triggers_or_non_flip_events.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.multiplier.turn_face_up_controlled_permanent",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.p2_b2_06",
+        "quorune.semantic_runtime.p2_b2_06_runtime.panoptic_projektor_trigger_participations",
+        "quorune.rules.trigger_participation_runtime.typed_trigger_participations"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_21.P2Sb21PanopticProjektorEngineTests.test_panoptic_projektor_doubles_turn_face_up_triggers_and_two_copies_trigger_three_times.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_showstopping_surprise_triggers_panoptic_projektor_multiplier"
+      ],
+      "multiplayer_tests": [
+        "test_panoptic_projektor_doubles_turn_face_up_triggers_and_two_copies_trigger_three_times"
+      ],
+      "negative_tests": [
+        "test_panoptic_projektor_does_not_double_opponent_triggers_or_non_flip_events"
+      ],
+      "official_rules": [
+        "603.2d",
+        "708.8"
+      ],
+      "positive_tests": [
+        "test_panoptic_projektor_doubles_turn_face_up_triggers_and_two_copies_trigger_three_times"
+      ],
+      "privacy_tests": [
+        "test_panoptic_projektor_doubles_turn_face_up_triggers_and_two_copies_trigger_three_times"
+      ],
+      "replay_tests": [
+        "test_panoptic_projektor_doubles_turn_face_up_triggers_and_two_copies_trigger_three_times"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Other upkeep trigger templates",
           "Intervening-if triggers that re-check zone/subtype on resolution",
           "Cards outside battlefield or owner's graveyard"
@@ -17548,6 +17785,76 @@
         "test_p2_wire_b48_all_cards_exact_with_caps",
         "test_p2_wire_b48_preserves_already_exact_nodes",
         "test_p2_wire_b48_ruling_xyris_and_yuffie"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "controller scrying, surveilling, or searching their own library"
+        ],
+        "inputs": [
+          "player.scried, player.surveilled, or library.searched event performed by an opponent"
+        ],
+        "outputs": [
+          "+1/+1 counter on River Song via CounterPlacementRequest (if present) and noncombat damage via resolve_damage_batch"
+        ],
+        "summary": "Triggered ability on River Song firing when an opponent scries, surveils, or searches their own library: puts a +1/+1 counter on River Song if still on battlefield, then deals noncombat damage equal to its power (or captured LKI power if it left) to that opponent."
+      },
+      "blockers": [],
+      "dependencies": [
+        "trigger.event.opponent_own_library_search",
+        "counter.producer.fixed_effect",
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_31.P2Sb31RiverSongTests.test_spoilers_ignores_controller_own_scry.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.opponent_library_manipulation.counter_and_damage",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.p2_b2_16",
+        "quorune.semantic_runtime.p2_b2_16_runtime.collect_river_song_spoilers_triggers",
+        "quorune.semantic_runtime.p2_b2_16_runtime.RiverSongSpoilersHandler",
+        "quorune.semantic_runtime.p2_b2_16_runtime.execute_river_song_spoilers_intent"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_31.P2Sb31RiverSongTests.test_spoilers_triggers_on_opponent_scry_surveil_search.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_spoilers_uses_lki_power_if_river_song_leaves"
+      ],
+      "multiplayer_tests": [
+        "test_spoilers_triggers_on_opponent_scry_surveil_search"
+      ],
+      "negative_tests": [
+        "test_spoilers_ignores_controller_own_scry"
+      ],
+      "official_rules": [
+        "120.3",
+        "122.1a",
+        "603.2",
+        "608.2h"
+      ],
+      "positive_tests": [
+        "test_spoilers_triggers_on_opponent_scry_surveil_search"
+      ],
+      "privacy_tests": [
+        "test_spoilers_triggers_on_opponent_scry_surveil_search"
+      ],
+      "replay_tests": [
+        "test_spoilers_uses_lki_power_if_river_song_leaves"
       ],
       "required_evidence": [
         "positive",
@@ -25081,6 +25388,76 @@
     {
       "applicability": {
         "exclusions": [
+          "spells cast from zones other than hand (including exile via Diary)",
+          "non-instant/non-sorcery spells",
+          "spells countered before resolving"
+        ],
+        "inputs": [
+          "spell.cast event with origin == hand and instant or sorcery type while Diary is on battlefield"
+        ],
+        "outputs": [
+          "Linked exile record under ability pair river_songs_diary_imprint via exile_for_linked_ability on resolution"
+        ],
+        "summary": "Triggered Imprint ability on River Song's Diary that watches any player cast an instant or sorcery spell from their hand and replaces putting it into a graveyard as it resolves with exiling it linked to that Diary incarnation."
+      },
+      "blockers": [],
+      "dependencies": [
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_31.P2Sb31RiverSongsDiaryTests.test_imprint_ignores_non_hand_cast_and_countered_spell.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.spell_cast_from_hand.imprint_exile_on_resolve",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.p2_b2_16",
+        "quorune.semantic_runtime.p2_b2_16_runtime.river_songs_diary_imprint_trigger_items",
+        "quorune.semantic_runtime.p2_b2_16_runtime.RiverSongsDiaryImprintHandler",
+        "quorune.semantic_runtime.p2_b2_16_runtime.execute_diary_imprint_intent",
+        "quorune.semantic_runtime.p2_b2_16_runtime.try_exile_spell_for_river_songs_diary"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_31.P2Sb31RiverSongsDiaryTests.test_imprint_exiles_hand_cast_instant_on_resolve.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_imprint_exiles_hand_cast_instant_on_resolve"
+      ],
+      "multiplayer_tests": [
+        "test_imprint_exiles_hand_cast_instant_on_resolve"
+      ],
+      "negative_tests": [
+        "test_imprint_ignores_non_hand_cast_and_countered_spell"
+      ],
+      "official_rules": [
+        "603.2",
+        "607.2a",
+        "614.1a"
+      ],
+      "positive_tests": [
+        "test_imprint_exiles_hand_cast_instant_on_resolve"
+      ],
+      "privacy_tests": [
+        "test_compile_diary"
+      ],
+      "replay_tests": [
+        "test_imprint_exiles_hand_cast_instant_on_resolve"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "permanent spells (handled by X-doubling)",
           "spells or abilities without {X} in cost"
         ],
@@ -27582,6 +27959,76 @@
     {
       "applicability": {
         "exclusions": [
+          "fewer than 4 cards exiled with this Diary incarnation at trigger or resolution time",
+          "cards exiled with a prior incarnation of the Diary"
+        ],
+        "inputs": [
+          "step.begin upkeep event for Diary controller with >= 4 linked exiled cards"
+        ],
+        "outputs": [
+          "CastOrDeclineChoice offering the randomly selected exiled card via commit_resolving_exile_cast(force_without_mana_cost=True)"
+        ],
+        "summary": "CR 603.4 intervening-if upkeep trigger on River Song's Diary: if four or more cards are exiled linked to this Diary incarnation, chooses one deterministically at random and offers the controller an optional free cast without paying its mana cost as part of resolution."
+      },
+      "blockers": [],
+      "dependencies": [
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_31.P2Sb31RiverSongsDiaryTests.test_upkeep_intervening_if_skipped_below_four_exiled.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.upkeep.linked_exile_random_free_cast",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.p2_b2_16",
+        "quorune.semantic_runtime.p2_b2_16_runtime.collect_river_songs_diary_upkeep_triggers",
+        "quorune.semantic_choices.p2_b2_16_choices.RiverSongsDiaryUpkeepCastChoiceHandler",
+        "quorune.semantic_runtime.p2_b2_16_runtime.DiaryUpkeepCastIntent",
+        "quorune.semantic_runtime.p2_b2_16_runtime.execute_diary_upkeep_cast_intent"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_31.P2Sb31RiverSongsDiaryTests.test_upkeep_triggers_at_four_exiled_and_offers_random_free_cast.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_upkeep_triggers_at_four_exiled_and_offers_random_free_cast"
+      ],
+      "multiplayer_tests": [
+        "test_upkeep_triggers_at_four_exiled_and_offers_random_free_cast"
+      ],
+      "negative_tests": [
+        "test_upkeep_intervening_if_skipped_below_four_exiled",
+        "test_upkeep_decline_leaves_card_exiled"
+      ],
+      "official_rules": [
+        "118.9",
+        "603.4",
+        "607.2a"
+      ],
+      "positive_tests": [
+        "test_upkeep_triggers_at_four_exiled_and_offers_random_free_cast"
+      ],
+      "privacy_tests": [
+        "test_upkeep_triggers_at_four_exiled_and_offers_random_free_cast"
+      ],
+      "replay_tests": [
+        "test_upkeep_triggers_at_four_exiled_and_offers_random_free_cast"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
         ],
         "inputs": [
@@ -27633,6 +28080,75 @@
       "replay_tests": [
         "test_p2_wire_sa_59_all_cards_exact_with_caps",
         "test_p2_wire_sa_59_rulings_fishers_talent"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "empty library skips exile while still losing 2 life",
+          "permission expires immediately when card leaves exile"
+        ],
+        "inputs": [
+          "step.begin occurrence with step == upkeep and player == $source.controller"
+        ],
+        "outputs": [
+          "LifeChangeIntent(-2) for controller",
+          "ZoneMoveIntent(library -> exile) for top card",
+          "temporary_play_permission(duration=until_used, allow_land=True, allow_spell=True, without_mana_cost=False, linked_play_incarnation)"
+        ],
+        "summary": "Upkeep trigger on Rassilon, the War President: controller loses 2 life and exiles the top card of their library face up with UNTIL_USED temporary_play_permission bound to the exiled card's logical_object_id so it may be played (paying normal costs and obeying normal timing) for as long as it remains exiled."
+      },
+      "blockers": [],
+      "dependencies": [
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_30.P2Sb30RassilonEngineTests.test_rassilon_upkeep_with_empty_library_still_loses_2_life.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.upkeep.lose_life_exile_top_play_while_exiled",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.p2_b2_15",
+        "quorune.semantic_runtime.p2_b2_15_runtime.RassilonUpkeepHandler",
+        "quorune.semantic_runtime.p2_b2_15_runtime.execute_rassilon_upkeep_intent"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_30.P2Sb30RassilonEngineTests.test_rassilon_upkeep_loses_2_life_exiles_top_and_remains_playable_across_turns.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_rassilon_compiles_both_nodes_cleanly"
+      ],
+      "multiplayer_tests": [
+        "test_rassilon_upkeep_loses_2_life_exiles_top_and_remains_playable_across_turns"
+      ],
+      "negative_tests": [
+        "test_rassilon_upkeep_with_empty_library_still_loses_2_life"
+      ],
+      "official_rules": [
+        "119.3",
+        "603.2",
+        "701.13"
+      ],
+      "positive_tests": [
+        "test_rassilon_upkeep_loses_2_life_exiles_top_and_remains_playable_across_turns"
+      ],
+      "privacy_tests": [
+        "test_determinism_and_public_projection_hash_stability"
+      ],
+      "replay_tests": [
+        "test_determinism_and_public_projection_hash_stability"
       ],
       "required_evidence": [
         "positive",

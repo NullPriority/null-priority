@@ -540,6 +540,165 @@
     {
       "applicability": {
         "exclusions": [
+          "rolls from prior resolutions or other effects",
+          "rolling 8 or more 6s does not win",
+          "cannot win if a static match outcome restriction prohibits winning"
+        ],
+        "inputs": [
+          "battlefield activated ability with cost {1}, {T} on Luck Bobblehead",
+          "controller's current non-phased-out Bobblehead permanents on the battlefield at resolution"
+        ],
+        "outputs": [
+          "X d6 roll occurrence (seeded, replacement-aware)",
+          "one tapped Treasure token per even result",
+          "WinGameIntent for controller if and only if exactly seven 6s were rolled in this resolution"
+        ],
+        "summary": "Luck Bobblehead activated ability ({1}, {T}): determines X = Bobbleheads you control once at resolution, rolls X six-sided dice via roll_adjusted_game_die, creates a tapped Treasure token for each even result, and wins the game only if 6 was rolled exactly seven times during that single resolution."
+      },
+      "blockers": [],
+      "dependencies": [
+        "token.creation.fixed_definition",
+        "effect.player.game_win"
+      ],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_15.P2Sb15LuckBobbleheadEngineTests.test_luck_bobblehead_six_or_eight_sixes_does_not_win_and_prior_rolls_ignored.",
+      "dependency_fail_closed_status": "passed",
+      "id": "activated.bobblehead.luck_roll_x_treasures_seven_sixes_win",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.p2_b1_25",
+        "quorune.semantic_runtime.p2_b1_25_runtime.LuckBobbleheadRollHandler",
+        "quorune.semantic_runtime.p2_b1_25_runtime.execute_luck_bobblehead_roll_intent"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_15.P2Sb15LuckBobbleheadEngineTests.test_luck_bobblehead_rolls_x_and_creates_tapped_treasures_for_evens.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_luck_bobblehead_counts_x_at_resolution_not_activation",
+        "test_luck_bobblehead_respects_cannot_win_restriction"
+      ],
+      "multiplayer_tests": [
+        "test_luck_bobblehead_ignores_opponent_bobbleheads_and_wins_multiplayer"
+      ],
+      "negative_tests": [
+        "test_luck_bobblehead_six_or_eight_sixes_does_not_win_and_prior_rolls_ignored",
+        "test_luck_bobblehead_x_zero_rolls_nothing"
+      ],
+      "official_rules": [
+        "104.2b",
+        "111.10a",
+        "602.2",
+        "608.2h",
+        "706.2"
+      ],
+      "positive_tests": [
+        "test_luck_bobblehead_rolls_x_and_creates_tapped_treasures_for_evens",
+        "test_luck_bobblehead_wins_on_exact_seven_sixes"
+      ],
+      "privacy_tests": [
+        "test_luck_bobblehead_rolls_x_and_creates_tapped_treasures_for_evens"
+      ],
+      "replay_tests": [
+        "test_luck_bobblehead_replay_determinism"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "spells with mana value 4 or more",
+          "lands cannot be cast",
+          "alternative costs cannot be chosen",
+          "cannot cast looked-at cards later in the turn"
+        ],
+        "inputs": [
+          "battlefield activated ability with cost {3}, {T} on Perception Bobblehead",
+          "controller's current non-phased-out Bobblehead permanents on the battlefield at resolution",
+          "top X cards of controller's library (privately viewed)"
+        ],
+        "outputs": [
+          "RevealLibraryCardsIntent(public=False) for controller only",
+          "optional canonical commit_resolving_cast from library without paying mana cost",
+          "remaining looked-at cards moved to library bottom in deterministic seeded random order"
+        ],
+        "summary": "Perception Bobblehead activated ability ({3}, {T}): determines X = Bobbleheads you control once at resolution, privately looks at the top X cards of your library, optionally casts one spell with mana value 3 or less without paying its mana cost (X=0, no alternative costs, timing restrictions ignored), and puts the rest on the bottom of your library in a seeded random order."
+      },
+      "blockers": [],
+      "dependencies": [
+        "library.discover.controller"
+      ],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_15.P2Sb15PerceptionBobbleheadEngineTests.test_perception_rejects_mv4_and_lands_auto_bottoms_all.",
+      "dependency_fail_closed_status": "passed",
+      "id": "activated.bobblehead.perception_look_x_cast_mv3_bottom_random",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.p2_b1_25",
+        "quorune.semantic_runtime.p2_b1_25_runtime.bind_p2_b1_25_effect",
+        "quorune.semantic_runtime.p2_b1_25_runtime.perception_bobblehead_cast_options",
+        "quorune.semantic_runtime.p2_b1_25_runtime.execute_perception_bobblehead_cast_intent",
+        "quorune.semantic_runtime.p2_b1_25_runtime.execute_perception_bobblehead_finish_intent",
+        "quorune.semantic_choices.p2_b1_25_choices.PerceptionBobbleheadChoiceHandler"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_15.P2Sb15PerceptionBobbleheadEngineTests.test_perception_casts_mv3_sorcery_free_during_resolution_and_bottoms_rest.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_perception_counts_x_at_resolution_not_activation",
+        "test_perception_excludes_alternative_costs_and_ignores_timing"
+      ],
+      "multiplayer_tests": [
+        "test_perception_privacy_opponents_never_see_looked_cards"
+      ],
+      "negative_tests": [
+        "test_perception_rejects_mv4_and_lands_auto_bottoms_all",
+        "test_perception_decline_puts_all_looked_on_bottom_and_keeps_top"
+      ],
+      "official_rules": [
+        "118.9",
+        "202.3e",
+        "602.2",
+        "608.2g",
+        "608.2h",
+        "701.20"
+      ],
+      "positive_tests": [
+        "test_perception_casts_mv3_sorcery_free_during_resolution_and_bottoms_rest",
+        "test_perception_x_spell_cast_with_x_zero"
+      ],
+      "privacy_tests": [
+        "test_perception_privacy_opponents_never_see_looked_cards"
+      ],
+      "replay_tests": [
+        "test_perception_replay_determinism"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
         ],
         "inputs": [
@@ -2502,6 +2661,74 @@
       ],
       "replay_tests": [
         "test_p2_wire_sa_71_dune_chanter_rulings"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "nonattacking face-down creatures",
+          "opponents' creatures"
+        ],
+        "inputs": [
+          "target face-down attacking creature controlled by actor"
+        ],
+        "outputs": [
+          "target turned face up and permanent.turned_face_up dispatched"
+        ],
+        "summary": "Kaust, Eyes of the Glade taps to turn target face-down attacking creature you control face up through ZoneTransitionOwner.turn_face_up and dispatches permanent.turned_face_up."
+      },
+      "blockers": [],
+      "dependencies": [
+        "permanent.face_up.effect",
+        "target.revalidate_resolution"
+      ],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_19.P2Sb19KaustEngineTests.test_tap_ability_ignores_nonattacking_face_down_creature.",
+      "dependency_fail_closed_status": "passed",
+      "id": "activated.tap.turn_target_face_down_attacking_creature_face_up",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.p2_b2_04",
+        "quorune.semantic_runtime.p2_b2_04_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_19.P2Sb19KaustEngineTests.test_tap_ability_turns_face_down_attacking_creature_face_up.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_tap_ability_turns_face_down_attacking_creature_face_up"
+      ],
+      "multiplayer_tests": [
+        "test_tap_ability_turns_face_down_attacking_creature_face_up"
+      ],
+      "negative_tests": [
+        "test_tap_ability_ignores_nonattacking_face_down_creature"
+      ],
+      "official_rules": [
+        "115.1",
+        "508.1",
+        "602.2",
+        "708.8"
+      ],
+      "positive_tests": [
+        "test_tap_ability_turns_face_down_attacking_creature_face_up"
+      ],
+      "privacy_tests": [
+        "test_tap_ability_turns_face_down_attacking_creature_face_up"
+      ],
+      "replay_tests": [
+        "test_tap_ability_turns_face_down_attacking_creature_face_up"
       ],
       "required_evidence": [
         "positive",
@@ -11291,6 +11518,77 @@
     {
       "applicability": {
         "exclusions": [
+          "own creatures, non-creature permanents, or creatures with power greater than source power"
+        ],
+        "inputs": [
+          "target creature an opponent controls on the battlefield with effective power <= source effective (or LKI) power"
+        ],
+        "outputs": [
+          "target gains Skulk via Layer 6 temporary_keywords until end of turn and receives a GoadDesignation from the activating player"
+        ],
+        "summary": "Tap activated ability targeting an opponent's creature with power <= source power to grant skulk until end of turn and goad it."
+      },
+      "blockers": [],
+      "dependencies": [
+        "combat.block.skulk",
+        "combat.goad.fixed_instruction",
+        "permanent.tap.effect",
+        "target.revalidate_resolution"
+      ],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_34.P2Sb34MesmeristEngineTests.test_activation_fizzles_when_target_power_exceeds_source_power.",
+      "dependency_fail_closed_status": "passed",
+      "id": "activation.mesmerist.grant_skulk_and_goad",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.p2_b2_19",
+        "quorune.semantic_runtime.p2_b2_19_runtime.MesmeristGrantSkulkAndGoadHandler"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_34.P2Sb34MesmeristEngineTests.test_activation_grants_skulk_and_goad_and_enforces_evasion.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_activation_uses_lki_source_power_if_master_leaves_battlefield"
+      ],
+      "multiplayer_tests": [
+        "test_activation_grants_skulk_and_goad_and_enforces_evasion"
+      ],
+      "negative_tests": [
+        "test_activation_fizzles_when_target_power_exceeds_source_power",
+        "test_legal_target_refs_filters_controller_and_power"
+      ],
+      "official_rules": [
+        "602.2",
+        "608.2b",
+        "613.1f",
+        "701.38",
+        "702.118"
+      ],
+      "positive_tests": [
+        "test_activation_grants_skulk_and_goad_and_enforces_evasion"
+      ],
+      "privacy_tests": [
+        "test_legal_target_refs_filters_controller_and_power"
+      ],
+      "replay_tests": [
+        "test_replay_determinism_state_hash"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
         ],
         "inputs": [
@@ -11364,6 +11662,80 @@
     {
       "applicability": {
         "exclusions": [
+          "re-choosing a mode already chosen on the same permanent incarnation",
+          "sacrificing Med Kit when RadAway target player is no longer legal or Med Kit changed controller"
+        ],
+        "inputs": [
+          "activated ability resolution with source_object_id and source_logical_object_id",
+          "unchosen mode selection and optional target player seat for RadAway"
+        ],
+        "outputs": [
+          "mode recorded on source logical_object_id",
+          "draw 1 / create Food token / remove all rad counters + sacrifice source"
+        ],
+        "summary": "Survivor's Med Kit activated ability ({1}, {T}: Choose one that hasn't been chosen) tracking chosen modes per permanent incarnation (resetting on blink/re-entry): Stimpak draws 1 card; Fancy Lads Snack Cakes creates a predefined Food token; RadAway removes all rad counters from target active player and sacrifices Survivor's Med Kit."
+      },
+      "blockers": [],
+      "dependencies": [
+        "zone.draw.library_to_hand",
+        "token.creation.fixed_definition",
+        "variant.rad.inherent_resolution"
+      ],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_17.P2Sb17MedKitEngineTests.test_med_kit_rejects_repeated_mode_and_exhausted_auto_continues.",
+      "dependency_fail_closed_status": "passed",
+      "id": "activation.modal.survivors_med_kit_unchosen_modes",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.p2_b2_02",
+        "quorune.semantic_runtime.p2_b2_02_runtime.bind_p2_b2_02_effect",
+        "quorune.semantic_runtime.p2_b2_02_runtime.execute_med_kit_resolve_intent",
+        "quorune.semantic_choices.p2_b2_02_choices.MedKitModeChoiceHandler",
+        "quorune.semantic_choices.p2_b2_02_choices.MedKitRadAwayTargetChoiceHandler"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_17.P2Sb17MedKitEngineTests.test_med_kit_all_three_modes_and_incarnation_reset.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_med_kit_radaway_can_target_opponent_and_food_token_is_usable"
+      ],
+      "multiplayer_tests": [
+        "test_med_kit_radaway_can_target_opponent_and_food_token_is_usable"
+      ],
+      "negative_tests": [
+        "test_med_kit_rejects_repeated_mode_and_exhausted_auto_continues"
+      ],
+      "official_rules": [
+        "602.2",
+        "608.2b",
+        "700.2",
+        "701.17a"
+      ],
+      "positive_tests": [
+        "test_med_kit_all_three_modes_and_incarnation_reset"
+      ],
+      "privacy_tests": [
+        "test_med_kit_all_three_modes_and_incarnation_reset"
+      ],
+      "replay_tests": [
+        "test_med_kit_all_three_modes_and_incarnation_reset"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
         ],
         "inputs": [
@@ -11412,6 +11784,76 @@
       "replay_tests": [
         "test_p2_wire_sa_78_all_cards_exact_with_caps",
         "test_p2_wire_sa_78_rulings_diamond_city"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "never consumed during preview (preparing=True)",
+          "never consumed by face-up casts",
+          "expires automatically when turn_sequence advances"
+        ],
+        "inputs": [
+          "resolving activated ability from Panoptic Projektor"
+        ],
+        "outputs": [
+          "turn-scoped reduction entry in player.stats[NEXT_FACE_DOWN_COST_STATS_KEY], consumed on next committed face-down creature cast"
+        ],
+        "summary": "Activated ability creating a one-shot turn-scoped {3} generic cost reduction for the next face-down creature spell its controller casts this turn."
+      },
+      "blockers": [],
+      "dependencies": [
+        "casting.cost.next_eligible_spell_reduction"
+      ],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_21.P2Sb21PanopticProjektorEngineTests.test_panoptic_projektor_not_consumed_by_face_up_or_preview_and_expires_next_turn.",
+      "dependency_fail_closed_status": "passed",
+      "id": "activation.next_face_down_creature_cost_reduction",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.p2_b2_06",
+        "quorune.semantic_runtime.p2_b2_06_runtime.PanopticProjektorCostReductionHandler",
+        "quorune.semantic_runtime.p2_b2_06_runtime.execute_panoptic_projektor_cost_reduction_intent",
+        "quorune.semantic_runtime.p2_b2_06_runtime.consume_p2_b2_06_next_face_down_cost_reductions",
+        "quorune.next_spell_costs.consume_next_spell_rules"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_21.P2Sb21PanopticProjektorEngineTests.test_panoptic_projektor_reduces_next_face_down_spell_by_3_and_consumes_once.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_panoptic_projektor_stacks_with_obscuring_aether_to_zero"
+      ],
+      "multiplayer_tests": [
+        "test_panoptic_projektor_reduces_next_face_down_spell_by_3_and_consumes_once"
+      ],
+      "negative_tests": [
+        "test_panoptic_projektor_not_consumed_by_face_up_or_preview_and_expires_next_turn"
+      ],
+      "official_rules": [
+        "601.2f",
+        "602.2",
+        "611.2a"
+      ],
+      "positive_tests": [
+        "test_panoptic_projektor_reduces_next_face_down_spell_by_3_and_consumes_once"
+      ],
+      "privacy_tests": [
+        "test_panoptic_projektor_reduces_next_face_down_spell_by_3_and_consumes_once"
+      ],
+      "replay_tests": [
+        "test_panoptic_projektor_reduces_next_face_down_spell_by_3_and_consumes_once"
       ],
       "required_evidence": [
         "positive",
@@ -13377,6 +13819,90 @@
         "test_p2_wire_sa_01_handlers_discovered",
         "test_p2_wire_sa_01_all_cards_exact_with_caps",
         "test_p2_wire_sa_01_alexander_x_mana_value_and_draw_ruling"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "reusing a Clue already sacrificed for another ability",
+          "targeting self or eliminated player",
+          "putting lands, instants, sorceries, or permanents with MV > X onto the battlefield",
+          "leaking hidden library contents or bottom order to third-party opponents"
+        ],
+        "inputs": [
+          "untapped non-summoning-sick Lonis, Cryptozoologist controlled by actor",
+          "active opponent target seat",
+          "X distinct controlled non-phased-out Clue artifact permanents (X >= 0)"
+        ],
+        "outputs": [
+          "Lonis tapped and X chosen Clue artifacts sacrificed as cost",
+          "up to one revealed nonland permanent card with MV <= X put onto the battlefield under actor's control",
+          "remaining revealed cards placed on bottom of target opponent's library in deterministic random order"
+        ],
+        "summary": "Lonis, Cryptozoologist activated ability: {T}, Sacrifice X Clues (token or nontoken Clue artifacts): Target opponent reveals the top X cards of their library, controller may put one nonland permanent card with mana value X or less onto the battlefield under their control, and the rest go to the bottom of that opponent's library in a deterministic random order."
+      },
+      "blockers": [],
+      "dependencies": [
+        "keyword_action.investigate.fixed",
+        "library.shuffle.fixed_controller",
+        "target.revalidate_resolution"
+      ],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_14.P2Sb14LonisEngineTests.test_lonis_ruling_cannot_reuse_sacrificed_clue_or_target_self.",
+      "dependency_fail_closed_status": "passed",
+      "id": "activation.sac_x_clues.reveal_put_nonland_permanent",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.p2_b1_24",
+        "quorune.semantic_runtime.p2_b1_24_runtime.activate_lonis_ability",
+        "quorune.semantic_runtime.p2_b1_24_runtime.bind_lonis_reveal_put",
+        "quorune.semantic_runtime.p2_b1_24_runtime.execute_lonis_reveal_put_intent",
+        "quorune.semantic_choices.p2_b1_24_choices.LonisRevealPutChoiceHandler"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_14.P2Sb14LonisEngineTests.test_lonis_other_nontoken_creature_etb_investigates.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_lonis_activate_sac_x_clues_reveals_puts_nonland_and_bottoms_rest",
+        "test_compile_and_bind_both_cards"
+      ],
+      "multiplayer_tests": [
+        "test_lonis_activate_sac_x_clues_reveals_puts_nonland_and_bottoms_rest",
+        "test_lonis_target_opponent_eliminated_fizzles"
+      ],
+      "negative_tests": [
+        "test_lonis_ruling_cannot_reuse_sacrificed_clue_or_target_self",
+        "test_lonis_x_zero_and_all_ineligible_bottom_randomly",
+        "test_lonis_target_opponent_eliminated_fizzles"
+      ],
+      "official_rules": [
+        "202.3",
+        "602.2",
+        "608.2b",
+        "701.16",
+        "701.17"
+      ],
+      "positive_tests": [
+        "test_lonis_other_nontoken_creature_etb_investigates",
+        "test_lonis_activate_sac_x_clues_reveals_puts_nonland_and_bottoms_rest"
+      ],
+      "privacy_tests": [
+        "test_lonis_privacy_hides_library_contents"
+      ],
+      "replay_tests": [
+        "test_lonis_activate_sac_x_clues_reveals_puts_nonland_and_bottoms_rest"
       ],
       "required_evidence": [
         "positive",
@@ -17096,6 +17622,74 @@
         "test_original_transmute_uses_actual_cost_private_search_reveal_shuffle_and_replay",
         "test_transmute_is_unavailable_while_an_actual_spell_is_on_stack",
         "test_transmute_restrictive_search_may_fail_to_find_and_still_shuffles"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "already face-down or phased-out source",
+          "no morph turn-face-up special action offered for Obscuring Aether"
+        ],
+        "inputs": [
+          "resolving activated ability bound to its exact source permanent incarnation"
+        ],
+        "outputs": [
+          "ZoneTransitionOwner.turn_face_down called on source permanent"
+        ],
+        "summary": "Activated ability turning its source enchantment face down into a 2/2 colorless nameless creature with no morph cost."
+      },
+      "blockers": [],
+      "dependencies": [
+        "permanent.face_up.effect"
+      ],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_21.P2Sb21ObscuringAetherEngineTests.test_obscuring_aether_does_not_reduce_face_up_or_manifest_and_loses_reduction_when_face_down.",
+      "dependency_fail_closed_status": "passed",
+      "id": "activation.turn_self_face_down.enchantment",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.p2_b2_06",
+        "quorune.semantic_runtime.p2_b2_06_runtime.ObscuringAetherFaceDownHandler",
+        "quorune.semantic_runtime.p2_b2_06_runtime.execute_obscuring_aether_face_down_intent",
+        "quorune.zone_transitions.ZoneTransitionOwner.turn_face_down"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_21.P2Sb21ObscuringAetherEngineTests.test_obscuring_aether_turns_self_face_down_as_2_2_with_no_morph_cost.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_obscuring_aether_turns_self_face_down_as_2_2_with_no_morph_cost"
+      ],
+      "multiplayer_tests": [
+        "test_obscuring_aether_turns_self_face_down_as_2_2_with_no_morph_cost"
+      ],
+      "negative_tests": [
+        "test_obscuring_aether_does_not_reduce_face_up_or_manifest_and_loses_reduction_when_face_down"
+      ],
+      "official_rules": [
+        "602.2",
+        "708.2",
+        "708.2a"
+      ],
+      "positive_tests": [
+        "test_obscuring_aether_turns_self_face_down_as_2_2_with_no_morph_cost"
+      ],
+      "privacy_tests": [
+        "test_obscuring_aether_turns_self_face_down_as_2_2_with_no_morph_cost"
+      ],
+      "replay_tests": [
+        "test_obscuring_aether_turns_self_face_down_as_2_2_with_no_morph_cost"
       ],
       "required_evidence": [
         "positive",
@@ -33483,6 +34077,73 @@
         "test_actual_copy_retargets_to_untapped_creature_without_another_cast_or_reduction_payment",
         "test_all_illegal_target_resolution_does_not_reprice_or_refund_the_paid_reduction",
         "test_tapped_target_discount_is_locked_and_does_not_discount_another_target"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "face-up spell casts",
+          "manifest instructions (not casting)",
+          "Obscuring Aether while turned face down or phased out"
+        ],
+        "inputs": [
+          "active battlefield permanents controlled by caster carrying OBSCURING_AETHER_COST_HANDLER_ID",
+          "cast proposal with face_down_method in FACE_DOWN_CAST_METHODS"
+        ],
+        "outputs": [
+          "PublicCastCostModifierSpec reducing generic cost by {1} per instance"
+        ],
+        "summary": "Static battlefield ability reducing generic cost of face-down creature spells its controller casts by {1} per active copy."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_21.P2Sb21ObscuringAetherEngineTests.test_obscuring_aether_does_not_reduce_face_up_or_manifest_and_loses_reduction_when_face_down.",
+      "dependency_fail_closed_status": "passed",
+      "id": "casting.cost.static_face_down_creature_reduction",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.p2_b2_06",
+        "quorune.semantic_runtime.p2_b2_06_runtime.active_p2_b2_06_face_down_cost_reductions",
+        "quorune.semantic_runtime.cast_costs.active_fixed_spell_cost_reductions"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_21.P2Sb21ObscuringAetherEngineTests.test_obscuring_aether_reduces_face_down_creature_cast_cost_and_stacks.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_panoptic_projektor_stacks_with_obscuring_aether_to_zero"
+      ],
+      "multiplayer_tests": [
+        "test_obscuring_aether_reduces_face_down_creature_cast_cost_and_stacks"
+      ],
+      "negative_tests": [
+        "test_obscuring_aether_does_not_reduce_face_up_or_manifest_and_loses_reduction_when_face_down"
+      ],
+      "official_rules": [
+        "601.2f",
+        "708.2",
+        "708.4"
+      ],
+      "positive_tests": [
+        "test_obscuring_aether_reduces_face_down_creature_cast_cost_and_stacks"
+      ],
+      "privacy_tests": [
+        "test_obscuring_aether_reduces_face_down_creature_cast_cost_and_stacks"
+      ],
+      "replay_tests": [
+        "test_obscuring_aether_reduces_face_down_creature_cast_cost_and_stacks"
       ],
       "required_evidence": [
         "positive",
@@ -66469,171 +67130,6 @@
       "replay_tests": [
         "test_p2_wire_sa_05_all_cards_exact_with_caps",
         "test_p2_wire_sa_05_ruling_hugh_replicate_individual_counter"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "noncreature or noncard donors",
-          "any donor zone beyond graveyard",
-          "nonactivated abilities",
-          "activation timing or zones unavailable to the recipient",
-          "donor ability programs outside the supported profiles"
-        ],
-        "inputs": [
-          "the current battlefield recipient's Layer 6 grant",
-          "all current graveyards and their represented creature activation catalogs"
-        ],
-        "outputs": [
-          "incarnation-bound activation options and ordinary accepted activations using the recipient as source"
-        ],
-        "summary": "Give the current battlefield recipient the represented activated abilities of every creature card in every current graveyard."
-      },
-      "blockers": [],
-      "dependencies": [
-        "continuous.ability.fixed_query_grant",
-        "activation.tap_untap_cost.haste"
-      ],
-      "dependency_fail_closed_rationale": "Runtime bindings reject an omitted grant owner, malformed donor domain or untrusted donor ability.",
-      "dependency_fail_closed_status": "passed",
-      "id": "continuous.ability.graveyard_creature_activation_grant",
-      "implementation_components": [
-        "quorune.compiler.battlefield_activation_grant_nodes.battlefield_activation_grant_node",
-        "quorune.rules.activation.battlefield_grants.GraveyardCreatureActivationGrantHandler",
-        "quorune.rules.activation.battlefield_grants.graveyard_creature_activated_abilities",
-        "quorune.rules.activation.query.bind_creature_donor_activations",
-        "quorune.rules.activation.query.current_activation_catalog"
-      ],
-      "implementation_mutation_rationale": "Omitting the source-spanned static grant leaves the original printed card inexact.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "tests.test_battlefield_activation_grants.GraveyardCreatureActivationGrantTests.test_actual_ooze_uses_all_graveyards_without_inheriting_state_triggers",
-        "tests.test_battlefield_activation_grants.GraveyardCreatureActivationGrantTests.test_actual_ooze_stale_offer_disappears_and_paid_occurrence_survives_donor_exile"
-      ],
-      "multiplayer_tests": [
-        "tests.test_battlefield_activation_grants.GraveyardCreatureActivationGrantTests.test_actual_ooze_uses_all_graveyards_without_inheriting_state_triggers",
-        "tests.test_battlefield_activation_grants.GraveyardCreatureActivationGrantTests.test_actual_ooze_stale_offer_disappears_and_paid_occurrence_survives_donor_exile"
-      ],
-      "negative_tests": [
-        "tests.test_battlefield_activation_grants.GraveyardCreatureActivationGrantTests.test_original_graveyard_static_binds_and_malformed_domain_fails_closed",
-        "tests.test_battlefield_activation_grants.GraveyardCreatureActivationGrantTests.test_actual_ooze_uses_all_graveyards_without_inheriting_state_triggers",
-        "tests.test_battlefield_activation_grants.GraveyardCreatureActivationGrantTests.test_actual_ooze_stale_offer_disappears_and_paid_occurrence_survives_donor_exile"
-      ],
-      "official_rules": [
-        "113.6",
-        "113.7a",
-        "201.5b",
-        "400.7",
-        "404.2",
-        "602.1",
-        "602.2",
-        "604.1",
-        "605.1a",
-        "611.3b",
-        "613.1f"
-      ],
-      "positive_tests": [
-        "tests.test_battlefield_activation_grants.GraveyardCreatureActivationGrantTests.test_actual_ooze_uses_all_graveyards_without_inheriting_state_triggers"
-      ],
-      "privacy_tests": [
-        "tests.test_battlefield_activation_grants.GraveyardCreatureActivationGrantTests.test_actual_ooze_uses_all_graveyards_without_inheriting_state_triggers",
-        "tests.test_battlefield_activation_grants.GraveyardCreatureActivationGrantTests.test_actual_ooze_stale_offer_disappears_and_paid_occurrence_survives_donor_exile"
-      ],
-      "replay_tests": [
-        "tests.test_battlefield_activation_grants.GraveyardCreatureActivationGrantTests.test_actual_ooze_uses_all_graveyards_without_inheriting_state_triggers",
-        "tests.test_battlefield_activation_grants.GraveyardCreatureActivationGrantTests.test_actual_ooze_stale_offer_disappears_and_paid_occurrence_survives_donor_exile"
-      ],
-      "required_evidence": [
-        "interaction",
-        "multiplayer",
-        "negative",
-        "positive",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "other active zones",
-          "hidden information conditions",
-          "quoted or transferred triggered procedures",
-          "dynamic and unsupported sibling bodies"
-        ],
-        "inputs": [
-          "actual graveyard source zone",
-          "current owner-relative public condition",
-          "live battlefield recipients",
-          "source graveyard timestamp"
-        ],
-        "outputs": [
-          "source-bound layer-six grant",
-          "current legal combat or targeting behavior"
-        ],
-        "summary": "Explicit graveyard-active static grant of represented ordinary keywords to a live battlefield query under the source owner and one closed public condition."
-      },
-      "blockers": [],
-      "dependencies": [
-        "continuous.characteristics.fixed_public_state",
-        "continuous.ability.fixed_query_keyword_grant"
-      ],
-      "dependency_fail_closed_rationale": "Blocked zone-active or keyword/query capabilities reject the source-spanned node before admission.",
-      "dependency_fail_closed_status": "passed",
-      "id": "continuous.ability.graveyard_static_grant",
-      "implementation_components": [
-        "quorune.compiler.conditional_granted_ability_templates.graveyard_static_characteristics_handler",
-        "quorune.semantic_runtime.conditional_continuous.GraveyardStaticCharacteristicsHandler",
-        "quorune.card_programs.runtime.collect_card_program_continuous_effects"
-      ],
-      "implementation_mutation_rationale": "Omitting the graveyard compiler production violates exact source-zone admission in the distinguishing compiler witness.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_actual_graveyard_wonder_tracks_owner_land_source_departure_and_replay"
-      ],
-      "multiplayer_tests": [
-        "test_actual_graveyard_wonder_tracks_owner_land_source_departure_and_replay"
-      ],
-      "negative_tests": [
-        "test_graveyard_grant_rejects_unrepresented_zone_condition_and_malformed_descriptor"
-      ],
-      "official_rules": [
-        "109.5",
-        "113.6b",
-        "611.3a",
-        "611.3b",
-        "613.1f",
-        "613.7"
-      ],
-      "positive_tests": [
-        "test_graveyard_static_grant_keeps_explicit_active_zone_and_owner_relative_query"
-      ],
-      "privacy_tests": [
-        "test_actual_graveyard_wonder_tracks_owner_land_source_departure_and_replay"
-      ],
-      "replay_tests": [
-        "test_actual_graveyard_wonder_tracks_owner_land_source_departure_and_replay"
       ],
       "required_evidence": [
         "positive",
