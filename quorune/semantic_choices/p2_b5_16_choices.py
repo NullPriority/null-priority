@@ -173,20 +173,23 @@ class HelicarrierStrikeChoiceHandler:
             )
 
         request = SemanticChoiceRequest(
-            actor=actor,
-            handler_id=self.handler_id,
-            operation=self.operation,
             prompt=(
                 f"{HELICARRIER_STRIKE_NAME}: choose target attacking or blocking creature"
             ),
-            fields=(
-                ObjectChoice(
-                    field_name="target_ref",
-                    legal_refs=legal_refs,
-                    minimum=1,
-                    maximum=1,
-                    distinct=True,
-                ),
+            choice=ObjectChoice(
+                field_name="target_ref",
+                legal_refs=legal_refs,
+                zones=("battlefield",),
+                minimum=1,
+                maximum=1,
+                distinct=True,
+            ),
+            public_context=FrozenMap(
+                {
+                    "actor": actor,
+                    "source_ref": source_ref,
+                    "used_teamwork": used_teamwork,
+                }
             ),
         )
         return SemanticChoicePreparation(
@@ -347,16 +350,17 @@ class MisterHydeUpkeepChoiceHandler:
             )
 
         request = SemanticChoiceRequest(
-            actor=actor,
-            handler_id=self.handler_id,
-            operation=self.operation,
             prompt=f"{MISTER_HYDE_NAME}: choose one upkeep mode",
-            fields=(
-                ScalarChoice(
-                    field_name="mode",
-                    value_type="str",
-                    legal_values=MISTER_HYDE_MODES,
-                ),
+            choice=ScalarChoice(
+                field_name="mode",
+                value_type="str",
+                legal_values=MISTER_HYDE_MODES,
+            ),
+            public_context=FrozenMap(
+                {
+                    "actor": actor,
+                    "source_ref": source_ref,
+                }
             ),
         )
         return SemanticChoicePreparation(
@@ -489,18 +493,21 @@ class MisterHydeRemoveCounterChoiceHandler:
 
         legal_refs = tuple(str(getattr(c, "ref", "")) for c in candidates)
         request = SemanticChoiceRequest(
-            actor=actor,
-            handler_id=self.handler_id,
-            operation=self.operation,
             prompt=f"{MISTER_HYDE_NAME}: choose a creature you control to remove a counter from",
-            fields=(
-                ObjectChoice(
-                    field_name="creature_ref",
-                    legal_refs=legal_refs,
-                    minimum=1,
-                    maximum=1,
-                    distinct=True,
-                ),
+            choice=ObjectChoice(
+                field_name="creature_ref",
+                legal_refs=legal_refs,
+                zones=("battlefield",),
+                minimum=1,
+                maximum=1,
+                distinct=True,
+                controller_relation="self",
+            ),
+            public_context=FrozenMap(
+                {
+                    "actor": actor,
+                    "source_ref": source_ref,
+                }
             ),
         )
         return SemanticChoicePreparation(

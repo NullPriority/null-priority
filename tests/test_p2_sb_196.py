@@ -85,15 +85,18 @@ class _FakeSink:
 
     def _effective_card_data(self, card: CardInstance) -> dict:
         if self.card_db is not None:
-            rec = self.card_db.lookup(card.printed_name)
-            if rec is not None:
-                return {
-                    "name": rec.name,
-                    "type_line": rec.type_line,
-                    "power": rec.power,
-                    "toughness": rec.toughness,
-                    "oracle_text": rec.oracle_text,
-                }
+            try:
+                rec = self.card_db.lookup(card.printed_name)
+                if rec is not None:
+                    return {
+                        "name": rec.name,
+                        "type_line": rec.type_line,
+                        "power": rec.power,
+                        "toughness": rec.toughness,
+                        "oracle_text": rec.oracle_text,
+                    }
+            except KeyError:
+                pass
         ann = card.annotations if isinstance(card.annotations, dict) else {}
         return {
             "name": card.printed_name,
