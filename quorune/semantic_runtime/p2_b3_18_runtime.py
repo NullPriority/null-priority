@@ -116,23 +116,13 @@ def _effective_power(engine: Any, card: Any) -> int:
 
 
 def _emit_event(sink: Any, event_type: str, **payload: Any) -> None:
-    record_event = getattr(sink, "_record_event", None)
-    if callable(record_event):
-        try:
-            record_event(event_type, **payload)
-            return
-        except TypeError:
-            pass
-    from ..model import Event
-
-    state = sink.state
-    state.event_sequence = int(getattr(state, "event_sequence", 0)) + 1
-    state.events.append(
-        Event(
-            sequence=state.event_sequence,
-            kind=event_type,
-            payload=dict(payload),
-        )
+    actor = payload.get("controller") or payload.get("actor")
+    summary = str(payload.get("summary") or payload.get("card") or event_type)
+    sink._log(
+        actor if type(actor) is str else None,
+        event_type,
+        summary,
+        dict(payload),
     )
 
 
@@ -143,30 +133,65 @@ def _card_by_ref(engine: Any, ref: str) -> Any | None:
     return None
 
 
-def _ensure_ballot_store(state: Any) -> dict[str, dict[str, tuple[str, str]]]:
+def _find_ballot_entry(state: Any, ballot_id: str) -> dict[str, Any] | None:
     annotations = getattr(state, "annotations", None)
-    if annotations is None:
-        annotations = {}
+    if not isinstance(annotations, list):
+        return None
+    for entry in annotations:
+        if (
+            isinstance(entry, dict)
+            and entry.get("kind") == TRAP_TRESPASSERS_BALLOT_ANNOTATION
+            and entry.get("ballot_id") == ballot_id
+        ):
+            return entry
+    return None
+
+
+def _ensure_ballot_bucket(state: Any, ballot_id: str) -> dict[str, list[str]]:
+    annotations = getattr(state, "annotations", None)
+    if not isinstance(annotations, list):
+        annotations = []
         state.annotations = annotations
-    store = annotations.get(TRAP_TRESPASSERS_BALLOT_ANNOTATION)
-    if not isinstance(store, dict):
-        store = {}
-        annotations[TRAP_TRESPASSERS_BALLOT_ANNOTATION] = store
-    return store
+    entry = _find_ballot_entry(state, ballot_id)
+    if entry is None:
+        entry = {
+            "kind": TRAP_TRESPASSERS_BALLOT_ANNOTATION,
+            "ballot_id": ballot_id,
+            "ballots": {},
+        }
+        annotations.append(entry)
+    bucket = entry.get("ballots")
+    if not isinstance(bucket, dict):
+        bucket = {}
+        entry["ballots"] = bucket
+    return bucket
+
+
+def _pop_ballot_bucket(state: Any, ballot_id: str) -> dict[str, list[str]]:
+    annotations = getattr(state, "annotations", None)
+    if not isinstance(annotations, list):
+        return {}
+    for idx, entry in enumerate(annotations):
+        if (
+            isinstance(entry, dict)
+            and entry.get("kind") == TRAP_TRESPASSERS_BALLOT_ANNOTATION
+            and entry.get("ballot_id") == ballot_id
+        ):
+            annotations.pop(idx)
+            bucket = entry.get("ballots")
+            return dict(bucket) if isinstance(bucket, dict) else {}
+    return {}
 
 
 def trap_trespassers_recorded_ballots(state: Any, ballot_id: str) -> dict[str, tuple[str, str]]:
     """Return a copy of currently unrevealed secret ballots (for internal checks/tests)."""
-    annotations = getattr(state, "annotations", None)
-    if not isinstance(annotations, Mapping):
+    entry = _find_ballot_entry(state, ballot_id)
+    if entry is None:
         return {}
-    store = annotations.get(TRAP_TRESPASSERS_BALLOT_ANNOTATION)
-    if not isinstance(store, Mapping):
-        return {}
-    bucket = store.get(ballot_id)
+    bucket = entry.get("ballots")
     if not isinstance(bucket, Mapping):
         return {}
-    return dict(bucket)
+    return {str(seat): (str(val[0]), str(val[1])) for seat, val in bucket.items()}
 
 
 def _extract_target_entry(host: Any, item: Any, raw_effect: Mapping[str, Any]) -> tuple[str | None, str | None]:
@@ -358,9 +383,8 @@ def execute_trap_trespassers_record_vote(
     intent: TrapTrespassersRecordVoteIntent,
 ) -> tuple[str, dict[str, Any]]:
     # Strictly private write: NO public event is emitted until reveal.
-    store = _ensure_ballot_store(sink.state)
-    bucket = store.setdefault(intent.ballot_id, {})
-    bucket[intent.voter] = (intent.voted_ref, intent.expected_logical_id)
+    bucket = _ensure_ballot_bucket(sink.state, intent.ballot_id)
+    bucket[intent.voter] = [intent.voted_ref, intent.expected_logical_id]
     return intent.actor, {
         "ballot_id": intent.ballot_id,
         "votes_recorded": len(bucket),
@@ -371,8 +395,7 @@ def execute_trap_trespassers_reveal_and_apply(
     sink: Any,
     intent: TrapTrespassersRevealAndApplyIntent,
 ) -> tuple[str, dict[str, Any]]:
-    store = _ensure_ballot_store(sink.state)
-    bucket = store.pop(intent.ballot_id, {})
+    bucket = _pop_ballot_bucket(sink.state, intent.ballot_id)
     candidate_map = dict(intent.candidates)
 
     ordered_ballots: list[tuple[str, str | None]] = []

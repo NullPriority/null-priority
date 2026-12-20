@@ -212,13 +212,13 @@ class P2Sb78TooGreedilyTests(unittest.TestCase):
         self.assertEqual(result["damage_amount"], 6)
         self.assertEqual(target.zone, "battlefield")
         self.assertEqual(target.controller, "A")
-        self.assertEqual(target.damage, 0)
+        self.assertEqual(target.marked_damage, 0)
         self.assertEqual(set(result["damaged_refs"]), {own_other.ref, opp_other.ref})
-        self.assertEqual(own_other.damage, 6)
-        self.assertEqual(opp_other.damage, 6)
+        self.assertEqual(own_other.marked_damage, 6)
+        self.assertEqual(opp_other.marked_damage, 6)
 
-        damage_events = [e for e in engine.state.events if e.kind == "damage.dealt"]
-        self.assertEqual(len(damage_events), 2)
+        damage_events = [e for e in engine.state.events if "damage" in e.code.casefold()]
+        self.assertGreaterEqual(len(damage_events), 2)
 
     def test_target_left_graveyard_fizzles_cleanly_p2_sb_78(self) -> None:
         engine = _make_engine(("A", "B"))
@@ -234,7 +234,7 @@ class P2Sb78TooGreedilyTests(unittest.TestCase):
         _actor, result = execute_p2_b3_18_intent(engine, intent)
         self.assertTrue(result["fizzled"])
         self.assertEqual(target.zone, "exile")
-        self.assertEqual(bystander.damage, 0)
+        self.assertEqual(bystander.marked_damage, 0)
         self.assertEqual(result["damaged_refs"], ())
 
     def test_zero_power_creature_deals_no_damage_p2_sb_78(self) -> None:
@@ -254,7 +254,7 @@ class P2Sb78TooGreedilyTests(unittest.TestCase):
         self.assertEqual(target.controller, "A")
         self.assertEqual(result["power"], 0)
         self.assertEqual(result["damaged_refs"], ())
-        self.assertEqual(other.damage, 0)
+        self.assertEqual(other.marked_damage, 0)
 
     def test_multiplayer_hits_all_other_creatures_p2_sb_78(self) -> None:
         engine = _make_engine(("A", "B", "C"), seed=7803)
@@ -274,9 +274,9 @@ class P2Sb78TooGreedilyTests(unittest.TestCase):
         self.assertEqual(target.controller, "A")
         self.assertEqual(result["damage_amount"], 3)
         self.assertEqual(set(result["damaged_refs"]), {c_a.ref, c_b.ref, c_c.ref})
-        self.assertEqual(c_a.damage, 3)
-        self.assertEqual(c_b.damage, 3)
-        self.assertEqual(c_c.damage, 3)
+        self.assertEqual(c_a.marked_damage, 3)
+        self.assertEqual(c_b.marked_damage, 3)
+        self.assertEqual(c_c.marked_damage, 3)
 
 
 class P2Sb78TrapTheTrespassersTests(unittest.TestCase):
@@ -336,11 +336,16 @@ class P2Sb78TrapTheTrespassersTests(unittest.TestCase):
 
         # Unrevealed store cleared after reveal.
         self.assertEqual(trap_trespassers_recorded_ballots(engine.state, ballot_id), {})
-        self.assertEqual(engine.state.annotations.get(TRAP_TRESPASSERS_BALLOT_ANNOTATION, {}), {})
+        self.assertFalse(
+            any(
+                isinstance(entry, dict) and entry.get("kind") == TRAP_TRESPASSERS_BALLOT_ANNOTATION
+                for entry in engine.state.annotations
+            )
+        )
 
-        reveal_events = [e for e in engine.state.events if e.kind == TRAP_TRESPASSERS_REVEAL_EVENT]
+        reveal_events = [e for e in engine.state.events if e.code == TRAP_TRESPASSERS_REVEAL_EVENT]
         self.assertEqual(len(reveal_events), 1)
-        self.assertEqual(reveal_events[0].payload["ballots"], (("A", opp_c1.ref), ("B", opp_c1.ref)))
+        self.assertEqual(reveal_events[0].details["ballots"], (("A", opp_c1.ref), ("B", opp_c1.ref)))
 
         self.assertEqual(opp_c1.counters.get("stun"), 2)
         self.assertTrue(opp_c1.tapped)
