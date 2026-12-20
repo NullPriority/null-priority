@@ -195,6 +195,8 @@ class P2Sb92AnrakyrTests(unittest.TestCase):
         )
         engine.state.active_player = "p1"
         engine.state.priority_player = "p1"
+        engine.state.phase = "combat"
+        engine.state.step = "declare_attackers"
         engine.state.players["p1"].turns_begun = 1
         return engine
 
@@ -349,6 +351,8 @@ class P2Sb92ChaosMutationTests(unittest.TestCase):
         )
         engine.state.active_player = "p1"
         engine.state.priority_player = "p1"
+        engine.state.phase = "combat"
+        engine.state.step = "declare_attackers"
         engine.state.players["p1"].turns_begun = 1
         return engine
 
