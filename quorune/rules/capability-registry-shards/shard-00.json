@@ -891,6 +891,69 @@
     {
       "applicability": {
         "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
+          "Stage B verified inputs for activated.coalborn_entity.damage_token_player_or_planeswalker"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for activated.coalborn_entity.damage_token_player_or_planeswalker"
+        ],
+        "summary": "Stage B verified capability activated.coalborn_entity.damage_token_player_or_planeswalker (p2_sb_284)."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_284.TestP2Sb284.test_coalborn_triggers_talon_synergy_p2_sb_284.",
+      "dependency_fail_closed_status": "passed",
+      "id": "activated.coalborn_entity.damage_token_player_or_planeswalker",
+      "implementation_components": [
+        "quorune.semantic_runtime.p2_b6_44_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_284.TestP2Sb284.test_coalborn_entity_targeting_and_no_tap_cost_p2_sb_284.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_coalborn_entity_targeting_and_no_tap_cost_p2_sb_284",
+        "test_coalborn_triggers_talon_synergy_p2_sb_284",
+        "test_talon_activated_x_cost_and_damage_p2_sb_284"
+      ],
+      "multiplayer_tests": [
+        "test_coalborn_entity_targeting_and_no_tap_cost_p2_sb_284"
+      ],
+      "negative_tests": [
+        "test_coalborn_triggers_talon_synergy_p2_sb_284"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_coalborn_entity_targeting_and_no_tap_cost_p2_sb_284"
+      ],
+      "privacy_tests": [
+        "test_coalborn_entity_targeting_and_no_tap_cost_p2_sb_284"
+      ],
+      "replay_tests": [
+        "test_coalborn_entity_targeting_and_no_tap_cost_p2_sb_284"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
         ],
         "inputs": [
@@ -1078,6 +1141,68 @@
       "replay_tests": [
         "test_p2_wire_sa_34_all_cards_exact_with_caps",
         "test_p2_wire_sa_34_ruling_leitmotif_composer"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
+          "Stage B verified inputs for activated.crypt_rats.x_black_only_damage_all_creatures_players"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for activated.crypt_rats.x_black_only_damage_all_creatures_players"
+        ],
+        "summary": "Stage B verified capability activated.crypt_rats.x_black_only_damage_all_creatures_players (p2_sb_283)."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_283.TestP2Sb283.test_crypt_rats_zero_x_and_lifelink_p2_sb_283.",
+      "dependency_fail_closed_status": "passed",
+      "id": "activated.crypt_rats.x_black_only_damage_all_creatures_players",
+      "implementation_components": [
+        "quorune.semantic_runtime.p2_b6_43_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_283.TestP2Sb283.test_crypt_rats_black_only_mana_and_damage_all_p2_sb_283.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_crypt_rats_black_only_mana_and_damage_all_p2_sb_283",
+        "test_crypt_rats_zero_x_and_lifelink_p2_sb_283"
+      ],
+      "multiplayer_tests": [
+        "test_crypt_rats_black_only_mana_and_damage_all_p2_sb_283"
+      ],
+      "negative_tests": [
+        "test_crypt_rats_zero_x_and_lifelink_p2_sb_283"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_crypt_rats_black_only_mana_and_damage_all_p2_sb_283"
+      ],
+      "privacy_tests": [
+        "test_crypt_rats_black_only_mana_and_damage_all_p2_sb_283"
+      ],
+      "replay_tests": [
+        "test_crypt_rats_black_only_mana_and_damage_all_p2_sb_283"
       ],
       "required_evidence": [
         "positive",
@@ -3551,6 +3676,69 @@
     {
       "applicability": {
         "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
+          "Stage B verified inputs for activated.scrap_welder.sac_artifact_reanimate_lesser_haste"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for activated.scrap_welder.sac_artifact_reanimate_lesser_haste"
+        ],
+        "summary": "Stage B verified capability activated.scrap_welder.sac_artifact_reanimate_lesser_haste (p2_sb_300)."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_300.TestP2Sb300.test_scrap_welder_sacrifice_and_return_with_haste_p2_sb_300.",
+      "dependency_fail_closed_status": "passed",
+      "id": "activated.scrap_welder.sac_artifact_reanimate_lesser_haste",
+      "implementation_components": [
+        "quorune.semantic_runtime.p2_b6_60_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_300.TestP2Sb300.test_scrap_welder_rejects_equal_or_higher_mv_target_p2_sb_300.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_scrap_welder_rejects_equal_or_higher_mv_target_p2_sb_300",
+        "test_scrap_welder_sacrifice_and_return_with_haste_p2_sb_300",
+        "test_soul_transfer_both_modes_with_artifact_and_enchantment_p2_sb_300"
+      ],
+      "multiplayer_tests": [
+        "test_scrap_welder_rejects_equal_or_higher_mv_target_p2_sb_300"
+      ],
+      "negative_tests": [
+        "test_scrap_welder_sacrifice_and_return_with_haste_p2_sb_300"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_scrap_welder_rejects_equal_or_higher_mv_target_p2_sb_300"
+      ],
+      "privacy_tests": [
+        "test_scrap_welder_rejects_equal_or_higher_mv_target_p2_sb_300"
+      ],
+      "replay_tests": [
+        "test_scrap_welder_rejects_equal_or_higher_mv_target_p2_sb_300"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
         ],
         "inputs": [
@@ -3840,6 +4028,69 @@
     {
       "applicability": {
         "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
+          "Stage B verified inputs for activated.talon_of_pain.pay_x_remove_charge_deal_damage"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for activated.talon_of_pain.pay_x_remove_charge_deal_damage"
+        ],
+        "summary": "Stage B verified capability activated.talon_of_pain.pay_x_remove_charge_deal_damage (p2_sb_284)."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_284.TestP2Sb284.test_talon_activated_x_cost_and_damage_p2_sb_284.",
+      "dependency_fail_closed_status": "passed",
+      "id": "activated.talon_of_pain.pay_x_remove_charge_deal_damage",
+      "implementation_components": [
+        "quorune.semantic_runtime.p2_b6_44_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_284.TestP2Sb284.test_coalborn_triggers_talon_synergy_p2_sb_284.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_coalborn_triggers_talon_synergy_p2_sb_284",
+        "test_talon_activated_x_cost_and_damage_p2_sb_284",
+        "test_talon_trigger_adds_charge_counter_and_excludes_self_p2_sb_284"
+      ],
+      "multiplayer_tests": [
+        "test_coalborn_triggers_talon_synergy_p2_sb_284"
+      ],
+      "negative_tests": [
+        "test_talon_activated_x_cost_and_damage_p2_sb_284"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_coalborn_triggers_talon_synergy_p2_sb_284"
+      ],
+      "privacy_tests": [
+        "test_coalborn_triggers_talon_synergy_p2_sb_284"
+      ],
+      "replay_tests": [
+        "test_coalborn_triggers_talon_synergy_p2_sb_284"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
         ],
         "inputs": [
@@ -4015,6 +4266,69 @@
       ],
       "replay_tests": [
         "test_turtle_duck_sets_base_power_4_and_trample_eot_p2_sb_227"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
+          "Stage B verified inputs for activated.wizard_mentor.bounce_self_and_target_creature"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for activated.wizard_mentor.bounce_self_and_target_creature"
+        ],
+        "summary": "Stage B verified capability activated.wizard_mentor.bounce_self_and_target_creature (p2_sb_290)."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_290.TestP2Sb290.test_wizard_mentor_illegal_target_at_resolution_p2_sb_290.",
+      "dependency_fail_closed_status": "passed",
+      "id": "activated.wizard_mentor.bounce_self_and_target_creature",
+      "implementation_components": [
+        "quorune.semantic_runtime.p2_b6_50_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_290.TestP2Sb290.test_wizard_mentor_bounces_self_and_target_to_owners_hand_p2_sb_290.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_wizard_mentor_bounces_self_and_target_to_owners_hand_p2_sb_290",
+        "test_wizard_mentor_illegal_target_at_resolution_p2_sb_290",
+        "test_wizard_mentor_target_self_deduplicates_p2_sb_290"
+      ],
+      "multiplayer_tests": [
+        "test_wizard_mentor_bounces_self_and_target_to_owners_hand_p2_sb_290"
+      ],
+      "negative_tests": [
+        "test_wizard_mentor_illegal_target_at_resolution_p2_sb_290"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_wizard_mentor_bounces_self_and_target_to_owners_hand_p2_sb_290"
+      ],
+      "privacy_tests": [
+        "test_wizard_mentor_bounces_self_and_target_to_owners_hand_p2_sb_290"
+      ],
+      "replay_tests": [
+        "test_wizard_mentor_bounces_self_and_target_to_owners_hand_p2_sb_290"
       ],
       "required_evidence": [
         "positive",
@@ -74997,6 +75311,632 @@
         "interaction",
         "multiplayer",
         "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Basic land types and intrinsic basic mana",
+          "Subtype additions to other lands"
+        ],
+        "inputs": [
+          "One printed all-nonbasic-land-type definition",
+          "The canonical land subtype vocabulary"
+        ],
+        "outputs": [
+          "An all-zone layer-four subtype addition"
+        ],
+        "summary": "A source-local characteristic definition supplies the current nonbasic land subtype vocabulary across zones."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Only the exact printed source clause and versioned fragment enter the shared subtype layer.",
+      "dependency_fail_closed_status": "passed",
+      "id": "continuous.characteristics.all_nonbasic_land_types",
+      "implementation_components": [
+        "quorune.basic_land_types.AllNonbasicLandTypesDefinitionSpec",
+        "quorune.semantic_runtime.all_colors.AllNonbasicLandTypesDefinitionHandler",
+        "quorune.characteristic_evaluation._subtype_definition_effect"
+      ],
+      "implementation_mutation_rationale": "Changing the printed scope or fragment schema invalidates the exact definition.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_native_nexus_funds_tower_and_paid_mana_before_a_type_setting_replays"
+      ],
+      "multiplayer_tests": [],
+      "negative_tests": [
+        "test_exact_definition_uses_current_rules_vocabulary_and_rejects_other_scopes"
+      ],
+      "official_rules": [
+        "205.3i",
+        "305.6",
+        "604.3",
+        "604.3a",
+        "613.1d",
+        "613.3"
+      ],
+      "positive_tests": [
+        "test_exact_definition_uses_current_rules_vocabulary_and_rejects_other_scopes",
+        "test_native_nexus_funds_tower_and_paid_mana_before_a_type_setting_replays",
+        "test_native_ordinary_colorless_activation_replays"
+      ],
+      "privacy_tests": [],
+      "replay_tests": [
+        "test_native_nexus_funds_tower_and_paid_mana_before_a_type_setting_replays",
+        "test_native_ordinary_colorless_activation_replays"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Oracle-equivalent nonkeyword wording",
+          "untyped granted Changeling",
+          "text-changing interactions",
+          "face-down objects",
+          "unrepresented copy values",
+          "dynamic characteristic definitions that depend on the affected subtype result"
+        ],
+        "inputs": [
+          "one source-spanned ordinary printed Changeling keyword",
+          "current copied keyword and typed ability-fragment characteristics",
+          "the pinned CR 205.3m creature subtype vocabulary",
+          "current all-zone object characteristics"
+        ],
+        "outputs": [
+          "one all-zone all-creature-types characteristic definition",
+          "CDA-first layer-4 ordering",
+          "current subtype predicates and counts through the shared effective type line"
+        ],
+        "summary": "Compile one ordinary printed Changeling instance into a copied typed characteristic-definition fragment that grants every pinned creature subtype in layer 4 in every zone."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "The bounded definition consumes one copied source-local fragment and the pinned subtype vocabulary through the shared all-zone characteristic evaluator; it performs no state-dependent characteristic count.",
+      "dependency_fail_closed_status": "not_applicable",
+      "id": "continuous.characteristics.changeling",
+      "implementation_components": [
+        "quorune.compiler.characteristic_definition_nodes.characteristic_definition_keyword_node",
+        "quorune.semantic_runtime.ability_fragments.AllCreatureTypesCharacteristicDefinitionAbilityFragmentHandler",
+        "quorune.characteristic_evaluation.evaluate_card_characteristics",
+        "quorune.continuous_effects.evaluate_continuous_effects"
+      ],
+      "implementation_mutation_rationale": "Focused compiler and layer-4 mutations remove the typed fragment or all-subtype operation, and exact CardProgram plus current subtype assertions reject both survivors.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_changeling_cda_orders_before_non_cda_type_setting_and_after_copy",
+        "test_changeling_shared_subtype_counts_and_queries_use_effective_types"
+      ],
+      "multiplayer_tests": [
+        "test_changeling_shared_subtype_counts_and_queries_use_effective_types"
+      ],
+      "negative_tests": [
+        "test_nonordinary_changeling_and_malformed_descriptors_fail_closed",
+        "test_changeling_face_down_and_untyped_prose_are_inert"
+      ],
+      "official_rules": [
+        "205.3m",
+        "604.3",
+        "613.1d",
+        "702.73",
+        "702.73a"
+      ],
+      "positive_tests": [
+        "test_ordinary_changeling_compiles_to_all_zone_characteristic_definition",
+        "test_changeling_is_every_creature_type_in_all_zones"
+      ],
+      "privacy_tests": [
+        "test_changeling_projection_and_replay_are_identity_safe"
+      ],
+      "replay_tests": [
+        "test_changeling_projection_and_replay_are_identity_safe"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "compound, optional or restricted entry choices",
+          "multiple same-kind entry choices",
+          "entry choices linked to source-type additions",
+          "arbitrary chosen-value rules or independently unsupported siblings",
+          "source-counter scaling bodies until independently represented by the chosen-value owner"
+        ],
+        "inputs": [
+          "typed intrinsic source descriptor",
+          "destination controller and original incarnation",
+          "pinned public color or creature-type vocabulary"
+        ],
+        "outputs": [
+          "persisted public replacement choice",
+          "source-bound chosen-value characteristic predicate"
+        ],
+        "summary": "Instantiate a fixed public creature characteristic query from the source's retained entry choice through the existing layer-six and layer-seven-c owners."
+      },
+      "blockers": [],
+      "dependencies": [
+        "zone.entry.public_designation"
+      ],
+      "dependency_fail_closed_rationale": "Blocking the entry designation dependency prevents exact whole-card closure; the independent entry owner has no extra dependencies.",
+      "dependency_fail_closed_status": "passed",
+      "id": "continuous.characteristics.chosen_designation",
+      "implementation_components": [
+        "quorune.semantic_runtime.chosen_characteristics.ChosenCharacteristicsHandler"
+      ],
+      "implementation_mutation_rationale": "The compiler mutation witness removes each production independently and rejects whole-card exactness.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_chosen_characteristics_bind_public_value_to_existing_query_owner",
+        "test_printed_entry_designation_cast_choice_privacy_persistence_and_replay",
+        "test_printed_copy_gets_fresh_entry_designation_and_replays"
+      ],
+      "multiplayer_tests": [
+        "test_printed_entry_designation_cast_choice_privacy_persistence_and_replay",
+        "test_printed_copy_gets_fresh_entry_designation_and_replays"
+      ],
+      "negative_tests": [
+        "test_entry_designation_vocabulary_and_descriptor_are_closed",
+        "test_original_entry_designation_unsupported_siblings_reject_admission",
+        "test_duplicate_intrinsic_designations_preserve_linking_residuals",
+        "test_linked_source_type_additions_keep_the_existing_entry_owner",
+        "test_entry_designations_clear_with_departed_zone_object",
+        "test_chosen_counter_scaling_remains_residual_without_registered_body_composition"
+      ],
+      "official_rules": [
+        "105.1",
+        "205.3m",
+        "613.1f",
+        "613.1g",
+        "613.4c",
+        "614.12a",
+        "707.2"
+      ],
+      "positive_tests": [
+        "test_original_entry_designation_programs_close_and_keep_source_spans",
+        "test_entry_designation_reuses_mutually_exclusive_public_replacements"
+      ],
+      "privacy_tests": [
+        "test_printed_entry_designation_cast_choice_privacy_persistence_and_replay"
+      ],
+      "replay_tests": [
+        "test_printed_entry_designation_cast_choice_privacy_persistence_and_replay",
+        "test_printed_copy_gets_fresh_entry_designation_and_replays"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 4
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "unrepresented physical face operations",
+          "remaining linked/commander/mixed-token/multi-object/cost/SBA lifecycle paths",
+          "Mutate casting permission or original-card admission"
+        ],
+        "inputs": [
+          "validated current physical storage and ordered merge timestamps",
+          "captured copiable characteristic and ability planes"
+        ],
+        "outputs": [
+          "existing layer-1a copy effect",
+          "compiled activation catalogs and source/face-pinned trigger instances"
+        ],
+        "summary": "Composition copy values retain current compiled catalogs, repeated triggers and static instances; a pure layer-one source view feeds existing candidate/dependency/source-layer owners with correct creation times and copy-origin replacement."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Storage and copied source codecs reject malformed identities; referenced programs retain current normal trust and face checks. This leaf supplies no Mutate casting or admission authority.",
+      "dependency_fail_closed_status": "passed",
+      "id": "continuous.characteristics.composition_copiable_values",
+      "implementation_components": [
+        "quorune.composition_characteristics.composition_copiable_values",
+        "quorune.composition_characteristics.composition_copy_effect",
+        "quorune.composition_characteristics.copiable_source_trigger_programs",
+        "quorune.composition_characteristics.copied_static_fragments",
+        "quorune.composition_characteristics.copied_static_component_instances",
+        "quorune.composition_characteristics.copied_static_source_fragments",
+        "quorune.composition_characteristics.tracks_copied_static_instances",
+        "quorune.composition_characteristics.composition_day_night_bound_modes"
+      ],
+      "implementation_mutation_rationale": "Unchanged-runtime native witnesses fail for retained-root characteristics and omitted buried triggers. Timestamp order, repeated source faces and source-pinned actual activation/replay controls distinguish the correction. Native duplicated Marshal before result1/3 instead of2/4 detects key deduplication. Actual Cackling Counterpart/Frog, effect identity/time checks and legacy grant tie controls distinguish copy source, loss and occurrence errors. Unchanged buried Magus/Frog loses Mountain incorrectly. An empty copy followed by an ordinary static copy omits creation31 before correction. Source-layer, unknown-key and obsolete-origin controls distinguish these boundaries.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_top_characteristics_keep_buried_abilities_and_existing_resolution_effects",
+        "test_buried_activation_is_offered_and_resolves_from_the_retained_source",
+        "test_buried_trigger_uses_retained_source_after_another_actual_creature_cast",
+        "test_merge_timestamp_orders_before_later_copy_and_after_older_copy",
+        "test_repeated_buried_anthems_exclude_the_retained_source_and_preserve_instances",
+        "test_copied_and_granted_static_occurrence_ties_keep_legacy_integer_order",
+        "test_buried_early_static_survives_later_ability_loss_on_the_retained_source",
+        "test_later_ordinary_copy_rebases_static_creation_after_replacing_the_composed_catalog",
+        "test_replaced_copy_program_instances_override_obsolete_oracle_sources_and_keep_multiplicity"
+      ],
+      "multiplayer_tests": [
+        "test_top_characteristics_keep_buried_abilities_and_existing_resolution_effects",
+        "test_buried_activation_is_offered_and_resolves_from_the_retained_source",
+        "test_repeated_buried_anthems_exclude_the_retained_source_and_preserve_instances",
+        "test_buried_early_static_survives_later_ability_loss_on_the_retained_source"
+      ],
+      "negative_tests": [
+        "test_program_source_codec_and_collection_preserve_repeated_faces",
+        "test_merge_timestamp_orders_before_later_copy_and_after_older_copy",
+        "test_buried_activation_is_offered_and_resolves_from_the_retained_source",
+        "test_repeated_buried_anthems_exclude_the_retained_source_and_preserve_instances",
+        "test_copied_static_instance_codec_rebases_multiplicity_and_preserves_legacy_absence",
+        "test_copied_static_program_lowering_keeps_distinct_instances_and_current_membership",
+        "test_buried_early_static_survives_later_ability_loss_on_the_retained_source",
+        "test_copied_early_static_selection_uses_its_source_layer_instead_of_late_keys",
+        "test_copied_source_snapshot_stops_at_copy_layer_without_static_collection",
+        "test_replaced_copy_program_instances_override_obsolete_oracle_sources_and_keep_multiplicity"
+      ],
+      "official_rules": [
+        "613.1d",
+        "613.1f",
+        "613.2a",
+        "613.2b",
+        "613.2c",
+        "613.5",
+        "613.6",
+        "613.7a",
+        "613.8",
+        "702.140e",
+        "707.2",
+        "707.2a",
+        "707.2b",
+        "731.2a",
+        "731.2b",
+        "731.2c"
+      ],
+      "positive_tests": [
+        "test_top_characteristics_keep_buried_abilities_and_existing_resolution_effects",
+        "test_buried_activation_is_offered_and_resolves_from_the_retained_source",
+        "test_buried_trigger_uses_retained_source_after_another_actual_creature_cast",
+        "test_top_values_combine_all_ability_instances_without_copying_physical_state",
+        "test_repeated_buried_anthems_exclude_the_retained_source_and_preserve_instances",
+        "test_copied_static_instance_codec_rebases_multiplicity_and_preserves_legacy_absence",
+        "test_copied_static_program_lowering_keeps_distinct_instances_and_current_membership",
+        "test_buried_early_static_survives_later_ability_loss_on_the_retained_source",
+        "test_copied_early_static_selection_uses_its_source_layer_instead_of_late_keys",
+        "test_copied_source_snapshot_stops_at_copy_layer_without_static_collection",
+        "test_later_ordinary_copy_rebases_static_creation_after_replacing_the_composed_catalog",
+        "test_replaced_copy_program_instances_override_obsolete_oracle_sources_and_keep_multiplicity"
+      ],
+      "privacy_tests": [
+        "test_buried_activation_is_offered_and_resolves_from_the_retained_source",
+        "test_actual_casts_capture_physical_and_copiable_planes_without_mutation_or_replay_changes",
+        "test_repeated_buried_anthems_exclude_the_retained_source_and_preserve_instances",
+        "test_buried_early_static_survives_later_ability_loss_on_the_retained_source"
+      ],
+      "replay_tests": [
+        "test_buried_activation_is_offered_and_resolves_from_the_retained_source",
+        "test_buried_trigger_uses_retained_source_after_another_actual_creature_cast",
+        "test_actual_casts_capture_physical_and_copiable_planes_without_mutation_or_replay_changes",
+        "test_repeated_buried_anthems_exclude_the_retained_source_and_preserve_instances",
+        "test_buried_early_static_survives_later_ability_loss_on_the_retained_source"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 4
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "ambiguous pronouns or unestablished choice values",
+          "new choice kinds or unsupported bodies",
+          "unknown condition or sibling clauses",
+          "numeric characteristic conditions that require a separate layer timing owner"
+        ],
+        "inputs": [
+          "retained canonical per-incarnation entry designation",
+          "existing fixed chosen creature query and characteristic body",
+          "cycle-safe typed public condition relative to current source controller",
+          "optional complete explicit preceding chosen query"
+        ],
+        "outputs": [
+          "current chosen-query recipients receive conditional fixed characteristics in the existing layers",
+          "unconditional preceding characteristic component retains its own independent applicability"
+        ],
+        "summary": "Compose one independently closed retained creature-type/color characteristic query with an existing current public condition. A complete two-clause paragraph may share its explicit chosen query with a conditional they continuation."
+      },
+      "blockers": [],
+      "dependencies": [
+        "continuous.characteristics.chosen_designation",
+        "continuous.characteristics.fixed_public_state"
+      ],
+      "dependency_fail_closed_rationale": "Both the chosen query and public condition must close independently. Existing query/keyword/stat and designation producer dependencies remain explicit; withdrawal of wrapper or either parent prevents admission.",
+      "dependency_fail_closed_status": "passed",
+      "id": "continuous.characteristics.conditional_chosen_designation",
+      "implementation_components": [
+        "quorune.compiler.conditional_chosen_templates.conditional_chosen_characteristics_handler",
+        "quorune.compiler.conditional_chosen_templates._conditional_chosen_grant",
+        "quorune.semantic_runtime.conditional_chosen_characteristics.ConditionalChosenCharacteristicsHandler",
+        "quorune.semantic_runtime.conditional_continuous.validate_static_public_state_condition",
+        "quorune.card_programs.runtime._component_public_state_snapshot"
+      ],
+      "implementation_mutation_rationale": "Omitting conditional chosen compiler composition rejects all four new generic witnesses; actual original Radiant admission and exact stats/vigilance, current controller, source departure and fresh re-entry choice witnesses reject lost gating or stale query semantics.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_actual_radiant_entry_choice_late_tenth_and_vigilance_attack_use_live_query",
+        "test_real_source_control_departure_and_fresh_entry_choice_recompute_grants"
+      ],
+      "multiplayer_tests": [
+        "test_real_source_control_departure_and_fresh_entry_choice_recompute_grants"
+      ],
+      "negative_tests": [
+        "test_ambiguous_subjects_unknown_conditions_and_partial_paragraphs_remain_residual",
+        "test_conditional_designation_dependencies_and_descriptors_fail_closed"
+      ],
+      "official_rules": [
+        "109.5",
+        "205.3m",
+        "611.3a",
+        "611.3b",
+        "611.3c",
+        "613.1f",
+        "613.1g",
+        "613.4c",
+        "614.12a",
+        "707.2"
+      ],
+      "positive_tests": [
+        "test_conditional_chosen_queries_and_shared_paragraph_close_without_changing_legacy"
+      ],
+      "privacy_tests": [
+        "test_actual_radiant_entry_choice_late_tenth_and_vigilance_attack_use_live_query"
+      ],
+      "replay_tests": [
+        "test_actual_radiant_entry_choice_late_tenth_and_vigilance_attack_use_live_query",
+        "test_real_source_control_departure_and_fresh_entry_choice_recompute_grants"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 3
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "unrepresented characteristic-dependent conditions",
+          "other-object or target antecedents",
+          "arbitrary type removal or callbacks",
+          "Global entry replacements without their independently represented owners"
+        ],
+        "inputs": [
+          "source-spanned self-only type-removal clause",
+          "closed independently available public condition",
+          "current source incarnation",
+          "existing current-devotion quantity owner",
+          "pre-entry facts exclude the incoming permanent",
+          "source-component participation through copy/control/text before layer4"
+        ],
+        "outputs": [
+          "source-bound layer4 removal effect",
+          "live creature classification and legality",
+          "pre-entry replacement subject types separated from post-entry trigger classification",
+          "earlier type changes retained through later ability removal"
+        ],
+        "summary": "Remove only the source incarnation's Creature card type in layer4 under an independently represented public condition, including devotion read after copy/control/text. Retain creature subtypes when Kindred still shares that subtype set."
+      },
+      "blockers": [],
+      "dependencies": [
+        "continuous.characteristics.fixed_public_state",
+        "state_query.devotion.current"
+      ],
+      "dependency_fail_closed_rationale": "Withdrawn type-removal or devotion authority prevents exact admission; invalid object subjects, malformed payloads and unavailable quantity information reject.",
+      "dependency_fail_closed_status": "passed",
+      "id": "continuous.characteristics.conditional_creature_type_removal",
+      "implementation_components": [
+        "quorune.compiler.fixed_characteristic_settings.fixed_characteristic_setting_handler",
+        "quorune.compiler.public_state_queries.fixed_public_state_condition",
+        "quorune.semantic_runtime.fixed_characteristic_settings.ConditionalCreatureTypeRemovalHandler",
+        "quorune.continuous_effects.evaluate_continuous_effects",
+        "quorune.semantic_runtime.fixed_characteristic_settings.prospective_creature_type_characteristics",
+        "quorune.semantic_runtime.continuous_components.ContinuousEffectComponentRegistry.source_component_layer",
+        "quorune.compiler.collection_quantity_templates.fixed_devotion_condition",
+        "quorune.semantic_runtime.zone_replacement_inputs.zone_change_subject_characteristics"
+      ],
+      "implementation_mutation_rationale": "Replacing the registered type-removal lowerer with an empty layer4 plan fails the independent source-type and incarnation witness.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_actual_original_thassa_devotion_threshold_retains_abilities_counters_and_replays",
+        "test_actual_hybrid_devotion_control_change_and_reentry_keep_new_incarnation",
+        "test_actual_original_thassa_entry_replacement_and_post_entry_event_use_distinct_devotion",
+        "test_actual_devotion_type_removal_precedes_persistent_ability_loss",
+        "test_actual_attacking_god_leaves_combat_and_does_not_rejoin_after_devotion_returns"
+      ],
+      "multiplayer_tests": [
+        "test_actual_original_thassa_devotion_threshold_retains_abilities_counters_and_replays",
+        "test_actual_hybrid_devotion_control_change_and_reentry_keep_new_incarnation",
+        "test_actual_original_thassa_entry_replacement_and_post_entry_event_use_distinct_devotion",
+        "test_actual_attacking_god_leaves_combat_and_does_not_rejoin_after_devotion_returns"
+      ],
+      "negative_tests": [
+        "test_type_removal_operation_round_trips_and_rejects_payloads",
+        "test_conditional_type_component_validates_information_layers_and_incarnation",
+        "test_devotion_type_subject_domain_and_withdrawn_dependencies_fail_closed",
+        "test_actual_attacking_god_leaves_combat_and_does_not_rejoin_after_devotion_returns"
+      ],
+      "official_rules": [
+        "205.1a",
+        "400.7",
+        "506.4",
+        "611.3a",
+        "611.3b",
+        "613.1d",
+        "613.6",
+        "614.12",
+        "700.5",
+        "700.5a"
+      ],
+      "positive_tests": [
+        "test_type_removal_retains_only_subtypes_correlated_with_remaining_types",
+        "test_conditional_type_component_validates_information_layers_and_incarnation",
+        "test_devotion_type_removal_compiles_the_complete_generic_condition",
+        "test_actual_original_thassa_devotion_threshold_retains_abilities_counters_and_replays",
+        "test_actual_hybrid_devotion_control_change_and_reentry_keep_new_incarnation",
+        "test_actual_original_thassa_entry_replacement_and_post_entry_event_use_distinct_devotion",
+        "test_actual_devotion_type_removal_precedes_persistent_ability_loss",
+        "test_actual_attacking_god_leaves_combat_and_does_not_rejoin_after_devotion_returns"
+      ],
+      "privacy_tests": [
+        "test_actual_original_thassa_devotion_threshold_retains_abilities_counters_and_replays",
+        "test_actual_hybrid_devotion_control_change_and_reentry_keep_new_incarnation",
+        "test_actual_original_thassa_entry_replacement_and_post_entry_event_use_distinct_devotion",
+        "test_actual_attacking_god_leaves_combat_and_does_not_rejoin_after_devotion_returns"
+      ],
+      "replay_tests": [
+        "test_actual_original_thassa_devotion_threshold_retains_abilities_counters_and_replays",
+        "test_actual_hybrid_devotion_control_change_and_reentry_keep_new_incarnation",
+        "test_actual_original_thassa_entry_replacement_and_post_entry_event_use_distinct_devotion",
+        "test_actual_devotion_type_removal_precedes_persistent_ability_loss",
+        "test_actual_attacking_god_leaves_combat_and_does_not_rejoin_after_devotion_returns"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "commander_duel",
+        "commander_review",
+        "traditional"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "keywords other than Haste",
+          "controller or teammate thresholds",
+          "negative or variable thresholds",
+          "hidden player facts",
+          "rules-text execution"
+        ],
+        "inputs": [
+          "current battlefield object",
+          "typed Haste fragment",
+          "fixed opponent-life threshold",
+          "public in-game player life totals"
+        ],
+        "outputs": [
+          "current effective Haste keyword",
+          "four-player opponent evaluation",
+          "copiable executable fragment"
+        ],
+        "summary": "Apply a copied typed Haste fragment while any in-game opponent has at most the compiled nonnegative life threshold."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "The fragment consumes only public life totals through the current characteristic query and has no capability dependency.",
+      "dependency_fail_closed_status": "not_applicable",
+      "id": "continuous.characteristics.conditional_keyword",
+      "implementation_components": [
+        "quorune.compiler.continuous_templates.conditional_self_keyword_handler",
+        "quorune.semantic_runtime.ability_fragments.ConditionalKeywordAbilityFragmentHandler",
+        "quorune.dynamic_characteristics.apply_dynamic_characteristic_fragments"
+      ],
+      "implementation_mutation_rationale": "The focused compiler and runtime mutation test removes the typed fragment or condition and the exact current-keyword assertions reject the survivor.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_copied_dynamic_fragment_uses_current_public_state"
+      ],
+      "multiplayer_tests": [
+        "test_self_conditions_and_counts_use_typed_fragments_only"
+      ],
+      "negative_tests": [
+        "test_characteristic_descriptors_reject_malformed_values",
+        "test_raw_oracle_text_without_fragment_does_not_select_behavior"
+      ],
+      "official_rules": [
+        "604.1",
+        "611.3a",
+        "613.1f"
+      ],
+      "positive_tests": [
+        "test_self_conditions_and_counts_use_typed_fragments_only"
+      ],
+      "privacy_tests": [],
+      "replay_tests": [
+        "test_dynamic_characteristics_replay_exactly"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
         "replay"
       ],
       "status": "trusted",

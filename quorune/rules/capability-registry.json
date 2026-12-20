@@ -294,7 +294,7 @@
       "mechanic_id": "vanishing"
     }
   ],
-  "capability_count": 4097,
+  "capability_count": 4158,
   "effective_date": "2026-11-06",
   "format": "sharded-v1",
   "profiles": [
@@ -302,44 +302,44 @@
     "commander_duel",
     "commander_review"
   ],
-  "registry_version": 1467,
+  "registry_version": 1468,
   "schema_version": 1,
   "shard_count": 5,
   "shards": [
     {
-      "count": 820,
+      "count": 832,
       "first_id": "ability.grant.attack_double_source_counter_power_draw",
-      "last_id": "continuous.characteristics.all_colors_definition",
+      "last_id": "continuous.characteristics.conditional_keyword",
       "path": "capability-registry-shards/shard-00.json",
-      "sha256": "83a23cb34b79e6d5aecfb4ea76afa79ccfbbd1e16ede2ee785c5be745983d71a"
+      "sha256": "782143c83e786484da744a1ce70aa32deda3f87f4ac2955b8b62e3b74c0c88c1"
     },
     {
-      "count": 820,
-      "first_id": "continuous.characteristics.all_nonbasic_land_types",
-      "last_id": "mana.production.land_potential",
+      "count": 832,
+      "first_id": "continuous.characteristics.conditional_recipients",
+      "last_id": "mana.production.token_tap_life_combination",
       "path": "capability-registry-shards/shard-01.json",
-      "sha256": "0c96c58a5d856cc1cacad0b90ca2f7ea13a389c17990af6d07f1d0520b0b249c"
+      "sha256": "590d958cee016a8bbfc3e847ac6b8b2689a05f11a327f24e28c9187914f65914"
     },
     {
-      "count": 819,
-      "first_id": "mana.production.land_potential_source_counter",
+      "count": 832,
+      "first_id": "mana.production.turn_retained_color",
       "last_id": "spell.vision_of_love.optional_sac_artifact_or_discard_draw_two",
       "path": "capability-registry-shards/shard-02.json",
-      "sha256": "e668dd08b9f123ad6e8e4a58d468f65f1a4dbd65be80feeb015c79461ee63ed5"
+      "sha256": "b7fd3b939ac4c99da96f5d42fa4236835d33f268de88cf709cab50bf3c79b0f7"
     },
     {
-      "count": 819,
+      "count": 831,
       "first_id": "spell.viviens_stampede.grant_keywords_and_melee_eot",
-      "last_id": "trigger.etb.support_mission_quest_counter_and_plus_counters",
+      "last_id": "trigger.etb.target_player_shuffle_targeted_graveyard_cards",
       "path": "capability-registry-shards/shard-03.json",
-      "sha256": "c13f29982527d45b6ac6933be95728858e742faac13d4a36ba6a91ac35534627"
+      "sha256": "31d99a3cfa6916890c3e712fa2dadbdfcd7be3ed4256c9246fe9f25adcd9b115"
     },
     {
-      "count": 819,
-      "first_id": "trigger.etb.target_player_shuffle_targeted_graveyard_cards",
+      "count": 831,
+      "first_id": "trigger.etb.x23_other_mutant_counters_both",
       "last_id": "zone.turn_history.permanent_death",
       "path": "capability-registry-shards/shard-04.json",
-      "sha256": "d93ad8dccdbb2ba3da8bc63b891800a58cd6cc5141bb0c220d589436f5a22576"
+      "sha256": "867fe79144bf66680fa58bc8f7fa6e728eb7b068743138cf06dacd34eb4ddb3f"
     }
   ],
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829"
