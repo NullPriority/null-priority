@@ -1,0 +1,119 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "exile-gy-power-burn-corpse-lunge",
+      "card_name": "Corpse Lunge",
+      "face_name": "Corpse Lunge",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "As an additional cost to cast this spell, exile a creature card from your graveyard."
+          },
+          "node_index": 0,
+          "kind": "additional_cost",
+          "active_zone": "stack",
+          "event": "cast",
+          "template_id": "corpse-lunge-exile-gy-power-burn-v1",
+          "effects": [
+            {
+              "op": "corpse_lunge_exile_gy_power_burn",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "additional-cost-exile-graveyard-creature",
+            "cr-118-8",
+            "cr-118-12",
+            "cr-601-2h",
+            "cr-601-2i"
+          ],
+          "capability_deps": [
+            "spell.exile_graveyard_creature_cost_power_damage"
+          ],
+          "lowerable": true,
+          "reason": "Wired via CorpseLungeChoiceHandler: requires exiling exactly one creature card from your graveyard as an additional cost during casting before opponents can respond."
+        },
+        {
+          "match": {
+            "exact_material": "Corpse Lunge deals damage equal to the exiled card's power to target creature."
+          },
+          "node_index": 1,
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "corpse-lunge-exile-gy-power-burn-v1",
+          "effects": [
+            {
+              "op": "corpse_lunge_exile_gy_power_burn",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "power-based-damage",
+            "target-creature",
+            "cr-115-1a",
+            "cr-120-1",
+            "cr-120-3",
+            "cr-608-2b-illegal-targets"
+          ],
+          "capability_deps": [
+            "spell.exile_graveyard_creature_cost_power_damage"
+          ],
+          "lowerable": true,
+          "reason": "Wired via CorpseLungeChoiceHandler: deals damage equal to the exiled card's power to target creature; if the target becomes illegal before resolution, the spell fizzles and the exiled card remains in exile."
+        }
+      ]
+    },
+    {
+      "handler_id": "death-slime-token-gutter-grime",
+      "card_name": "Gutter Grime",
+      "face_name": "Gutter Grime",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Whenever a nontoken creature you control dies, put a slime counter on this enchantment, then create a green Ooze creature token"
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.dies",
+          "template_id": "gutter-grime-death-slime-token-v1",
+          "effects": [
+            {
+              "op": "gutter_grime_death_slime_token",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "nontoken-creature-dies-trigger",
+            "slime-counter",
+            "linked-cda-ooze-token",
+            "cr-111-1",
+            "cr-122-1a",
+            "cr-208-2",
+            "cr-603-2",
+            "cr-603-10a",
+            "cr-608-2h",
+            "cr-700-4",
+            "cr-704-5f"
+          ],
+          "capability_deps": [
+            "trigger.nontoken_creature_dies_counter_and_linked_ooze_token"
+          ],
+          "lowerable": true,
+          "reason": "Wired via GutterGrimeChoiceHandler: puts a slime counter on this specific Gutter Grime and creates a green Ooze token whose P/T dynamically tracks only that Gutter Grime's slime counters (0/0 if that Gutter Grime leaves the battlefield)."
+        }
+      ]
+    }
+  ]
+}
