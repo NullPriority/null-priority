@@ -127,13 +127,11 @@ def _add_card(
 
 def _make_stack_item(ref: str, controller: str, context: dict | None = None) -> StackItem:
     return StackItem(
-        item_id=f"stack-{ref}",
-        kind="spell",
+        stack_id=f"stack-{ref}",
         ref=ref,
-        oracle_id="",
-        name=ref,
-        owner=controller,
+        kind="spell",
         controller=controller,
+        label=ref,
         source_object_id=ref,
         context=dict(context or {}),
     )
