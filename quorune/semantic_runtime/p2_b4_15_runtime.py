@@ -21,7 +21,6 @@ from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
 from ..rules.die_roll_occurrence import plan_fixed_die_roll
-from ..zone_transitions import ZoneTransitionOwner
 from .context import SemanticNodeError
 
 # ---------------------------------------------------------------------------
@@ -499,6 +498,8 @@ def _execute_hurl_through_hell(
     card_name = target.printed_name
     original_oid = target.object_id
     original_ref = target.ref
+
+    from ..zone_transitions import ZoneTransitionOwner
 
     moved = ZoneTransitionOwner(sink).move_card(
         target.object_id,
