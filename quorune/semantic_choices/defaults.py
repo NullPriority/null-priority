@@ -463,8 +463,10 @@ def _selection_and_replacement_handlers():
         SteamboatAttackExileChoiceHandler,
         SteamboatEtbExileChoiceHandler,
     )
+    from .p2_b2_11_choices import DayOfTheMoonChoiceHandler
     return (
         SynthAttackExileChoiceHandler(),
+        DayOfTheMoonChoiceHandler(),
         PlayerCounterAllocationHandler(),
         VoyageExileChoiceHandler(),
         *AMASS_CHOICE_HANDLERS,

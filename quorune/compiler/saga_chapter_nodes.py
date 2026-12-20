@@ -332,10 +332,18 @@ def ordinary_saga_chapter_nodes(
         else:
             from ..rules.legend_of_yangchen import yangchen_chapter_template
             from ..rules.summon_brynhildr import brynhildr_chapter_template
+            from ..semantic_runtime.p2_b2_11_runtime import (
+                DAY_OF_THE_MOON_CAPABILITY,
+                DAY_OF_THE_MOON_RUNTIME_DEPS,
+                day_of_the_moon_chapter_template,
+            )
             if yangchen := yangchen_chapter_template(chapter_body):
                 template, effects, target_schema, mechanics = yangchen
             elif brynhildr := brynhildr_chapter_template(chapter_body):
                 template, effects, target_schema, mechanics = brynhildr
+            elif day_of_the_moon := day_of_the_moon_chapter_template(chapter_body):
+                template, effects, target_schema, mechanics = day_of_the_moon
+                grant_dependencies = (*grant_dependencies, DAY_OF_THE_MOON_CAPABILITY, *DAY_OF_THE_MOON_RUNTIME_DEPS)
     recognized = printed_saga and chapter_set_closed and template is not None
     dependencies = (
         "cr-603-handling-triggered-abilities",
