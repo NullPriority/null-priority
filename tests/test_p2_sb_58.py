@@ -363,7 +363,7 @@ class P2Sb58Tests(unittest.TestCase):
         tok_ref = res["created_tokens"][0]
         tok = next(c for c in engine.state.cards.values() if c.ref == tok_ref)
         self.assertEqual(tok.zone, "battlefield")
-        self.assertTrue(is_junk_permanent(tok.type_line))
+        self.assertTrue(is_junk_permanent(engine._effective_card_data(tok)["type_line"]))
         self.assertEqual(junk_token_characteristics()["activated_ability_profile"], "tap_sac_impulse_one_v1")
 
     def test_rose_raid_dedupes_and_handles_departed_p2_sb_58(self) -> None:
@@ -419,7 +419,7 @@ class P2Sb58Tests(unittest.TestCase):
         for tref in res["created_tokens"]:
             tok = next(c for c in engine.state.cards.values() if c.ref == tref)
             self.assertEqual(tok.zone, "battlefield")
-            self.assertTrue(is_junk_permanent(tok.type_line))
+            self.assertTrue(is_junk_permanent(engine._effective_card_data(tok)["type_line"]))
 
     def test_rose_sacrifice_junk_adds_red_via_stack_p2_sb_58(self) -> None:
         engine = _make_fake_engine()
