@@ -521,8 +521,37 @@ class DetachedLibraryEvaluation:
     fields: dict[str, Any]
 
 
+_STOCK_DEEPCOPY = deepcopy
+_STOCK_DEEPCOPY_CODE = deepcopy.__code__
+_STOCK_FROZEN_SNAPSHOT_PROTOCOL = frozen_snapshot_protocol
+_STOCK_FROZEN_SNAPSHOT_PROTOCOL_CODE = frozen_snapshot_protocol.__code__
+_STOCK_FROZEN_PROTOCOL = frozen_snapshot_protocol(_STOCK_DEEPCOPY)
+_NATIVE_READ_IN_FRAME = _quorune_rules_native.read_characteristic_in_frame
+_NATIVE_READ_ACTIVE_FRAME = _quorune_rules_native.read_active_characteristic_frame
+
+
+def _uses_stock_frame_copy():
+    return (
+        _copy_root_read is _STOCK_ROOT_COPY
+        and _copy_root_read.__code__ is _STOCK_ROOT_COPY_CODE
+        and _quorune_rules_native.copy_characteristic_snapshot is _STOCK_NATIVE_ROOT_COPY
+        and deepcopy is _STOCK_DEEPCOPY
+        and deepcopy.__code__ is _STOCK_DEEPCOPY_CODE
+        and frozen_snapshot_protocol is _STOCK_FROZEN_SNAPSHOT_PROTOCOL
+        and frozen_snapshot_protocol.__code__ is _STOCK_FROZEN_SNAPSHOT_PROTOCOL_CODE
+    )
+
+
 def memoized_characteristic_read(host, key, read, *, identity=None, library_fields=None, immutable=False):
     """Reuse reads in one frame. Only owners of immutable values may share their results."""
+    if _uses_stock_frame_copy():
+        result = _NATIVE_READ_ACTIVE_FRAME(
+            _FRAME, host, key, read, identity, library_fields, immutable,
+            DetachedLibraryEvaluation, _STOCK_DEEPCOPY, _STOCK_FROZEN_PROTOCOL,
+            _CHARACTERISTIC_READ_MISS,
+        )
+        if result is not _CHARACTERISTIC_READ_MISS:
+            return result
     frame = _FRAME.get()
     if frame is not None and frame.host is host:
         return _read_in_frame(frame, key, read, identity, retain=True,
@@ -559,36 +588,13 @@ def read_frame_cached_snapshot(host, key):
 
 
 def _read_in_frame(frame, key, read, identity, *, retain, library_fields=None, immutable=False):
-    if identity is not None:
-        frame.identities[id(identity)] = identity
-    cached = frame.values.get(key, _CHARACTERISTIC_READ_MISS)
-    if cached is not _CHARACTERISTIC_READ_MISS:
-        return cached if immutable else _copy_root_read(cached)
-    # An in-progress read retains its existing recursion/error behavior;
-    # no provisional value becomes authority for another query.
-    if key in frame.active:
-        value = read()
-        return (value.fields, None) if library_fields is not None and type(value) is DetachedLibraryEvaluation else value
-    frame.active.add(key)
-    try:
-        value = read()
-        if library_fields is not None and type(value) is DetachedLibraryEvaluation:
-            value = (value.fields, None)
-            if _PROJECT_LIBRARY_FIELDS is not None:
-                selected = _PROJECT_LIBRARY_FIELDS(
-                    value, library_fields, CHARACTERISTIC_SELECTION_MISS,
-                )
-                if selected is not CHARACTERISTIC_SELECTION_MISS:
-                    # The native copier detached the complete result from its
-                    # base and detached the exposed fields from that result.
-                    if retain:
-                        frame.values[key] = value
-                    return selected, None
-        if retain:
-            frame.values[key] = value if immutable else _copy_root_read(value)
-        return value
-    finally:
-        frame.active.remove(key)
+    stock = _uses_stock_frame_copy()
+    return _NATIVE_READ_IN_FRAME(
+        frame, key, read, identity, retain, library_fields, immutable,
+        DetachedLibraryEvaluation, _STOCK_DEEPCOPY,
+        _STOCK_FROZEN_PROTOCOL if stock else None,
+        None if stock else _copy_root_read,
+    )
 
 
 def characteristic_read_method(read):
