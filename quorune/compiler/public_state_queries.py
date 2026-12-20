@@ -137,6 +137,45 @@ _CONDITION_NUMBER_WORDS = {
 _FIXED_NONCREATURE_CONDITION_SUBTYPES = frozenset(
     {"aura", "equipment", "gate", "vehicle"}
 )
+_NUM_WORDS_1 = r"one|two|three|four|five|six|seven|eight|nine|ten|[0-9]+"
+_NUM_WORDS_2 = r"two|three|four|five|six|seven|eight|nine|ten|[0-9]+"
+_NUM_WORDS_A = rf"a|an|{_NUM_WORDS_1}"
+_BASIC_LAND_SUBTYPES = {
+    "plains": "plains",
+    "island": "island",
+    "islands": "island",
+    "swamp": "swamp",
+    "swamps": "swamp",
+    "mountain": "mountain",
+    "mountains": "mountain",
+    "forest": "forest",
+    "forests": "forest",
+}
+_BASIC_LAND_PLURAL_SUBTYPES = {
+    "plains": "plains",
+    "islands": "island",
+    "swamps": "swamp",
+    "mountains": "mountain",
+    "forests": "forest",
+}
+_THIS_PERMANENT_NOUN = (
+    r"this (?:artifact|battle|creature|enchantment|equipment|land|"
+    r"permanent|planeswalker|token|vehicle)"
+)
+_SIMPLE_TYPE_WORDS = {
+    "artifact",
+    "artifacts",
+    "battle",
+    "battles",
+    "creature",
+    "creatures",
+    "enchantment",
+    "enchantments",
+    "land",
+    "lands",
+    "planeswalker",
+    "planeswalkers",
+}
 
 
 def _canonical_subtype_terms(
@@ -300,34 +339,14 @@ def _public_query_primary_fields(text: str) -> dict[str, Any] | None:
     negative = _negative_supertype_fields(normalized)
     if negative is not None:
         return {**fields, **negative}
-    basic_land_types = {
-        "plains": "plains",
-        "islands": "island",
-        "swamps": "swamp",
-        "mountains": "mountain",
-        "forests": "forest",
-    }
-    if normalized in {"creature", "creatures"}:
-        fields["types_all"] = ("creature",)
-    elif normalized in {"artifact", "artifacts"}:
-        fields["types_all"] = ("artifact",)
-    elif normalized in {"land", "lands"}:
-        fields["types_all"] = ("land",)
+    if normalized in _SIMPLE_TYPE_WORDS:
+        fields["types_all"] = (normalized.removesuffix("s"),)
     elif normalized in {"permanent", "permanents"}:
         pass
-    elif normalized in {
-        "battle",
-        "battles",
-        "enchantment",
-        "enchantments",
-        "planeswalker",
-        "planeswalkers",
-    }:
-        fields["types_all"] = (normalized.removesuffix("s"),)
-    elif normalized in basic_land_types:
+    elif normalized in _BASIC_LAND_PLURAL_SUBTYPES:
         fields.update(
             types_all=("land",),
-            subtypes_all=(basic_land_types[normalized],),
+            subtypes_all=(_BASIC_LAND_PLURAL_SUBTYPES[normalized],),
         )
     elif normalized == "snow permanents":
         fields["supertypes_all"] = ("snow",)
@@ -417,22 +436,24 @@ def _public_query_characteristic_fields(
         return primary, None
     fields: dict[str, Any] = {"zones": ("battlefield",)}
     relation_override: str | None = None
-    relative_subtypes = re.fullmatch(
-        r"creature(?P<controlled> you control)? that['’]s "
-        r"(?:a |an )?(?P<terms>.+)",
-        text,
-        re.IGNORECASE,
-    )
-    if relative_subtypes is not None:
+    subtype_material: str | None = None
+    if (
+        relative_subtypes := re.fullmatch(
+            r"creature(?P<controlled> you control)? that['’]s "
+            r"(?:a |an )?(?P<terms>.+)",
+            text,
+            re.IGNORECASE,
+        )
+    ) is not None:
         fields["types_all"] = ("creature",)
-        subtype_material: str | None = relative_subtypes.group("terms")
+        subtype_material = relative_subtypes.group("terms")
         relation_override = (
             "source_controller"
             if relative_subtypes.group("controlled")
             else None
         )
-    else:
-        type_union = re.fullmatch(
+    elif (
+        type_union := re.fullmatch(
             r"(?P<left>artifacts?|battles?|creatures?|enchantments?|"
             r"lands?|planeswalkers?) (?:and|or) "
             r"(?P<right>artifacts?|battles?|creatures?|enchantments?|"
@@ -440,52 +461,44 @@ def _public_query_characteristic_fields(
             text,
             re.IGNORECASE,
         )
-        if type_union is not None:
-            canonical_types = {
-                value.casefold().removesuffix("s")
-                for value in (
-                    type_union.group("left"),
-                    type_union.group("right"),
-                )
-            }
-            if len(canonical_types) != 2:
-                return None
-            fields["types_any"] = tuple(sorted(canonical_types))
-            subtype_material = None
-        else:
-            legendary_subtypes = re.fullmatch(
-                r"Legendary (?P<terms>[A-Za-z][A-Za-z' -]+)",
+    ) is not None:
+        canonical_types = {
+            value.casefold().removesuffix("s")
+            for value in (type_union.group("left"), type_union.group("right"))
+        }
+        if len(canonical_types) != 2:
+            return None
+        fields["types_any"] = tuple(sorted(canonical_types))
+    elif (
+        legendary_subtypes := re.fullmatch(
+            r"Legendary (?P<terms>[A-Za-z][A-Za-z' -]+)",
+            text,
+            re.IGNORECASE,
+        )
+    ) is not None:
+        subtype_material = legendary_subtypes.group("terms")
+        fields["supertypes_all"] = ("legendary",)
+    else:
+        subtype_match = re.fullmatch(
+            r"(?P<terms>.+?) creatures?",
+            text,
+            re.IGNORECASE,
+        )
+        if subtype_match is None and re.search(
+            r",|\b(?:and|or)\b",
+            text,
+            re.IGNORECASE,
+        ):
+            subtype_match = re.fullmatch(
+                r"(?P<terms>[A-Za-z][A-Za-z' ,\-]+)",
                 text,
                 re.IGNORECASE,
             )
-            if legendary_subtypes is not None:
-                subtype_material = legendary_subtypes.group("terms")
-                fields["supertypes_all"] = ("legendary",)
-            else:
-                subtype_match = re.fullmatch(
-                    r"(?P<terms>.+?) creatures?",
-                    text,
-                    re.IGNORECASE,
-                )
-                if subtype_match is None:
-                    subtype_match = (
-                        re.fullmatch(
-                            r"(?P<terms>[A-Za-z][A-Za-z' ,\-]+)",
-                            text,
-                            re.IGNORECASE,
-                        )
-                        if re.search(
-                            r",|\b(?:and|or)\b",
-                            text,
-                            re.IGNORECASE,
-                        )
-                        else None
-                    )
-                if subtype_match is None:
-                    return None
-                if re.search(r"\bcreatures?$", text, re.IGNORECASE):
-                    fields["types_all"] = ("creature",)
-                subtype_material = subtype_match.group("terms")
+        if subtype_match is None:
+            return None
+        if re.search(r"\bcreatures?$", text, re.IGNORECASE):
+            fields["types_all"] = ("creature",)
+        subtype_material = subtype_match.group("terms")
     if subtype_material is not None:
         subtypes = _canonical_subtype_terms(subtype_material)
         if subtypes is None:
@@ -837,11 +850,6 @@ def fixed_power_toughness_battlefield_query(
     return parsed
 
 
-def _self_subject_pattern(source_name: str) -> str:
-    source = SourceReferenceSpec(source_name).regex_pattern
-    return rf"(?:This creature|This permanent|This token|{source})"
-
-
 def _condition_source_subject_pattern(source_name: str) -> str:
     source = SourceReferenceSpec(source_name).regex_pattern
     return (
@@ -856,6 +864,11 @@ def _fixed_condition_amount(value: str) -> int | None:
     if normalized.isdigit():
         return int(normalized)
     return _CONDITION_NUMBER_WORDS.get(normalized)
+
+
+def _positive_condition_amount(value: str) -> int | None:
+    amount = _fixed_condition_amount(value)
+    return amount if amount is not None and amount > 0 else None
 
 
 def _fixed_condition_object_query(subject: str, quality: str) -> ObjectQuerySpec | None:
@@ -909,7 +922,7 @@ def _controller_condition_query(subject: str) -> tuple[ObjectQuerySpec, bool] | 
         return query, parsed[2]
     query = fixed_planeswalker_condition_query(material)
     if query is not None:
-        return (query, False) if query is not None else None
+        return query, False
     legacy = re.fullmatch(
         r"(?P<quality>black|blue|green|red|white) "
         r"(?P<subject>artifacts?|creatures?|enchantments?|lands?|permanents?)"
@@ -936,8 +949,7 @@ def _controller_query_count_condition(
 ) -> FixedPublicStateConditionSpec | None:
     match = re.fullmatch(
         r"you control (?:(?P<at_least>at least) )?"
-        r"(?P<count>another|a|an|one|two|three|four|five|six|seven|eight|"
-        r"nine|ten|[0-9]+)(?P<minimum> or more)? "
+        rf"(?P<count>another|{_NUM_WORDS_A})(?P<minimum> or more)? "
         r"(?P<other>other )?(?P<subject>.+)",
         normalized,
         re.IGNORECASE,
@@ -945,8 +957,8 @@ def _controller_query_count_condition(
     if match is None:
         return None
     count_text = match.group("count").casefold()
-    amount = 1 if count_text == "another" else _fixed_condition_amount(count_text)
-    if amount is None or amount <= 0:
+    amount = 1 if count_text == "another" else _positive_condition_amount(count_text)
+    if amount is None:
         return None
     if (
         count_text not in {"a", "an", "another"}
@@ -993,11 +1005,6 @@ def _opponent_query_existence_condition(
         scope=CharacteristicQuantityScope.OPPONENT_ZONES,
         query=parsed[0],
     )
-
-
-_SINGULAR_ABSENCE_SUBJECTS = frozenset({
-    "artifact", "blood", "clue", "creature", "enchantment", "food", "land", "planeswalker", "treasure",
-})
 
 
 def _absence_query_count_condition(
@@ -1054,8 +1061,8 @@ def _graveyard_query_count_condition(
         re.IGNORECASE,
     )
     typed_count = re.fullmatch(
-        r"(?:there are|you have) (?P<count>two|three|four|five|six|seven|eight|nine|ten|"
-        r"[0-9]+) or more (?P<quality>[A-Za-z][A-Za-z'/-]* |"
+        rf"(?:there are|you have) (?P<count>{_NUM_WORDS_2}) or more "
+        r"(?P<quality>[A-Za-z][A-Za-z'/-]* |"
         r"instant and/or sorcery )?cards in "
         r"your graveyard",
         normalized,
@@ -1066,9 +1073,9 @@ def _graveyard_query_count_condition(
     amount = (
         1
         if presence is not None
-        else _fixed_condition_amount(typed_count.group("count"))
+        else _positive_condition_amount(typed_count.group("count"))
     )
-    if amount is None or amount <= 0:
+    if amount is None:
         return None
     quality = ((presence or typed_count).group("quality") or "").strip().casefold()
     fields: dict[str, Any] = {"zones": ("graveyard",), "token": False}
@@ -1123,8 +1130,7 @@ def _fixed_public_query_count_condition(
         return extension
     global_count = re.fullmatch(
         r"there(?: is| are|'s) (?:(?P<another>another)|"
-        r"(?P<count>a|an|one|two|three|four|five|six|seven|eight|nine|ten|"
-        r"[0-9]+)(?: or more)?) (?P<subject>[A-Za-z][A-Za-z' -]+) "
+        rf"(?P<count>{_NUM_WORDS_A})(?: or more)?) (?P<subject>[A-Za-z][A-Za-z' -]+) "
         r"on the battlefield",
         normalized,
         re.IGNORECASE,
@@ -1149,30 +1155,17 @@ def _fixed_public_query_count_condition(
                 query=query,
             )
     if global_count is not None:
-        raw_count = global_count.group("count") or "one"
-        amount = _fixed_condition_amount(raw_count)
+        amount = _positive_condition_amount(global_count.group("count") or "one")
         subject = " ".join(global_count.group("subject").casefold().split())
-        basic_subtypes = {
-            "plains": "plains",
-            "island": "island",
-            "islands": "island",
-            "swamp": "swamp",
-            "swamps": "swamp",
-            "mountain": "mountain",
-            "mountains": "mountain",
-            "forest": "forest",
-            "forests": "forest",
-        }
-        if subject in basic_subtypes:
+        if subject in _BASIC_LAND_SUBTYPES:
             query = ObjectQuerySpec(
                 zones=("battlefield",),
                 types_all=("land",),
-                subtypes_all=(basic_subtypes[subject],),
+                subtypes_all=(_BASIC_LAND_SUBTYPES[subject],),
             )
         else:
-            singular = subject.removesuffix("s")
-            query = _fixed_condition_object_query("permanent", singular)
-        if amount is not None and amount > 0 and query is not None:
+            query = _fixed_condition_object_query("permanent", subject.removesuffix("s"))
+        if amount is not None and query is not None:
             return _query_count_condition(
                 kind=FixedPublicStateConditionKind.QUERY_COUNT_AT_LEAST,
                 amount=amount,
@@ -1181,8 +1174,7 @@ def _fixed_public_query_count_condition(
                 exclude_source=global_count.group("another") is not None,
             )
     opponent_graveyard = re.fullmatch(
-        r"an opponent has (?P<count>one|two|three|four|five|six|seven|"
-        r"eight|nine|ten|[0-9]+) or more cards in their graveyard",
+        rf"an opponent has (?P<count>{_NUM_WORDS_1}) or more cards in their graveyard",
         normalized,
         re.IGNORECASE,
     )
@@ -1211,8 +1203,7 @@ def _fixed_hand_or_turn_event_condition(
     normalized: str,
 ) -> FixedPublicStateConditionSpec | None:
     hand = re.fullmatch(
-        r"you have (?P<count>two|three|four|five|six|seven|eight|nine|ten|"
-        r"[0-9]+) or more cards in hand",
+        rf"you have (?P<count>{_NUM_WORDS_2}) or more cards in hand",
         normalized,
         re.IGNORECASE,
     )
@@ -1224,14 +1215,12 @@ def _fixed_hand_or_turn_event_condition(
             FixedPublicStateConditionKind.CONTROLLER_DRAW_COUNT_AT_LEAST, amount=2,
         )
     draw = re.fullmatch(
-        r"you['’]ve drawn (?P<count>two|three|four|five|six|seven|eight|"
-        r"nine|ten|[0-9]+) or more cards this turn",
+        rf"you['’]ve drawn (?P<count>{_NUM_WORDS_2}) or more cards this turn",
         normalized,
         re.IGNORECASE,
     )
     cast = re.fullmatch(
-        r"you['’]ve cast (?P<count>a|an|one|two|three|four|five|six|seven|"
-        r"eight|nine|ten|[0-9]+)(?: or more)? "
+        rf"you['’]ve cast (?P<count>{_NUM_WORDS_A})(?: or more)? "
         r"(?P<quality>noncreature |instant or sorcery )?spells? this turn",
         normalized,
         re.IGNORECASE,
@@ -1239,8 +1228,8 @@ def _fixed_hand_or_turn_event_condition(
     match = hand or draw or cast
     if match is None:
         return None
-    amount = _fixed_condition_amount(match.group("count"))
-    if amount is None or amount <= 0:
+    amount = _positive_condition_amount(match.group("count"))
+    if amount is None:
         return None
     if hand is not None:
         kind = FixedPublicStateConditionKind.CONTROLLER_HAND_COUNT_AT_LEAST
@@ -1262,13 +1251,6 @@ def _fixed_hand_or_turn_event_condition(
     return FixedPublicStateConditionSpec(kind, amount=amount)
 
 
-def _fixed_player_status_condition(
-    normalized: str,
-) -> FixedPublicStateConditionSpec | None:
-    from .player_status_conditions import fixed_player_status_condition
-    return fixed_player_status_condition(normalized)
-
-
 def _legacy_public_state_condition(
     normalized: str,
 ) -> FixedPublicStateConditionSpec | None:
@@ -1284,7 +1266,8 @@ def _legacy_public_state_condition(
     extended = _fixed_hand_or_turn_event_condition(normalized)
     if extended is not None:
         return extended
-    player_status = _fixed_player_status_condition(normalized)
+    from .player_status_conditions import fixed_player_status_condition
+    player_status = fixed_player_status_condition(normalized)
     if player_status is not None:
         return player_status
     if lower == "there are seven or more cards in your graveyard":
@@ -1368,9 +1351,7 @@ def _source_history_public_state_condition(
         normalized,
         re.IGNORECASE,
     ) or re.fullmatch(
-        r"there (?:is|are) no (?P<counter>[A-Za-z0-9+/-]+) counters? on "
-        r"this (?:artifact|battle|creature|enchantment|equipment|land|"
-        r"permanent|planeswalker|token|vehicle)",
+        rf"there (?:is|are) no (?P<counter>[A-Za-z0-9+/-]+) counters? on {_THIS_PERMANENT_NOUN}",
         normalized,
         re.IGNORECASE,
     )
@@ -1381,40 +1362,35 @@ def _source_history_public_state_condition(
             counter_name=no_counter.group("counter"),
         )
     direct_counter = re.fullmatch(
-        rf"{subject} has (?P<count>a|an|one|two|three|four|five|six|"
-        r"seven|eight|nine|ten|[0-9]+)(?: or more)? "
+        rf"{subject} has (?P<count>{_NUM_WORDS_A})(?: or more)? "
         r"(?P<counter>(?!more\b)[A-Za-z0-9+/-]+) counters? on it",
         normalized,
         re.IGNORECASE,
     )
     inverse_counter = re.fullmatch(
-        r"there (?:is|are) (?P<count>a|an|one|two|three|four|five|six|"
-        r"seven|eight|nine|ten|[0-9]+)(?: or more)? "
-        r"(?P<counter>(?!more\b)[A-Za-z0-9+/-]+) counters? on "
-        r"this (?:artifact|battle|creature|enchantment|equipment|land|"
-        r"permanent|planeswalker|token|vehicle)",
+        rf"there (?:is|are) (?P<count>{_NUM_WORDS_A})(?: or more)? "
+        rf"(?P<counter>(?!more\b)[A-Za-z0-9+/-]+) counters? on {_THIS_PERMANENT_NOUN}",
         normalized,
         re.IGNORECASE,
     )
     counter = direct_counter or inverse_counter
     if counter is None:
         total_counter = re.fullmatch(
-            rf"{subject} has (?P<count>a|an|one|two|three|four|five|six|"
-            r"seven|eight|nine|ten|[0-9]+)(?: or more)? counters? on it",
+            rf"{subject} has (?P<count>{_NUM_WORDS_A})(?: or more)? counters? on it",
             normalized,
             re.IGNORECASE,
         )
         if total_counter is None:
             return None
-        amount = _fixed_condition_amount(total_counter.group("count"))
-        if amount is None or amount <= 0:
+        amount = _positive_condition_amount(total_counter.group("count"))
+        if amount is None:
             return None
         return FixedPublicStateConditionSpec(
             FixedPublicStateConditionKind.SOURCE_TOTAL_COUNTERS_AT_LEAST,
             amount=amount,
         )
-    amount = _fixed_condition_amount(counter.group("count"))
-    if amount is None or amount <= 0:
+    amount = _positive_condition_amount(counter.group("count"))
+    if amount is None:
         return None
     return FixedPublicStateConditionSpec(
         FixedPublicStateConditionKind.SOURCE_COUNTER_AT_LEAST,
@@ -1449,32 +1425,41 @@ def _fixed_public_state_condition(
             schema_version=4,
             fact=FixedPublicStateFact.CONTROLLER_LACKS_RING_BEARER,
         )
-    total = re.fullmatch(r'there are (?P<amount>one|two|three|four|five|six|seven|eight|nine|ten|[0-9]+) or more counters among creatures you control', normalized, re.I)
-    if total is not None:
-        from ..characteristic_fragments import CharacteristicQuantityReduction
-        amount = _fixed_condition_amount(total['amount'])
-        if amount is None or amount <= 0:
-            return None
-        return FixedPublicStateConditionSpec(FixedPublicStateConditionKind.QUERY_COUNT_AT_LEAST,
-            amount=amount, schema_version=2, quantity=CharacteristicQuantitySpec(
-                scope=CharacteristicQuantityScope.CONTROLLER_ZONE, schema_version=2,
-                query=ObjectQuerySpec(zones=('battlefield',), types_all=('creature',)),
-                reduction=CharacteristicQuantityReduction.TOTAL_COUNTERS))
-    lore_total = re.fullmatch(
-        r"there are (?P<amount>one|two|three|four|five|six|seven|eight|nine|ten|[0-9]+)"
-        r" or more lore counters among Sagas you control", normalized, re.I,
+    total = re.fullmatch(
+        rf"there are (?P<amount>{_NUM_WORDS_1}) or more counters among creatures you control",
+        normalized,
+        re.I,
     )
-    if lore_total is not None:
+    lore_total = re.fullmatch(
+        rf"there are (?P<amount>{_NUM_WORDS_1}) or more lore counters among Sagas you control",
+        normalized,
+        re.I,
+    )
+    if total is not None or lore_total is not None:
         from ..characteristic_fragments import CharacteristicQuantityReduction
-        amount = _fixed_condition_amount(lore_total["amount"])
-        if amount is None or amount <= 0:
+        amount = _positive_condition_amount((total or lore_total)["amount"])
+        if amount is None:
             return None
+        quantity_kwargs: dict[str, Any] = (
+            {
+                "query": ObjectQuerySpec(zones=("battlefield",), types_all=("creature",)),
+                "reduction": CharacteristicQuantityReduction.TOTAL_COUNTERS,
+            }
+            if total is not None
+            else {
+                "query": ObjectQuerySpec(zones=("battlefield",), subtypes_any=("saga",)),
+                "counter_name": "lore",
+                "reduction": CharacteristicQuantityReduction.NAMED_COUNTER_TOTAL,
+            }
+        )
         return FixedPublicStateConditionSpec(
-            FixedPublicStateConditionKind.QUERY_COUNT_AT_LEAST, amount=amount, schema_version=2,
+            FixedPublicStateConditionKind.QUERY_COUNT_AT_LEAST,
+            amount=amount,
+            schema_version=2,
             quantity=CharacteristicQuantitySpec(
-                scope=CharacteristicQuantityScope.CONTROLLER_ZONE, schema_version=2,
-                query=ObjectQuerySpec(zones=("battlefield",), subtypes_any=("saga",)),
-                counter_name="lore", reduction=CharacteristicQuantityReduction.NAMED_COUNTER_TOTAL,
+                scope=CharacteristicQuantityScope.CONTROLLER_ZONE,
+                schema_version=2,
+                **quantity_kwargs,
             ),
         )
     if re.fullmatch(rf"{_condition_source_subject_pattern(source_name)} has (?:a|one or more) counters? on it", normalized, re.I):
@@ -1587,41 +1572,26 @@ def fixed_public_state_parts(
             r"(?P<body>This creature has [^.]+) during (?P<condition>your turn)\.?",
             text, re.IGNORECASE,
         )
-    if during is not None:
+    def _parts(cond_text: str, body_text: str) -> tuple[FixedPublicStateConditionSpec, str] | None:
         condition = fixed_public_state_condition(
-            _explicit_condition_subject(
-                during.group("condition"),
-                during.group("body"),
-            ),
+            _explicit_condition_subject(cond_text, body_text),
             source_name=source_name,
         )
-        return public_condition_parts_result(condition,during.group('body'))
+        return public_condition_parts_result(condition, body_text)
+
+    if during is not None:
+        return _parts(during.group("condition"), during.group("body"))
     prefix = re.fullmatch(
         r"As long as (?P<condition>.+?), (?P<body>.+)",
         text,
         re.IGNORECASE,
     )
     if prefix is not None:
-        condition = fixed_public_state_condition(
-            _explicit_condition_subject(
-                prefix.group("condition"),
-                prefix.group("body"),
-            ),
-            source_name=source_name,
-        )
-        return public_condition_parts_result(condition,prefix.group('body'))
+        return _parts(prefix.group("condition"), prefix.group("body"))
     marker = text.casefold().rfind(" as long as ")
     if marker <= 0:
         return None
-    body = text[:marker]
-    condition = fixed_public_state_condition(
-        _explicit_condition_subject(
-            text[marker + len(" as long as ") :],
-            body,
-        ),
-        source_name=source_name,
-    )
-    return public_condition_parts_result(condition,body)
+    return _parts(text[marker + len(" as long as ") :], text[:marker])
 
 
 __all__ = [
