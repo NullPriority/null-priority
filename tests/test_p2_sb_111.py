@@ -68,6 +68,10 @@ from quorune.semantics import SemanticRegistry
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
 _WIRE_SPEC_PATH = _ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b3_51.json"
+_GRIZZLY_BEARS_ORACLE_ID = "14c8f55d-d177-4c25-a931-ebeb9e6062a0"
+_HILL_GIANT_ORACLE_ID = "342199e0-15b6-4824-83da-25caef2592b3"
+_RAVENOUS_BALOTH_ORACLE_ID = "ee771e66-72f8-480f-9920-92c68ab93c3b"
+_ISAMARU_ORACLE_ID = "cfb756dd-6fe1-430a-8f04-8b10cac62a86"
 _TARGET_ORACLE_IDS = (VIVIEN_STAMPEDE_ORACLE_ID, ZNDRSPLTS_JUDGMENT_ORACLE_ID)
 
 
@@ -250,7 +254,7 @@ class P2Sb111ViviensStampedeTests(unittest.TestCase):
         a_beast = _add_card(
             self.engine,
             ref="c-a-1",
-            oracle_id=VIVIEN_STAMPEDE_ORACLE_ID,
+            oracle_id=_GRIZZLY_BEARS_ORACLE_ID,
             printed_name="Grizzly Bears",
             owner="A",
             type_line="Creature — Bear",
@@ -260,7 +264,7 @@ class P2Sb111ViviensStampedeTests(unittest.TestCase):
         b_beast = _add_card(
             self.engine,
             ref="c-b-1",
-            oracle_id=VIVIEN_STAMPEDE_ORACLE_ID,
+            oracle_id=_HILL_GIANT_ORACLE_ID,
             printed_name="Hill Giant",
             owner="B",
             type_line="Creature — Giant",
@@ -301,10 +305,10 @@ class P2Sb111ViviensStampedeTests(unittest.TestCase):
         late = _add_card(
             self.engine,
             ref="c-a-late",
-            oracle_id=VIVIEN_STAMPEDE_ORACLE_ID,
-            printed_name="Late Elk",
+            oracle_id=_ISAMARU_ORACLE_ID,
+            printed_name="Isamaru, Hound of Konda",
             owner="A",
-            type_line="Creature — Elk",
+            type_line="Legendary Creature — Dog",
         )
         self.assertFalse(card_has_melee(late, self.engine.state.turn_sequence))
 
@@ -426,7 +430,7 @@ class P2Sb111ZndrspltsJudgmentTests(unittest.TestCase):
         _add_card(
             self.engine,
             ref="c-a-1",
-            oracle_id=ZNDRSPLTS_JUDGMENT_ORACLE_ID,
+            oracle_id=_RAVENOUS_BALOTH_ORACLE_ID,
             printed_name="Ravenous Baloth",
             owner="A",
             type_line="Creature — Beast",
@@ -438,14 +442,14 @@ class P2Sb111ZndrspltsJudgmentTests(unittest.TestCase):
         b_stolen = _add_card(
             self.engine,
             ref="c-b-stolen",
-            oracle_id=ZNDRSPLTS_JUDGMENT_ORACLE_ID,
-            printed_name="Stolen Drake",
+            oracle_id=_GRIZZLY_BEARS_ORACLE_ID,
+            printed_name="Grizzly Bears",
             owner="A",
             controller="B",
-            type_line="Creature — Drake",
+            type_line="Creature — Bear",
             power=2,
-            toughness=3,
-            colors=["U"],
+            toughness=2,
+            colors=["G"],
         )
         # C controls no creatures (friend -> skipped cleanly)
 
