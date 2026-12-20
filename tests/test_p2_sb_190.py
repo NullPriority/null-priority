@@ -438,7 +438,9 @@ class TestP2SB190(unittest.TestCase):
             ),
         )
         self.assertEqual(code, BATTLE_SCARRED_GOBLIN_EVENT)
-        self.assertEqual(b2.marked_damage, 1)
+        # Source had wither granted as LKI (CR 113.7a), so damage is dealt as a -1/-1 counter.
+        self.assertEqual(b2.counters.get("-1/-1"), 1)
+        self.assertEqual(b2.marked_damage, 0)
 
 
 if __name__ == "__main__":
