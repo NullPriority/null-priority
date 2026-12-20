@@ -3986,6 +3986,71 @@
     {
       "applicability": {
         "exclusions": [
+          "Eldrazi creatures, non-creature permanents, opponents' creatures, and duplicate sacrifice selections"
+        ],
+        "inputs": [
+          "source Emrakul's Evangel on battlefield and optional set of other non-Eldrazi creatures controlled by the activator"
+        ],
+        "outputs": [
+          "tap source, sacrifice source plus selected creatures, create one 3/2 colorless Eldrazi Horror creature token per creature actually sacrificed"
+        ],
+        "summary": "Emrakul's Evangel activates by tapping and sacrificing itself plus any number (0 or more) of other non-Eldrazi creatures you control, creating one 3/2 colorless Eldrazi Horror token for each creature sacrificed."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Rejects duplicate refs, Eldrazi creatures, non-creatures, source itself in the additional set, and opponent creatures via SemanticChoiceError in tests.test_mass_sacrifice_and_spell_regrowth.",
+      "dependency_fail_closed_status": "passed",
+      "id": "activated.sacrifice.self_and_any_non_eldrazi_create_eldrazi_horror_tokens",
+      "implementation_components": [
+        "quorune.semantic_runtime.mass_sacrifice_and_spell_regrowth.execute_mass_sacrifice_and_spell_regrowth_intent",
+        "quorune.semantic_runtime.mass_sacrifice_and_spell_regrowth.bind_mass_sacrifice_and_spell_regrowth_effect",
+        "quorune.semantic_choices.mass_sacrifice_and_spell_regrowth.EmrakulsEvangelChoiceHandler"
+      ],
+      "implementation_mutation_rationale": "Negative tests verify Eldrazi, source self-duplication, and opponent creatures are rejected.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_emrakuls_evangel_self_and_other_non_eldrazi_creates_exact_tokens"
+      ],
+      "multiplayer_tests": [
+        "test_emrakuls_evangel_rejects_opponent_and_eldrazi_creatures"
+      ],
+      "negative_tests": [
+        "test_emrakuls_evangel_rejects_opponent_and_eldrazi_creatures"
+      ],
+      "official_rules": [
+        "111.1",
+        "602.2",
+        "701.21"
+      ],
+      "positive_tests": [
+        "test_emrakuls_evangel_zero_other_creatures_counts_self",
+        "test_emrakuls_evangel_self_and_other_non_eldrazi_creates_exact_tokens"
+      ],
+      "privacy_tests": [
+        "test_emrakuls_evangel_self_and_other_non_eldrazi_creates_exact_tokens"
+      ],
+      "replay_tests": [
+        "test_emrakuls_evangel_self_and_other_non_eldrazi_creates_exact_tokens"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Illegal targets, invalid costs, or phased-out/absent sources."
         ],
         "inputs": [
@@ -77449,6 +77514,110 @@
       ],
       "status": "trusted",
       "supported_profiles": [
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Chosen or unrelated subjects",
+          "Other modifier, conditional and quoted-ability shapes"
+        ],
+        "inputs": [
+          "Original static source and current controller",
+          "One public layer-four recipient set"
+        ],
+        "outputs": [
+          "Subtype in layer four",
+          "Same recipients gain represented keywords and signed stats in later layers"
+        ],
+        "summary": "One live modifier adds a represented subtype, fixed keywords and signed stats to creatures its source controller does not own."
+      },
+      "blockers": [],
+      "dependencies": [
+        "continuous.characteristics.fixed_public_setting",
+        "state_query.permanent.controlled_by_nonowner"
+      ],
+      "dependency_fail_closed_rationale": "Genuinely rebuilt evidence indexes block the original when either new owner or its keyword owner is withdrawn. The raw descriptor also infers its own minima.",
+      "dependency_fail_closed_status": "passed",
+      "id": "continuous.characteristics.fixed_nonowner_creature_modifier",
+      "implementation_components": [
+        "quorune.semantic_runtime.fixed_characteristic_settings.NonownerCreatureModifierHandler",
+        "quorune.compiler.fixed_characteristic_settings.nonowner_creature_modifier_handler",
+        "quorune.continuous_effects.evaluate_continuous_effects",
+        "quorune.continuous_type_dependencies.effects_with_live_type_recipient_scopes",
+        "quorune.rules.keyword_runtime_requirements.registered_component_capabilities"
+      ],
+      "implementation_mutation_rationale": "Omission of the owner comparison is detected in an actual paid original game with a same-owner control creature.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_dependency_on_another_receiver_orders_one_plan_over_the_board",
+        "test_earliest_membership_remains_when_a_dependent_type_effect_removes_creature",
+        "test_new_type_membership_waits_for_an_applicable_later_animation",
+        "test_paid_animation_qualifies_the_borrowed_artifact_at_the_earlier_type_boundary",
+        "test_paid_borrowed_noncreature_cast_still_creates_the_two_tapped_treasures",
+        "test_paid_change_of_source_controller_can_include_the_original_source_as_recipient",
+        "test_paid_land_entry_reapplies_the_type_dependency_order_across_two_recipients",
+        "test_paid_same_layer_source_setting_prevents_the_modifier_from_starting",
+        "test_type_dependencies_are_rechecked_after_enablers_and_control_changes"
+      ],
+      "multiplayer_tests": [
+        "test_paid_borrowed_noncreature_cast_still_creates_the_two_tapped_treasures",
+        "test_paid_change_of_source_controller_can_include_the_original_source_as_recipient",
+        "test_paid_original_tracks_a_borrowed_creature_and_retains_its_printed_types"
+      ],
+      "negative_tests": [
+        "test_genuine_relation_and_modifier_owner_withdrawals_fail_closed",
+        "test_paid_same_layer_source_setting_prevents_the_modifier_from_starting",
+        "test_raw_modifier_infers_bound_relation_and_keyword_owners",
+        "test_replay_codec_keeps_legacy_shapes_and_rejects_orphan_or_foreign_followers"
+      ],
+      "official_rules": [
+        "108.3",
+        "110.2",
+        "205.3d",
+        "611.3a",
+        "611.3b",
+        "613.1b",
+        "613.1d",
+        "613.1f",
+        "613.4c",
+        "613.6",
+        "613.7a",
+        "613.8"
+      ],
+      "positive_tests": [
+        "test_generic_modifier_lowers_one_validated_group_and_owns_keyword_dependencies",
+        "test_paid_animation_qualifies_the_borrowed_artifact_at_the_earlier_type_boundary",
+        "test_paid_borrowed_noncreature_cast_still_creates_the_two_tapped_treasures",
+        "test_paid_land_entry_reapplies_the_type_dependency_order_across_two_recipients",
+        "test_paid_original_tracks_a_borrowed_creature_and_retains_its_printed_types"
+      ],
+      "privacy_tests": [
+        "test_paid_borrowed_noncreature_cast_still_creates_the_two_tapped_treasures",
+        "test_paid_original_tracks_a_borrowed_creature_and_retains_its_printed_types"
+      ],
+      "replay_tests": [
+        "test_actual_control_application_fault_restores_exact_state_and_can_retry",
+        "test_paid_animation_qualifies_the_borrowed_artifact_at_the_earlier_type_boundary",
+        "test_paid_borrowed_noncreature_cast_still_creates_the_two_tapped_treasures",
+        "test_paid_land_entry_reapplies_the_type_dependency_order_across_two_recipients",
+        "test_paid_original_tracks_a_borrowed_creature_and_retains_its_printed_types",
+        "test_replay_codec_keeps_legacy_shapes_and_rejects_orphan_or_foreign_followers"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
         "commander_review"
       ],
       "version": 1

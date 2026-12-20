@@ -294,7 +294,7 @@
       "mechanic_id": "vanishing"
     }
   ],
-  "capability_count": 4257,
+  "capability_count": 4270,
   "effective_date": "2026-11-06",
   "format": "sharded-v1",
   "profiles": [
@@ -302,44 +302,44 @@
     "commander_duel",
     "commander_review"
   ],
-  "registry_version": 1470,
+  "registry_version": 1471,
   "schema_version": 1,
   "shard_count": 5,
   "shards": [
     {
-      "count": 852,
+      "count": 854,
       "first_id": "ability.grant.attack_double_source_counter_power_draw",
-      "last_id": "continuous.characteristics.fixed_creature_subtypes_definition",
+      "last_id": "continuous.characteristics.fixed_nonowner_creature_modifier",
       "path": "capability-registry-shards/shard-00.json",
-      "sha256": "ff5dd5c7bba06708eb2dbe8ed7cca512c5933736de96d04fa25aeb9c4d369b6c"
+      "sha256": "8c132816a8132876c1a5ac4c81c182ea7db80a2aa192b8c8974506b18d299e49"
     },
     {
-      "count": 852,
-      "first_id": "continuous.characteristics.fixed_nonowner_creature_modifier",
-      "last_id": "object.reference.source_attachment_controller",
+      "count": 854,
+      "first_id": "continuous.characteristics.fixed_opponent_base_toughness",
+      "last_id": "p2.b29_counter_eng.arixmethes_slumber_land_cast_trigger",
       "path": "capability-registry-shards/shard-01.json",
-      "sha256": "75efb8d50dbd151943f6bf7a9a1f47eab178f6c6ffbeca5d5de893e39234f96b"
+      "sha256": "5cf0763ede0cc3b93d88ddfc82be0acf90d98a3732bcf324923f44efadd8608f"
     },
     {
-      "count": 851,
-      "first_id": "object.reference.source_attachment_information",
-      "last_id": "spell.untap.all_creatures_optional_end_combat",
+      "count": 854,
+      "first_id": "p2.b29_counter_eng.empowered_autogenerator_charge_mana",
+      "last_id": "spell.unlicensed_disintegration.destroy_and_conditional_damage",
       "path": "capability-registry-shards/shard-02.json",
-      "sha256": "7c509cbd2f6339b1be431e91ddb65ea759746793f1c4a438d0209e3b7727f55d"
+      "sha256": "6fddf3ced8801c0a4a6b6d88f4463ec88c75ff277f540d64d486204c72be8743"
     },
     {
-      "count": 851,
-      "first_id": "spell.up_to_x_targets_counter_flying_draw",
-      "last_id": "trigger.etb.sentry_bot_energy_per_attacker",
+      "count": 854,
+      "first_id": "spell.unseal_the_necropolis.each_player_mills_three_return_up_to_two_creatures",
+      "last_id": "trigger.etb.royal_guard_legendary_indestructible_while_controlled",
       "path": "capability-registry-shards/shard-03.json",
-      "sha256": "f5ba93fcad694567fe8db1bd4023759d058d523c876be85baf5e45e2e1d50d91"
+      "sha256": "790ded33c220a70654ccfac3901da968c7dfbc54c88c541d9af89509adf7a514"
     },
     {
-      "count": 851,
-      "first_id": "trigger.etb.splinter_leo_choose_one_or_both_distinct_players",
+      "count": 854,
+      "first_id": "trigger.etb.sacrifice_base_pt_lte_one_create_eldrazi_angel_tokens",
       "last_id": "zone.turn_history.permanent_death",
       "path": "capability-registry-shards/shard-04.json",
-      "sha256": "23e914d739685ad7843658bc0e865a69fbb6766db6239a323a79e8920745843f"
+      "sha256": "807fdac541aad47de4532a0b353dcf30ed5c288990e26ee2acf205f6b5004666"
     }
   ],
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829"

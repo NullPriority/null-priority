@@ -3,110 +3,6 @@
     {
       "applicability": {
         "exclusions": [
-          "Chosen or unrelated subjects",
-          "Other modifier, conditional and quoted-ability shapes"
-        ],
-        "inputs": [
-          "Original static source and current controller",
-          "One public layer-four recipient set"
-        ],
-        "outputs": [
-          "Subtype in layer four",
-          "Same recipients gain represented keywords and signed stats in later layers"
-        ],
-        "summary": "One live modifier adds a represented subtype, fixed keywords and signed stats to creatures its source controller does not own."
-      },
-      "blockers": [],
-      "dependencies": [
-        "continuous.characteristics.fixed_public_setting",
-        "state_query.permanent.controlled_by_nonowner"
-      ],
-      "dependency_fail_closed_rationale": "Genuinely rebuilt evidence indexes block the original when either new owner or its keyword owner is withdrawn. The raw descriptor also infers its own minima.",
-      "dependency_fail_closed_status": "passed",
-      "id": "continuous.characteristics.fixed_nonowner_creature_modifier",
-      "implementation_components": [
-        "quorune.semantic_runtime.fixed_characteristic_settings.NonownerCreatureModifierHandler",
-        "quorune.compiler.fixed_characteristic_settings.nonowner_creature_modifier_handler",
-        "quorune.continuous_effects.evaluate_continuous_effects",
-        "quorune.continuous_type_dependencies.effects_with_live_type_recipient_scopes",
-        "quorune.rules.keyword_runtime_requirements.registered_component_capabilities"
-      ],
-      "implementation_mutation_rationale": "Omission of the owner comparison is detected in an actual paid original game with a same-owner control creature.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_dependency_on_another_receiver_orders_one_plan_over_the_board",
-        "test_earliest_membership_remains_when_a_dependent_type_effect_removes_creature",
-        "test_new_type_membership_waits_for_an_applicable_later_animation",
-        "test_paid_animation_qualifies_the_borrowed_artifact_at_the_earlier_type_boundary",
-        "test_paid_borrowed_noncreature_cast_still_creates_the_two_tapped_treasures",
-        "test_paid_change_of_source_controller_can_include_the_original_source_as_recipient",
-        "test_paid_land_entry_reapplies_the_type_dependency_order_across_two_recipients",
-        "test_paid_same_layer_source_setting_prevents_the_modifier_from_starting",
-        "test_type_dependencies_are_rechecked_after_enablers_and_control_changes"
-      ],
-      "multiplayer_tests": [
-        "test_paid_borrowed_noncreature_cast_still_creates_the_two_tapped_treasures",
-        "test_paid_change_of_source_controller_can_include_the_original_source_as_recipient",
-        "test_paid_original_tracks_a_borrowed_creature_and_retains_its_printed_types"
-      ],
-      "negative_tests": [
-        "test_genuine_relation_and_modifier_owner_withdrawals_fail_closed",
-        "test_paid_same_layer_source_setting_prevents_the_modifier_from_starting",
-        "test_raw_modifier_infers_bound_relation_and_keyword_owners",
-        "test_replay_codec_keeps_legacy_shapes_and_rejects_orphan_or_foreign_followers"
-      ],
-      "official_rules": [
-        "108.3",
-        "110.2",
-        "205.3d",
-        "611.3a",
-        "611.3b",
-        "613.1b",
-        "613.1d",
-        "613.1f",
-        "613.4c",
-        "613.6",
-        "613.7a",
-        "613.8"
-      ],
-      "positive_tests": [
-        "test_generic_modifier_lowers_one_validated_group_and_owns_keyword_dependencies",
-        "test_paid_animation_qualifies_the_borrowed_artifact_at_the_earlier_type_boundary",
-        "test_paid_borrowed_noncreature_cast_still_creates_the_two_tapped_treasures",
-        "test_paid_land_entry_reapplies_the_type_dependency_order_across_two_recipients",
-        "test_paid_original_tracks_a_borrowed_creature_and_retains_its_printed_types"
-      ],
-      "privacy_tests": [
-        "test_paid_borrowed_noncreature_cast_still_creates_the_two_tapped_treasures",
-        "test_paid_original_tracks_a_borrowed_creature_and_retains_its_printed_types"
-      ],
-      "replay_tests": [
-        "test_actual_control_application_fault_restores_exact_state_and_can_retry",
-        "test_paid_animation_qualifies_the_borrowed_artifact_at_the_earlier_type_boundary",
-        "test_paid_borrowed_noncreature_cast_still_creates_the_two_tapped_treasures",
-        "test_paid_land_entry_reapplies_the_type_dependency_order_across_two_recipients",
-        "test_paid_original_tracks_a_borrowed_creature_and_retains_its_printed_types",
-        "test_replay_codec_keeps_legacy_shapes_and_rejects_orphan_or_foreign_followers"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
           "Other controller relations or types",
           "Compound, targeted, variable or temporary instructions"
         ],
@@ -79037,6 +78933,312 @@
       ],
       "status": "trusted",
       "supported_profiles": [
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "unproved source attachment relation",
+          "new incarnations substituted for old bindings",
+          "unknown binding versions",
+          "unrepresented independent riders"
+        ],
+        "inputs": [
+          "closed typed source attachment reference",
+          "server capture before cost mutation",
+          "matching source and recipient incarnations",
+          "current public battlefield information",
+          "one source-attached intervening condition and its original source identity"
+        ],
+        "outputs": [
+          "current or actual-departure creature binding",
+          "existing canonical finite/next-instance shield creation",
+          "no-op when bound recipient is unavailable",
+          "bound permanent recipient for the canonical untargeted attached-exile consumer, including later type changes",
+          "the live creature relation, the actual last relation, or an absent relation after detachment"
+        ],
+        "summary": "Version-two attachment references request server-captured, incarnation-bound current or actual-departure information. Historical version-one references and contexts retain their wire and behavior. An exact intervening condition may seal and refresh its attachment relation through the same original-incarnation departure owner. A version-three equipped-creature reference uses the same captured relation and requires one literal current color before providing the creature. The chosen Equipment stat mode captures current or departure attachment information. It grants a fixed modifier to that object until cleanup; the other modes keep their own recipients."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "The versioned information owner validates typed identities and snapshots directly; it has no separate producer dependency.",
+      "dependency_fail_closed_status": "not_applicable",
+      "id": "object.reference.source_attachment_information",
+      "implementation_components": [
+        "quorune.attachment_references.AttachmentReferenceSpec",
+        "quorune.attachment_information.pin_attachment_information_departures",
+        "quorune.attached_prevention_model.attached_prevention_dependencies",
+        "quorune.compiler.prevention_templates._attached_recipient_prevention",
+        "quorune.rules.attached_greatest_power_condition.recheck_attached_greatest_power",
+        "quorune.rules.activation.commit._activation_attachment_effects",
+        "quorune.rules.trigger_source_information._trigger_attachment_payload"
+      ],
+      "implementation_mutation_rationale": "Fresh owner-level move/departure fails without capture; fresh actual missing-recipient resolution fails if the creation guard falls back to controller.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_actual_historian_checks_current_rank_and_its_independent_aura_bonus_at_entry",
+        "test_actual_historian_does_not_rebind_a_blinked_creature_after_its_detached_aura_departs",
+        "test_actual_historian_uses_its_departure_attachment_and_the_creatures_current_power",
+        "test_actual_recipient_blink_never_exiles_the_returned_creature",
+        "test_actual_source_departure_keeps_original_attachment_and_replays_pending_ability",
+        "test_real_fylgja_healing_price_cannot_be_paid_a_fifth_time",
+        "test_real_fylgja_pays_healing_before_shield_and_keeps_counter_sibling",
+        "test_real_kithkin_block_rule_and_sacrificed_source_choice_use_old_attachment",
+        "test_real_source_destroyed_after_activation_retains_last_known_creature",
+        "test_real_unavailable_attached_recipient_never_shields_controller",
+        "test_returned_aura_incarnation_does_not_replace_pending_source_information",
+        "test_sacrificed_aura_exiles_its_same_recipient_after_actual_creature_type_loss",
+        "test_original_cast_equip_combat_and_each_paid_mode_preserve_authority_and_replay",
+        "test_pump_uses_live_attachment_or_final_departure_attachment_and_expires",
+        "test_actual_sword_rechecks_reattachment_control_and_departure",
+        "test_actual_sword_rejects_a_returned_creature_and_preserves_v3"
+      ],
+      "multiplayer_tests": [
+        "test_actual_historian_checks_current_rank_and_its_independent_aura_bonus_at_entry",
+        "test_actual_historian_uses_its_departure_attachment_and_the_creatures_current_power",
+        "test_paid_original_aura_exile_preserves_static_bodies_and_untargeted_shroud_behavior",
+        "test_real_fylgja_healing_price_cannot_be_paid_a_fifth_time",
+        "test_real_fylgja_pays_healing_before_shield_and_keeps_counter_sibling",
+        "test_real_kithkin_block_rule_and_sacrificed_source_choice_use_old_attachment",
+        "test_real_source_destroyed_after_activation_retains_last_known_creature",
+        "test_real_unavailable_attached_recipient_never_shields_controller",
+        "test_original_cast_equip_combat_and_each_paid_mode_preserve_authority_and_replay",
+        "test_pump_uses_live_attachment_or_final_departure_attachment_and_expires",
+        "test_actual_sword_rechecks_reattachment_control_and_departure"
+      ],
+      "negative_tests": [
+        "test_actual_historian_does_not_rebind_a_blinked_creature_after_its_detached_aura_departs",
+        "test_attached_exile_cannot_omit_its_runtime_or_information_dependency",
+        "test_attached_exile_reference_and_target_shape_mutants_fail_closed",
+        "test_attached_exile_requires_the_source_relation_and_versioned_information",
+        "test_attached_maximum_codec_rejects_unrelated_attachment_and_trigger_shapes",
+        "test_closed_binding_versions_and_source_relation_proof_preserve_legacy",
+        "test_departure_information_tracks_moved_attachment_and_keeps_legacy_snapshot",
+        "test_originals_admit_with_independent_bound_recipient_and_information_minima",
+        "test_real_fylgja_healing_price_cannot_be_paid_a_fifth_time",
+        "test_real_fylgja_pays_healing_before_shield_and_keeps_counter_sibling",
+        "test_real_kithkin_block_rule_and_sacrificed_source_choice_use_old_attachment",
+        "test_real_source_destroyed_after_activation_retains_last_known_creature",
+        "test_real_unavailable_attached_recipient_never_shields_controller",
+        "test_verified_attached_exile_authority_withdrawals_are_specific_rules_blocks",
+        "test_original_program_has_one_charge_payment_and_target_only_in_second_mode",
+        "test_unattached_pump_is_offered_pays_and_resolves_without_a_creature"
+      ],
+      "official_rules": [
+        "113.7a",
+        "400.7",
+        "608.2h"
+      ],
+      "positive_tests": [
+        "test_actual_historian_checks_current_rank_and_its_independent_aura_bonus_at_entry",
+        "test_actual_historian_uses_its_departure_attachment_and_the_creatures_current_power",
+        "test_attached_exile_compiles_a_complete_source_with_its_original_activation_cost",
+        "test_closed_binding_versions_and_source_relation_proof_preserve_legacy",
+        "test_complete_historian_binds_the_attachment_condition_and_its_private_entry_draw",
+        "test_departure_information_tracks_moved_attachment_and_keeps_legacy_snapshot",
+        "test_originals_admit_with_independent_bound_recipient_and_information_minima",
+        "test_paid_original_aura_exile_preserves_static_bodies_and_untargeted_shroud_behavior",
+        "test_real_fylgja_healing_price_cannot_be_paid_a_fifth_time",
+        "test_real_fylgja_pays_healing_before_shield_and_keeps_counter_sibling",
+        "test_real_kithkin_block_rule_and_sacrificed_source_choice_use_old_attachment",
+        "test_real_source_destroyed_after_activation_retains_last_known_creature",
+        "test_real_unavailable_attached_recipient_never_shields_controller",
+        "test_original_program_has_one_charge_payment_and_target_only_in_second_mode",
+        "test_pump_uses_live_attachment_or_final_departure_attachment_and_expires"
+      ],
+      "privacy_tests": [
+        "test_actual_historian_checks_current_rank_and_its_independent_aura_bonus_at_entry",
+        "test_actual_historian_uses_its_departure_attachment_and_the_creatures_current_power",
+        "test_paid_original_aura_exile_preserves_static_bodies_and_untargeted_shroud_behavior",
+        "test_real_fylgja_healing_price_cannot_be_paid_a_fifth_time",
+        "test_real_fylgja_pays_healing_before_shield_and_keeps_counter_sibling",
+        "test_real_kithkin_block_rule_and_sacrificed_source_choice_use_old_attachment",
+        "test_real_source_destroyed_after_activation_retains_last_known_creature",
+        "test_real_unavailable_attached_recipient_never_shields_controller"
+      ],
+      "replay_tests": [
+        "test_actual_historian_checks_current_rank_and_its_independent_aura_bonus_at_entry",
+        "test_actual_historian_does_not_rebind_a_blinked_creature_after_its_detached_aura_departs",
+        "test_actual_historian_uses_its_departure_attachment_and_the_creatures_current_power",
+        "test_actual_recipient_blink_never_exiles_the_returned_creature",
+        "test_actual_source_departure_keeps_original_attachment_and_replays_pending_ability",
+        "test_paid_original_aura_exile_preserves_static_bodies_and_untargeted_shroud_behavior",
+        "test_real_fylgja_healing_price_cannot_be_paid_a_fifth_time",
+        "test_real_fylgja_pays_healing_before_shield_and_keeps_counter_sibling",
+        "test_real_kithkin_block_rule_and_sacrificed_source_choice_use_old_attachment",
+        "test_real_source_destroyed_after_activation_retains_last_known_creature",
+        "test_real_unavailable_attached_recipient_never_shields_controller",
+        "test_returned_aura_incarnation_does_not_replace_pending_source_information",
+        "test_sacrificed_aura_exiles_its_same_recipient_after_actual_creature_type_loss",
+        "test_original_cast_equip_combat_and_each_paid_mode_preserve_authority_and_replay",
+        "test_pump_uses_live_attachment_or_final_departure_attachment_and_expires",
+        "test_unattached_pump_is_offered_pays_and_resolves_without_a_creature",
+        "test_actual_sword_rechecks_reattachment_control_and_departure",
+        "test_actual_sword_rejects_a_returned_creature_and_preserves_v3"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [],
+        "inputs": [
+          "affected seats",
+          "result instruction"
+        ],
+        "outputs": [
+          "terminal outcome"
+        ],
+        "summary": "Evaluate simultaneous outcomes against the affected roster."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "All 7 invalid outcome descriptor shapes reject with SemanticNodeError before state mutation.",
+      "dependency_fail_closed_status": "passed",
+      "id": "outcome.simultaneous.result",
+      "implementation_components": [
+        "quorune.semantic_runtime.player_outcomes.SimultaneousResultHandler"
+      ],
+      "implementation_mutation_rationale": "Omitting require_active_seat admits eliminated seat F and fails the active-seat outcome guard.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_emperor_draw",
+        "test_union"
+      ],
+      "multiplayer_tests": [
+        "test_actor",
+        "test_emperor_draw",
+        "test_union"
+      ],
+      "negative_tests": [
+        "test_simultaneous_result_handler_validates_and_guards_outcomes",
+        "test_actor"
+      ],
+      "official_rules": [
+        "104.3f",
+        "104.4c",
+        "104.4e",
+        "104.5",
+        "801.15"
+      ],
+      "positive_tests": [
+        "test_simultaneous_result_handler_validates_and_guards_outcomes"
+      ],
+      "privacy_tests": [
+        "test_simultaneous_result_handler_validates_and_guards_outcomes"
+      ],
+      "replay_tests": [
+        "test_simultaneous_result_handler_validates_and_guards_outcomes"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+        ],
+        "inputs": [
+          "Compiled card program node gated by p2.b29_counter_eng.arixmethes_slumber_land_cast_trigger and its trusted dependencies."
+        ],
+        "outputs": [
+          "Exact trusted compilation and runtime execution verified by test_p2_wire_b29_counter_eng_handlers_discovered, test_p2_wire_b29_counter_eng_all_six_cards_exact, test_p2_wire_b29_counter_eng_already_exact_nodes_untouched, test_p2_wire_b29_counter_eng_fail_closed_missing_cap_and_none, test_p2_wire_b29_counter_eng_generated_programs, test_p2_wire_b29_counter_eng_arixmethes_rulings."
+        ],
+        "summary": "Hub-verified P2 wiring capability p2.b29_counter_eng.arixmethes_slumber_land_cast_trigger (P2_wire_b29_counter_eng_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+      },
+      "blockers": [],
+      "dependencies": [
+        "continuous.characteristics.fixed_public_state",
+        "counter.producer.fixed_self_entry",
+        "trigger.event.normalized_spell_cast",
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "All dependencies (continuous.characteristics.fixed_public_state, counter.producer.fixed_self_entry, trigger.event.normalized_spell_cast, trigger.placement.apnap) are trusted and Hub-verified fail-closed gates passed in P2_wire_b29_counter_eng_capabilities.json.",
+      "dependency_fail_closed_status": "passed",
+      "id": "p2.b29_counter_eng.arixmethes_slumber_land_cast_trigger",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_b29_counter_eng.compile_arixmethes_faces",
+        "quorune.rules.p2_b29_counter_eng.arixmethes_enter_state",
+        "quorune.rules.p2_b29_counter_eng.arixmethes_effective_characteristics",
+        "quorune.rules.p2_b29_counter_eng.arixmethes_cast_trigger",
+        "quorune.rules.p2_b29_counter_eng.arixmethes_tap_for_mana",
+        "quorune.rules.p2_b29_counter_eng.arixmethes_can_attack"
+      ],
+      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_b29_counter_eng_fail_closed_missing_cap_and_none) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_p2_wire_b29_counter_eng_arixmethes_rulings"
+      ],
+      "multiplayer_tests": [
+        "test_p2_wire_b29_counter_eng_arixmethes_rulings"
+      ],
+      "negative_tests": [
+        "test_p2_wire_b29_counter_eng_fail_closed_missing_cap_and_none"
+      ],
+      "official_rules": [
+        "205.1a",
+        "603.2",
+        "603.3",
+        "613.1d",
+        "614.1"
+      ],
+      "positive_tests": [
+        "test_p2_wire_b29_counter_eng_handlers_discovered",
+        "test_p2_wire_b29_counter_eng_all_six_cards_exact",
+        "test_p2_wire_b29_counter_eng_already_exact_nodes_untouched",
+        "test_p2_wire_b29_counter_eng_generated_programs",
+        "test_p2_wire_b29_counter_eng_arixmethes_rulings"
+      ],
+      "privacy_tests": [
+        "test_p2_wire_b29_counter_eng_fail_closed_missing_cap_and_none"
+      ],
+      "replay_tests": [
+        "test_p2_wire_b29_counter_eng_handlers_discovered",
+        "test_p2_wire_b29_counter_eng_all_six_cards_exact",
+        "test_p2_wire_b29_counter_eng_already_exact_nodes_untouched",
+        "test_p2_wire_b29_counter_eng_generated_programs",
+        "test_p2_wire_b29_counter_eng_arixmethes_rulings"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
         "commander_review"
       ],
       "version": 1
