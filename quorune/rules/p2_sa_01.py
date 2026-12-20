@@ -15,10 +15,10 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-import re
 from typing import Any
 
 from .p2_common import non_empty_str as _non_empty_str, state_replay_hash
+from .p2_sa_col_1_common import mana_value_from_cost
 
 FAMILY_ID = "sa-01"
 
@@ -35,8 +35,6 @@ ALREADY_EXACT_CARDS: tuple[str, ...] = (
 )
 
 FAMILY_CARDS: tuple[str, ...] = tuple(sorted((*RESIDUAL_CARDS, *ALREADY_EXACT_CARDS)))
-
-_MANA_SYMBOL_RE = re.compile(r"\{([^}]+)\}")
 
 
 def _normalize_tokens(raw: Iterable[str]) -> tuple[str, ...]:
@@ -68,26 +66,7 @@ def card_mana_value_in_library(card: Mapping[str, Any]) -> int:
     """
     mana_cost = card.get("mana_cost")
     if isinstance(mana_cost, str):
-        if not mana_cost.strip():
-            return 0
-        total = 0
-        for sym in _MANA_SYMBOL_RE.findall(mana_cost):
-            token = sym.strip().upper()
-            if token in {"X", "Y", "Z"}:
-                continue
-            if token.isdigit():
-                total += int(token)
-            elif "/" in token:
-                parts = [p.strip() for p in token.split("/")]
-                numeric = [int(p) for p in parts if p.isdigit()]
-                if numeric:
-                    # Hybrid monocolor/generic (e.g. {2/W}) uses the larger value (CR 202.3f).
-                    total += max(numeric)
-                else:
-                    total += 1
-            else:
-                total += 1
-        return total
+        return mana_value_from_cost(mana_cost)
     mv = card.get("mana_value")
     if isinstance(mv, int) and not isinstance(mv, bool) and mv >= 0:
         return mv

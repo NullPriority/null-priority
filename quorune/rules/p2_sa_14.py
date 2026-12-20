@@ -19,6 +19,7 @@ from .p2_common import (
     PERMANENT_TYPES as _PERMANENT_TYPES,
     card_subtypes as _card_subtypes,
     normalize_tokens as _normalize_tokens,
+    split_type_line as _split_type_line,
 )
 
 FAMILY_CARDS: tuple[str, ...] = (
@@ -78,9 +79,7 @@ def _card_supertypes_and_types(card: Mapping[str, Any]) -> frozenset[str]:
     if isinstance(raw, (list, tuple, set, frozenset)):
         types = set(_normalize_tokens(raw))
     else:
-        type_line = str(card.get("type_line") or "")
-        left = type_line.split("—", 1)[0].split("-", 1)[0]
-        types = set(_normalize_tokens(left.split()))
+        types = set(_split_type_line(str(card.get("type_line") or ""))[0])
     supers = card.get("supertypes")
     if isinstance(supers, (list, tuple, set, frozenset)):
         types.update(_normalize_tokens(supers))
