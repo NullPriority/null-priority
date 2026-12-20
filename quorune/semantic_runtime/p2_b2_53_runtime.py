@@ -322,6 +322,7 @@ class SierraCombatDamageHandler:
     operation: str = SIERRA_COMBAT_OP
     handler_id: str = SIERRA_COMBAT_HANDLER_ID
     schema_version: int = 1
+    family: str = "effect.triggered"
     rule_references: tuple[str, ...] = ("111.10b", "122.1", "510.2", "603.2c", "608.2h")
     capability_dependencies: tuple[str, ...] = SIERRA_COMBAT_DEPS
     supported_modes: tuple[str, ...] = ("triggered_ability",)
@@ -535,6 +536,7 @@ class SentryBotEtbEnergyHandler:
     operation: str = SENTRY_BOT_ETB_OP
     handler_id: str = SENTRY_BOT_ETB_HANDLER_ID
     schema_version: int = 1
+    family: str = "effect.triggered"
     rule_references: tuple[str, ...] = ("107.14", "122.1c", "603.2", "608.2h")
     capability_dependencies: tuple[str, ...] = SENTRY_BOT_ETB_DEPS
     supported_modes: tuple[str, ...] = ("triggered_ability",)

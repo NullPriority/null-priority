@@ -284,10 +284,10 @@ class P2Sb60WireAndFragmentTests(unittest.TestCase):
 
         hreg = default_semantic_handler_registry()
         for op in (SIERRA_COMBAT_OP, SENTRY_BOT_ETB_OP):
-            self.assertIsNotNone(hreg.get(op))
+            self.assertIsNotNone(hreg.describe(op))
         creg = default_semantic_choice_registry()
         for op in (SIERRA_FOOD_SAC_OP, SENTRY_BOT_COMBAT_OP):
-            self.assertIsNotNone(creg.get(op))
+            self.assertIsNotNone(creg.handler_for_operation(op))
 
     def test_cap_fragment_schema_and_official_rules_p2_sb_60(self):
         if not FRAGMENT_PATH.exists():
