@@ -75,6 +75,12 @@ class _FakeSink:
             revision=1,
         )
         self.card_db = None
+        self.semantics = SimpleNamespace(
+            runtime_handler_programs_for_oracle=lambda *_args, **_kwargs: ()
+        )
+
+    def semantic_program_is_current_trusted(self, _program) -> bool:
+        return False
 
     def _log(self, actor: str, code: str, summary: str, details: dict, **_kwargs) -> None:
         self.state.revision += 1
