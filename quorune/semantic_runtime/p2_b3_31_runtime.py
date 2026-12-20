@@ -86,6 +86,20 @@ def _card_type_parts(host: Any, card: Any) -> tuple[set[str], set[str], set[str]
         except Exception:
             pass
 
+    anns = getattr(card, "annotations", None)
+    if isinstance(anns, Mapping):
+        t_set = {str(t).casefold() for t in (anns.get("types") or ()) if t}
+        s_set = {str(s).casefold() for s in (anns.get("subtypes") or ()) if s}
+        sup_set = {str(p).casefold() for p in (anns.get("supertypes") or ()) if p}
+        tl = str(anns.get("type_line") or "")
+        if tl:
+            types, subtypes, supertypes = type_parts(tl)
+            t_set |= {str(t).casefold() for t in types if t}
+            s_set |= {str(s).casefold() for s in subtypes if s}
+            sup_set |= {str(p).casefold() for p in supertypes if p}
+        if t_set or s_set:
+            return t_set, s_set, sup_set
+
     chars = getattr(card, "characteristics", None)
     if isinstance(chars, Mapping):
         t_set = {str(t).casefold() for t in (chars.get("types") or ()) if t}
@@ -334,7 +348,7 @@ def _create_tapped_powerstone_tokens(
             zone="battlefield",
             is_token=True,
             tapped=True,
-            characteristics={
+            annotations={
                 "name": str(POWERSTONE_TOKEN_DEF["name"]),
                 "type_line": str(POWERSTONE_TOKEN_DEF["type_line"]),
                 "types": ["Artifact"],

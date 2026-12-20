@@ -122,14 +122,13 @@ class _FakeHost:
             controller=ctrl,
             zone=zone,
             tapped=tapped,
+            phased_out=phased_out,
             is_token=is_token,
-            characteristics={
+            annotations={
                 "name": name,
                 "type_line": type_line,
             },
         )
-        if phased_out:
-            card.phased_out = True  # type: ignore[attr-defined]
         self.state.cards[object_id] = card
         self.state.players[owner if zone in ("library", "graveyard") else ctrl].zones[zone].append(object_id)
         return card
@@ -211,7 +210,7 @@ class _FakeQuery:
                         object_id=c.object_id,
                         owner=c.owner,
                         controller=c.controller,
-                        type_line=(c.characteristics or {}).get("type_line", ""),
+                        type_line=(c.annotations or {}).get("type_line", ""),
                     )
                 )
         return tuple(results)
@@ -414,7 +413,7 @@ class P2Sb91TerisiaresDevastationTests(unittest.TestCase):
             self.assertTrue(tok.tapped)
             self.assertEqual(tok.zone, "battlefield")
             self.assertEqual(tok.controller, "p1")
-            self.assertIn("Powerstone", (tok.characteristics or {}).get("type_line", ""))
+            self.assertIn("Powerstone", (tok.annotations or {}).get("type_line", ""))
 
         # 1 existing Sol Ring + 3 new Powerstones = 4 artifacts controlled by p1
         self.assertEqual(count_controlled_artifacts(host, "p1"), 4)
