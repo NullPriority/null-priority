@@ -44,10 +44,8 @@ from ..continuous_effect_model import (
 from ..continuous_effect_state import (
     ResolutionEffectSource,
     create_resolution_continuous_effect,
-    create_resolution_declaration_rule_effect,
 )
 from ..rules.p2_common import apnap_order, mana_value_from_cost
-from ..rules.temporary_declaration_restrictions import temporary_declaration_restriction
 from .context import SemanticNodeError
 
 # ---------------------------------------------------------------------------
@@ -440,7 +438,7 @@ def _execute_ghouls_night_out(
             operations=(ContinuousOperation(op="add_colors", value=("B",)),),
             duration=ContinuousEffectDuration.ZONE_OBJECT,
         )
-        # Layer 6: gain decayed (plus can't block declaration restriction).
+        # Layer 6: gain decayed (CR 702.147: can't block + sacrifice at end of combat after attacking).
         create_resolution_continuous_effect(
             sink,
             source=effect_source,
@@ -448,13 +446,6 @@ def _execute_ghouls_night_out(
             layer=Layer.ABILITY,
             sublayer="6",
             operations=(ContinuousOperation(op="add_ability", value="decayed"),),
-            duration=ContinuousEffectDuration.ZONE_OBJECT,
-        )
-        create_resolution_declaration_rule_effect(
-            sink,
-            source=effect_source,
-            targets=reanimated_cards,
-            restriction=temporary_declaration_restriction("cant_block"),
             duration=ContinuousEffectDuration.ZONE_OBJECT,
         )
 
