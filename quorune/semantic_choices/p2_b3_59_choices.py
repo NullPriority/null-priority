@@ -15,6 +15,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
+from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.p2_b3_59_runtime import (
     COLLISION_OF_REALMS_CAPABILITY,
     COLLISION_OF_REALMS_HANDLER_ID,
@@ -30,6 +31,7 @@ from ..semantic_runtime.p2_b3_59_runtime import (
 from .model import (
     AutoContinue,
     SemanticChoiceError,
+    SemanticChoicePreparation,
 )
 
 
@@ -53,7 +55,7 @@ class StitchInTimeChoiceHandler:
     replay_fixture: str = "stitch-in-time"
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_119",)
 
-    def prepare(self, effect: Mapping[str, Any], context: Any) -> AutoContinue:
+    def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
         if effect.get("p2_b3_59_version") != 1:
             raise SemanticChoiceError("Stitch in Time effect version is invalid")
         actor = effect.get("_actor") or getattr(context, "actor", None)
@@ -62,16 +64,18 @@ class StitchInTimeChoiceHandler:
         source_ref = effect.get("_source_ref")
         if not isinstance(source_ref, str):
             source_ref = ""
-        return AutoContinue(
-            reason=f"{STITCH_IN_TIME_NAME}: flip a coin for an extra turn",
-            intents=(
-                StitchInTimeIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                    reason=STITCH_IN_TIME_NAME,
-                ),
+        intent = StitchInTimeIntent(
+            actor=actor,
+            source_ref=source_ref,
+            reason=STITCH_IN_TIME_NAME,
+        )
+        return SemanticChoicePreparation(
+            request=None,
+            continuation_effect=FrozenMap(dict(effect)),
+            preparation_intents=(intent,),
+            auto_continue=AutoContinue(
+                reason=f"{STITCH_IN_TIME_NAME}: flip a coin for an extra turn",
             ),
-            prepend_effects=(),
         )
 
     def complete(self, continuation: Any, response: Mapping[str, Any], query: Any) -> Any:
@@ -98,7 +102,7 @@ class CollisionOfRealmsChoiceHandler:
     replay_fixture: str = "collision-of-realms"
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_119",)
 
-    def prepare(self, effect: Mapping[str, Any], context: Any) -> AutoContinue:
+    def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
         if effect.get("p2_b3_59_version") != 1:
             raise SemanticChoiceError("Collision of Realms effect version is invalid")
         actor = effect.get("_actor") or getattr(context, "actor", None)
@@ -107,16 +111,18 @@ class CollisionOfRealmsChoiceHandler:
         source_ref = effect.get("_source_ref")
         if not isinstance(source_ref, str):
             source_ref = ""
-        return AutoContinue(
-            reason=f"{COLLISION_OF_REALMS_NAME}: shuffle owned creatures and reveal creature cards",
-            intents=(
-                CollisionOfRealmsIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                    reason=COLLISION_OF_REALMS_NAME,
-                ),
+        intent = CollisionOfRealmsIntent(
+            actor=actor,
+            source_ref=source_ref,
+            reason=COLLISION_OF_REALMS_NAME,
+        )
+        return SemanticChoicePreparation(
+            request=None,
+            continuation_effect=FrozenMap(dict(effect)),
+            preparation_intents=(intent,),
+            auto_continue=AutoContinue(
+                reason=f"{COLLISION_OF_REALMS_NAME}: shuffle owned creatures and reveal creature cards",
             ),
-            prepend_effects=(),
         )
 
     def complete(self, continuation: Any, response: Mapping[str, Any], query: Any) -> Any:

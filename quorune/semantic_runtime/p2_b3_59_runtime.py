@@ -297,6 +297,13 @@ def _execute_collision_of_realms(sink: Any, intent: CollisionOfRealmsIntent) -> 
             moved_zone = getattr(moved, "zone", None) if moved is not None else getattr(card, "zone", None)
             if was_token:
                 moved_count += 1
+                if moved_zone == "library":
+                    sink.move_card(
+                        card.object_id,
+                        "outside",
+                        reason=f"{reason} (token ceases to exist)",
+                        log=False,
+                    )
             elif moved_zone == "library":
                 moved_count += 1
                 moved_nontoken = True
@@ -331,7 +338,7 @@ def _execute_collision_of_realms(sink: Any, intent: CollisionOfRealmsIntent) -> 
         # Library top is index -1; bottom is index 0.
         for oid in reversed(library):
             card = state.cards.get(oid)
-            if card is None:
+            if card is None or _is_token_card(card):
                 continue
             revealed_count += 1
             if _is_creature_card(sink, card):

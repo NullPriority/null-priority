@@ -30,7 +30,11 @@ from quorune.rules.capabilities import (
     read_capability_registry_document,
 )
 from quorune.semantic_choices import default_semantic_choice_registry
-from quorune.semantic_choices.model import AutoContinue, SemanticChoiceError
+from quorune.semantic_choices.model import (
+    AutoContinue,
+    SemanticChoiceError,
+    SemanticChoicePreparation,
+)
 from quorune.semantic_runtime.p2_b3_59_runtime import (
     COLLISION_OF_REALMS_CAPABILITY,
     COLLISION_OF_REALMS_EVENT,
@@ -202,9 +206,11 @@ class TestP2SB119(unittest.TestCase):
 
             handler = registry.handler_for_operation(op)
             prep = handler.prepare(bound, None)
-            self.assertIsInstance(prep, AutoContinue)
-            self.assertEqual(len(prep.intents), 1)
-            self.assertIsInstance(prep.intents[0], intent_cls)
+            self.assertIsInstance(prep, SemanticChoicePreparation)
+            self.assertIsNone(prep.request)
+            self.assertIsInstance(prep.auto_continue, AutoContinue)
+            self.assertEqual(len(prep.preparation_intents), 1)
+            self.assertIsInstance(prep.preparation_intents[0], intent_cls)
             with self.assertRaises(SemanticChoiceError):
                 handler.complete(None, {}, None)
 
@@ -230,7 +236,7 @@ class TestP2SB119(unittest.TestCase):
                 for ann in engine.state.annotations
             )
         )
-        self.assertTrue(any(ev.code == STITCH_IN_TIME_EVENT for ev in engine.events))
+        self.assertTrue(any(ev.code == STITCH_IN_TIME_EVENT for ev in engine.state.events))
 
     def test_stitch_in_time_lose_no_extra_turn_p2_sb_119(self) -> None:
         # Seed 1 deterministically loses flip 1 for seat "A"
@@ -344,7 +350,7 @@ class TestP2SB119(unittest.TestCase):
         self.assertNotIn(b_token.object_id, engine.state.players["B"].zones["library"])
         self.assertEqual(len(engine.state.players["B"].zones["library"]), 3)
 
-        self.assertTrue(any(ev.code == COLLISION_OF_REALMS_EVENT for ev in engine.events))
+        self.assertTrue(any(ev.code == COLLISION_OF_REALMS_EVENT for ev in engine.state.events))
 
     def test_collision_of_realms_non_creature_player_shuffles_without_reveal_p2_sb_119(self) -> None:
         engine = _build_engine(self.db, seats=("A", "B"), seed=99)
