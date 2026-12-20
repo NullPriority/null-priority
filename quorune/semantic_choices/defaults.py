@@ -463,6 +463,10 @@ def _selection_and_replacement_handlers():
         SteamboatAttackExileChoiceHandler,
         SteamboatEtbExileChoiceHandler,
     )
+    from .p2_b2_07_choices import (
+        NacatlWarPrideAttackChoiceHandler,
+        UnexplainedAbsenceChoiceHandler,
+    )
     return (
         SynthAttackExileChoiceHandler(),
         PlayerCounterAllocationHandler(),
@@ -516,6 +520,8 @@ def _selection_and_replacement_handlers():
         MysteriousStrangerCopyOfferHandler(),
         YaoGuaiEtbDestroyChoiceHandler(),
         MirkoEndStepReanimateChoiceHandler(),
+        UnexplainedAbsenceChoiceHandler(),
+        NacatlWarPrideAttackChoiceHandler(),
         HavocEaterEtbChoiceHandler(),
         FathomFleetCaptainAttackChoiceHandler(),
         BoltbenderRetargetChoiceHandler(),
