@@ -166,9 +166,15 @@ class TestP2Sb164(unittest.TestCase):
             self.assertNotIn("oracle_text_hash", handler)
 
         loaded = load_p2_wire_spec_handlers()
-        loaded_ids = {h.handler_id for h in loaded}
-        self.assertIn("p2-b4-44-awaken-the-sky-tyrant", loaded_ids)
-        self.assertIn("p2-b4-44-biomantic-mastery", loaded_ids)
+        sources = {getattr(h, "source", "") for h in loaded}
+        self.assertIn(
+            "p2_wire_specs.p2_b4_44:p2-b4-44-awaken-the-sky-tyrant",
+            sources,
+        )
+        self.assertIn(
+            "p2_wire_specs.p2_b4_44:p2-b4-44-biomantic-mastery",
+            sources,
+        )
 
         awaken_rec = self.db.lookup(AWAKEN_SKY_TYRANT_NAME)
         self.assertEqual(awaken_rec.oracle_id, AWAKEN_SKY_TYRANT_ORACLE_ID)
@@ -254,11 +260,12 @@ class TestP2Sb164(unittest.TestCase):
         # Stack effect binding for triggered ability (card_object_id=None)
         item = StackItem(
             stack_id="stk_1",
+            ref="stk:1",
             kind="trigger",
             controller="p1",
+            label=AWAKEN_SKY_TYRANT_NAME,
             card_object_id=None,
             source_object_id=awaken.object_id,
-            text=AWAKEN_SKY_TYRANT_NAME,
             context={
                 "effects": [
                     {
