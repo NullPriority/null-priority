@@ -437,8 +437,8 @@ class TestP2SB217(unittest.TestCase):
         effect = {"op": METAMORPHOSE_OP, "_actor": "p1", "_source_ref": "meta_1"}
         prep = tuck_handler.prepare(effect, sink)
         self.assertIsNotNone(prep.request)
-        self.assertEqual(prep.request.actor, "p1")
-        self.assertEqual(prep.request.choice.candidates, ("ref_opp_art",))
+        self.assertEqual(prep.request.public_context["controller"], "p1")
+        self.assertEqual(prep.request.choice.legal_refs, ("ref_opp_art",))
 
         comp = tuck_handler.complete(effect, sink, "ref_opp_art")
         self.assertEqual(len(comp.intents), 1)
@@ -456,11 +456,11 @@ class TestP2SB217(unittest.TestCase):
         put_effect = comp.prepend_effects[0]
         put_prep = put_handler.prepare(put_effect, sink)
         self.assertIsNotNone(put_prep.request)
-        self.assertEqual(put_prep.request.actor, "p2")
-        self.assertEqual(put_prep.request.choice.min_choices, 0)
-        self.assertEqual(put_prep.request.choice.max_choices, 1)
+        self.assertEqual(put_prep.request.public_context["opponent"], "p2")
+        self.assertEqual(put_prep.request.choice.minimum, 0)
+        self.assertEqual(put_prep.request.choice.maximum, 1)
         # Instant must NOT be an eligible candidate.
-        self.assertEqual(put_prep.request.choice.candidates, ("ref_opp_hand_cr",))
+        self.assertEqual(put_prep.request.choice.legal_refs, ("ref_opp_hand_cr",))
 
         with self.assertRaises(SemanticChoiceError):
             put_handler.complete(put_effect, sink, "ref_opp_hand_inst")

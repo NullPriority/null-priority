@@ -228,19 +228,20 @@ class MetamorphoseChoiceHandler:
                 continuation_effect=None,
             )
 
-        candidates = tuple(str(getattr(c, "ref", "")) for c in legal)
+        legal_refs = tuple(str(getattr(c, "ref", "")) for c in legal)
         request = SemanticChoiceRequest(
-            request_id=f"{METAMORPHOSE_HANDLER_ID}:{source_ref or 'spell'}",
-            handler_id=self.handler_id,
-            actor=actor,
             prompt=f"{METAMORPHOSE_NAME}: choose target permanent an opponent controls",
             choice=ObjectChoice(
-                choice_id="target_ref",
-                candidates=candidates,
-                min_choices=1,
-                max_choices=1,
+                field_name="target_ref",
+                legal_refs=legal_refs,
+                zones=("battlefield",),
+                minimum=1,
+                maximum=1,
+                optional=False,
+                visibility="public",
+                controller_relation="opponent",
             ),
-            metadata=FrozenMap(
+            public_context=FrozenMap(
                 {
                     "card_name": METAMORPHOSE_NAME,
                     "source_ref": source_ref,
@@ -388,22 +389,23 @@ class MetamorphosePutChoiceHandler:
                 continuation_effect=None,
             )
 
-        candidates = tuple(str(getattr(c, "ref", "")) for c in legal)
+        legal_refs = tuple(str(getattr(c, "ref", "")) for c in legal)
         request = SemanticChoiceRequest(
-            request_id=f"{METAMORPHOSE_PUT_HANDLER_ID}:{source_ref or 'spell'}:{opponent}",
-            handler_id=self.handler_id,
-            actor=opponent,
             prompt=(
                 f"{METAMORPHOSE_NAME}: you may put an artifact, creature, enchantment, "
                 "or land card from your hand onto the battlefield"
             ),
             choice=ObjectChoice(
-                choice_id="card_ref",
-                candidates=candidates,
-                min_choices=0,
-                max_choices=1,
+                field_name="card_ref",
+                legal_refs=legal_refs,
+                zones=("hand",),
+                minimum=0,
+                maximum=1,
+                optional=True,
+                visibility="actor_private",
+                owner_relation="self",
             ),
-            metadata=FrozenMap(
+            public_context=FrozenMap(
                 {
                     "card_name": METAMORPHOSE_NAME,
                     "source_ref": source_ref,
