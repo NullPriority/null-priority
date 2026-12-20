@@ -283,7 +283,7 @@ def execute_phyresis_outbreak_intent(
         commit_counter_changes,
         plan_counter_changes,
     )
-    from ..turn_order import apnap_order
+    from ..rules.p2_common import apnap_order
 
     actor_player = sink.state.players.get(intent.actor)
     if actor_player is None or not actor_player.in_game:
