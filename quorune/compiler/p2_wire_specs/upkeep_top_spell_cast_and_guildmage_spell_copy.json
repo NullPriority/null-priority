@@ -1,0 +1,136 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "upkeep-top-spell-cast-galvanoth",
+      "card_name": "Galvanoth",
+      "face_name": "Galvanoth",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "At the beginning of your upkeep, you may look at the top card of your library. You may cast it without paying its mana cost if it's an instant or sorcery spell."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "step.begin",
+          "preserve_fields": [
+            "event_condition"
+          ],
+          "template_id": "galvanoth-upkeep-look-top-cast-instant-sorcery-v1",
+          "effects": [
+            {
+              "op": "galvanoth_upkeep_look_top_cast_instant_sorcery",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "upkeep-trigger",
+            "look-top-library",
+            "cast-without-paying-mana-cost",
+            "instant-or-sorcery",
+            "additional-cost-rules",
+            "cr-107-3b-x-is-zero",
+            "cr-118-9-alternative-cost",
+            "cr-401-2-library-top",
+            "cr-601-2-casting-spells",
+            "cr-603-2-triggered-abilities"
+          ],
+          "capability_deps": [
+            "trigger.upkeep.look_top_library_cast_instant_or_sorcery_free"
+          ],
+          "lowerable": true,
+          "reason": "Wired via GalvanothUpkeepTopSpellChoiceHandler: at the beginning of your upkeep, you may privately look at the top card of your library and cast it without paying its mana cost if it is an instant or sorcery spell (X must be 0, mandatory additional costs must be paid, optional additional costs may be paid, non-instant/non-sorcery stays on top unrevealed)."
+        }
+      ]
+    },
+    {
+      "handler_id": "guildmage-spell-copy-izzet-guildmage",
+      "card_name": "Izzet Guildmage",
+      "face_name": "Izzet Guildmage",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "{2}{U}: Copy target instant spell you control with mana value 2 or less. You may choose new targets for the copy."
+          },
+          "node_index": 0,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": "activate",
+          "preserve_fields": [
+            "cost"
+          ],
+          "template_id": "izzet-guildmage-copy-instant-mv-le-2-v1",
+          "effects": [
+            {
+              "op": "izzet_guildmage_copy_instant_or_sorcery",
+              "version": 1,
+              "player": "$controller",
+              "required_spell_type": "instant",
+              "max_mana_value": 2
+            }
+          ],
+          "mechanics": [
+            "activated-ability",
+            "copy-spell",
+            "choose-new-targets",
+            "mana-value-restriction",
+            "cr-202-3e-x-mana-value",
+            "cr-602-2-activated-abilities",
+            "cr-608-2b-illegal-targets",
+            "cr-707-10-copying-spells"
+          ],
+          "capability_deps": [
+            "activated.stack.copy_controlled_instant_or_sorcery_mv_le_2"
+          ],
+          "lowerable": true,
+          "reason": "Wired via IzzetGuildmageCopySpellChoiceHandler: copies target instant spell you control with mana value 2 or less (including X while on the stack); preserves modes, divisions, and paid costs, is not cast, resolves before the original, and allows choosing new targets."
+        },
+        {
+          "match": {
+            "startswith": "{2}{R}: Copy target sorcery spell you control with mana value 2 or less. You may choose new targets for the copy."
+          },
+          "node_index": 1,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": "activate",
+          "preserve_fields": [
+            "cost"
+          ],
+          "template_id": "izzet-guildmage-copy-sorcery-mv-le-2-v1",
+          "effects": [
+            {
+              "op": "izzet_guildmage_copy_instant_or_sorcery",
+              "version": 1,
+              "player": "$controller",
+              "required_spell_type": "sorcery",
+              "max_mana_value": 2
+            }
+          ],
+          "mechanics": [
+            "activated-ability",
+            "copy-spell",
+            "choose-new-targets",
+            "mana-value-restriction",
+            "cr-202-3e-x-mana-value",
+            "cr-602-2-activated-abilities",
+            "cr-608-2b-illegal-targets",
+            "cr-707-10-copying-spells"
+          ],
+          "capability_deps": [
+            "activated.stack.copy_controlled_instant_or_sorcery_mv_le_2"
+          ],
+          "lowerable": true,
+          "reason": "Wired via IzzetGuildmageCopySpellChoiceHandler: copies target sorcery spell you control with mana value 2 or less (including X while on the stack); preserves modes, divisions, and paid costs, is not cast, resolves before the original, and allows choosing new targets."
+        }
+      ]
+    }
+  ]
+}
