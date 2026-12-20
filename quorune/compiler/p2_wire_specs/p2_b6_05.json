@@ -1,0 +1,85 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b6-05-play-with-fire",
+      "card_name": "Play with Fire",
+      "face_name": "Play with Fire",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Play with Fire deals 2 damage to any target. If a player is dealt damage this way, scry 1."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b6-05-play-with-fire-v1",
+          "effects": [
+            {
+              "op": "p2_b6_05_play_with_fire",
+              "p2_b6_05_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-05",
+            "cr-115-4",
+            "cr-120-3",
+            "cr-608-2b",
+            "cr-701-18"
+          ],
+          "capability_deps": [
+            "spell.play_with_fire.deal_2_any_target_conditional_scry_1"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via PlayWithFireChoiceHandler, PlayWithFireScryChoiceHandler, PlayWithFireIntent, and PlayWithFireScryIntent: deals 2 damage to any target (player, creature, planeswalker, or battle) and conditionally scries 1 if a player is dealt damage this way."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b6-05-stolen-vitality",
+      "card_name": "Stolen Vitality",
+      "face_name": "Stolen Vitality",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Target creature gets +3/+1 until end of turn. If it's your turn, that creature gains trample until end of turn. Otherwise, it gains first strike until end of turn."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b6-05-stolen-vitality-v1",
+          "effects": [
+            {
+              "op": "p2_b6_05_stolen_vitality",
+              "p2_b6_05_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-05",
+            "cr-115-1a",
+            "cr-608-2b",
+            "cr-613-1f",
+            "cr-613-4c",
+            "cr-702-7",
+            "cr-702-19"
+          ],
+          "capability_deps": [
+            "spell.stolen_vitality.pump_3_1_turn_conditional_keyword"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via StolenVitalityChoiceHandler and StolenVitalityIntent: gives target creature +3/+1 until end of turn and grants trample until end of turn if it is the controller's turn, otherwise grants first strike until end of turn."
+        }
+      ]
+    }
+  ]
+}
