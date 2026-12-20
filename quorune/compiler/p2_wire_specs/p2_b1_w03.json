@@ -1,0 +1,237 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b1-w03-legate-lanius-caesars-ace",
+      "card_name": "Legate Lanius, Caesar's Ace",
+      "face_name": "Legate Lanius, Caesar's Ace",
+      "expected_node_count": 2,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Decimate — When Legate Lanius enters, each opponent sacrifices a tenth"
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "permanent.enter.self",
+          "template_id": "p2-b1-w03-legate-lanius-decimate-v1",
+          "effects": [
+            {
+              "op": "p2_b1_w03_legate_lanius_decimate",
+              "p2_b1_w03_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b1-w03",
+            "cr-603-handling-triggered-abilities",
+            "cr-701-17-sacrifice"
+          ],
+          "capability_deps": [
+            "trigger.etb.each_opponent_sacrifice_tenth_creatures_rounded_up",
+            "trigger.event.normalized_zone_change",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Legate Lanius, Caesar's Ace requires each opponent to sacrifice ceil(N/10) creatures of their choice on ETB."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b1-w03-moira-brown-guide-author",
+      "card_name": "Moira Brown, Guide Author",
+      "face_name": "Moira Brown, Guide Author",
+      "expected_node_count": 2,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "When Moira Brown enters, create a colorless Book Equipment artifact token named Wasteland Survival Guide"
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "permanent.enter.self",
+          "template_id": "p2-b1-w03-moira-brown-etb-v1",
+          "effects": [
+            {
+              "op": "p2_b1_w03_moira_brown_etb",
+              "p2_b1_w03_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b1-w03",
+            "cr-111-tokens",
+            "cr-301-5-equipment",
+            "cr-603-handling-triggered-abilities"
+          ],
+          "capability_deps": [
+            "token.creation.fixed_definition",
+            "token.creation.wasteland_survival_guide_equipment",
+            "trigger.event.normalized_zone_change",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Moira Brown, Guide Author creates a named Wasteland Survival Guide Equipment token scaling with controlled quest counters."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b1-w03-overseer-of-vault-76",
+      "card_name": "Overseer of Vault 76",
+      "face_name": "Overseer of Vault 76",
+      "expected_node_count": 2,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "At the beginning of combat on your turn, you may remove three quest counters"
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "step.begin",
+          "template_id": "p2-b1-w03-overseer-of-vault-76-combat-v1",
+          "effects": [
+            {
+              "op": "p2_b1_w03_overseer_of_vault_76_combat",
+              "p2_b1_w03_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b1-w03",
+            "cr-122-counters",
+            "cr-603-12-reflexive-triggered-ability",
+            "cr-702-20-vigilance"
+          ],
+          "capability_deps": [
+            "continuous.ability.fixed_query_keyword_grant",
+            "counter.producer.fixed_effect",
+            "counter.removal.chosen_bounded_quantities",
+            "trigger.beginning_of_combat.remove_three_quest_counters_reflexive_team_buff",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Overseer of Vault 76 removes exactly three quest counters at beginning of combat to reflexively buff and grant vigilance."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b1-w03-strong-the-brutish-thespian",
+      "card_name": "Strong, the Brutish Thespian",
+      "face_name": "Strong, the Brutish Thespian",
+      "expected_node_count": 3,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "You gain life rather than lose life from radiation."
+          },
+          "node_index": 2,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "continuous",
+          "template_id": "p2-b1-w03-strong-radiation-life-gain-v1",
+          "effects": [
+            {
+              "op": "p2_b1_w03_strong_radiation_life_gain",
+              "p2_b1_w03_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b1-w03",
+            "cr-614-replacement-effects",
+            "cr-725-1-rad-counters"
+          ],
+          "capability_deps": [
+            "life.change.effect",
+            "replacement.life.radiation_loss_to_gain",
+            "variant.rad.inherent_resolution"
+          ],
+          "lowerable": false,
+          "reason": "Strong, the Brutish Thespian replaces life loss from radiation with life gain."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b1-w03-the-master-transcendent",
+      "card_name": "The Master, Transcendent",
+      "face_name": "The Master, Transcendent",
+      "expected_node_count": 2,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "{T}: Put target creature card in a graveyard that was milled this turn onto the battlefield"
+          },
+          "node_index": 1,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": "activate",
+          "template_id": "p2-b1-w03-the-master-transcendent-reanimate-v1",
+          "effects": [
+            {
+              "op": "p2_b1_w03_the_master_transcendent_reanimate",
+              "p2_b1_w03_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b1-w03",
+            "cr-602-activated-abilities",
+            "cr-613-interaction-of-continuous-effects",
+            "cr-701-13a-mill"
+          ],
+          "capability_deps": [
+            "activation.tap.reanimate_milled_creature_green_mutant_3_3",
+            "target.revalidate_resolution",
+            "zone.change.destination_replacement"
+          ],
+          "lowerable": false,
+          "reason": "The Master, Transcendent reanimates a creature card milled this turn as a green 3/3 Mutant overriding CDAs."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b1-w03-vault-101-birthday-party",
+      "card_name": "Vault 101: Birthday Party",
+      "face_name": "Vault 101: Birthday Party",
+      "expected_node_count": 2,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "II, III — You may put an Aura or Equipment card from your hand or graveyard onto the battlefield."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "saga.chapter.2_3",
+          "template_id": "p2-b1-w03-vault-101-birthday-party-chapters-2-3-v1",
+          "effects": [
+            {
+              "op": "p2_b1_w03_vault_101_birthday_party_chapter",
+              "p2_b1_w03_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b1-w03",
+            "cr-303-4f-aura-entry",
+            "cr-701-3-attach",
+            "cr-714-sagas"
+          ],
+          "capability_deps": [
+            "attachment.action.controlled_aura_or_equipment",
+            "attachment.aura.simple_object",
+            "counter.producer.saga_lore",
+            "saga.chapter.optional_put_aura_or_equipment_from_hand_or_graveyard",
+            "trigger.placement.apnap",
+            "zone.change.destination_replacement"
+          ],
+          "lowerable": false,
+          "reason": "Vault 101: Birthday Party chapters II and III optionally put an Aura or Equipment from hand or graveyard onto the battlefield."
+        }
+      ]
+    }
+  ]
+}
