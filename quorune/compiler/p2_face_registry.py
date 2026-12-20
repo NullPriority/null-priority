@@ -38,6 +38,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 import importlib
 import importlib.util
+import os
 from pathlib import Path
 import sys
 from typing import Any
@@ -181,8 +182,53 @@ def _validate_no_collisions(handlers: Sequence[P2FaceHandler]) -> tuple[P2FaceHa
     return tuple(handlers)
 
 
+_DirStamp = tuple[int, int] | None
+_FileStamp = tuple[str, int, int]
+_CacheFingerprint = tuple[_DirStamp, _DirStamp, tuple[_FileStamp, ...]]
+_FaceIndex = dict[str, tuple[P2FaceHandler, ...]]
+_CacheEntry = tuple[_CacheFingerprint, tuple[P2FaceHandler, ...], _FaceIndex]
+
 _MANUAL_HANDLERS: list[P2FaceHandler] = []
-_DISCOVERED_CACHE: dict[Path, tuple[tuple[str, ...], tuple[P2FaceHandler, ...]]] = {}
+_DISCOVERED_CACHE: dict[Path, _CacheEntry] = {}
+
+
+def _stat_stamp(path: str | Path) -> _DirStamp:
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return (st.st_mtime_ns, st.st_size)
+
+
+def _file_stamps(paths: Sequence[Path]) -> tuple[_FileStamp, ...] | None:
+    stamps: list[_FileStamp] = []
+    for path in paths:
+        raw_path = str(path)
+        try:
+            st = os.stat(raw_path)
+        except OSError:
+            return None
+        stamps.append((raw_path, st.st_mtime_ns, st.st_size))
+    return tuple(stamps)
+
+
+def _stamps_match(file_fp: tuple[_FileStamp, ...]) -> bool:
+    for raw_path, mtime_ns, size in file_fp:
+        try:
+            st = os.stat(raw_path)
+        except OSError:
+            return False
+        if st.st_mtime_ns != mtime_ns or st.st_size != size:
+            return False
+    return True
+
+
+def _build_face_index(handlers: Sequence[P2FaceHandler]) -> _FaceIndex:
+    buckets: dict[str, list[P2FaceHandler]] = {}
+    for handler in handlers:
+        for face_name in handler.face_names:
+            buckets.setdefault(face_name, []).append(handler)
+    return {face_name: tuple(items) for face_name, items in buckets.items()}
 
 
 def register_p2_face_handler(
@@ -241,6 +287,80 @@ def _load_module_from_path(path: Path, *, is_default_dir: bool) -> Any:
     return module
 
 
+def _discover_with_index(
+    search_dir: Path | None = None,
+    *,
+    refresh: bool = False,
+) -> tuple[tuple[P2FaceHandler, ...], _FaceIndex]:
+    target_dir = _COMPILER_DIR if search_dir is None else Path(search_dir).resolve()
+    specs_dir = target_dir / _SPECS_SUBDIR
+    dir_stamps = (_stat_stamp(target_dir), _stat_stamp(specs_dir))
+
+    cached = None if refresh else _DISCOVERED_CACHE.get(target_dir)
+    if cached is not None:
+        cached_fp, discovered, face_index = cached
+        if (
+            cached_fp[0] == dir_stamps[0]
+            and cached_fp[1] == dir_stamps[1]
+            and _stamps_match(cached_fp[2])
+        ):
+            return discovered, face_index
+
+    is_default_dir = target_dir == _COMPILER_DIR
+    module_paths = (
+        tuple(sorted(target_dir.glob(_MODULE_GLOB), key=lambda p: p.stem))
+        if dir_stamps[0] is not None
+        else ()
+    )
+    spec_paths = (
+        tuple(sorted(specs_dir.glob(_SPEC_GLOB), key=lambda p: p.stem))
+        if dir_stamps[1] is not None and specs_dir.is_dir()
+        else ()
+    )
+
+    collected: list[P2FaceHandler] = []
+    prior_manual = len(_MANUAL_HANDLERS)
+    for path in module_paths:
+        module_start = len(_MANUAL_HANDLERS)
+        module = _load_module_from_path(path, is_default_dir=is_default_dir)
+        explicit = _extract_module_handlers(module, source=path.stem)
+        collected.extend(explicit)
+        if not explicit and len(_MANUAL_HANDLERS) > module_start:
+            # Preserve import-time decorator registrations in deterministic module order,
+            # normalizing synthetic loader module names to the canonical file stem.
+            for handler in _MANUAL_HANDLERS[module_start:]:
+                collected.append(
+                    handler
+                    if is_default_dir
+                    else P2FaceHandler(
+                        face_names=handler.face_names,
+                        compile_fn=handler.compile_fn,
+                        source=path.stem,
+                        required_capabilities=handler.required_capabilities,
+                    )
+                )
+    if not is_default_dir and len(_MANUAL_HANDLERS) > prior_manual:
+        del _MANUAL_HANDLERS[prior_manual:]
+    if spec_paths:
+        from .p2_wire_specs import load_p2_wire_spec_handlers
+
+        collected.extend(
+            load_p2_wire_spec_handlers(specs_dir, existing_handlers=collected)
+        )
+    discovered = _validate_no_collisions(collected)
+    face_index = _build_face_index(discovered)
+    file_stamps = _file_stamps((*module_paths, *spec_paths))
+    if file_stamps is not None:
+        _DISCOVERED_CACHE[target_dir] = (
+            (dir_stamps[0], dir_stamps[1], file_stamps),
+            discovered,
+            face_index,
+        )
+    else:
+        _DISCOVERED_CACHE.pop(target_dir, None)
+    return discovered, face_index
+
+
 def discover_p2_face_handlers(
     search_dir: Path | None = None,
     *,
@@ -248,55 +368,7 @@ def discover_p2_face_handlers(
     include_manual: bool = True,
 ) -> tuple[P2FaceHandler, ...]:
     """Discover and return registered P2 face handlers in deterministic sorted-module order."""
-    target_dir = _COMPILER_DIR if search_dir is None else Path(search_dir).resolve()
-    is_default_dir = target_dir == _COMPILER_DIR
-    module_paths = tuple(sorted(target_dir.glob(_MODULE_GLOB), key=lambda p: p.stem))
-    specs_dir = target_dir / _SPECS_SUBDIR
-    spec_paths = (
-        tuple(sorted(specs_dir.glob(_SPEC_GLOB), key=lambda p: p.stem))
-        if specs_dir.is_dir()
-        else ()
-    )
-    stem_signature = (
-        *tuple(p.stem for p in module_paths),
-        *tuple(f"spec:{p.stem}" for p in spec_paths),
-    )
-
-    cached = None if refresh else _DISCOVERED_CACHE.get(target_dir)
-    if cached is not None and cached[0] == stem_signature:
-        discovered = cached[1]
-    else:
-        collected: list[P2FaceHandler] = []
-        prior_manual = len(_MANUAL_HANDLERS)
-        for path in module_paths:
-            module_start = len(_MANUAL_HANDLERS)
-            module = _load_module_from_path(path, is_default_dir=is_default_dir)
-            explicit = _extract_module_handlers(module, source=path.stem)
-            collected.extend(explicit)
-            if not explicit and len(_MANUAL_HANDLERS) > module_start:
-                # Preserve import-time decorator registrations in deterministic module order,
-                # normalizing synthetic loader module names to the canonical file stem.
-                for handler in _MANUAL_HANDLERS[module_start:]:
-                    collected.append(
-                        handler
-                        if is_default_dir
-                        else P2FaceHandler(
-                            face_names=handler.face_names,
-                            compile_fn=handler.compile_fn,
-                            source=path.stem,
-                            required_capabilities=handler.required_capabilities,
-                        )
-                    )
-        if not is_default_dir and len(_MANUAL_HANDLERS) > prior_manual:
-            del _MANUAL_HANDLERS[prior_manual:]
-        if spec_paths:
-            from .p2_wire_specs import load_p2_wire_spec_handlers
-
-            collected.extend(
-                load_p2_wire_spec_handlers(specs_dir, existing_handlers=collected)
-            )
-        discovered = _validate_no_collisions(collected)
-        _DISCOVERED_CACHE[target_dir] = (stem_signature, discovered)
+    discovered, _ = _discover_with_index(search_dir=search_dir, refresh=refresh)
 
     if not include_manual or not _MANUAL_HANDLERS:
         return discovered
@@ -378,13 +450,30 @@ def dispatch_p2_face_handlers(
 
     Returns ``faces`` unchanged immediately when no registered handler matches any face name.
     """
-    active_handlers = discover_p2_face_handlers() if handlers is None else tuple(handlers)
-    if not active_handlers:
-        return faces
-    face_names = {face.face_name for face in faces}
-    matching = [h for h in active_handlers if face_names & h.face_names]
-    if not matching:
-        return faces
+    if handlers is None and not _MANUAL_HANDLERS:
+        active_handlers, face_index = _discover_with_index()
+        if not active_handlers:
+            return faces
+        if len(faces) == 1:
+            matching = list(face_index.get(faces[0].face_name, ()))
+        else:
+            matched_ids: set[int] = set()
+            for face in faces:
+                for handler in face_index.get(face.face_name, ()):
+                    matched_ids.add(id(handler))
+            if not matched_ids:
+                return faces
+            matching = [h for h in active_handlers if id(h) in matched_ids]
+        if not matching:
+            return faces
+    else:
+        active_handlers = discover_p2_face_handlers() if handlers is None else tuple(handlers)
+        if not active_handlers:
+            return faces
+        face_names = {face.face_name for face in faces}
+        matching = [h for h in active_handlers if face_names & h.face_names]
+        if not matching:
+            return faces
 
     expected_names = tuple(face.face_name for face in faces)
     current = faces
