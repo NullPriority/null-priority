@@ -152,10 +152,10 @@ def _combat_damage_opponent_seats(
     # Prefer committed combat damage events when present in state.events.
     if event_id:
         for ev in reversed(getattr(state, "events", ())):
-            ev_data = getattr(ev, "data", None)
+            ev_data = getattr(ev, "details", None)
             if not isinstance(ev_data, Mapping):
                 continue
-            ev_type = str(getattr(ev, "event_type", "") or getattr(ev, "kind", "") or "")
+            ev_type = str(getattr(ev, "code", "") or "")
             if ev_type not in {"damage.dealt", "damage.result", "combat.damage"}:
                 continue
             if str(ev_data.get("event_id") or "") != event_id:
@@ -225,9 +225,9 @@ def _already_drew_for_attack(
     combat_epoch: int,
 ) -> bool:
     for ev in reversed(getattr(state, "events", ())):
-        if getattr(ev, "event_type", None) != "norns_decree.attack_draw":
+        if getattr(ev, "code", None) != "norns_decree.attack_draw":
             continue
-        data = getattr(ev, "data", None)
+        data = getattr(ev, "details", None)
         if not isinstance(data, Mapping):
             continue
         if (
