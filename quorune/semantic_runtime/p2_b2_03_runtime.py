@@ -248,9 +248,7 @@ def _land_plays_remaining(host: Any, actor: str) -> int:
     player = host.state.players.get(actor)
     if player is None:
         return 0
-    limit = host._land_play_limit(actor) if hasattr(host, "_land_play_limit") else 1
-    played = int(getattr(player, "lands_played", 0) or 0)
-    return max(0, limit - played)
+    return max(0, int(getattr(player, "land_plays_remaining", 0) or 0))
 
 
 def _vault112_land_options(host: Any, actor: str, card: Any) -> list[tuple[dict[str, Any], dict[str, Any], Any]]:
@@ -457,13 +455,19 @@ class Vault112PlayExiledFreeIntent:
 
 
 def _execute_vault112_land_play(sink: Any, actor: str, card: Any, option: Mapping[str, Any]) -> str:
-    from ..land_entry_coordination import consume_land_play_permission, record_committed_land_play
-    from ..land_play_model import LAND_PLAY_EVENT, land_play_face_type_line
-    from ..trigger_context import physical_card_event_context
-    from ..trigger_processing import dispatch_semantic_event
+    from ..cast_event_type_model import physical_card_event_context
+    from ..rules.event_subscriptions import LAND_PLAY_EVENT
+    from ..rules.land_play_permissions import (
+        consume_land_play_permission,
+        land_play_face_type_line,
+        selected_land_play_permission,
+    )
+    from ..trigger_discovery import dispatch_semantic_event
+    from ..turn_history import record_committed_land_play
 
     if _land_plays_remaining(sink, actor) <= 0:
         raise GameRuleError("No land plays remaining this turn")
+    selected_permission = selected_land_play_permission(sink, actor, {})
     record = sink.card_record(card)
     face_name = option.get("face")
     origin = card.zone
@@ -485,7 +489,7 @@ def _execute_vault112_land_play(sink: Any, actor: str, card: Any, option: Mappin
     )
     current = sink.state.cards[card.object_id]
     consume_land_play_permission(
-        sink, actor, None, played_card=current,
+        sink, actor, selected_permission, played_card=current,
         type_line=land_play_face_type_line(record, face),
     )
     record_committed_land_play(sink, actor, current.logical_object_id)
