@@ -1757,6 +1757,31 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_block_esc = bind_block_burn_or_escalate_effect(host, item, raw_effect)
             if bound_block_esc is not None:
                 return item, bound_block_esc
+        from .ally_forced_attack_and_player_board_ping import ALLY_FORCED_ATTACK_AND_PLAYER_BOARD_PING_OPS, bind_ally_forced_attack_and_player_board_ping_effect
+        if raw_effect.get("op") in ALLY_FORCED_ATTACK_AND_PLAYER_BOARD_PING_OPS:
+            bound_ally_ping = bind_ally_forced_attack_and_player_board_ping_effect(host, item, raw_effect)
+            if bound_ally_ping is not None:
+                return item, bound_ally_ping
+        from .greatest_toughness_draw_and_regrow_shrink import GREATEST_TOUGHNESS_DRAW_AND_REGROW_SHRINK_OPS, bind_greatest_toughness_draw_and_regrow_shrink_effect
+        if raw_effect.get("op") in GREATEST_TOUGHNESS_DRAW_AND_REGROW_SHRINK_OPS:
+            bound_tough_regrow = bind_greatest_toughness_draw_and_regrow_shrink_effect(host, item, raw_effect)
+            if bound_tough_regrow is not None:
+                return item, bound_tough_regrow
+        from .upkeep_discard_and_cant_block_ping import UPKEEP_DISCARD_AND_CANT_BLOCK_PING_OPS, bind_upkeep_discard_and_cant_block_ping_effect
+        if raw_effect.get("op") in UPKEEP_DISCARD_AND_CANT_BLOCK_PING_OPS:
+            bound_upkeep_ping = bind_upkeep_discard_and_cant_block_ping_effect(host, item, raw_effect)
+            if bound_upkeep_ping is not None:
+                return item, bound_upkeep_ping
+        from .dragon_reveal_edict_and_attack_drain import DRAGON_REVEAL_EDICT_AND_ATTACK_DRAIN_OPS, bind_dragon_reveal_edict_and_attack_drain_effect
+        if raw_effect.get("op") in DRAGON_REVEAL_EDICT_AND_ATTACK_DRAIN_OPS:
+            bound_dragon_drain = bind_dragon_reveal_edict_and_attack_drain_effect(host, item, raw_effect)
+            if bound_dragon_drain is not None:
+                return item, bound_dragon_drain
+        from .graveyard_exile_token_and_colorless_shield import GRAVEYARD_EXILE_TOKEN_AND_COLORLESS_SHIELD_OPS, bind_graveyard_exile_token_and_colorless_shield_effect
+        if raw_effect.get("op") in GRAVEYARD_EXILE_TOKEN_AND_COLORLESS_SHIELD_OPS:
+            bound_gy_shield = bind_graveyard_exile_token_and_colorless_shield_effect(host, item, raw_effect)
+            if bound_gy_shield is not None:
+                return item, bound_gy_shield
         from .static_control_judgment_sahagin_runtime import P2_B5_58_OPS, bind_p2_b5_58_effect
         if raw_effect.get("op") in P2_B5_58_OPS:
             bound_b5_58 = bind_p2_b5_58_effect(host, item, raw_effect)

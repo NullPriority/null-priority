@@ -817,6 +817,12 @@ def _selection_and_replacement_handlers():
     from .block_burn_and_escalate_modes import BLOCK_BURN_AND_ESCALATE_CHOICE_HANDLERS
     from .bounce_discard_mill_drain import BOUNCE_DISCARD_MILL_DRAIN_CHOICE_HANDLERS
     from .escalate_stat_modifiers import ESCALATE_STAT_MODIFIER_CHOICE_HANDLERS
+    from .ally_forced_attack_and_player_board_ping import ALLY_FORCED_ATTACK_AND_PLAYER_BOARD_PING_CHOICE_HANDLERS
+    from .damage_shield_renown_and_hand_discard import DAMAGE_SHIELD_RENOWN_AND_HAND_DISCARD_CHOICE_HANDLERS
+    from .greatest_toughness_draw_and_regrow_shrink import GREATEST_TOUGHNESS_DRAW_AND_REGROW_SHRINK_CHOICE_HANDLERS
+    from .upkeep_discard_and_cant_block_ping import UPKEEP_DISCARD_AND_CANT_BLOCK_PING_CHOICE_HANDLERS
+    from .dragon_reveal_edict_and_attack_drain import DRAGON_REVEAL_EDICT_AND_ATTACK_DRAIN_CHOICE_HANDLERS
+    from .graveyard_exile_token_and_colorless_shield import GRAVEYARD_EXILE_TOKEN_AND_COLORLESS_SHIELD_CHOICE_HANDLERS
     return (
         Vault112Chapter3ChoiceHandler(),
         Vault11SecretVoteChoiceHandler(),
@@ -1223,4 +1229,10 @@ def _selection_and_replacement_handlers():
         *BLOCK_BURN_AND_ESCALATE_CHOICE_HANDLERS,
         *BOUNCE_DISCARD_MILL_DRAIN_CHOICE_HANDLERS,
         *ESCALATE_STAT_MODIFIER_CHOICE_HANDLERS,
+        *ALLY_FORCED_ATTACK_AND_PLAYER_BOARD_PING_CHOICE_HANDLERS,
+        *DAMAGE_SHIELD_RENOWN_AND_HAND_DISCARD_CHOICE_HANDLERS,
+        *GREATEST_TOUGHNESS_DRAW_AND_REGROW_SHRINK_CHOICE_HANDLERS,
+        *UPKEEP_DISCARD_AND_CANT_BLOCK_PING_CHOICE_HANDLERS,
+        *DRAGON_REVEAL_EDICT_AND_ATTACK_DRAIN_CHOICE_HANDLERS,
+        *GRAVEYARD_EXILE_TOKEN_AND_COLORLESS_SHIELD_CHOICE_HANDLERS,
     )
