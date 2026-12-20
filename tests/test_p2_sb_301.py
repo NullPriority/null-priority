@@ -190,7 +190,7 @@ class TestP2SB301(unittest.TestCase):
 
     def test_registry_and_stack_binding_p2_sb_301(self) -> None:
         for op in (TAINTED_INDULGENCE_OP, TAINTED_INDULGENCE_DISCARD_OP, TAKE_TO_THE_STREETS_OP):
-            handler = self.registry.for_operation(op)
+            handler = self.registry.handler_for_operation(op)
             self.assertIsNotNone(handler)
             self.assertEqual(handler.schema_version, 1)
             self.assertTrue(handler.capability_dependencies)
@@ -245,7 +245,7 @@ class TestP2SB301(unittest.TestCase):
             source_object_id="ti-src",
             op=TAINTED_INDULGENCE_OP,
         )
-        draw_handler = self.registry.for_operation(TAINTED_INDULGENCE_OP)
+        draw_handler = self.registry.handler_for_operation(TAINTED_INDULGENCE_OP)
         _, bound = _bind_original_occurrence_result(sink, item, {"op": TAINTED_INDULGENCE_OP, "player": "$controller"})
         prep = draw_handler.prepare(sink, item, bound)
         self.assertIsNotNone(prep.request)
@@ -260,7 +260,7 @@ class TestP2SB301(unittest.TestCase):
         self.assertEqual(len(state.players["p1"].zones["hand"]), 3)
         self.assertEqual(len(state.players["p1"].zones["library"]), 0)
 
-        discard_handler = self.registry.for_operation(TAINTED_INDULGENCE_DISCARD_OP)
+        discard_handler = self.registry.handler_for_operation(TAINTED_INDULGENCE_DISCARD_OP)
         disc_effect = dict(comp.prepend_effects[0])
         disc_prep = discard_handler.prepare(sink, item, disc_effect)
         self.assertIsNotNone(disc_prep.request)
@@ -315,7 +315,7 @@ class TestP2SB301(unittest.TestCase):
             source_object_id="ti-src-2",
             op=TAINTED_INDULGENCE_DISCARD_OP,
         )
-        discard_handler = self.registry.for_operation(TAINTED_INDULGENCE_DISCARD_OP)
+        discard_handler = self.registry.handler_for_operation(TAINTED_INDULGENCE_DISCARD_OP)
         disc_prep = discard_handler.prepare(
             sink,
             item,
@@ -345,7 +345,7 @@ class TestP2SB301(unittest.TestCase):
             source_object_id="ti-empty",
             op=TAINTED_INDULGENCE_DISCARD_OP,
         )
-        discard_handler = self.registry.for_operation(TAINTED_INDULGENCE_DISCARD_OP)
+        discard_handler = self.registry.handler_for_operation(TAINTED_INDULGENCE_DISCARD_OP)
         disc_prep = discard_handler.prepare(
             sink,
             item,
@@ -377,7 +377,7 @@ class TestP2SB301(unittest.TestCase):
             source_object_id="tts-src",
             op=TAKE_TO_THE_STREETS_OP,
         )
-        handler = self.registry.for_operation(TAKE_TO_THE_STREETS_OP)
+        handler = self.registry.handler_for_operation(TAKE_TO_THE_STREETS_OP)
         _, bound = _bind_original_occurrence_result(sink, item, {"op": TAKE_TO_THE_STREETS_OP, "player": "$controller"})
         prep = handler.prepare(sink, item, bound)
         self.assertIsNotNone(prep.request)
