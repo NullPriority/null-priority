@@ -262,21 +262,30 @@ class BorrowedMalevolenceChoiceHandler:
 
         modes = _extract_selected_modes(bound_modes)
         base_effect["selected_modes"] = list(modes)
+        # ObjectChoice enforces maximum <= len(legal_refs) even when distinct=False.
+        # Prompt one mode target at a time so both modes can legally target the sole creature.
+        existing_targets = dict(bound_targets) if isinstance(bound_targets, Mapping) else {}
+        next_mode = next(
+            (m for m in modes if not (isinstance(existing_targets.get(m), str) and existing_targets.get(m))),
+            modes[0],
+        )
+        field_name = f"{next_mode}_target"
         return SemanticChoicePreparation(
             request=SemanticChoiceRequest(
-                prompt=f"Choose target creature(s) for {BORROWED_MALEVOLENCE_NAME}.",
+                prompt=f"Choose a target creature for {BORROWED_MALEVOLENCE_NAME} ({next_mode}).",
                 choice=ObjectChoice(
-                    field_name="targets",
+                    field_name=field_name,
                     legal_refs=legal_refs,
                     zones=("battlefield",),
-                    minimum=len(modes),
-                    maximum=len(modes),
+                    minimum=1,
+                    maximum=1,
                     distinct=False,
                 ),
                 public_context=FrozenMap(
                     {
                         "card_name": BORROWED_MALEVOLENCE_NAME,
                         "selected_modes": list(modes),
+                        "current_mode": next_mode,
                         "allow_same_target": True,
                     }
                 ),
