@@ -292,8 +292,8 @@ def _attach_card(
         zone=zone,
         zone_timestamp=engine._next_zone_timestamp(),
         entered_battlefield_turn_sequence=engine.state.turn_sequence if zone == "battlefield" else None,
-        known_to=set(engine.state.players) if is_public else {seat},
-        revealed_to=set(engine.state.players) if is_public else set(),
+        known_to=sorted(engine.state.players) if is_public else [seat],
+        revealed_to=sorted(engine.state.players) if is_public else [],
     )
     engine.state.cards[object_id] = card
     if zone in engine.state.players[seat].zones:
@@ -394,14 +394,13 @@ def _stamp_layer_effect(
         engine.state,
         ContinuousEffect(
             effect_id=f"sb42-eff-{seq}",
-            source_object_id=target.object_id,
-            source_logical_object_id=target.logical_object_id,
+            source_id=target.object_id,
             layer=layer,
             sublayer=sublayer,
             timestamp=seq,
             origin=ContinuousEffectOrigin.RESOLUTION,
             duration=ContinuousEffectDuration.UNTIL_END_OF_TURN,
-            affected_objects=(ContinuousObjectIdentity(target.object_id, target.logical_object_id),),
+            locked_objects=(ContinuousObjectIdentity(target.object_id, target.logical_object_id),),
             operations=(operation,),
         ),
     )
@@ -853,7 +852,7 @@ class P2Sb42TeganJovankaTests(unittest.TestCase):
         _resolve_pending_tegan_trigger(session, triggers[0])
         pkt_a = StateProjector(eng.card_db, eng.state).packet("pilot:A", ProjectionCursor())
         pkt_b = StateProjector(eng.card_db, eng.state).packet("pilot:B", ProjectionCursor())
-        self.assertIn(isamaru.ref, json.dumps(pkt_a.get("pending_decision") or {}))
+        self.assertIn(isamaru.ref, json.dumps(pkt_a.get("decision") or {}))
         self.assertIsNotNone(pkt_b)
 
     def test_brave_heart_deterministic_replay_hash_p2_sb_42(self) -> None:
