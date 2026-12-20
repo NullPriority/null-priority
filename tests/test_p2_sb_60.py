@@ -23,7 +23,11 @@ from quorune.model import CardInstance, GameConfig, IdentitySnapshot, StackItem
 from quorune.oracle_ir import register_generated_programs
 from quorune.permissions import CapabilityManager
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import (
+    CapabilityRegistry,
+    load_default_capability_registry,
+    read_capability_registry_document,
+)
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.p2_b2_53_choices import (
@@ -75,6 +79,7 @@ from tests.common import resolve_pinned_card_db
 ROOT = Path(__file__).resolve().parents[1]
 SPEC_PATH = ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b2_53.json"
 FRAGMENT_PATH = ROOT / "local" / "cap-fragments" / "p2_sb_60.json"
+REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
 RULE_INDEX_PATH = ROOT / "rules" / "rule-index.json"
 
 _TARGET_ORACLE_IDS: tuple[str, ...] = (
@@ -93,7 +98,7 @@ _SB60_CAP_DEPS: dict[str, list[str]] = {
 
 def _cloned_registry_with_sb60_trusted() -> CapabilityRegistry:
     default_reg = load_default_capability_registry()
-    raw = copy.deepcopy(default_reg.to_dict())
+    raw = read_capability_registry_document(REGISTRY_PATH)
     tmpl = next(c for c in raw["capabilities"] if c.get("status") == "trusted")
     existing = {c["id"] for c in raw["capabilities"]}
     for cap_id, deps in _SB60_CAP_DEPS.items():
