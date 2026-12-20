@@ -811,6 +811,12 @@ def _selection_and_replacement_handlers():
     from .damage_removal_16_choices import P2_B7_41_CHOICE_HANDLERS
     from .modal_spells_05_choices import P2_B7_42_CHOICE_HANDLERS
     from .draw_library_05_choices import P2_B7_37_CHOICE_HANDLERS
+    from .scaled_counters_and_multi_bounce import SCALED_COUNTERS_AND_MULTI_BOUNCE_CHOICE_HANDLERS
+    from .clue_end_step_and_exile_burn import CLUE_END_STEP_AND_EXILE_BURN_CHOICE_HANDLERS
+    from .mass_sacrifice_and_spell_regrowth import MASS_SACRIFICE_AND_SPELL_REGROWTH_CHOICE_HANDLERS
+    from .block_burn_and_escalate_modes import BLOCK_BURN_AND_ESCALATE_CHOICE_HANDLERS
+    from .bounce_discard_mill_drain import BOUNCE_DISCARD_MILL_DRAIN_CHOICE_HANDLERS
+    from .escalate_stat_modifiers import ESCALATE_STAT_MODIFIER_CHOICE_HANDLERS
     return (
         Vault112Chapter3ChoiceHandler(),
         Vault11SecretVoteChoiceHandler(),
@@ -1211,4 +1217,10 @@ def _selection_and_replacement_handlers():
         *P2_B7_41_CHOICE_HANDLERS,
         *P2_B7_42_CHOICE_HANDLERS,
         *P2_B7_37_CHOICE_HANDLERS,
+        *SCALED_COUNTERS_AND_MULTI_BOUNCE_CHOICE_HANDLERS,
+        *CLUE_END_STEP_AND_EXILE_BURN_CHOICE_HANDLERS,
+        *MASS_SACRIFICE_AND_SPELL_REGROWTH_CHOICE_HANDLERS,
+        *BLOCK_BURN_AND_ESCALATE_CHOICE_HANDLERS,
+        *BOUNCE_DISCARD_MILL_DRAIN_CHOICE_HANDLERS,
+        *ESCALATE_STAT_MODIFIER_CHOICE_HANDLERS,
     )

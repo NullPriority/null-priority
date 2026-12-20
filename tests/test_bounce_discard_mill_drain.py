@@ -12,7 +12,7 @@ from quorune.rules.capabilities import (
     CapabilityRegistry,
     read_capability_registry_document,
 )
-from quorune.rules.p2_common import state_replay_hash
+from quorune.record import authoritative_state_hash
 from quorune.semantic_choices.bounce_discard_mill_drain import (
     BOUNCE_DISCARD_MILL_DRAIN_CHOICE_HANDLERS,
     BounceDiscardOwnerCardChoiceHandler,
@@ -500,7 +500,7 @@ class BounceDiscardMillDrainTests(unittest.TestCase):
             self.assertEqual(rec["creature_milled_refs"], ["obj:4", "obj:2"])
             self.assertEqual(rec["life_lost"], 4)
             self.assertTrue(any(e.code == LILIANAS_INDIGNATION_EVENT for e in state.events))
-            return state_replay_hash(state)
+            return authoritative_state_hash(state)
 
         self.assertEqual(run_once(), run_once())
 

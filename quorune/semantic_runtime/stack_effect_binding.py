@@ -1742,6 +1742,21 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b7_37 = bind_p2_b7_37_effect(host, item, raw_effect)
             if bound_b7_37 is not None:
                 return item, bound_b7_37
+        from .clue_end_step_and_exile_burn import CLUE_CHEATING_AND_EXILE_BURN_OPS, bind_clue_end_step_and_exile_burn_effect
+        if raw_effect.get("op") in CLUE_CHEATING_AND_EXILE_BURN_OPS:
+            bound_clue_burn = bind_clue_end_step_and_exile_burn_effect(host, item, raw_effect)
+            if bound_clue_burn is not None:
+                return item, bound_clue_burn
+        from .mass_sacrifice_and_spell_regrowth import MASS_SACRIFICE_AND_SPELL_REGROWTH_OPS, bind_mass_sacrifice_and_spell_regrowth_effect
+        if raw_effect.get("op") in MASS_SACRIFICE_AND_SPELL_REGROWTH_OPS:
+            bound_sac_regrow = bind_mass_sacrifice_and_spell_regrowth_effect(host, item, raw_effect)
+            if bound_sac_regrow is not None:
+                return item, bound_sac_regrow
+        from .block_burn_and_escalate_modes import BLOCK_BURN_AND_ESCALATE_OPS, bind_block_burn_or_escalate_effect
+        if raw_effect.get("op") in BLOCK_BURN_AND_ESCALATE_OPS:
+            bound_block_esc = bind_block_burn_or_escalate_effect(host, item, raw_effect)
+            if bound_block_esc is not None:
+                return item, bound_block_esc
         from .static_control_judgment_sahagin_runtime import P2_B5_58_OPS, bind_p2_b5_58_effect
         if raw_effect.get("op") in P2_B5_58_OPS:
             bound_b5_58 = bind_p2_b5_58_effect(host, item, raw_effect)
