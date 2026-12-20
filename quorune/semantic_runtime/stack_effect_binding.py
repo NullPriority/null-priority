@@ -1937,6 +1937,26 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_np_sbrd = bind_nonhuman_protection_and_split_bounce_regrow_discard_effect(host, item, raw_effect)
             if bound_np_sbrd is not None:
                 return item, bound_np_sbrd
+        from .swamp_combat_discard_and_attacker_blocker_burn_freeze import SWAMP_COMBAT_DISCARD_AND_ATTACKER_BLOCKER_BURN_FREEZE_OPS, bind_swamp_combat_discard_and_attacker_blocker_burn_freeze_effect
+        if raw_effect.get("op") in SWAMP_COMBAT_DISCARD_AND_ATTACKER_BLOCKER_BURN_FREEZE_OPS:
+            bound_scd_abbf = bind_swamp_combat_discard_and_attacker_blocker_burn_freeze_effect(host, item, raw_effect)
+            if bound_scd_abbf is not None:
+                return item, bound_scd_abbf
+        from .coin_flip_burn_and_empires_tap_steal import COIN_FLIP_BURN_AND_EMPIRES_TAP_STEAL_OPS, bind_coin_flip_burn_and_empires_tap_steal_effect
+        if raw_effect.get("op") in COIN_FLIP_BURN_AND_EMPIRES_TAP_STEAL_OPS:
+            bound_cfb_ets = bind_coin_flip_burn_and_empires_tap_steal_effect(host, item, raw_effect)
+            if bound_cfb_ets is not None:
+                return item, bound_cfb_ets
+        from .empires_scaled_burn_and_soldier_token_swarm import EMPIRES_SCALED_BURN_AND_SOLDIER_TOKEN_SWARM_OPS, bind_empires_scaled_burn_and_soldier_token_swarm_effect
+        if raw_effect.get("op") in EMPIRES_SCALED_BURN_AND_SOLDIER_TOKEN_SWARM_OPS:
+            bound_esb_sts = bind_empires_scaled_burn_and_soldier_token_swarm_effect(host, item, raw_effect)
+            if bound_esb_sts is not None:
+                return item, bound_esb_sts
+        from .protection_choice_and_phyrexian_cast_burn import PROTECTION_CHOICE_AND_PHYREXIAN_CAST_BURN_OPS, bind_protection_choice_and_phyrexian_cast_burn_effect
+        if raw_effect.get("op") in PROTECTION_CHOICE_AND_PHYREXIAN_CAST_BURN_OPS:
+            bound_pc_pcb = bind_protection_choice_and_phyrexian_cast_burn_effect(host, item, raw_effect)
+            if bound_pc_pcb is not None:
+                return item, bound_pc_pcb
         from .static_control_judgment_sahagin_runtime import P2_B5_58_OPS, bind_p2_b5_58_effect
         if raw_effect.get("op") in P2_B5_58_OPS:
             bound_b5_58 = bind_p2_b5_58_effect(host, item, raw_effect)
