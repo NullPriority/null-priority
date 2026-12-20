@@ -1,0 +1,85 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b6-21-purphoross-intervention",
+      "card_name": "Purphoros's Intervention",
+      "face_name": "Purphoros's Intervention",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Choose one \u2014\n\u2022 Create an X/1 red Elemental creature token with trample and haste. Sacrifice it at the beginning of the next end step.\n\u2022 Purphoros's Intervention deals twice X damage to target creature or planeswalker."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b6-21-purphoross-intervention-v1",
+          "effects": [
+            {
+              "op": "p2_b6_21_purphoross_intervention",
+              "p2_b6_21_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-21",
+            "cr-107-3",
+            "cr-111-1",
+            "cr-120-3",
+            "cr-603-7",
+            "cr-700-2"
+          ],
+          "capability_deps": [
+            "spell.purphoross_intervention.modal_x_elemental_or_twice_x_damage"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via PurphorosInterventionChoiceHandler, PurphorosInterventionTargetChoiceHandler, PurphorosInterventionTokenIntent, and PurphorosInterventionDamageIntent: modal spell choosing between creating an X/1 red Elemental token with trample and haste sacrificed at the beginning of the next end step or dealing twice X damage to target creature or planeswalker."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b6-21-steer-clear",
+      "card_name": "Steer Clear",
+      "face_name": "Steer Clear",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Steer Clear deals 2 damage to target attacking or blocking creature. Steer Clear deals 4 damage to that creature instead if you controlled a Mount as you cast this spell."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b6-21-steer-clear-v1",
+          "effects": [
+            {
+              "op": "p2_b6_21_steer_clear",
+              "p2_b6_21_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-21",
+            "cr-120-3e",
+            "cr-508-1",
+            "cr-509-1",
+            "cr-608-2b",
+            "cr-608-2h"
+          ],
+          "capability_deps": [
+            "spell.steer_clear.combat_creature_damage_mount_bonus"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via SteerClearChoiceHandler and SteerClearDamageIntent: deals 2 damage to target attacking or blocking creature, or 4 damage instead if the controller controlled a Mount as the spell was cast (cast-time snapshot)."
+        }
+      ]
+    }
+  ]
+}
