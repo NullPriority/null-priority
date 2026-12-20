@@ -14,9 +14,9 @@
             "exact_material": "Exile target creature. Until the end of your next turn, you may cast that card and you may spend mana as though it were mana of any color to cast that spell."
           },
           "node_index": 0,
-          "kind": "spell_effect",
+          "kind": "spell_ability",
           "active_zone": "stack",
-          "event": "spell.resolve",
+          "event": "resolve",
           "template_id": "p2-b4-15-hurl-through-hell-v1",
           "effects": [
             {

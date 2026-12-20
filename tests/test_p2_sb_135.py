@@ -118,7 +118,7 @@ def _place_creature_on_battlefield(
     ref: str,
     name: str = "Grizzly Bears",
 ) -> CardInstance:
-    db = engine.db
+    db = engine.card_db
     rec = db.lookup(name)
     card = CardInstance(
         object_id=oid,

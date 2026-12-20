@@ -268,7 +268,7 @@ class NethereseFocusBeamChoiceHandler:
                 minimum=0,
                 maximum=len(candidate_refs),
                 optional=True,
-                visibility="private",
+                visibility="actor_private",
             ),
             public_context=FrozenMap(
                 {
