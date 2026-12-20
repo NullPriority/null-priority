@@ -1,7 +1,11 @@
 from __future__ import annotations
 
+from collections import OrderedDict
 import hashlib
 import json
+import marshal
+from operator import attrgetter
+import threading
 from typing import Any, Iterable, Mapping, Sequence
 
 from ..semantic_runtime.activated_abilities import (
@@ -37,6 +41,137 @@ def _hash(value: Any) -> str:
 
 def _clone(value: Any) -> Any:
     return json.loads(json.dumps(value))
+
+
+def _copy_json_value(value: Any) -> Any:
+    kind = type(value)
+    if kind is dict:
+        return {k: _copy_json_value(v) for k, v in value.items()}
+    if kind is list:
+        return [_copy_json_value(item) for item in value]
+    if kind in (str, int, float, bool) or value is None:
+        return value
+    return _clone(value)
+
+
+_TRUST_CLOSURE_CACHE_MAX = 4096
+_TRUST_CLOSURE_CACHE: OrderedDict[bytes, dict[str, Any]] = OrderedDict()
+_TRUST_CLOSURE_LOCK = threading.Lock()
+_TRUST_CLOSURE_HITS = 0
+_TRUST_CLOSURE_MISSES = 0
+_TRUST_CLOSURE_BYPASSES = 0
+_TRUST_SEMANTIC_PROGRAM_TYPE = None
+_TRUST_SEMANTIC_PROGRAM_KEY_VALUES = None
+_TRUST_RUNTIME_REQ_MOD = None
+_TRUST_NONHUMAN_UNDYING_MOD = None
+_STOCK_NONHUMAN_UNDYING_CHECK = None
+_STOCK_NONHUMAN_UNDYING_CHECK_CODE = None
+
+
+def _get_trust_program_accessors():
+    global _TRUST_SEMANTIC_PROGRAM_TYPE, _TRUST_SEMANTIC_PROGRAM_KEY_VALUES
+    program_type = _TRUST_SEMANTIC_PROGRAM_TYPE
+    if program_type is None:
+        from ..semantics import SemanticProgram
+
+        program_type = SemanticProgram
+        _TRUST_SEMANTIC_PROGRAM_KEY_VALUES = attrgetter(*SemanticProgram.__slots__)
+        _TRUST_SEMANTIC_PROGRAM_TYPE = program_type
+    return program_type, _TRUST_SEMANTIC_PROGRAM_KEY_VALUES
+
+
+def _trust_closure_cache_key(
+    abilities: Sequence[Any],
+    residuals: Sequence[Mapping[str, Any]],
+    *,
+    oracle_source_hash: str,
+    rulings_source_hash: str,
+) -> bytes | None:
+    if type(oracle_source_hash) is not str or type(rulings_source_hash) is not str:
+        return None
+    if type(abilities) not in (tuple, list) or type(residuals) not in (tuple, list):
+        return None
+    program_type, key_values = _get_trust_program_accessors()
+    if not all(type(ability) is program_type for ability in abilities):
+        return None
+    if not all(type(residual) is dict for residual in residuals):
+        return None
+    try:
+        raw = marshal.dumps(
+            (
+                oracle_source_hash,
+                rulings_source_hash,
+                tuple(key_values(ability) for ability in abilities),
+                tuple(residuals),
+            ),
+            2,
+        )
+    except (TypeError, ValueError):
+        return None
+    return hashlib.sha256(raw).digest()
+
+
+def _trust_cache_valid() -> bool:
+    if (
+        _hash is not _STOCK_TRUST_HASH
+        or getattr(_hash, "__code__", None) is not _STOCK_TRUST_HASH_CODE
+        or _layer is not _STOCK_TRUST_LAYER
+        or getattr(_layer, "__code__", None) is not _STOCK_TRUST_LAYER_CODE
+        or _ambient_surfaces is not _STOCK_TRUST_AMBIENT_SURFACES
+        or getattr(_ambient_surfaces, "__code__", None) is not _STOCK_TRUST_AMBIENT_SURFACES_CODE
+        or _compatibility_row is not _STOCK_TRUST_COMPATIBILITY_ROW
+        or getattr(_compatibility_row, "__code__", None) is not _STOCK_TRUST_COMPATIBILITY_ROW_CODE
+        or _semantic_ability_trust_inputs is not _STOCK_TRUST_SEMANTIC_INPUTS
+        or getattr(_semantic_ability_trust_inputs, "__code__", None) is not _STOCK_TRUST_SEMANTIC_INPUTS_CODE
+        or _ability_input_blockers is not _STOCK_TRUST_ABILITY_BLOCKERS
+        or getattr(_ability_input_blockers, "__code__", None) is not _STOCK_TRUST_ABILITY_BLOCKERS_CODE
+        or is_structural_activated_ability_catalog_program is not _STOCK_TRUST_CATALOG_CHECK
+        or getattr(is_structural_activated_ability_catalog_program, "__code__", None) is not _STOCK_TRUST_CATALOG_CHECK_CODE
+    ):
+        return False
+    global _TRUST_RUNTIME_REQ_MOD, _TRUST_NONHUMAN_UNDYING_MOD
+    global _STOCK_NONHUMAN_UNDYING_CHECK, _STOCK_NONHUMAN_UNDYING_CHECK_CODE
+    rr_mod = _TRUST_RUNTIME_REQ_MOD
+    if rr_mod is None:
+        from . import runtime_requirements as rr_mod
+        _TRUST_RUNTIME_REQ_MOD = rr_mod
+    current_rr = getattr(rr_mod, "program_dynamic_runtime_requirements", None)
+    stock_rr = getattr(rr_mod, "_STOCK_PROGRAM_DYNAMIC", None)
+    stock_rr_code = getattr(rr_mod, "_STOCK_PROGRAM_DYNAMIC_CODE", None)
+    if (
+        stock_rr is None
+        or current_rr is not stock_rr
+        or getattr(current_rr, "__code__", None) is not stock_rr_code
+    ):
+        return False
+    if not rr_mod.persistent_requirements_cache_valid():
+        return False
+    nh_mod = _TRUST_NONHUMAN_UNDYING_MOD
+    if nh_mod is None:
+        from ..rules import nonhuman_undying_anthem as nh_mod
+        _TRUST_NONHUMAN_UNDYING_MOD = nh_mod
+        _STOCK_NONHUMAN_UNDYING_CHECK = nh_mod.nonhuman_undying_anthem_linkage_blockers
+        _STOCK_NONHUMAN_UNDYING_CHECK_CODE = getattr(_STOCK_NONHUMAN_UNDYING_CHECK, "__code__", None)
+    current_nh = getattr(nh_mod, "nonhuman_undying_anthem_linkage_blockers", None)
+    if (
+        current_nh is not _STOCK_NONHUMAN_UNDYING_CHECK
+        or getattr(current_nh, "__code__", None) is not _STOCK_NONHUMAN_UNDYING_CHECK_CODE
+    ):
+        return False
+    return True
+
+
+def trust_closure_cache_stats() -> dict[str, int]:
+    """Return a snapshot of persistent trust closure cache counters."""
+    with _TRUST_CLOSURE_LOCK:
+        size = len(_TRUST_CLOSURE_CACHE)
+    return {
+        "hits": _TRUST_CLOSURE_HITS,
+        "misses": _TRUST_CLOSURE_MISSES,
+        "bypasses": _TRUST_CLOSURE_BYPASSES,
+        "size": size,
+        "max_size": _TRUST_CLOSURE_CACHE_MAX,
+    }
 
 
 def _layer(
@@ -170,6 +305,25 @@ def build_program_trust_closure(
     oracle_source_hash: str,
     rulings_source_hash: str,
 ) -> dict[str, Any]:
+    global _TRUST_CLOSURE_HITS, _TRUST_CLOSURE_MISSES, _TRUST_CLOSURE_BYPASSES
+    cache_key = _trust_closure_cache_key(
+        abilities,
+        residuals,
+        oracle_source_hash=oracle_source_hash,
+        rulings_source_hash=rulings_source_hash,
+    )
+    can_cache = cache_key is not None and _trust_cache_valid()
+    if can_cache:
+        with _TRUST_CLOSURE_LOCK:
+            cached = _TRUST_CLOSURE_CACHE.get(cache_key)
+            if cached is not None:
+                _TRUST_CLOSURE_CACHE.move_to_end(cache_key)
+        if cached is not None:
+            _TRUST_CLOSURE_HITS += 1
+            return _copy_json_value(cached)
+    elif cache_key is not None:
+        _TRUST_CLOSURE_BYPASSES += 1
+
     semantic_abilities, all_ignored = _semantic_ability_trust_inputs(abilities)
     direct: set[str] = set()
     reachable: set[str] = set()
@@ -314,7 +468,31 @@ def build_program_trust_closure(
         "trusted": trusted,
     }
     result["fingerprint"] = _hash(result)
+    if cache_key is not None and _trust_cache_valid():
+        stored = _copy_json_value(result)
+        with _TRUST_CLOSURE_LOCK:
+            _TRUST_CLOSURE_CACHE[cache_key] = stored
+            _TRUST_CLOSURE_CACHE.move_to_end(cache_key)
+            while len(_TRUST_CLOSURE_CACHE) > _TRUST_CLOSURE_CACHE_MAX:
+                _TRUST_CLOSURE_CACHE.popitem(last=False)
+        _TRUST_CLOSURE_MISSES += 1
     return result
+
+
+_STOCK_TRUST_HASH = _hash
+_STOCK_TRUST_HASH_CODE = _hash.__code__
+_STOCK_TRUST_LAYER = _layer
+_STOCK_TRUST_LAYER_CODE = _layer.__code__
+_STOCK_TRUST_AMBIENT_SURFACES = _ambient_surfaces
+_STOCK_TRUST_AMBIENT_SURFACES_CODE = _ambient_surfaces.__code__
+_STOCK_TRUST_COMPATIBILITY_ROW = _compatibility_row
+_STOCK_TRUST_COMPATIBILITY_ROW_CODE = _compatibility_row.__code__
+_STOCK_TRUST_SEMANTIC_INPUTS = _semantic_ability_trust_inputs
+_STOCK_TRUST_SEMANTIC_INPUTS_CODE = _semantic_ability_trust_inputs.__code__
+_STOCK_TRUST_ABILITY_BLOCKERS = _ability_input_blockers
+_STOCK_TRUST_ABILITY_BLOCKERS_CODE = _ability_input_blockers.__code__
+_STOCK_TRUST_CATALOG_CHECK = is_structural_activated_ability_catalog_program
+_STOCK_TRUST_CATALOG_CHECK_CODE = is_structural_activated_ability_catalog_program.__code__
 
 
 def compute_match_trust_closure(
@@ -398,4 +576,28 @@ def compute_match_trust_closure(
         "compatible_ready": not compatibility_blockers,
     }
     result["fingerprint"] = _hash(result)
+    if cache_key is not None and _trust_cache_valid():
+        stored = _copy_json_value(result)
+        with _TRUST_CLOSURE_LOCK:
+            _TRUST_CLOSURE_CACHE[cache_key] = stored
+            _TRUST_CLOSURE_CACHE.move_to_end(cache_key)
+            while len(_TRUST_CLOSURE_CACHE) > _TRUST_CLOSURE_CACHE_MAX:
+                _TRUST_CLOSURE_CACHE.popitem(last=False)
+        _TRUST_CLOSURE_MISSES += 1
     return result
+
+
+_STOCK_TRUST_HASH = _hash
+_STOCK_TRUST_HASH_CODE = _hash.__code__
+_STOCK_TRUST_LAYER = _layer
+_STOCK_TRUST_LAYER_CODE = _layer.__code__
+_STOCK_TRUST_AMBIENT_SURFACES = _ambient_surfaces
+_STOCK_TRUST_AMBIENT_SURFACES_CODE = _ambient_surfaces.__code__
+_STOCK_TRUST_COMPATIBILITY_ROW = _compatibility_row
+_STOCK_TRUST_COMPATIBILITY_ROW_CODE = _compatibility_row.__code__
+_STOCK_TRUST_SEMANTIC_INPUTS = _semantic_ability_trust_inputs
+_STOCK_TRUST_SEMANTIC_INPUTS_CODE = _semantic_ability_trust_inputs.__code__
+_STOCK_TRUST_ABILITY_BLOCKERS = _ability_input_blockers
+_STOCK_TRUST_ABILITY_BLOCKERS_CODE = _ability_input_blockers.__code__
+_STOCK_TRUST_CATALOG_CHECK = is_structural_activated_ability_catalog_program
+_STOCK_TRUST_CATALOG_CHECK_CODE = is_structural_activated_ability_catalog_program.__code__
