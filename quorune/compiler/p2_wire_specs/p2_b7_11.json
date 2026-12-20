@@ -1,0 +1,84 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b7-11-faridehs-fireball",
+      "card_name": "Farideh's Fireball",
+      "face_name": "Farideh's Fireball",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Farideh's Fireball deals 5 damage to target creature or planeswalker. Roll a d20.\n1\u20149 | Farideh's Fireball deals 2 damage to each player.\n10\u201420 | Farideh's Fireball deals 2 damage to each opponent."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b7-11-faridehs-fireball-v1",
+          "effects": [
+            {
+              "op": "p2_b7_11_faridehs_fireball",
+              "p2_b7_11_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-11",
+            "cr-115-targets",
+            "cr-120-damage",
+            "cr-608-2",
+            "cr-706-die-rolls"
+          ],
+          "capability_deps": [
+            "spell.faridehs_fireball.damage_5_d20_table"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via FaridehsFireballChoiceHandler: deals 5 damage to target creature or planeswalker, rolls a deterministic d20, and deals 2 damage to each player on 1-9 or to each opponent on 10-20."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b7-11-flunk",
+      "card_name": "Flunk",
+      "face_name": "Flunk",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Target creature gets -X/-X until end of turn, where X is 7 minus the number of cards in that creature's controller's hand."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b7-11-flunk-v1",
+          "effects": [
+            {
+              "op": "p2_b7_11_flunk",
+              "p2_b7_11_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-11",
+            "cr-107-1b",
+            "cr-115-targets",
+            "cr-608-2",
+            "cr-611-continuous-effects",
+            "cr-613-layer-7c"
+          ],
+          "capability_deps": [
+            "spell.flunk.minus_x_7_minus_hand_size"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via FlunkChoiceHandler: target creature gets -X/-X until end of turn, where X is max(0, 7 - cards in that creature's controller's hand)."
+        }
+      ]
+    }
+  ]
+}
