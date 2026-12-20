@@ -1,0 +1,93 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b3-46-familys-favor",
+      "card_name": "Family's Favor",
+      "face_name": "Family's Favor",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever you attack, put a shield counter on target attacking creature. Until end of turn, it gains \"Whenever this creature deals combat damage to a player, remove a shield counter from it. If you do, draw a card.\""
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "player.attacks",
+          "event_condition": {
+            "field": "player",
+            "op": "eq",
+            "value": "$source.controller"
+          },
+          "template_id": "p2-b3-46-familys-favor-attack-v1",
+          "effects": [
+            {
+              "op": "p2_b3_46_familys_favor_attack",
+              "p2_b3_46_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-46",
+            "cr-118-12",
+            "cr-122-1c",
+            "cr-508-3c",
+            "cr-603-2"
+          ],
+          "capability_deps": [
+            "trigger.familys_favor.attack_shield_and_draw_grant"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via FamilysFavorAttackChoiceHandler and FamilysFavorAttackIntent: whenever you attack, put a shield counter on target attacking creature and grant it until end of turn 'Whenever this creature deals combat damage to a player, remove a shield counter from it. If you do, draw a card.'"
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b3-46-identity-thief",
+      "card_name": "Identity Thief",
+      "face_name": "Identity Thief",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever this creature attacks, you may exile another target nontoken creature. If you do, this creature becomes a copy of that creature until end of turn. Return the exiled card to the battlefield under its owner's control at the beginning of the next end step."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.attacks",
+          "event_condition": {
+            "field": "attacker",
+            "op": "eq",
+            "value": "$source"
+          },
+          "template_id": "p2-b3-46-identity-thief-attack-v1",
+          "effects": [
+            {
+              "op": "p2_b3_46_identity_thief_attack",
+              "p2_b3_46_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-46",
+            "cr-508-3a",
+            "cr-603-7",
+            "cr-610-3",
+            "cr-707-2"
+          ],
+          "capability_deps": [
+            "trigger.identity_thief.attack_exile_copy_delayed_return"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via IdentityThiefAttackChoiceHandler, IdentityThiefAttackIntent, and IdentityThiefReturnIntent: whenever Identity Thief attacks, you may exile another target nontoken creature; if you do, Identity Thief becomes a copy of that creature until end of turn, and the exiled card returns to the battlefield under its owner's control at the beginning of the next end step."
+        }
+      ]
+    }
+  ]
+}
