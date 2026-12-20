@@ -59,6 +59,7 @@ from quorune.semantic_runtime.p2_b3_48_runtime import (
 def _make_decks() -> dict[str, DeckDefinition]:
     return {
         "P1": DeckDefinition(
+            name="P1",
             commanders=("Kenrith, the Returned King",),
             entries=(
                 DeckEntry("Kenrith, the Returned King", 1, "commander"),
@@ -69,6 +70,7 @@ def _make_decks() -> dict[str, DeckDefinition]:
             ),
         ),
         "P2": DeckDefinition(
+            name="P2",
             commanders=("Kenrith, the Returned King",),
             entries=(
                 DeckEntry("Kenrith, the Returned King", 1, "commander"),
@@ -78,6 +80,7 @@ def _make_decks() -> dict[str, DeckDefinition]:
             ),
         ),
         "P3": DeckDefinition(
+            name="P3",
             commanders=("Kenrith, the Returned King",),
             entries=(
                 DeckEntry("Kenrith, the Returned King", 1, "commander"),
