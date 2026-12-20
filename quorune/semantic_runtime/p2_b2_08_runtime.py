@@ -102,6 +102,13 @@ _CLAVILENO_TOKEN_CHARACTERISTICS = FrozenMap({
     "toughness": "3",
     "keywords": ("Flying",),
 })
+_CLAVILENO_TOKEN_CHARACTERISTICS_DICT: dict[str, Any] = {
+    "type_line": "Token Creature — Vampire Demon",
+    "colors": ["W", "B"],
+    "power": "4",
+    "toughness": "3",
+    "keywords": ["Flying"],
+}
 
 
 # ---------------------------------------------------------------------------
@@ -608,15 +615,15 @@ def clavileno_demon_dies_program() -> Any:
         key=CLAVILENO_DEATH_SEMANTIC_KEY,
         label="Clavileño Demon death trigger: draw and create 4/3 Vampire Demon",
         effects=(
-            FrozenMap({
+            {
                 "op": CLAVILENO_DEATH_OP,
                 "p2_b2_08_version": 1,
                 "draw": 1,
                 "quantity": 1,
                 "name": "Vampire Demon Token",
                 "tapped": True,
-                "characteristics": _CLAVILENO_TOKEN_CHARACTERISTICS,
-            }),
+                "characteristics": dict(_CLAVILENO_TOKEN_CHARACTERISTICS_DICT),
+            },
         ),
         destination=None,
         requires_arbiter=False,
@@ -624,11 +631,11 @@ def clavileno_demon_dies_program() -> Any:
         ability_id=CLAVILENO_DEATH_ABILITY_ID,
         active_zone="battlefield",
         event="creature.dies",
-        event_condition=FrozenMap({
+        event_condition={
             "field": "card",
             "op": "eq",
             "value": "$source.ref",
-        }),
+        },
         provenance={
             "granted_only": True,
             "source_oracle_hash": oracle_hash,
