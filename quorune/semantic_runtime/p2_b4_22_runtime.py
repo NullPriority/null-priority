@@ -449,13 +449,13 @@ def _execute_revival_experiment(
 
     returned_refs: list[str] = []
     if to_move:
-        oids = [c.object_id for c in to_move]
+        changes = [(c.object_id, "battlefield") for c in to_move]
         dest_controllers = {c.object_id: intent.actor for c in to_move}
+        tx_kinds = {c.object_id: ZoneTransitionKind.ORDINARY for c in to_move}
         tx_owner.move_cards_simultaneously(
-            oids,
-            "battlefield",
+            changes,
             reason=REVIVAL_EXPERIMENT_NAME,
-            transition_kind=ZoneTransitionKind.ORDINARY,
+            transition_kinds=tx_kinds,
             destination_controllers=dest_controllers,
         )
         for old_card in to_move:
