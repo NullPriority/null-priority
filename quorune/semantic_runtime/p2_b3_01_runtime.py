@@ -277,8 +277,13 @@ def execute_the_rani_mark_token_intent(
     ):
         return actor, {"created": False, "reason": "target_illegal"}
 
+    # Note: create_tokens() rejects raw Aura type_line without a pre-compiled
+    # Enchant descriptor on the synthetic token oracle_id. Create the token as
+    # a red Enchantment through create_tokens() (preserving token replacement
+    # effects), then attach it and grant the Aura subtype + +2/+2 via
+    # ContinuousEffects bound UNTIL_UNATTACHED.
     aura_characteristics: dict[str, Any] = {
-        "type_line": "Enchantment — Aura",
+        "type_line": "Enchantment",
         "colors": ["R"],
         "oracle_text": 'Enchant creature\nEnchanted creature gets +2/+2 and is goaded.',
         "keywords": ["Enchant"],
@@ -306,6 +311,25 @@ def execute_the_rani_mark_token_intent(
             return actor, {"created": False, "reason": "token_missing"}
 
         token_card.attached_to = target.object_id
+
+        # Grant Aura subtype on the token itself while attached.
+        type_effect = ContinuousEffect(
+            effect_id=f"{THE_RANI_MARK_EFFECT_PREFIX}type:{token_card.object_id}",
+            source_id=token_card.object_id,
+            layer=Layer.TYPE,
+            sublayer="4",
+            timestamp=sink._next_zone_timestamp(),
+            operations=(
+                ContinuousOperation("add_types", ("Aura",), field="subtypes"),
+            ),
+            origin=ContinuousEffectOrigin.STATIC,
+            duration=ContinuousEffectDuration.UNTIL_UNATTACHED,
+            applies=ObjectQuerySpec(zones=("battlefield",)),
+            locked_objects=(
+                ContinuousObjectIdentity(token_card.object_id, token_card.logical_object_id),
+            ),
+        )
+        commit_continuous_effect(sink.state, type_effect)
 
         # Commit +2/+2 continuous effect bound to the Aura attachment.
         effect_id = f"{THE_RANI_MARK_EFFECT_PREFIX}{token_card.object_id}"

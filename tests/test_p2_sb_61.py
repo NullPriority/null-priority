@@ -452,15 +452,14 @@ class P2Sb61TheSeventhDoctorTests(unittest.TestCase):
         )
 
         def _respond(seat, payload, dec):
-            pub = payload.get("public_context") or (dec or {}).get("public_context", {})
-            phase = pub.get("phase")
+            phase = payload.get("phase") or (dec or {}).get("phase")
             if phase == "choose_card":
                 return {"action_id": "choose", "card": [divination.ref]}
             if phase == "guess":
                 # Privacy check: defending player must NOT see chosen card ref/name/mv.
-                self.assertEqual(pub.get("artifact_count"), 1)
-                self.assertNotIn("Divination", json.dumps(pub))
-                self.assertNotIn(divination.ref, json.dumps(pub))
+                self.assertEqual(payload.get("artifact_count"), 1)
+                self.assertNotIn("Divination", json.dumps(payload))
+                self.assertNotIn(divination.ref, json.dumps(payload))
                 return {"action_id": "choose", "guess": "not_greater"}
             if phase == "cast_offer":
                 return {"action_id": "choose", "decision": "cast"}
@@ -483,8 +482,7 @@ class P2Sb61TheSeventhDoctorTests(unittest.TestCase):
         )
 
         def _respond(seat, payload, dec):
-            pub = payload.get("public_context") or (dec or {}).get("public_context", {})
-            phase = pub.get("phase")
+            phase = payload.get("phase") or (dec or {}).get("phase")
             if phase == "choose_card":
                 return {"action_id": "choose", "card": [divination.ref]}
             if phase == "guess":
@@ -510,8 +508,7 @@ class P2Sb61TheSeventhDoctorTests(unittest.TestCase):
         )
 
         def _respond(seat, payload, dec):
-            pub = payload.get("public_context") or (dec or {}).get("public_context", {})
-            phase = pub.get("phase")
+            phase = payload.get("phase") or (dec or {}).get("phase")
             if phase == "choose_card":
                 return {"action_id": "choose", "card": [divination.ref]}
             if phase == "guess":
@@ -535,8 +532,7 @@ class P2Sb61TheSeventhDoctorTests(unittest.TestCase):
         )
 
         def _respond(seat, payload, dec):
-            pub = payload.get("public_context") or (dec or {}).get("public_context", {})
-            phase = pub.get("phase")
+            phase = payload.get("phase") or (dec or {}).get("phase")
             if phase == "choose_card":
                 return {"action_id": "choose", "card": [plains.ref]}
             if phase == "guess":
@@ -558,8 +554,7 @@ class P2Sb61TheSeventhDoctorTests(unittest.TestCase):
         snap = copy.deepcopy(engine.state)
 
         def _respond(seat, payload, dec):
-            pub = payload.get("public_context") or (dec or {}).get("public_context", {})
-            phase = pub.get("phase")
+            phase = payload.get("phase") or (dec or {}).get("phase")
             if phase == "choose_card":
                 return {"action_id": "choose", "card": [divination.ref]}
             if phase == "guess":
