@@ -12,9 +12,11 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
-from quorune.db import CardDatabase, resolve_pinned_card_db
+from tests.common import resolve_pinned_card_db
+
+from quorune.carddb import CardDatabase
 from quorune.model import CardInstance, GameState, PlayerState, StackItem
-from quorune.semantic_choices.defaults import build_default_semantic_choice_registry
+from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
 from quorune.semantic_runtime.p2_b5_03_runtime import (
@@ -118,7 +120,7 @@ class TestP2Sb183(unittest.TestCase):
         self.assertEqual(cl_rec.oracle_id, CHAIN_LIGHTNING_ORACLE_ID)
         self.assertEqual(ea_rec.oracle_id, EDGE_OF_AUTUMN_ORACLE_ID)
 
-        registry = build_default_semantic_choice_registry()
+        registry = default_semantic_choice_registry()
         for op in P2_B5_03_OPS:
             handler = registry.handler_for_operation(op)
             self.assertIsNotNone(handler, f"Missing handler for op={op}")
@@ -132,7 +134,7 @@ class TestP2Sb183(unittest.TestCase):
             self.assertEqual(ids, {CHAIN_LIGHTNING_ORACLE_ID, EDGE_OF_AUTUMN_ORACLE_ID})
 
     def test_chain_lightning_damage_player_and_copy_p2_sb_183(self) -> None:
-        registry = build_default_semantic_choice_registry()
+        registry = default_semantic_choice_registry()
         cl_handler = registry.handler_for_operation(CHAIN_LIGHTNING_OP)
         copy_handler = registry.handler_for_operation(CHAIN_LIGHTNING_COPY_OP)
 
@@ -202,7 +204,7 @@ class TestP2Sb183(unittest.TestCase):
         self.assertEqual(bear.marked_damage, 3)
 
     def test_chain_lightning_decline_and_insufficient_mana_p2_sb_183(self) -> None:
-        registry = build_default_semantic_choice_registry()
+        registry = default_semantic_choice_registry()
         copy_handler = registry.handler_for_operation(CHAIN_LIGHTNING_COPY_OP)
         sink = _make_sink([])
         sink.state.players["p2"].mana_pool["R"] = 1
@@ -245,7 +247,7 @@ class TestP2Sb183(unittest.TestCase):
         self.assertEqual(sink.state.players["p2"].mana_pool["R"], 2)
 
     def test_edge_of_autumn_ramp_and_land_threshold_p2_sb_183(self) -> None:
-        registry = build_default_semantic_choice_registry()
+        registry = default_semantic_choice_registry()
         ea_handler = registry.handler_for_operation(EDGE_OF_AUTUMN_OP)
 
         lands = [
@@ -319,7 +321,7 @@ class TestP2Sb183(unittest.TestCase):
         self.assertFalse(five_details["shuffled"])
 
     def test_edge_of_autumn_cycling_sacrifice_and_draw_p2_sb_183(self) -> None:
-        registry = build_default_semantic_choice_registry()
+        registry = default_semantic_choice_registry()
         cyc_handler = registry.handler_for_operation(EDGE_OF_AUTUMN_CYCLING_OP)
 
         ea_card = _make_card(
