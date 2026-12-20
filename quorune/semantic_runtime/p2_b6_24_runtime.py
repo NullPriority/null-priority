@@ -105,8 +105,8 @@ def _card_record_for(host_or_query: Any, card: Any) -> Any | None:
     if card_db is None:
         return None
     oracle_id = getattr(card, "oracle_id", None)
-    if oracle_id and hasattr(card_db, "by_oracle_id"):
-        rec = card_db.by_oracle_id.get(oracle_id)
+    if oracle_id and callable(getattr(card_db, "by_oracle_id", None)):
+        rec = card_db.by_oracle_id(oracle_id)
         if rec is not None:
             return rec
     name = getattr(card, "printed_name", None) or getattr(card, "name", None)

@@ -149,8 +149,8 @@ class TestP2Sb264(unittest.TestCase):
         self.assertIn(ROOFTOP_BYPASS_CAPABILITY, rb_handler.capability_dependencies)
         self.assertIn(AFTERLIFE_INSURANCE_CAPABILITY, ai_handler.capability_dependencies)
 
-        rb_rec = self.card_db.by_oracle_id[ROOFTOP_BYPASS_ORACLE_ID]
-        ai_rec = self.card_db.by_oracle_id[AFTERLIFE_INSURANCE_ORACLE_ID]
+        rb_rec = self.card_db.by_oracle_id(ROOFTOP_BYPASS_ORACLE_ID)
+        ai_rec = self.card_db.by_oracle_id(AFTERLIFE_INSURANCE_ORACLE_ID)
         self.assertEqual(rb_rec.name, "Rooftop Bypass")
         self.assertEqual(ai_rec.name, "Afterlife Insurance")
 
