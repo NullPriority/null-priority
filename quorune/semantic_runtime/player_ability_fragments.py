@@ -12,4 +12,15 @@ def player_protection_handlers():
 
 
 def designation_handlers():
-    return StartEnginesHandler(), AscendStaticHandler(), StoriedHandler(), StoryDwarfMultiplierHandler()
+    from .p2_b2_06_runtime import (
+        ObscuringAetherCostReductionStaticHandler,
+        PanopticProjektorMultiplierStaticHandler,
+    )
+    return (
+        StartEnginesHandler(),
+        AscendStaticHandler(),
+        StoriedHandler(),
+        StoryDwarfMultiplierHandler(),
+        ObscuringAetherCostReductionStaticHandler(),
+        PanopticProjektorMultiplierStaticHandler(),
+    )
