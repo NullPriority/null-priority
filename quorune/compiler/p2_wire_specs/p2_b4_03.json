@@ -1,0 +1,82 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b4-03-haunting-imitation",
+      "card_name": "Haunting Imitation",
+      "face_name": "Haunting Imitation",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Each player reveals the top card of their library. For each creature card revealed this way, create a token that's a copy of that card, except it's 1/1, it's a Spirit in addition to its other types, and it has flying. If no creature cards were revealed this way, return Haunting Imitation to its owner's hand."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b4-03-haunting-imitation-v1",
+          "effects": [
+            {
+              "op": "p2_b4_03_haunting_imitation",
+              "p2_b4_03_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-03",
+            "cr-111-10",
+            "cr-608-2",
+            "cr-707-9"
+          ],
+          "capability_deps": [
+            "spell.haunting_imitation.reveal_copy_spirit_or_return"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via HauntingImitationChoiceHandler and HauntingImitationIntent: each player reveals the top card of their library in turn order; for each creature card revealed, creates a 1/1 Spirit token copy with flying; if no creature cards were revealed, returns Haunting Imitation to its owner's hand."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b4-03-imposing-grandeur",
+      "card_name": "Imposing Grandeur",
+      "face_name": "Imposing Grandeur",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Each player may discard their hand and draw cards equal to the greatest mana value of a commander they own on the battlefield or in the command zone."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b4-03-imposing-grandeur-v1",
+          "effects": [
+            {
+              "op": "p2_b4_03_imposing_grandeur",
+              "p2_b4_03_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-03",
+            "cr-101-4",
+            "cr-121-1",
+            "cr-608-2",
+            "cr-903-3"
+          ],
+          "capability_deps": [
+            "spell.imposing_grandeur.each_player_may_wheel_by_commander_mv"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ImposingGrandeurChoiceHandler and ImposingGrandeurIntent: in APNAP order each player may choose to discard their hand and draw cards equal to the greatest mana value of a commander they own on the battlefield or in the command zone; all choosing players discard then draw."
+        }
+      ]
+    }
+  ]
+}
