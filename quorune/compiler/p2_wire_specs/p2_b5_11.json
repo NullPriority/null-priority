@@ -1,0 +1,92 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b5-11-shadow-of-the-enemy",
+      "card_name": "Shadow of the Enemy",
+      "face_name": "Shadow of the Enemy",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Exile all creature cards from target player's graveyard. You may cast spells from among those cards for as long as they remain exiled, and mana of any type can be spent to cast them."
+          },
+          "node_index": 0,
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "spell.resolve",
+          "template_id": "p2-b5-11-shadow-of-the-enemy-v1",
+          "effects": [
+            {
+              "op": "p2_b5_11_shadow_of_the_enemy",
+              "p2_b5_11_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-11",
+            "cr-106-1",
+            "cr-115-1",
+            "cr-115-4",
+            "cr-400-7",
+            "cr-404-1",
+            "cr-406-1",
+            "cr-601-2",
+            "cr-601-2f",
+            "cr-608-2b"
+          ],
+          "capability_deps": [
+            "spell.shadow_of_the_enemy.exile_gy_creatures_cast_any_mana"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ShadowOfTheEnemyChoiceHandler and ShadowOfTheEnemyIntent: targets any active player (respecting shroud/hexproof/protection), simultaneously exiles all creature cards from that player's graveyard via ZoneTransitionOwner (leaving noncreature cards untouched), and records CR 400.7 exile riders on PlayerState.stats granting the caster permission to cast those spells for as long as they remain exiled with mana of any type spendable to cast them."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b5-11-galion-elvenkings-butler",
+      "card_name": "Galion, Elvenking's Butler",
+      "face_name": "Galion, Elvenking's Butler",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever Galion attacks, choose up to one other target creature you control. Its base power and toughness become equal to Galion's power and toughness until end of turn."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "trigger.attacks",
+          "template_id": "p2-b5-11-galion-attacks-v1",
+          "effects": [
+            {
+              "op": "p2_b5_11_galion_elvenkings_butler",
+              "p2_b5_11_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-11",
+            "cr-115-1",
+            "cr-508-1",
+            "cr-514-2",
+            "cr-603-2",
+            "cr-608-2b",
+            "cr-608-2h",
+            "cr-611-2a",
+            "cr-613-4b"
+          ],
+          "capability_deps": [
+            "trigger.attacks.galion_set_other_creature_base_pt"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via GalionElvenkingsButlerChoiceHandler and GalionElvenkingsButlerIntent: when Galion attacks, optionally chooses up to one other target creature controlled by the same player (respecting shroud/protection), locks in Galion's current effective power and toughness at resolution (CR 608.2h, using LKI if Galion left the battlefield), and sets the target creature's base power and toughness (Layer 7b, CR 613.4b) to those values until end of turn (CR 514.2)."
+        }
+      ]
+    }
+  ]
+}
