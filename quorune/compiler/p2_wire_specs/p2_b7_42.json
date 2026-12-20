@@ -1,0 +1,85 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b7-42-dimir-charm",
+      "card_name": "Dimir Charm",
+      "face_name": "Dimir Charm",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Choose one —\n• Counter target sorcery spell.\n• Destroy target creature with power 2 or less.\n• Look at the top three cards of target player's library. Put one back and the rest into that player's graveyard."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b7-42-dimir-charm-v1",
+          "effects": [
+            {
+              "op": "p2_b7_42_dimir_charm",
+              "p2_b7_42_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-42",
+            "cr-401-3",
+            "cr-608-2",
+            "cr-700-2",
+            "cr-701-5a",
+            "cr-701-6a",
+            "cr-701-8a"
+          ],
+          "capability_deps": [
+            "spell.dimir_charm.modal_counter_sorcery_destroy_power_le_2_or_look_three_put_one_back"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via DimirCharmChoiceHandler: modal instant that counters target sorcery spell, destroys target creature with power 2 or less, or looks at the top three cards of target player's library, puts one back on top, and puts the rest into that player's graveyard."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b7-42-drown-in-filth",
+      "card_name": "Drown in Filth",
+      "face_name": "Drown in Filth",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Choose target creature. Mill four cards, then that creature gets -1/-1 until end of turn for each land card in your graveyard."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b7-42-drown-in-filth-v1",
+          "effects": [
+            {
+              "op": "p2_b7_42_drown_in_filth",
+              "p2_b7_42_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-42",
+            "cr-608-2",
+            "cr-611-2",
+            "cr-613-4c",
+            "cr-701-13a"
+          ],
+          "capability_deps": [
+            "spell.drown_in_filth.target_creature_mill_four_shrink_per_land_in_graveyard"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via DrownInFilthChoiceHandler: targets a creature, mills four cards from controller's library, then gives that creature -1/-1 until end of turn for each land card in controller's graveyard."
+        }
+      ]
+    }
+  ]
+}
