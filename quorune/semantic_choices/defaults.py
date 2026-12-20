@@ -527,6 +527,7 @@ def _selection_and_replacement_handlers():
     from .p2_b2_43_choices import P2_B2_43_CHOICE_HANDLERS
     from .p2_b2_49_choices import P2_B2_49_CHOICE_HANDLERS
     from .p2_b2_36_choices import GallifreyUpkeepPutChoiceHandler
+    from .p2_b2_41_choices import P2_B2_41_CHOICE_HANDLERS
     return (
         Vault112Chapter3ChoiceHandler(),
         Vault11SecretVoteChoiceHandler(),
@@ -643,4 +644,5 @@ def _selection_and_replacement_handlers():
         *P2_B2_22_CHOICE_HANDLERS,
         *P2_B2_49_CHOICE_HANDLERS,
         GallifreyUpkeepPutChoiceHandler(),
+        *P2_B2_41_CHOICE_HANDLERS,
     )
