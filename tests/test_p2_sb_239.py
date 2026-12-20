@@ -76,13 +76,13 @@ def _make_state(turn_sequence: int = 1) -> tuple[GameState, _FakeSink]:
         game_id="test-p2-sb-239",
         config=GameConfig(seed=239),
         turn_order=["p1", "p2"],
+        players={"p1": p1, "p2": p2},
         cards={},
         deck_names={"p1": "d1", "p2": "d2"},
         commander_oracle_ids={"p1": (), "p2": ()},
         current_turn=None,
         last_normal_turn_player=None,
     )
-    state.players = {"p1": p1, "p2": p2}
     state.turn_sequence = turn_sequence
     return state, _FakeSink(state, turn_sequence=turn_sequence)
 
