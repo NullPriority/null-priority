@@ -12,6 +12,7 @@ This module makes zero edits to locked files and is ready to wire via the
 minimal 1-2 line hooks documented in ``fblthp_hook_spec()``.
 """
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -50,15 +51,47 @@ class FblthpSource:
     controller: str
 
 
+_COMPILED_FBLTHP_CACHE: dict[tuple[str, str | None], bool] = {}
+
+
 def _is_fblthp_card(host: Any, card: Any) -> bool:
-    if getattr(card, "oracle_id", None) == FBLTHP_ORACLE_ID:
-        return True
-    record_fn = getattr(host, "card_record", None)
-    if callable(record_fn):
-        record = record_fn(card)
-        if record is not None and getattr(record, "oracle_id", None) == FBLTHP_ORACLE_ID:
+    if card is None:
+        return False
+    annotations = getattr(card, "annotations", None)
+    if isinstance(annotations, Mapping):
+        declared = annotations.get("semantic_capabilities")
+        if isinstance(declared, (tuple, list, set, frozenset)) and FBLTHP_CAPABILITY in declared:
             return True
-    return False
+    record_fn = getattr(host, "card_record", None)
+    record = record_fn(card) if callable(record_fn) else None
+    if record is None:
+        return False
+    from ..oracle_ir import compile_oracle_card
+    from .capabilities import load_default_capability_registry
+
+    registry = load_default_capability_registry()
+    oracle_id = getattr(record, "oracle_id", None)
+    cache_key = (
+        (oracle_id, getattr(registry, "evidence_fingerprint", None))
+        if isinstance(oracle_id, str) and oracle_id
+        else None
+    )
+    cached = _COMPILED_FBLTHP_CACHE.get(cache_key) if cache_key is not None else None
+    if cached is not None:
+        return cached
+    ir = compile_oracle_card(
+        record,
+        capability_registry=registry,
+        capability_profile="commander_review",
+    )
+    matched = any(
+        node.exact and node.template_id == FBLTHP_TEMPLATE_ID
+        for face in ir.faces
+        for node in face.nodes
+    )
+    if cache_key is not None:
+        _COMPILED_FBLTHP_CACHE[cache_key] = matched
+    return matched
 
 
 def find_active_fblthp_sources(host: Any, seat: str) -> tuple[FblthpSource, ...]:

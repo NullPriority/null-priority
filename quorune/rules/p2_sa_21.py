@@ -365,23 +365,37 @@ def resolve_flame_on(
 # ---------------------------------------------------------------------------
 
 
-def controls_silver_surfer_herald(
+def controls_named_creature(
     permanents_you_control: Sequence[Mapping[str, Any]],
     *,
     controller: str,
+    creature_name: str,
 ) -> bool:
-    """Return True if ``controller`` controls a creature named Silver Surfer, Galactus's Herald."""
+    """Return True if ``controller`` controls a battlefield creature with ``creature_name`` (CR 201.3)."""
     for perm in permanents_you_control:
         if perm.get("controller") != controller:
             continue
         if perm.get("zone", "battlefield") != "battlefield":
             continue
         name = perm.get("name") or perm.get("printed_name")
-        if name != SILVER_SURFER_HERALD_NAME:
+        if name != creature_name:
             continue
         if "creature" in _card_types_from_mapping(perm):
             return True
     return False
+
+
+def controls_silver_surfer_herald(
+    permanents_you_control: Sequence[Mapping[str, Any]],
+    *,
+    controller: str,
+) -> bool:
+    """Return True if ``controller`` controls a creature named Silver Surfer, Galactus's Herald."""
+    return controls_named_creature(
+        permanents_you_control,
+        controller=controller,
+        creature_name=SILVER_SURFER_HERALD_NAME,
+    )
 
 
 @dataclass(frozen=True, slots=True)

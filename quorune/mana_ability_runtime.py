@@ -177,7 +177,13 @@ def _fixed_output_modes(ability, source):
     return fixed_outputs
 
 
-def activated_mana_spending_rule(ability: ActivatedAbility, source: Any, controller: str) -> str | None:
+def activated_mana_spending_rule(
+    ability: ActivatedAbility,
+    source: Any,
+    controller: str,
+    *,
+    host: Any = None,
+) -> str | None:
     spec = ability.color_set_mana_output
     if spec is not None and spec.commander_type_scry:
         return CommanderScryMana(controller, source.object_id, source.logical_object_id).encode()
@@ -190,7 +196,7 @@ def activated_mana_spending_rule(ability: ActivatedAbility, source: Any, control
     if ability.mana_spend_restriction is None and ability.color_set_mana_output is None:
         from .rules.thousand_moons_smithy import is_barracks_of_the_thousand
 
-        if is_barracks_of_the_thousand(source):
+        if is_barracks_of_the_thousand(source, host=host):
             return BarracksGnomeTriggerMana(controller, source.object_id, source.logical_object_id).encode()
     return bind_mana_spend_rule(ability.mana_spend_restriction, source)
 
@@ -241,7 +247,7 @@ def mana_modes_for_ability(
     if exact_mana_source_counter_payment(host.state) and counter_cost is not None and counter_cost.schema_version==1:
         side_effects.append({'op':'remove_source_counters','cost':counter_cost.to_dict()})
     side_effects.extend(_mana_result_effects(ability))
-    restriction = activated_mana_spending_rule(ability, source, seat)
+    restriction = activated_mana_spending_rule(ability, source, seat, host=host)
 
     def decorated(modes: tuple[ManaMode, ...]) -> tuple[ManaMode, ...]:
         return tuple(

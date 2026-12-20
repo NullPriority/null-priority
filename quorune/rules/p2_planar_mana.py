@@ -66,8 +66,13 @@ def _card_has_extra_ignore_one(card) -> bool:
         for line in oracle_text.splitlines():
             if is_extra_planar_die_ignore_one_clause(line):
                 return True
-    name = getattr(card, "printed_name", None) or getattr(card, "name", None) or ""
-    if name == "Ichor Elixir":
+    annotations = getattr(card, "annotations", None)
+    if isinstance(annotations, dict):
+        caps = annotations.get("semantic_capabilities")
+        if isinstance(caps, (tuple, list, set, frozenset)) and "random.planar_die.extra_roll_ignore_one" in caps:
+            return True
+    caps = getattr(card, "semantic_capabilities", None)
+    if isinstance(caps, (tuple, list, set, frozenset)) and "random.planar_die.extra_roll_ignore_one" in caps:
         return True
     return False
 

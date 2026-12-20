@@ -12,6 +12,7 @@ from quorune.cast_lifecycles import FixedCastLifecycleKind
 from quorune.linked_ability_exile_state import card_has_current_exile_link
 from quorune.mana_restrictions import spell_mana_spend_context
 from quorune.rules.fblthp_lost_on_the_range import (
+    FBLTHP_CAPABILITY,
     FBLTHP_ORACLE_ID,
     FBLTHP_PLOT_AUTHORITY_PREFIX,
     can_look_at_top_of_library,
@@ -24,6 +25,7 @@ from quorune.rules.fblthp_lost_on_the_range import (
 )
 from quorune.rules.share_the_spoils import (
     SHARE_THE_SPOILS_ABILITY_PAIR,
+    SHARE_THE_SPOILS_CAPABILITY,
     SHARE_THE_SPOILS_ORACLE_ID,
     exile_top_of_each_players_library,
     exile_top_of_player_library,
@@ -110,6 +112,7 @@ def _make_state_two_players() -> tuple[_FakeZoneOwnerHost, _FakeCard, _FakeCard,
         oracle_id=SHARE_THE_SPOILS_ORACLE_ID,
         type_line="Enchantment",
         mana_cost="{1}{R}",
+        annotations={"semantic_capabilities": (SHARE_THE_SPOILS_CAPABILITY,)},
     )
     p1_top = _FakeCard(
         object_id="obj-p1-top",
@@ -308,6 +311,7 @@ class TestP1W2ShareTheSpoilsAndFblthp(unittest.TestCase):
             oracle_id=FBLTHP_ORACLE_ID,
             type_line="Legendary Creature — Homunculus",
             mana_cost="{1}{U}{U}",
+            annotations={"semantic_capabilities": (FBLTHP_CAPABILITY,)},
         )
         lower_card = _FakeCard(
             object_id="obj-lower",

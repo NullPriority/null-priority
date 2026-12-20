@@ -62,6 +62,7 @@ def _spymaster(obj_id: str = "spy", controller: str = "p1") -> CardSnapshot:
         toughness=1,
         keywords=("First strike",),
         colors=("R",),
+        capabilities=frozenset({CAPABILITY_GOBLIN_SPYMASTER}),
     )
 
 
@@ -81,6 +82,7 @@ def _odric(obj_id: str = "odric", controller: str = "p1") -> CardSnapshot:
         toughness=4,
         keywords=("First strike",),
         colors=("W",),
+        capabilities=frozenset({CAPABILITY_ODRIC_BLOCK_CHOICE}),
     )
 
 
@@ -100,6 +102,7 @@ def _sabin(obj_id: str = "sabin", controller: str = "p1", zone: str = "hand") ->
         toughness=3,
         keywords=("Double strike", "Blitz"),
         colors=("R",),
+        capabilities=frozenset({CAPABILITY_SABIN_BLITZ_GY}),
     )
 
 
@@ -118,6 +121,7 @@ def _daxos(obj_id: str = "daxos", controller: str = "p1") -> CardSnapshot:
         power=2,
         toughness=2,
         colors=("U", "W"),
+        capabilities=frozenset({CAPABILITY_DAXOS_HIT_EXILE}),
     )
 
 
@@ -136,6 +140,7 @@ def _jeskai(obj_id: str = "jeskai", owner: str = "p1", controller: str = "p1") -
         power=2,
         toughness=3,
         colors=("U",),
+        capabilities=frozenset({CAPABILITY_JESKAI_MANIFEST_PILE}),
     )
 
 
@@ -154,6 +159,7 @@ def _locke(obj_id: str = "locke", controller: str = "p1", power: int = 2) -> Car
         power=power,
         toughness=3,
         colors=("B", "R"),
+        capabilities=frozenset({CAPABILITY_LOCKE_MUG}),
     )
 
 
