@@ -287,7 +287,8 @@ def _resolve_semantic_trigger_on_stack(
         visibility=list(engine.active_seats),
     )
     engine.state.stack.append(item)
-    engine._issue_priority(engine.state.active_player)
+    if engine.state.pending_decision is None:
+        engine._issue_priority(engine.state.active_player)
 
 
 def _find_program_key(engine: CommanderEngine, oracle_id: str, op_name: str) -> str:

@@ -223,13 +223,17 @@
               },
               {
                 "field": "types",
-                "op": "contains",
-                "value": "artifact"
+                "op": "contains_any",
+                "value": [
+                  "artifact"
+                ]
               },
               {
                 "field": "types",
-                "op": "contains",
-                "value": "creature"
+                "op": "contains_any",
+                "value": [
+                  "creature"
+                ]
               }
             ]
           },
