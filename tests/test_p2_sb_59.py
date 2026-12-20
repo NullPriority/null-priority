@@ -80,7 +80,7 @@ def _make_engine(seats: tuple[str, ...] = ("A", "B", "C")) -> tuple[CommanderEng
 
     ramirez_rec = db.by_oracle_id(RAMIREZ_ORACLE_ID)
     cyber_rec = db.by_oracle_id(CYBER_CONTROLLER_ORACLE_ID)
-    island_rec = db.by_name("Island")
+    island_rec = db.lookup("Island")
     assert ramirez_rec is not None and cyber_rec is not None and island_rec is not None
 
     register_generated_programs(
@@ -131,7 +131,7 @@ def _spawn_card(
     object_id: str,
     ref: str,
 ) -> CardInstance:
-    rec = db.by_oracle_id(oracle_id) if oracle_id else db.by_name(name or "Island")
+    rec = db.by_oracle_id(oracle_id) if oracle_id else db.lookup(name or "Island")
     assert rec is not None, f"Card not found: name={name!r}, oracle_id={oracle_id!r}"
     ctrl = controller or owner
     card = CardInstance(
