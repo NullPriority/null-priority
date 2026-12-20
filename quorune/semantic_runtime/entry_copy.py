@@ -605,4 +605,12 @@ def entry_copy_replacement_effects(host, subject, *, prospective_objects=None, s
                     from .counter_permissions import copied_entry_counter_permissions
                     counter_permissions[effect_id] = copied_entry_counter_permissions(
                         host, subject, _copy_form_view(source, values))
+        from .p2_b2_18_runtime import append_master_formed_anew_entry_copy_effects
+        append_master_formed_anew_entry_copy_effects(
+            host, subject, view,
+            effects=effects, forms=forms, form_types=form_types,
+            counter_permissions=counter_permissions, choice_counters=choice_counters,
+            queue=queue, simultaneous_departures=simultaneous_departures,
+            form_key=form_key, key=key,
+        )
     return _finish_copy_entry_effects(effects, counter_permissions, choice_counters, subject)

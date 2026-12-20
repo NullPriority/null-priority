@@ -1617,6 +1617,8 @@ def _collect_dealt_damage_triggers(host, context, *, sources, source_zones, trig
     if host._semantic_pause_annotation() is None:
         collect_watched_combat_draw_triggers(host, context, trigger_batch)
         collect_combat_damage_controller_reflection_triggers(host, context, trigger_batch)
+        from .semantic_runtime.p2_b2_18_runtime import collect_girl_in_fireplace_combat_damage_triggers
+        collect_girl_in_fireplace_combat_damage_triggers(host, context, trigger_batch)
 
 
 def _discover_dealt(host, result, trigger_sources, trigger_source_zones, trigger_batch):
