@@ -35,8 +35,8 @@ class TokenConnections(unittest.TestCase):
     def test_final_replacement_filter(self):
         specs = ({"name": "spell"}, {"name": "allowed", "battle_protector": None})
         self.host._effective_card_data = lambda card: {"type_line": card}
-        with patch("quorune.token_creation._preview_token_object",
-                   side_effect=["Kindred Instant", "Artifact"]) as preview:
+        with patch("quorune.token_creation._preview_token_for_preflight",
+                   side_effect=[("Kindred Instant", None), ("Artifact", None)]) as preview:
             self.assertEqual((specs[1],), _preflight_aura_token_specs(self.host, "C", specs))
             self.assertEqual(2, preview.call_count)
 

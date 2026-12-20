@@ -1,6 +1,7 @@
 """Check the rules scope of a hasty spell-copy token recurrence."""
 
 from .loop_rule_closure import fixed_loop_activation
+from .rules.object_continuation import CAST_COST_PROVENANCE_FIELD
 from .loop_token_spell_copy import token_spell_copy_specimen
 from .permissions import current_turn_controller
 
@@ -46,7 +47,7 @@ def certify_token_spell_copy(host, seat, outcome) -> bool:
                     return False
             elif card.annotations.get("copied_from") != root.object_id:
                 return False
-        elif card.annotations or card.object_kind != "card":
+        elif any(key != CAST_COST_PROVENANCE_FIELD for key in card.annotations) or card.object_kind != "card":
             return False
         for program in host.semantics.programs_for_oracle(card.oracle_id):
             if program.active_zone not in {card.zone, "all"} or program.event in {"step.begin", "untap.step", "cast.cost"}:

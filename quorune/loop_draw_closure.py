@@ -4,6 +4,7 @@ from .enchant_spec import SimpleEnchantSpec
 from .loop_damage_event_closure import require_unmodified_noncombat_player_damage
 from .loop_rule_closure import fixed_loop_activation
 from .permissions import current_turn_controller
+from .rules.object_continuation import CAST_COST_PROVENANCE_FIELD
 from .semantic_runtime.ability_fragments import ENCHANT_FRAGMENT_HANDLER_ID, EnchantAbilityFragmentHandler
 
 
@@ -87,9 +88,12 @@ def _plain_draw_object(card, *, turn_sequence: int | None = None) -> bool:
     return (card.object_kind == "card" and not card.is_token and not card.face_down and not card.phased_out
             and card.active_face is None
             and all(
-                key == "last_permanent_activation"
-                and turn_sequence is not None
-                and value == [card.logical_object_id, turn_sequence]
+                key == CAST_COST_PROVENANCE_FIELD
+                or (
+                    key == "last_permanent_activation"
+                    and turn_sequence is not None
+                    and value == [card.logical_object_id, turn_sequence]
+                )
                 for key, value in card.annotations.items()
             )
             and not card.counters and not card.temporary_keywords

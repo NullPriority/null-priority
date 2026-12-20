@@ -14,9 +14,9 @@ from quorune.semantic_runtime.zone_replacements import _reserve_prepared_entry_c
 
 class EntryTests(unittest.TestCase):
     def test_combined_reservations(self):
-        Plan = make_dataclass("Plan", ["object_id", "origin", "destination", "devour_sacrifices", "graveyard_copy_exiles", "entry_land_discard", "requested_destination"])
+        Plan = make_dataclass("Plan", ["object_id", "origin", "destination", "devour_sacrifices", "graveyard_copy_exiles", "entry_land_discard", "entry_basic_land_sacrifice", "requested_destination"])
         def plan(oid):
-            return Plan(oid, "hand", "battlefield", (), (), None, "battlefield")
+            return Plan(oid, "hand", "battlefield", (), (), None, None, "battlefield")
 
         first, second = plan("a"), plan("b")
         snapshot = SimpleNamespace(subjects=(first, second))

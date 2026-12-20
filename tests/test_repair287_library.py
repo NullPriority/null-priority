@@ -21,7 +21,8 @@ class LibraryPrivacy(unittest.TestCase):
         staged = deepcopy(self.state)
         player = staged.players["A"]
         player.zones["library"].pop()
-        view = NS(state=staged, library_top_visibility_resolver=lambda owner, viewer: False)
+        view = NS(state=staged, library_top_visibility_resolver=lambda owner, viewer: False,
+                  _process_draw_view=lambda card, principal: None)
 
         def top(seats, public=False):
             return StateProjector._known_library_top(
@@ -43,7 +44,9 @@ class LibraryPrivacy(unittest.TestCase):
         card.annotations["temporary_play_permission"] = {"player": "C", "duration": "end_of_turn"}
         restored = deepcopy(self.state)
         card = restored.cards["x"]
-        view = NS(state=restored, _view_seats_for=lambda principal: {principal})
+        view = NS(state=restored, _view_seats_for=lambda principal: {principal},
+                  _process_draw_view=lambda card, principal: None,
+                  _face_down_exile_viewers=lambda c: face_down_exile_viewers(restored, c))
         for seat in "ABC":
             self.assertEqual(seat == "B", StateProjector._card_visible(view, card, seat))
         card.annotations.pop("temporary_play_permission")
