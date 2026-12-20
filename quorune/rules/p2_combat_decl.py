@@ -45,8 +45,6 @@ import random
 from typing import Any
 
 from ..combat import (
-    DOUBLE_STRIKE,
-    FIRST_STRIKE,
     assigns_in_damage_step,
     first_strike_step_required,
     normalized_keywords,

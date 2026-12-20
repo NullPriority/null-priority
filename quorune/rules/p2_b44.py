@@ -27,6 +27,9 @@ from dataclasses import dataclass
 import random
 from typing import Any
 from .p2_common import (
+    card_subtypes,
+    card_types,
+    is_instant_or_sorcery,
     non_empty_str,
     require_nonneg_int as _require_non_negative_int,
     state_replay_hash,
@@ -51,34 +54,6 @@ VALID_MANA_COLORS = ("W", "U", "B", "R", "G", "C")
 # ---------------------------------------------------------------------------
 # Shared validation, turn-order & replay helpers
 # ---------------------------------------------------------------------------
-
-
-def _require_non_empty_str(value: object, field: str) -> str:
-    return non_empty_str(value, field, strip=False)
-
-
-def _normalize_types(card: Mapping[str, Any]) -> frozenset[str]:
-    raw_types = card.get("card_types", ())
-    if isinstance(raw_types, str):
-        raw_types = (raw_types,)
-    tokens = {str(t).strip().casefold() for t in raw_types if str(t).strip()}
-    type_line = str(card.get("type_line", "")).casefold()
-    if type_line:
-        before_dash = type_line.split("—", 1)[0].split("-", 1)[0]
-        tokens.update(part for part in before_dash.split() if part)
-    return frozenset(tokens)
-
-
-def _normalize_subtypes(card: Mapping[str, Any]) -> frozenset[str]:
-    raw_subtypes = card.get("subtypes", ())
-    if isinstance(raw_subtypes, str):
-        raw_subtypes = (raw_subtypes,)
-    tokens = {str(t).strip().casefold() for t in raw_subtypes if str(t).strip()}
-    type_line = str(card.get("type_line", ""))
-    if "—" in type_line:
-        after_dash = type_line.split("—", 1)[1].casefold()
-        tokens.update(part for part in after_dash.split() if part)
-    return frozenset(tokens)
 
 
 def card_mana_value(card: Mapping[str, Any]) -> int:
@@ -126,9 +101,9 @@ def resolve_suffer_the_past(
       gains life, but ``target_player`` loses 0 life.
     - Life gain is emitted as a single event (matters for Cradle of Vitality, etc.).
     """
-    _require_non_empty_str(source_ref, "source_ref")
-    _require_non_empty_str(controller, "controller")
-    _require_non_empty_str(target_player, "target_player")
+    non_empty_str(source_ref, "source_ref", strip=False)
+    non_empty_str(controller, "controller", strip=False)
+    non_empty_str(target_player, "target_player", strip=False)
     x = _require_non_negative_int(x_value, "x_value")
 
     if len(target_card_ids) != x:
@@ -208,11 +183,6 @@ def resolve_suffer_the_past(
 # ---------------------------------------------------------------------------
 
 
-def _is_instant_or_sorcery(card: Mapping[str, Any]) -> bool:
-    types = _normalize_types(card)
-    return "instant" in types or "sorcery" in types
-
-
 @dataclass(frozen=True, slots=True)
 class ValigarmandaState:
     """Linked exile state for a single Summon: Esper Valigarmanda object (CR 607.2a)."""
@@ -226,8 +196,8 @@ class ValigarmandaState:
     def __post_init__(self) -> None:
         if self.schema_version != 1:
             raise ValueError("ValigarmandaState requires schema_version=1")
-        _require_non_empty_str(self.source_ref, "source_ref")
-        _require_non_empty_str(self.controller, "controller")
+        non_empty_str(self.source_ref, "source_ref", strip=False)
+        non_empty_str(self.controller, "controller", strip=False)
         _require_non_negative_int(self.lore_counters, "lore_counters")
         if len(set(self.exiled_card_ids)) != len(self.exiled_card_ids):
             raise ValueError("exiled_card_ids must be distinct")
@@ -271,7 +241,7 @@ def resolve_valigarmanda_chapter_1(
     events: list[dict[str, Any]] = []
     for owner, cards in graveyards.items():
         legal_by_id = {
-            str(c["card_id"]): c for c in cards if _is_instant_or_sorcery(c)
+            str(c["card_id"]): c for c in cards if is_instant_or_sorcery(c)
         }
         if not legal_by_id:
             continue
@@ -395,8 +365,8 @@ class MogXIIState:
     def __post_init__(self) -> None:
         if self.schema_version != 1:
             raise ValueError("MogXIIState requires schema_version=1")
-        _require_non_empty_str(self.source_ref, "source_ref")
-        _require_non_empty_str(self.controller, "controller")
+        non_empty_str(self.source_ref, "source_ref", strip=False)
+        non_empty_str(self.controller, "controller", strip=False)
         _require_non_negative_int(self.turn_number, "turn_number")
         _require_non_negative_int(self.active_delayed_triggers, "active_delayed_triggers")
 
@@ -431,8 +401,8 @@ class MogXIIState:
 
 def resolve_mog_xii_chapter_1(source_ref: str, controller: str) -> dict[str, Any]:
     """Resolve Chapter I: create two 1/2 white Moogle creature tokens with lifelink."""
-    _require_non_empty_str(source_ref, "source_ref")
-    _require_non_empty_str(controller, "controller")
+    non_empty_str(source_ref, "source_ref", strip=False)
+    non_empty_str(controller, "controller", strip=False)
     return {
         "source_ref": source_ref,
         "controller": controller,
@@ -468,7 +438,7 @@ def trigger_mog_xii_on_spell_cast(
         return []
     if caster != state.controller:
         return []
-    if "creature" in _normalize_types(spell):
+    if "creature" in card_types(spell):
         return []
     return [
         {
@@ -493,13 +463,13 @@ def copy_non_saga_token(
     Per 2025-06-06 rulings: does NOT copy tapped/untapped state, counters,
     Auras/Equipment attached, or non-copy effects changing P/T/color/etc.
     """
-    _require_non_empty_str(source_ref, "source_ref")
-    _require_non_empty_str(controller, "controller")
+    non_empty_str(source_ref, "source_ref", strip=False)
+    non_empty_str(controller, "controller", strip=False)
     if not token.get("is_token", False):
         raise ValueError("Summon: Good King Mog XII can only copy a token")
     if token.get("controller") != controller:
         raise ValueError("Summon: Good King Mog XII can only copy a token you control")
-    if "saga" in _normalize_subtypes(token):
+    if "saga" in card_subtypes(token):
         raise ValueError("Summon: Good King Mog XII cannot copy a Saga token")
 
     raw_chars = token.get("copiable_characteristics", {})
@@ -528,8 +498,8 @@ def resolve_mog_xii_chapter_4(
     permanents: Iterable[Mapping[str, Any]],
 ) -> dict[str, Any]:
     """Resolve Chapter IV: put two +1/+1 counters on each other Moogle you control."""
-    _require_non_empty_str(source_ref, "source_ref")
-    _require_non_empty_str(controller, "controller")
+    non_empty_str(source_ref, "source_ref", strip=False)
+    non_empty_str(controller, "controller", strip=False)
     affected: list[str] = []
     events: list[dict[str, Any]] = []
     for perm in permanents:
@@ -538,7 +508,7 @@ def resolve_mog_xii_chapter_4(
             continue
         if perm.get("controller") != controller:
             continue
-        if "moogle" not in _normalize_subtypes(perm):
+        if "moogle" not in card_subtypes(perm):
             continue
         affected.append(str(oid))
         events.append({
@@ -567,7 +537,7 @@ def resolve_kujata_chapter_1(
     target_creature_ids: Sequence[str],
 ) -> dict[str, Any]:
     """Chapter I — Lightning: 3 damage to each of up to two target creatures."""
-    _require_non_empty_str(source_ref, "source_ref")
+    non_empty_str(source_ref, "source_ref", strip=False)
     if len(target_creature_ids) > 2:
         raise ValueError("Summon: Kujata Chapter I allows at most 2 target creatures")
     if len(set(target_creature_ids)) != len(target_creature_ids):
@@ -594,7 +564,7 @@ def resolve_kujata_chapter_2(
     target_creature_ids: Sequence[str],
 ) -> dict[str, Any]:
     """Chapter II — Ice: up to three target creatures can't block this turn."""
-    _require_non_empty_str(source_ref, "source_ref")
+    non_empty_str(source_ref, "source_ref", strip=False)
     if len(target_creature_ids) > 3:
         raise ValueError("Summon: Kujata Chapter II allows at most 3 target creatures")
     if len(set(target_creature_ids)) != len(target_creature_ids):
@@ -626,8 +596,8 @@ def resolve_kujata_chapter_3(
     Per 2025-06-06 ruling: if the discarded card has {X} in its mana cost, X is 0.
     If ``discarded_card`` is None (empty hand), controller still draws 2 and no reflexive trigger fires.
     """
-    _require_non_empty_str(source_ref, "source_ref")
-    _require_non_empty_str(controller, "controller")
+    non_empty_str(source_ref, "source_ref", strip=False)
+    non_empty_str(controller, "controller", strip=False)
     events: list[dict[str, Any]] = []
     reflexive_trigger: dict[str, Any] | None = None
     discarded_mv = 0
@@ -722,8 +692,8 @@ def resolve_magus_sisters_mode(
     target_on_battlefield: bool = True,
 ) -> dict[str, Any]:
     """Resolve one chosen mode of Summon: Magus Sisters."""
-    _require_non_empty_str(source_ref, "source_ref")
-    _require_non_empty_str(controller, "controller")
+    non_empty_str(source_ref, "source_ref", strip=False)
+    non_empty_str(controller, "controller", strip=False)
     if mode not in MAGUS_MODES:
         raise ValueError(f"Unknown Magus Sisters mode {mode!r}")
 
@@ -870,8 +840,8 @@ def resolve_valefor_chapter_1(
     chosen_by_opponent: Mapping[str, str],
 ) -> dict[str, Any]:
     """Chapter I — Sonic Wings: turn-order opponent choice, simultaneous bounce to owner's hand."""
-    _require_non_empty_str(source_ref, "source_ref")
-    _require_non_empty_str(controller, "controller")
+    non_empty_str(source_ref, "source_ref", strip=False)
+    non_empty_str(controller, "controller", strip=False)
     opponents = turn_order_opponents(seats, controller)
 
     choices: list[dict[str, Any]] = []
@@ -921,14 +891,14 @@ def resolve_valefor_chapter_234(
     target_creature_id: str | None,
 ) -> dict[str, Any]:
     """Chapters II, III, IV: tap up to one target creature and put a stun counter on it."""
-    _require_non_empty_str(source_ref, "source_ref")
+    non_empty_str(source_ref, "source_ref", strip=False)
     if target_creature_id is None:
         return {
             "source_ref": source_ref,
             "target": None,
             "events": [],
         }
-    _require_non_empty_str(target_creature_id, "target_creature_id")
+    non_empty_str(target_creature_id, "target_creature_id", strip=False)
     return {
         "source_ref": source_ref,
         "target": target_creature_id,
@@ -979,8 +949,8 @@ def resolve_summoners_sending_trigger(
     Per 2025-06-06 ruling: if the exiled card has {X} in its mana cost, X is 0
     for determining whether its mana value is 4 or greater.
     """
-    _require_non_empty_str(source_ref, "source_ref")
-    _require_non_empty_str(controller, "controller")
+    non_empty_str(source_ref, "source_ref", strip=False)
+    non_empty_str(controller, "controller", strip=False)
     if active_player != controller:
         raise ValueError("Summoner's Sending triggers only at its controller's end step")
 
@@ -994,7 +964,7 @@ def resolve_summoners_sending_trigger(
             "events": [],
         }
 
-    if "creature" not in _normalize_types(target_card):
+    if "creature" not in card_types(target_card):
         return {
             "source_ref": source_ref,
             "controller": controller,

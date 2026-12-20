@@ -17,7 +17,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
-from .p2_common import non_empty_str, state_replay_hash
+from .p2_common import card_types, non_empty_str, state_replay_hash
 
 
 FAMILY_ID = "p2-b48"
@@ -33,19 +33,6 @@ FAMILY_CARDS = (
 )
 
 VALID_MANA_COLORS = ("W", "U", "B", "R", "G")
-
-
-def _require_non_empty_str(value: Any, field: str) -> str:
-    return non_empty_str(value, field, strip=False)
-
-
-def _card_types(obj: Mapping[str, Any]) -> set[str]:
-    raw_types = obj.get("types")
-    if isinstance(raw_types, (list, tuple, set, frozenset)):
-        return {str(t).strip().casefold() for t in raw_types if str(t).strip()}
-    type_line = str(obj.get("type_line", ""))
-    left = type_line.split("—", 1)[0].split("-", 1)[0]
-    return {tok.strip().casefold() for tok in left.split() if tok.strip()}
 
 
 def _has_keyword(obj: Mapping[str, Any], keyword: str) -> bool:
@@ -122,7 +109,7 @@ def wreck_and_rebuild_leave_stack_zone(
     Per ruling (2023-10-13): a spell cast via flashback is always exiled when
     it leaves the stack (resolved, countered, fizzled, etc.).
     """
-    _require_non_empty_str(leave_reason, "leave_reason")
+    non_empty_str(leave_reason, "leave_reason", strip=False)
     return "exile" if use_flashback else "graveyard"
 
 
@@ -134,7 +121,7 @@ def is_valid_wreck_and_rebuild_target(obj: Mapping[str, Any] | None) -> bool:
         return False
     if obj.get("shroud") or obj.get("hexproof") or obj.get("protected"):
         return False
-    types = _card_types(obj)
+    types = card_types(obj)
     return "artifact" in types or "enchantment" in types
 
 
@@ -150,8 +137,8 @@ def resolve_wreck_and_rebuild(
     chosen_land_ref: str | None = None,
 ) -> dict[str, Any]:
     """Resolve Wreck and Rebuild for the chosen mode."""
-    _require_non_empty_str(source_ref, "source_ref")
-    _require_non_empty_str(caster_seat, "caster_seat")
+    non_empty_str(source_ref, "source_ref", strip=False)
+    non_empty_str(caster_seat, "caster_seat", strip=False)
     if mode not in WRECK_AND_REBUILD_MODES:
         raise ValueError(f"Unsupported mode {mode!r}; expected one of {WRECK_AND_REBUILD_MODES}")
 
@@ -194,7 +181,7 @@ def resolve_wreck_and_rebuild(
         if match_idx is None:
             raise ValueError(f"chosen_land_ref {chosen_land_ref!r} is not in graveyard after milling")
         candidate = updated_graveyard[match_idx]
-        if "land" not in _card_types(candidate):
+        if "land" not in card_types(candidate):
             raise ValueError(f"chosen_land_ref {chosen_land_ref!r} is not a land card")
         returned_land = updated_graveyard.pop(match_idx)
         returned_land["zone"] = "battlefield"
@@ -243,8 +230,8 @@ def should_xyris_trigger_on_draw(
     trigger Xyris. Only the opponent's first draw in each of their own draw
     steps is exempt.
     """
-    _require_non_empty_str(xyris_controller, "xyris_controller")
-    _require_non_empty_str(drawing_player, "drawing_player")
+    non_empty_str(xyris_controller, "xyris_controller", strip=False)
+    non_empty_str(drawing_player, "drawing_player", strip=False)
     if draws_already_in_this_draw_step < 0:
         raise ValueError("draws_already_in_this_draw_step must be non-negative")
     if not is_actual_draw:
@@ -281,9 +268,9 @@ def resolve_xyris_combat_damage_trigger(
       creates a 1/1 green Snake token (unless it is the opponent's first draw
       in their own draw step).
     """
-    _require_non_empty_str(source_ref, "source_ref")
-    _require_non_empty_str(xyris_controller, "xyris_controller")
-    _require_non_empty_str(damaged_player, "damaged_player")
+    non_empty_str(source_ref, "source_ref", strip=False)
+    non_empty_str(xyris_controller, "xyris_controller", strip=False)
+    non_empty_str(damaged_player, "damaged_player", strip=False)
     if damaged_player == xyris_controller:
         raise ValueError("damaged_player must be another player")
     if damage < 0:
@@ -418,10 +405,10 @@ def resolve_yuffie_ninjutsu(
     - If activated in the first-strike combat damage step, Yuffie deals combat
       damage during the regular combat damage step.
     """
-    _require_non_empty_str(yuffie_ref, "yuffie_ref")
-    _require_non_empty_str(activating_player, "activating_player")
-    _require_non_empty_str(returned_attacker_ref, "returned_attacker_ref")
-    _require_non_empty_str(attacking_target_ref, "attacking_target_ref")
+    non_empty_str(yuffie_ref, "yuffie_ref", strip=False)
+    non_empty_str(activating_player, "activating_player", strip=False)
+    non_empty_str(returned_attacker_ref, "returned_attacker_ref", strip=False)
+    non_empty_str(attacking_target_ref, "attacking_target_ref", strip=False)
     step = str(combat_step).strip().casefold()
 
     if not still_in_hand:
@@ -454,7 +441,7 @@ def is_valid_yuffie_artifact_target(obj: Mapping[str, Any] | None) -> bool:
         return False
     if obj.get("shroud") or obj.get("hexproof") or obj.get("protected"):
         return False
-    types = _card_types(obj)
+    types = card_types(obj)
     return "artifact" in types and "creature" not in types
 
 
@@ -473,7 +460,7 @@ def can_attach_equipment_to_yuffie(
     type_line = str(equipment.get("type_line", "")).casefold()
     if "equipment" not in subtypes and "equipment" not in type_line:
         return False
-    if "creature" in _card_types(equipment) and not equipment.get("has_reconfigure"):
+    if "creature" in card_types(equipment) and not equipment.get("has_reconfigure"):
         return False
     protected = {str(p).strip().casefold() for p in yuffie_protected_from}
     eq_colors = {str(c).strip().casefold() for c in equipment.get("colors", ())}
@@ -500,8 +487,8 @@ def resolve_yuffie_etb(
     - If you lost control of Yuffie or it left the battlefield before
       resolution, you do not gain control of the artifact.
     """
-    _require_non_empty_str(yuffie_ref, "yuffie_ref")
-    _require_non_empty_str(yuffie_controller, "yuffie_controller")
+    non_empty_str(yuffie_ref, "yuffie_ref", strip=False)
+    non_empty_str(yuffie_controller, "yuffie_controller", strip=False)
 
     if not is_valid_yuffie_artifact_target(target_artifact):
         return {
@@ -570,7 +557,7 @@ class YunaPendingCreatureBuff:
     bonus_counters: int = 2
 
     def __post_init__(self) -> None:
-        _require_non_empty_str(self.controller, "controller")
+        non_empty_str(self.controller, "controller", strip=False)
         if self.bonus_counters < 0:
             raise ValueError("bonus_counters must be non-negative")
 
@@ -585,7 +572,7 @@ def activate_yuna_grand_summon(
     existing_pending_bonus: int = 0,
 ) -> dict[str, Any]:
     """Activate Yuna's Grand Summon mana ability."""
-    _require_non_empty_str(controller, "controller")
+    non_empty_str(controller, "controller", strip=False)
     color = str(chosen_color).strip().upper()
     if color not in VALID_MANA_COLORS:
         raise ValueError(f"chosen_color must be one of {VALID_MANA_COLORS}")
@@ -635,8 +622,8 @@ def resolve_yuna_death_trigger(
     Per ruling (2025-06-06): counts ALL counters that were on the permanent,
     not just +1/+1 counters.
     """
-    _require_non_empty_str(yuna_ref, "yuna_ref")
-    _require_non_empty_str(yuna_controller, "yuna_controller")
+    non_empty_str(yuna_ref, "yuna_ref", strip=False)
+    non_empty_str(yuna_controller, "yuna_controller", strip=False)
 
     if dying_permanent.get("ref") == yuna_ref:
         return {"triggered": False, "reason": "self_not_another_permanent", "counters_added": 0}
@@ -665,7 +652,7 @@ def resolve_yuna_death_trigger(
     if (
         not isinstance(target_creature, Mapping)
         or str(target_creature.get("zone", "battlefield")).strip().casefold() != "battlefield"
-        or "creature" not in _card_types(target_creature)
+        or "creature" not in card_types(target_creature)
         or target_creature.get("shroud")
         or target_creature.get("hexproof")
         or target_creature.get("protected")
@@ -717,7 +704,7 @@ def resolve_zimones_hypothesis(
     (2024-09-20), no player receives priority between choosing parity and
     bouncing matching creatures.
     """
-    _require_non_empty_str(source_ref, "source_ref")
+    non_empty_str(source_ref, "source_ref", strip=False)
     parity = str(chosen_parity).strip().casefold()
     if parity not in ("odd", "even"):
         raise ValueError(f"chosen_parity must be 'odd' or 'even', got {chosen_parity!r}")
@@ -765,7 +752,7 @@ def resolve_court_hussar_look_etb(
     bottom_order_refs: Sequence[str] = (),
 ) -> dict[str, Any]:
     """Resolve Court Hussar's top-3 look ETB trigger."""
-    _require_non_empty_str(source_ref, "source_ref")
+    non_empty_str(source_ref, "source_ref", strip=False)
     look_count = min(3, len(library))
     looked = [dict(card) for card in library[:look_count]]
     rest_library = [dict(card) for card in library[look_count:]]
@@ -818,7 +805,7 @@ def resolve_court_hussar_sacrifice_etb(
     Per ruling (2006-05-01): if Court Hussar entered without being cast as a
     spell, white mana could not have been spent to cast it, so it is sacrificed.
     """
-    _require_non_empty_str(source_ref, "source_ref")
+    non_empty_str(source_ref, "source_ref", strip=False)
     if white_mana_spent < 0:
         raise ValueError("white_mana_spent must be non-negative")
     kept = bool(was_cast and white_mana_spent >= 1)
@@ -841,7 +828,7 @@ def prison_term_restrictions(enchanted_creature_ref: str) -> dict[str, Any]:
     cannot be activated — including mana abilities. Triggered and static
     abilities are unaffected.
     """
-    _require_non_empty_str(enchanted_creature_ref, "enchanted_creature_ref")
+    non_empty_str(enchanted_creature_ref, "enchanted_creature_ref", strip=False)
     return {
         "enchanted_creature_ref": enchanted_creature_ref,
         "can_attack": False,
@@ -882,8 +869,8 @@ def resolve_prison_term_etb_move(
     hexproof or shroud (CR 303.4f), though protection from white/enchantments
     still prevents attachment.
     """
-    _require_non_empty_str(aura_ref, "aura_ref")
-    _require_non_empty_str(aura_controller, "aura_controller")
+    non_empty_str(aura_ref, "aura_ref", strip=False)
+    non_empty_str(aura_controller, "aura_controller", strip=False)
 
     if not aura_on_battlefield:
         return {
@@ -894,7 +881,7 @@ def resolve_prison_term_etb_move(
             "reason": "aura_not_on_battlefield",
         }
 
-    if "creature" not in _card_types(entering_permanent):
+    if "creature" not in card_types(entering_permanent):
         return {
             "aura_ref": aura_ref,
             "triggered": False,
