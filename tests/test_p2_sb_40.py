@@ -353,8 +353,9 @@ class P2Sb40MeTheImmortalEngineTests(unittest.TestCase):
                 "source_logical_object_id": me_card.logical_object_id,
             },
         )
+        engine.state.close_decision()
         engine.state.stack.append(item)
-        engine._begin_stack_resolution(item)
+        engine._prepare_stack_resolution()
 
         dec = session.state.pending_decision
         self.assertIsNotNone(dec)
@@ -399,8 +400,9 @@ class P2Sb40MeTheImmortalEngineTests(unittest.TestCase):
         )
         # Move Me off the battlefield before the trigger resolves (CR 400.7).
         engine.move_card(me_card.object_id, "graveyard", reason="test removal")
+        engine.state.close_decision()
         engine.state.stack.append(item)
-        engine._begin_stack_resolution(item)
+        engine._prepare_stack_resolution()
 
         self.assertEqual(me_card.counters, {})
 
@@ -485,8 +487,9 @@ class P2Sb40RunForYourLifeEngineTests(unittest.TestCase):
             visibility=list(engine.seats),
             context={},
         )
+        engine.state.close_decision()
         engine.state.stack.append(item)
-        engine._begin_stack_resolution(item)
+        engine._prepare_stack_resolution()
 
         # Both targets gained Haste.
         for atk in (attacker_1, attacker_2):
@@ -536,8 +539,9 @@ class P2Sb40RunForYourLifeEngineTests(unittest.TestCase):
         )
         # Remove second target before resolution; first must still get effects.
         engine.move_card(attacker_2.object_id, "graveyard", reason="test removal")
+        engine.state.close_decision()
         engine.state.stack.append(item)
-        engine._begin_stack_resolution(item)
+        engine._prepare_stack_resolution()
 
         kws = {k.casefold() for k in (engine._effective_card_data(attacker_1).get("keywords") or ())}
         self.assertIn("haste", kws)
@@ -577,8 +581,9 @@ class P2Sb40StartTheTardisEngineTests(unittest.TestCase):
             visibility=list(engine.seats),
             context={},
         )
+        engine.state.close_decision()
         engine.state.stack.append(item)
-        engine._begin_stack_resolution(item)
+        engine._prepare_stack_resolution()
 
         # Native SurveilChoiceHandler prompt is active for A.
         dec = session.state.pending_decision
@@ -592,7 +597,13 @@ class P2Sb40StartTheTardisEngineTests(unittest.TestCase):
         # Put 1 card in graveyard, 1 on top; then draw 1; optional planeswalk auto-continues.
         res = session.act(
             "pilot:A",
-            {"action_id": "choose", "graveyard": [top_two[0]], "top": [top_two[1]]},
+            {
+                "action_id": "choose",
+                "cards": {
+                    "graveyard": [top_two[0]],
+                    "top": [top_two[1]],
+                },
+            },
         )
         self.assertTrue(res.ok, res.summary)
         self.assertEqual(len(engine.state.players["A"].zones["graveyard"]), gy_before + 1)
