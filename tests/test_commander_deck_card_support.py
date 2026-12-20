@@ -686,7 +686,13 @@ class CommanderDeckCardTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(8, proposal.completed_repeats, proposal.reason)
         self.assertIsNone(proposal.reason)
         commands = game.commands[start:]
-        self.assertEqual(["loop_shortcut", *["choose", "choose"] * 4], [row["action"] for row in commands])
+        # Under mana_auto_payment_preference_version 3 (colorless-first), Jayemdae Tome
+        # preserves {U: 1}, so Lonely Sandbar's cycling ability grants an explicit priority
+        # window (pass) before each Curiosity optional draw once Lonely Sandbar is drawn.
+        self.assertEqual(
+            ["loop_shortcut", "choose", "choose", "choose", *["pass", "choose", "choose"] * 2, "pass", "choose"],
+            [row["action"] for row in commands],
+        )
         self.assertEqual((16, 4), (commands[0]["payload"]["version"], commands[0]["payload"]["committed_repeats"]))
         schema = json.loads((ROOT / "schemas/game-record-v3-command.schema.json").read_bytes())
         Draft202012Validator(schema).validate(commands[0])
@@ -1582,6 +1588,10 @@ class CommanderDeckCardTests(InheritedNativeFixture, unittest.TestCase):
             self.assert_closed(game, card)
         self.prepare(game, mana={"C": 2})
         game.state.config.auto_pass_empty_priority = auto_pass
+        if alternating:
+            # The alternating two-cast gain cycle relies on the v2 surplus-first
+            # generic mana tie-break (v3 spends colorless first, preserving {U}).
+            game.state.mana_auto_payment_preference_version = 2
         self.checkpoint(game)
 
         def act(body):

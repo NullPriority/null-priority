@@ -686,6 +686,8 @@ class PortalToPhyrexiaNativeTests(unittest.TestCase):
         self.assertFalse(ordered_opponent_sacrifice_is_closed({**entry.effects[0], "count": 2}))
         self.assertFalse(ordered_opponent_sacrifice_is_closed({**entry.effects[0], "players": "all"}))
         self.assertEqual((), entry_subtype_reanimation_node_capabilities(upkeep.effects,
+                            {**upkeep.target_schema, "owner_relation": "opponent"}))
+        self.assertTrue(entry_subtype_reanimation_node_capabilities(upkeep.effects,
                             {**upkeep.target_schema, "owner_relation": "you"}))
         self.assertEqual((), entry_subtype_reanimation_node_capabilities(
             ({**upkeep.effects[0], "reanimation_entry_subtype": "not a creature type"},), upkeep.target_schema))

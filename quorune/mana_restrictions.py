@@ -508,7 +508,7 @@ def mana_restriction_allows(
                        "face_down_or_turn_creature_up",
                        "kicked_spell_only", "nonowned_spell_only", "instant_sorcery_or_kicked",
                        "instant_sorcery_or_disturb", "prohibit_spell_from_hand", "nonhand_spell_only",
-                       "graveyard_spell_only", "devoid_spell_only", "commander_spell_only", "colorless_or_c_cost_only",
+                       "graveyard_spell_only", "commander_spell_only", "colorless_or_c_cost_only",
                        "spell_five_or_x", "creature_four_or_x", "x_cost_only"}:
         from .native_rules import native
 
