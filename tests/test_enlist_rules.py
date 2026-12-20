@@ -377,7 +377,7 @@ class ExertAttackRuntimeTests(unittest.TestCase):
         self.assertEqual(['A'],source.annotations['exert_next_untap_players']);self.replay(s,load=True)
 
     def test_exert_producer_omission_mutant_is_killed(self):
-        with patch('quorune.engine.commit_exert_costs',return_value=None):
+        with patch('quorune.rules.engine_attack_offers.commit_exert_costs',return_value=None):
             with self.assertRaises(AssertionError):
                 self.test_original_entangler_optional_attack_cost_linked_result_and_pending_replay()
 
