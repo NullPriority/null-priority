@@ -127,7 +127,7 @@ def is_creature_card(host: Any, card: Any) -> bool:
     if not tl:
         return False
     types, _subtypes, _supertypes = type_parts(tl)
-    return "Creature" in types
+    return "creature" in types
 
 
 def _live_players(host: Any) -> tuple[str, ...]:
