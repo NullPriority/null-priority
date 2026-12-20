@@ -225,11 +225,21 @@ def _active_players(state: Any) -> tuple[str, ...]:
     return tuple(seats)
 
 
+def _resolve_card(state: Any, entry: Any) -> Any | None:
+    if isinstance(entry, str):
+        objects = getattr(state, "objects", None)
+        if isinstance(objects, Mapping):
+            return objects.get(entry)
+        return None
+    return entry
+
+
 def _find_battlefield_card(state: Any, ref: str) -> Any | None:
     for player in (getattr(state, "players", {}) or {}).values():
         zones = getattr(player, "zones", {}) or {}
-        for card in zones.get("battlefield", ()) or ():
-            if getattr(card, "ref", None) == ref:
+        for entry in zones.get("battlefield", ()) or ():
+            card = _resolve_card(state, entry)
+            if card is not None and getattr(card, "ref", None) == ref:
                 return card
     return None
 
@@ -237,8 +247,9 @@ def _find_battlefield_card(state: Any, ref: str) -> Any | None:
 def _find_battlefield_card_by_id(state: Any, object_id: str, logical_object_id: str = "") -> Any | None:
     for player in (getattr(state, "players", {}) or {}).values():
         zones = getattr(player, "zones", {}) or {}
-        for card in zones.get("battlefield", ()) or ():
-            if getattr(card, "object_id", None) == object_id:
+        for entry in zones.get("battlefield", ()) or ():
+            card = _resolve_card(state, entry)
+            if card is not None and getattr(card, "object_id", None) == object_id:
                 if logical_object_id and getattr(card, "logical_object_id", None) != logical_object_id:
                     return None
                 return card
@@ -246,20 +257,12 @@ def _find_battlefield_card_by_id(state: Any, object_id: str, logical_object_id: 
 
 
 def _emit_event(sink: Any, code: str, summary: str, details: Mapping[str, Any]) -> None:
-    state = getattr(sink, "state", None)
-    turn_seq = int(getattr(state, "turn_sequence", 0) or 0) if state is not None else 0
-    log_fn = getattr(sink, "_log", None) or getattr(sink, "emit_event", None)
+    actor = details.get("actor")
+    actor_str = str(actor) if actor is not None else None
+    log_fn = getattr(sink, "_log", None)
     if callable(log_fn):
-        try:
-            from ..model import Event
-            log_fn(Event(code=code, summary=summary, details=dict(details), turn_sequence=turn_seq))
-            return
-        except TypeError:
-            pass
-    events = getattr(state, "events", None)
-    if isinstance(events, list):
-        from ..model import Event
-        events.append(Event(code=code, summary=summary, details=dict(details), turn_sequence=turn_seq))
+        log_fn(actor_str, code, summary, dict(details))
+        return
 
 
 # ---------------------------------------------------------------------------
@@ -274,7 +277,10 @@ def count_unowned_creatures(host: Any, controller: str) -> int:
         return 0
     count = 0
     for player in (getattr(state, "players", {}) or {}).values():
-        for card in (getattr(player, "zones", {}) or {}).get("battlefield", ()) or ():
+        for entry in (getattr(player, "zones", {}) or {}).get("battlefield", ()) or ():
+            card = _resolve_card(state, entry)
+            if card is None:
+                continue
             if getattr(card, "phased_out", False):
                 continue
             if _effective_controller(host, card) != controller:
@@ -562,18 +568,20 @@ def execute_horus_heresy_ch2_intent(sink: Any, intent: HorusHeresyChapter2Intent
     count = count_unowned_creatures(sink, intent.actor)
     drawn = 0
     if count > 0:
-        draw_fn = getattr(sink, "draw_cards", None) or getattr(sink, "_draw_cards", None)
+        draw_fn = getattr(sink, "draw", None) or getattr(sink, "draw_cards", None)
         if callable(draw_fn):
-            draw_fn(intent.actor, count)
-            drawn = count
+            drawn_ids = draw_fn(intent.actor, count, reason="The Horus Heresy Chapter II")
+            drawn = len(drawn_ids) if isinstance(drawn_ids, (list, tuple)) else count
         else:
             player = sink.state.players[intent.actor]
             library = player.zones["library"]
             hand = player.zones["hand"]
             for _ in range(min(count, len(library))):
-                card = library.pop(0)
-                card.zone = "hand"
-                hand.append(card)
+                entry = library.pop(0)
+                card = _resolve_card(sink.state, entry)
+                if card is not None:
+                    card.zone = "hand"
+                hand.append(entry)
                 drawn += 1
 
     _emit_event(
@@ -610,14 +618,15 @@ def execute_horus_heresy_ch3_intent(sink: Any, intent: HorusHeresyChapter3Intent
         from ..destruction import destroy_permanent_refs
         result = destroy_permanent_refs(
             sink,
-            valid_refs,
-            source_id=intent.source_object_id or None,
+            tuple(valid_refs),
+            actor=intent.actor,
             reason="The Horus Heresy Chapter III",
         )
-        if isinstance(result, Mapping):
-            destroyed = list(result.get("destroyed") or ())
-        elif result is not None:
-            destroyed = list(getattr(result, "destroyed", ()) or ())
+        destroyed = [
+            ref
+            for ref in valid_refs
+            if _find_battlefield_card(sink.state, ref) is None
+        ]
 
     _emit_event(
         sink,

@@ -196,7 +196,8 @@ class TestHorusHeresyP2Sb96(unittest.TestCase):
                 "toughness": toughness,
             },
         )
-        engine.state.players[card.controller].zones["battlefield"].append(card)
+        engine.state.objects[card.object_id] = card
+        engine.state.players[card.controller].zones["battlefield"].append(card.object_id)
         return card
 
     def test_ch1_choice_handler_filters_nonlegendary_and_skips_empty_p2_sb_96(self):
@@ -306,7 +307,12 @@ class TestHorusHeresyP2Sb96(unittest.TestCase):
             HorusHeresyChapter3Intent(actor="P1", target_refs=(c2.ref, c2.ref)),
         )
         self.assertEqual(res["chosen_refs"], (c2.ref,))
-        bf_refs = {c.ref for p in engine.state.players.values() for c in p.zones["battlefield"]}
+        bf_refs = {
+            engine.state.objects[oid].ref
+            for p in engine.state.players.values()
+            for oid in p.zones["battlefield"]
+            if oid in engine.state.objects
+        }
         self.assertIn(c1.ref, bf_refs)
         self.assertNotIn(c2.ref, bf_refs)
 
@@ -368,9 +374,10 @@ class TestTheRedTerrorP2Sb96(unittest.TestCase):
                 "toughness": "3",
             },
         )
-        engine.state.players["P1"].zones["battlefield"].append(rt)
+        engine.state.objects[rt.object_id] = rt
+        engine.state.players["P1"].zones["battlefield"].append(rt.object_id)
 
-        item = StackItem(stack_id=1, ref="STK-1", label="Advanced Species", kind="trigger")
+        item = StackItem(stack_id=1, ref="STK-1", label="Advanced Species", kind="trigger", controller="P1")
         bound = bind_p2_b3_36_effect(
             engine,
             item,
@@ -389,7 +396,7 @@ class TestTheRedTerrorP2Sb96(unittest.TestCase):
         self.assertEqual(rt.counters.get("+1/+1"), 2)
 
         # If The Red Terror left the battlefield before resolution, no counter is placed
-        engine.state.players["P1"].zones["battlefield"].remove(rt)
+        engine.state.players["P1"].zones["battlefield"].remove(rt.object_id)
         res_gone = execute_p2_b3_36_intent(engine, bound)
         self.assertEqual(res_gone["placed"], 0)
 
