@@ -1,0 +1,138 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b5-40-manhole-missile",
+      "card_name": "Manhole Missile",
+      "face_name": "Manhole Missile",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Manhole Missile deals 3 damage to target creature. You may put a card from your hand on the bottom of your library. If you do, draw a card."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b5-40-manhole-missile-v1",
+          "effects": [
+            {
+              "op": "p2_b5_40_manhole_missile",
+              "p2_b5_40_version": 1,
+              "player": "$controller",
+              "damage": 3
+            }
+          ],
+          "mechanics": [
+            "p2-b5-40",
+            "cr-120-3",
+            "cr-121-1",
+            "cr-608-2",
+            "cr-608-2b",
+            "cr-701-8"
+          ],
+          "capability_deps": [
+            "spell.manhole_missile.damage_3_optional_tuck_draw"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ManholeMissileChoiceHandler and ManholeMissileTuckChoiceHandler: deals 3 damage to target creature, then if the target was legal, controller may put a card from hand on the bottom of their library; if they do, they draw a card."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b5-40-mikey-mona-mutant-sitters",
+      "card_name": "Mikey & Mona, Mutant Sitters",
+      "face_name": "Mikey & Mona, Mutant Sitters",
+      "expected_node_count": 3,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "When Mikey & Mona enter, choose one or both. Each mode must target a different player."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "enters_battlefield",
+          "template_id": "p2-b5-40-mikey-mona-etb-v1",
+          "effects": [
+            {
+              "op": "p2_b5_40_mikey_mona_etb",
+              "p2_b5_40_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-40",
+            "cr-603-2",
+            "cr-700-2"
+          ],
+          "capability_deps": [
+            "trigger.etb.mikey_mona_modal_different_players"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via MikeyMonaEtbChoiceHandler: choose one or both modes when Mikey & Mona enter; each mode must target a different player."
+        },
+        {
+          "match": {
+            "exact_material": "• Target player chooses a creature they control and puts two +1/+1 counters on it."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "enters_battlefield",
+          "template_id": "p2-b5-40-mikey-mona-counters-v1",
+          "effects": [
+            {
+              "op": "p2_b5_40_mikey_mona_counters",
+              "p2_b5_40_version": 1,
+              "player": "$controller",
+              "counter_count": 2
+            }
+          ],
+          "mechanics": [
+            "p2-b5-40",
+            "cr-122-1a",
+            "cr-608-2"
+          ],
+          "capability_deps": [
+            "trigger.etb.mikey_mona_modal_different_players"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via MikeyMonaCountersChoiceHandler and MikeyMonaCountersPickChoiceHandler: target player chooses a creature they control and puts two +1/+1 counters on it."
+        },
+        {
+          "match": {
+            "exact_material": "• Target player returns a creature or land card from their graveyard to their hand."
+          },
+          "node_index": 2,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "enters_battlefield",
+          "template_id": "p2-b5-40-mikey-mona-regrow-v1",
+          "effects": [
+            {
+              "op": "p2_b5_40_mikey_mona_regrow",
+              "p2_b5_40_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-40",
+            "cr-400-7",
+            "cr-608-2"
+          ],
+          "capability_deps": [
+            "trigger.etb.mikey_mona_modal_different_players"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via MikeyMonaRegrowChoiceHandler and MikeyMonaRegrowPickChoiceHandler: target player returns a creature or land card from their graveyard to their hand."
+        }
+      ]
+    }
+  ]
+}
