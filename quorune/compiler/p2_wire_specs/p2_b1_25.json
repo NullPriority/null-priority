@@ -1,0 +1,96 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b1-25-luck-bobblehead",
+      "card_name": "Luck Bobblehead",
+      "face_name": "Luck Bobblehead",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "{1}, {T}: Roll X six-sided dice, where X is the number of Bobbleheads you control. Create a tapped Treasure token for each even result. If you rolled 6 exactly seven times, you win the game."
+          },
+          "node_index": 1,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "preserve_fields": [
+            "cost",
+            "event",
+            "mechanics"
+          ],
+          "template_id": "p2-b1-25-luck-bobblehead-roll-v1",
+          "effects": [
+            {
+              "op": "p2_b1_25_luck_bobblehead_roll",
+              "p2_b1_25_version": 1
+            }
+          ],
+          "mechanics": [
+            "cr-104-2b-win-the-game-effect",
+            "cr-111-10a-treasure-token",
+            "cr-602-2-activated-abilities",
+            "cr-608-2h-resolution-value-x",
+            "cr-706-rolling-a-die",
+            "p2-b1-25"
+          ],
+          "capability_deps": [
+            "activated.bobblehead.luck_roll_x_treasures_seven_sixes_win",
+            "token.creation.fixed_definition",
+            "effect.player.game_win"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via LuckBobbleheadRollHandler using roll_adjusted_game_die, tapped Treasure token creation, and exact-seven-sixes WinGameIntent."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b1-25-perception-bobblehead",
+      "card_name": "Perception Bobblehead",
+      "face_name": "Perception Bobblehead",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "{3}, {T}: Look at the top X cards of your library, where X is the number of Bobbleheads you control. You may cast a spell with mana value 3 or less from among them without paying its mana cost. Put the rest on the bottom of your library in a random order."
+          },
+          "node_index": 1,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "preserve_fields": [
+            "cost",
+            "event",
+            "mechanics"
+          ],
+          "template_id": "p2-b1-25-perception-bobblehead-look-cast-v1",
+          "effects": [
+            {
+              "op": "p2_b1_25_perception_bobblehead_look_cast",
+              "p2_b1_25_version": 1,
+              "max_mana_value": 3
+            }
+          ],
+          "mechanics": [
+            "cr-118-9-without-paying-mana-cost",
+            "cr-202-3e-x-mana-value",
+            "cr-602-2-activated-abilities",
+            "cr-608-2g-cast-during-resolution",
+            "cr-608-2h-resolution-value-x",
+            "cr-701-20-random-bottom-order",
+            "p2-b1-25"
+          ],
+          "capability_deps": [
+            "activated.bobblehead.perception_look_x_cast_mv3_bottom_random",
+            "library.discover.controller"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via PerceptionBobbleheadChoiceHandler using private RevealLibraryCardsIntent, canonical commit_resolving_cast (X=0, no alt costs, timing ignored), and seeded random bottom ordering."
+        }
+      ]
+    }
+  ]
+}

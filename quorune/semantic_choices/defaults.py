@@ -463,8 +463,10 @@ def _selection_and_replacement_handlers():
         SteamboatAttackExileChoiceHandler,
         SteamboatEtbExileChoiceHandler,
     )
+    from .p2_b1_25_choices import PerceptionBobbleheadChoiceHandler
     return (
         SynthAttackExileChoiceHandler(),
+        PerceptionBobbleheadChoiceHandler(),
         PlayerCounterAllocationHandler(),
         VoyageExileChoiceHandler(),
         *AMASS_CHOICE_HANDLERS,

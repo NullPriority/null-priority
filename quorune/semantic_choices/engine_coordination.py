@@ -997,6 +997,12 @@ class SemanticChoiceCoordinationMixin:
                 raise SemanticChoiceError(str(exc)) from exc
         if effect.get("op") == SPHINX_MILL_OFFER:
             return sphinx_cast_options(self, item=stack_item, actor=actor, effect=effect)
+        from ..semantic_runtime.p2_b1_25_runtime import (
+            PERCEPTION_BOBBLEHEAD_OP,
+            perception_bobblehead_cast_options,
+        )
+        if effect.get("op") == PERCEPTION_BOBBLEHEAD_OP:
+            return perception_bobblehead_cast_options(self, item=stack_item, actor=actor, effect=effect)
         if effect.get("op") == FIRST_REVEAL and "revealed" in effect:
             return first_reveal_options(self, item=stack_item, actor=actor, effect=effect)
         if effect.get("op") == ULTIMATUM_SEARCH and effect.get("stage") == "cast":
