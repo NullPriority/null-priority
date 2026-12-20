@@ -165,7 +165,7 @@ def _add_card(state: _FakeState, card: _FakeCard) -> None:
 
 
 class DragonRevealEdictAndAttackDrainTests(unittest.TestCase):
-    def test_wire_spec_and_choice_registry(self) -> None:
+    def test_dragon_reveal_wire_spec_and_choice_registry(self) -> None:
         handlers = load_p2_wire_spec_handlers()
         matched_faces = {fn for h in handlers for fn in h.face_names}
         self.assertIn("Foul-Tongue Invocation", matched_faces)

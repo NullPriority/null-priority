@@ -294,7 +294,7 @@
       "mechanic_id": "vanishing"
     }
   ],
-  "capability_count": 4270,
+  "capability_count": 4282,
   "effective_date": "2026-11-06",
   "format": "sharded-v1",
   "profiles": [
@@ -302,44 +302,44 @@
     "commander_duel",
     "commander_review"
   ],
-  "registry_version": 1471,
+  "registry_version": 1472,
   "schema_version": 1,
   "shard_count": 5,
   "shards": [
     {
-      "count": 854,
+      "count": 857,
       "first_id": "ability.grant.attack_double_source_counter_power_draw",
-      "last_id": "continuous.characteristics.fixed_nonowner_creature_modifier",
+      "last_id": "continuous.characteristics.fixed_opponent_base_toughness",
       "path": "capability-registry-shards/shard-00.json",
-      "sha256": "8c132816a8132876c1a5ac4c81c182ea7db80a2aa192b8c8974506b18d299e49"
+      "sha256": "f134b66689f4da563ca3ce82e8e3cbe50b6f1a5765fd60b4ebc5868fdae19620"
     },
     {
-      "count": 854,
-      "first_id": "continuous.characteristics.fixed_opponent_base_toughness",
-      "last_id": "p2.b29_counter_eng.arixmethes_slumber_land_cast_trigger",
+      "count": 857,
+      "first_id": "continuous.characteristics.fixed_public_setting",
+      "last_id": "p2.equip_token.assault_suit",
       "path": "capability-registry-shards/shard-01.json",
-      "sha256": "5cf0763ede0cc3b93d88ddfc82be0acf90d98a3732bcf324923f44efadd8608f"
+      "sha256": "9bd87408a9e50266302597e9353003a0d5db44377c7f92b2fbb875d1d5844aab"
     },
     {
-      "count": 854,
-      "first_id": "p2.b29_counter_eng.empowered_autogenerator_charge_mana",
-      "last_id": "spell.unlicensed_disintegration.destroy_and_conditional_damage",
+      "count": 856,
+      "first_id": "p2.equip_token.astrologians_planisphere",
+      "last_id": "spell.turn_watcher.opponent_nontoken_creature_etb_token_copy",
       "path": "capability-registry-shards/shard-02.json",
-      "sha256": "6fddf3ced8801c0a4a6b6d88f4463ec88c75ff277f540d64d486204c72be8743"
+      "sha256": "b58ce2b89332a6b200113cc4f5a852f3599951f8a23d270652a8fcd2918b6126"
     },
     {
-      "count": 854,
-      "first_id": "spell.unseal_the_necropolis.each_player_mills_three_return_up_to_two_creatures",
+      "count": 856,
+      "first_id": "spell.turtle_tracks.any_number_players_search_basic_land",
       "last_id": "trigger.etb.royal_guard_legendary_indestructible_while_controlled",
       "path": "capability-registry-shards/shard-03.json",
-      "sha256": "790ded33c220a70654ccfac3901da968c7dfbc54c88c541d9af89509adf7a514"
+      "sha256": "ef26dca6eb081d7254d630c0d20755b8326e30957c387687da3947f55f2c5c1a"
     },
     {
-      "count": 854,
+      "count": 856,
       "first_id": "trigger.etb.sacrifice_base_pt_lte_one_create_eldrazi_angel_tokens",
       "last_id": "zone.turn_history.permanent_death",
       "path": "capability-registry-shards/shard-04.json",
-      "sha256": "807fdac541aad47de4532a0b353dcf30ed5c288990e26ee2acf205f6b5004666"
+      "sha256": "a4fc2e1d858f4859d6a84f783f68cf2a5140bc8ba199bdb32947340ad51389a3"
     }
   ],
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829"

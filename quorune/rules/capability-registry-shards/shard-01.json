@@ -3,88 +3,6 @@
     {
       "applicability": {
         "exclusions": [
-          "Other controller relations or types",
-          "Compound, targeted, variable or temporary instructions"
-        ],
-        "inputs": [
-          "One current static component",
-          "Public creature membership and current control"
-        ],
-        "outputs": [
-          "One source timestamped layer-7b toughness operation"
-        ],
-        "summary": "Set the base toughness of current opposing battlefield creatures to one fixed integer."
-      },
-      "blockers": [],
-      "dependencies": [
-        "continuous.characteristics.fixed_public_setting"
-      ],
-      "dependency_fail_closed_rationale": "Raw current-opponent creature qualification and fixed integer value are independently validated. Omitting static setter authority prevents runtime enablement.",
-      "dependency_fail_closed_status": "passed",
-      "id": "continuous.characteristics.fixed_opponent_base_toughness",
-      "implementation_components": [
-        "quorune.compiler.fixed_characteristic_settings.fixed_opponent_base_toughness_handler",
-        "quorune.semantic_runtime.fixed_characteristic_settings.FixedOpponentBaseToughnessHandler",
-        "quorune.semantic_runtime.continuous_components._fixed_query_effect_predicate",
-        "quorune.continuous_stat_operations.apply_stat_operation"
-      ],
-      "implementation_mutation_rationale": "Omitting the layer-7b setting breaks the current toughness after genuinely casting the complete source over an earlier timestamped base-stat effect.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_actual_base_toughness_stacks_with_timestamps_counters_switch_and_departure",
-        "test_actual_discard_ward_keeps_private_payment_and_paid_control_rebinds_opponents"
-      ],
-      "multiplayer_tests": [
-        "test_actual_base_toughness_stacks_with_timestamps_counters_switch_and_departure",
-        "test_actual_discard_ward_keeps_private_payment_and_paid_control_rebinds_opponents"
-      ],
-      "negative_tests": [
-        "test_complete_original_keeps_printed_flying_trample_and_discard_ward",
-        "test_raw_setting_rejects_forged_subject_noninteger_and_missing_authority"
-      ],
-      "official_rules": [
-        "102.2",
-        "102.3",
-        "107.1b",
-        "109.5",
-        "611.3a",
-        "611.3b",
-        "613.4b",
-        "613.4c",
-        "613.4d",
-        "613.7a",
-        "702.21a"
-      ],
-      "positive_tests": [
-        "test_complete_original_keeps_printed_flying_trample_and_discard_ward",
-        "test_actual_base_toughness_stacks_with_timestamps_counters_switch_and_departure"
-      ],
-      "privacy_tests": [
-        "test_actual_discard_ward_keeps_private_payment_and_paid_control_rebinds_opponents"
-      ],
-      "replay_tests": [
-        "test_actual_base_toughness_stacks_with_timestamps_counters_switch_and_departure",
-        "test_actual_discard_ward_keeps_private_payment_and_paid_control_rebinds_opponents"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
           "Chosen/name/dynamic settings",
           "Basic land type replacement",
           "Quoted grants",
@@ -79226,6 +79144,317 @@
         "test_p2_wire_b29_counter_eng_already_exact_nodes_untouched",
         "test_p2_wire_b29_counter_eng_generated_programs",
         "test_p2_wire_b29_counter_eng_arixmethes_rulings"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+        ],
+        "inputs": [
+          "Compiled card program node gated by p2.b29_counter_eng.empowered_autogenerator_charge_mana and its trusted dependencies."
+        ],
+        "outputs": [
+          "Exact trusted compilation and runtime execution verified by test_p2_wire_b29_counter_eng_handlers_discovered, test_p2_wire_b29_counter_eng_all_six_cards_exact, test_p2_wire_b29_counter_eng_already_exact_nodes_untouched, test_p2_wire_b29_counter_eng_fail_closed_missing_cap_and_none, test_p2_wire_b29_counter_eng_generated_programs, test_p2_wire_b29_counter_eng_empowered_autogenerator_rulings."
+        ],
+        "summary": "Hub-verified P2 wiring capability p2.b29_counter_eng.empowered_autogenerator_charge_mana (P2_wire_b29_counter_eng_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+      },
+      "blockers": [],
+      "dependencies": [
+        "counter.producer.fixed_effect",
+        "mana.activated.fixed_output",
+        "zone.entry.tapped_state"
+      ],
+      "dependency_fail_closed_rationale": "All dependencies (counter.producer.fixed_effect, mana.activated.fixed_output, zone.entry.tapped_state) are trusted and Hub-verified fail-closed gates passed in P2_wire_b29_counter_eng_capabilities.json.",
+      "dependency_fail_closed_status": "passed",
+      "id": "p2.b29_counter_eng.empowered_autogenerator_charge_mana",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_b29_counter_eng.compile_empowered_autogenerator_faces",
+        "quorune.rules.p2_b29_counter_eng.empowered_autogenerator_enter_state",
+        "quorune.rules.p2_b29_counter_eng.empowered_autogenerator_activate"
+      ],
+      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_b29_counter_eng_fail_closed_missing_cap_and_none) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_p2_wire_b29_counter_eng_empowered_autogenerator_rulings"
+      ],
+      "multiplayer_tests": [
+        "test_p2_wire_b29_counter_eng_empowered_autogenerator_rulings"
+      ],
+      "negative_tests": [
+        "test_p2_wire_b29_counter_eng_fail_closed_missing_cap_and_none"
+      ],
+      "official_rules": [
+        "106.1a",
+        "122.1",
+        "605.1a",
+        "605.3b"
+      ],
+      "positive_tests": [
+        "test_p2_wire_b29_counter_eng_handlers_discovered",
+        "test_p2_wire_b29_counter_eng_all_six_cards_exact",
+        "test_p2_wire_b29_counter_eng_already_exact_nodes_untouched",
+        "test_p2_wire_b29_counter_eng_generated_programs",
+        "test_p2_wire_b29_counter_eng_empowered_autogenerator_rulings"
+      ],
+      "privacy_tests": [
+        "test_p2_wire_b29_counter_eng_fail_closed_missing_cap_and_none"
+      ],
+      "replay_tests": [
+        "test_p2_wire_b29_counter_eng_handlers_discovered",
+        "test_p2_wire_b29_counter_eng_all_six_cards_exact",
+        "test_p2_wire_b29_counter_eng_already_exact_nodes_untouched",
+        "test_p2_wire_b29_counter_eng_generated_programs",
+        "test_p2_wire_b29_counter_eng_empowered_autogenerator_rulings"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+        ],
+        "inputs": [
+          "Compiled card program node gated by p2.b29_counter_eng.fractal_harness_etb_x_token_attach and its trusted dependencies."
+        ],
+        "outputs": [
+          "Exact trusted compilation and runtime execution verified by test_p2_wire_b29_counter_eng_handlers_discovered, test_p2_wire_b29_counter_eng_all_six_cards_exact, test_p2_wire_b29_counter_eng_already_exact_nodes_untouched, test_p2_wire_b29_counter_eng_fail_closed_missing_cap_and_none, test_p2_wire_b29_counter_eng_generated_programs, test_p2_wire_b29_counter_eng_fractal_harness_rulings."
+        ],
+        "summary": "Hub-verified P2 wiring capability p2.b29_counter_eng.fractal_harness_etb_x_token_attach (P2_wire_b29_counter_eng_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+      },
+      "blockers": [],
+      "dependencies": [
+        "attachment.action.fixed_source",
+        "attachment.equip.fixed_mana",
+        "counter.producer.fixed_effect",
+        "token.creation.fixed_definition",
+        "trigger.event.normalized_zone_change",
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "All dependencies (attachment.action.fixed_source, attachment.equip.fixed_mana, counter.producer.fixed_effect, token.creation.fixed_definition, trigger.event.normalized_zone_change, trigger.placement.apnap) are trusted and Hub-verified fail-closed gates passed in P2_wire_b29_counter_eng_capabilities.json.",
+      "dependency_fail_closed_status": "passed",
+      "id": "p2.b29_counter_eng.fractal_harness_etb_x_token_attach",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_b29_counter_eng.compile_fractal_harness_faces",
+        "quorune.rules.p2_b29_counter_eng.fractal_harness_etb",
+        "quorune.rules.p2_b29_counter_eng.fractal_harness_double_counters",
+        "quorune.rules.p2_b29_counter_eng.fractal_harness_equip"
+      ],
+      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_b29_counter_eng_fail_closed_missing_cap_and_none) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_p2_wire_b29_counter_eng_fractal_harness_rulings"
+      ],
+      "multiplayer_tests": [
+        "test_p2_wire_b29_counter_eng_fractal_harness_rulings"
+      ],
+      "negative_tests": [
+        "test_p2_wire_b29_counter_eng_fail_closed_missing_cap_and_none"
+      ],
+      "official_rules": [
+        "107.3m",
+        "111.1",
+        "301.5",
+        "603.6a",
+        "704.5f"
+      ],
+      "positive_tests": [
+        "test_p2_wire_b29_counter_eng_handlers_discovered",
+        "test_p2_wire_b29_counter_eng_all_six_cards_exact",
+        "test_p2_wire_b29_counter_eng_already_exact_nodes_untouched",
+        "test_p2_wire_b29_counter_eng_generated_programs",
+        "test_p2_wire_b29_counter_eng_fractal_harness_rulings"
+      ],
+      "privacy_tests": [
+        "test_p2_wire_b29_counter_eng_fail_closed_missing_cap_and_none"
+      ],
+      "replay_tests": [
+        "test_p2_wire_b29_counter_eng_handlers_discovered",
+        "test_p2_wire_b29_counter_eng_all_six_cards_exact",
+        "test_p2_wire_b29_counter_eng_already_exact_nodes_untouched",
+        "test_p2_wire_b29_counter_eng_generated_programs",
+        "test_p2_wire_b29_counter_eng_fractal_harness_rulings"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+        ],
+        "inputs": [
+          "Compiled card program node gated by p2.b29_counter_eng.gavel_equip_mana_or_remove_counter and its trusted dependencies."
+        ],
+        "outputs": [
+          "Exact trusted compilation and runtime execution verified by test_p2_wire_b29_counter_eng_handlers_discovered, test_p2_wire_b29_counter_eng_all_six_cards_exact, test_p2_wire_b29_counter_eng_already_exact_nodes_untouched, test_p2_wire_b29_counter_eng_fail_closed_missing_cap_and_none, test_p2_wire_b29_counter_eng_generated_programs, test_p2_wire_b29_counter_eng_gavel_and_hamletback_rulings."
+        ],
+        "summary": "Hub-verified P2 wiring capability p2.b29_counter_eng.gavel_equip_mana_or_remove_counter (P2_wire_b29_counter_eng_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+      },
+      "blockers": [],
+      "dependencies": [
+        "activation.source_counter_removal.announced_named",
+        "attachment.action.fixed_source",
+        "attachment.equip.fixed_mana"
+      ],
+      "dependency_fail_closed_rationale": "All dependencies (activation.source_counter_removal.announced_named, attachment.action.fixed_source, attachment.equip.fixed_mana) are trusted and Hub-verified fail-closed gates passed in P2_wire_b29_counter_eng_capabilities.json.",
+      "dependency_fail_closed_status": "passed",
+      "id": "p2.b29_counter_eng.gavel_equip_mana_or_remove_counter",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_b29_counter_eng.compile_gavel_of_the_righteous_faces",
+        "quorune.rules.p2_b29_counter_eng.gavel_beginning_of_combat_trigger",
+        "quorune.rules.p2_b29_counter_eng.gavel_static_buff",
+        "quorune.rules.p2_b29_counter_eng.gavel_equip"
+      ],
+      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_b29_counter_eng_fail_closed_missing_cap_and_none) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_p2_wire_b29_counter_eng_gavel_and_hamletback_rulings"
+      ],
+      "multiplayer_tests": [
+        "test_p2_wire_b29_counter_eng_gavel_and_hamletback_rulings"
+      ],
+      "negative_tests": [
+        "test_p2_wire_b29_counter_eng_fail_closed_missing_cap_and_none"
+      ],
+      "official_rules": [
+        "118.1",
+        "301.5",
+        "702.6a"
+      ],
+      "positive_tests": [
+        "test_p2_wire_b29_counter_eng_handlers_discovered",
+        "test_p2_wire_b29_counter_eng_all_six_cards_exact",
+        "test_p2_wire_b29_counter_eng_already_exact_nodes_untouched",
+        "test_p2_wire_b29_counter_eng_generated_programs",
+        "test_p2_wire_b29_counter_eng_gavel_and_hamletback_rulings"
+      ],
+      "privacy_tests": [
+        "test_p2_wire_b29_counter_eng_fail_closed_missing_cap_and_none"
+      ],
+      "replay_tests": [
+        "test_p2_wire_b29_counter_eng_handlers_discovered",
+        "test_p2_wire_b29_counter_eng_all_six_cards_exact",
+        "test_p2_wire_b29_counter_eng_already_exact_nodes_untouched",
+        "test_p2_wire_b29_counter_eng_generated_programs",
+        "test_p2_wire_b29_counter_eng_gavel_and_hamletback_rulings"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+        ],
+        "inputs": [
+          "Compiled card program node gated by p2.equip_token.assault_suit and its trusted dependencies."
+        ],
+        "outputs": [
+          "Exact trusted compilation and runtime execution verified by test_p2_wire_equip_token_handlers_discovered_for_all_six_cards, test_p2_wire_equip_token_all_six_compile_exact_and_emit_valid_programs, test_p2_wire_equip_token_all_six_fail_closed_without_cap_or_registry, test_p2_wire_equip_token_assault_suit_rulings, test_p2_wire_equip_token_privacy_and_replay_hash."
+        ],
+        "summary": "Hub-verified P2 wiring capability p2.equip_token.assault_suit (P2_wire_equip_token_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+      },
+      "blockers": [],
+      "dependencies": [
+        "attachment.action.fixed_source",
+        "attachment.equip.fixed_mana"
+      ],
+      "dependency_fail_closed_rationale": "All dependencies (attachment.action.fixed_source, attachment.equip.fixed_mana) are trusted and Hub-verified fail-closed gates passed in P2_wire_equip_token_capabilities.json.",
+      "dependency_fail_closed_status": "passed",
+      "id": "p2.equip_token.assault_suit",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_equip_token._compile_assault_suit_faces",
+        "quorune.rules.p2_equip_token.evaluate_assault_suit_static",
+        "quorune.rules.p2_equip_token.evaluate_assault_suit_upkeep_trigger"
+      ],
+      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_equip_token_all_six_fail_closed_without_cap_or_registry) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_p2_wire_equip_token_assault_suit_rulings"
+      ],
+      "multiplayer_tests": [
+        "test_p2_wire_equip_token_privacy_and_replay_hash"
+      ],
+      "negative_tests": [
+        "test_p2_wire_equip_token_all_six_fail_closed_without_cap_or_registry"
+      ],
+      "official_rules": [
+        "301.5",
+        "508.1c",
+        "603.1",
+        "611.2",
+        "613.4c",
+        "613.6",
+        "701.17a",
+        "702.6a"
+      ],
+      "positive_tests": [
+        "test_p2_wire_equip_token_handlers_discovered_for_all_six_cards",
+        "test_p2_wire_equip_token_all_six_compile_exact_and_emit_valid_programs",
+        "test_p2_wire_equip_token_assault_suit_rulings",
+        "test_p2_wire_equip_token_privacy_and_replay_hash"
+      ],
+      "privacy_tests": [
+        "test_p2_wire_equip_token_privacy_and_replay_hash"
+      ],
+      "replay_tests": [
+        "test_p2_wire_equip_token_privacy_and_replay_hash"
       ],
       "required_evidence": [
         "positive",

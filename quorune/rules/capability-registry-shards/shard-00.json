@@ -1951,6 +1951,73 @@
     {
       "applicability": {
         "exclusions": [
+          "non-creature graveyard cards, opponents' graveyard cards, zero exiled cards, or counting cards exiled by previous activations or other effects"
+        ],
+        "inputs": [
+          "{1}{B} activation mana cost and one or more creature cards exiled from controller's graveyard as part of this activation's cost"
+        ],
+        "outputs": [
+          "a single tapped X/X black Zombie Horror creature token under controller's control where X equals twice the number of cards exiled by this activation"
+        ],
+        "summary": "Corpseweft exiles one or more creature cards from controller's graveyard as an activation cost and creates a single tapped X/X black Zombie Horror token with X equal to twice the cards exiled this way."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Rejects empty exile cost, duplicate refs, non-creature cards, cards not in graveyard, and cards owned by opponents in CorpseweftChoiceHandler and _execute_corpseweft.",
+      "dependency_fail_closed_status": "passed",
+      "id": "activated.exile_graveyard_creatures.create_tapped_double_x_zombie_horror",
+      "implementation_components": [
+        "quorune.semantic_runtime.graveyard_exile_token_and_colorless_shield.CorpseweftExileTokenIntent",
+        "quorune.semantic_runtime.graveyard_exile_token_and_colorless_shield.bind_graveyard_exile_token_and_colorless_shield_effect",
+        "quorune.semantic_runtime.graveyard_exile_token_and_colorless_shield.execute_graveyard_exile_token_and_colorless_shield_intent",
+        "quorune.semantic_choices.graveyard_exile_token_and_colorless_shield.CorpseweftChoiceHandler"
+      ],
+      "implementation_mutation_rationale": "Zero exile, duplicate exile, non-creature exile, opponent graveyard exile, and cross-activation X counting are all explicitly rejected or tested in test_graveyard_exile_token_and_colorless_shield.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_corpseweft_counts_only_current_activation_exiles"
+      ],
+      "multiplayer_tests": [
+        "test_corpseweft_rejects_opponent_graveyard_and_non_creature"
+      ],
+      "negative_tests": [
+        "test_corpseweft_fails_closed_with_empty_graveyard_or_zero_selection"
+      ],
+      "official_rules": [
+        "111.1",
+        "111.10",
+        "406.1",
+        "602.2",
+        "602.2b"
+      ],
+      "positive_tests": [
+        "test_corpseweft_creates_single_tapped_double_x_black_zombie_horror"
+      ],
+      "privacy_tests": [
+        "test_corpseweft_creates_single_tapped_double_x_black_zombie_horror"
+      ],
+      "replay_tests": [
+        "test_determinism_state_hash_matches_on_replay"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
         ],
         "inputs": [
@@ -60066,6 +60133,71 @@
     {
       "applicability": {
         "exclusions": [
+          "Does not force paying an optional attack cost, attacking while tapped, attacking while summoning sick without haste, or attacking when restricted by a can't-attack effect."
+        ],
+        "inputs": [
+          "source creature ref, controller seat, battlefield permanents at declare attackers, tapped/summoning-sick/cant_attack/attack-cost flags"
+        ],
+        "outputs": [
+          "must_attack boolean, can_attack boolean, controls_other_ally boolean, reason string, stats/event log entry"
+        ],
+        "summary": "A creature attacks each combat if able unless its controller controls another Ally permanent on the battlefield (Reckless Cohort)."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Evaluates cleanly in tests.test_ally_forced_attack_and_player_board_ping.AllyForcedAttackTests without forcing illegal attacks.",
+      "dependency_fail_closed_status": "passed",
+      "id": "combat.attack_requirement.unless_control_another_ally",
+      "implementation_components": [
+        "quorune.semantic_runtime.ally_forced_attack_and_player_board_ping.controller_controls_another_ally",
+        "quorune.semantic_runtime.ally_forced_attack_and_player_board_ping.evaluate_reckless_cohort_attack_requirement",
+        "quorune.semantic_runtime.ally_forced_attack_and_player_board_ping.execute_ally_forced_attack_intent"
+      ],
+      "implementation_mutation_rationale": "Verified across ally present/absent, opponent ally, tapped, summoning sick, haste, can't-attack, and unpaid attack cost tests in tests.test_ally_forced_attack_and_player_board_ping.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_summoning_sick_with_and_without_haste_and_unpaid_cost"
+      ],
+      "multiplayer_tests": [
+        "test_opponent_ally_does_not_satisfy_control_condition"
+      ],
+      "negative_tests": [
+        "test_tapped_and_cant_attack_do_not_force_attack"
+      ],
+      "official_rules": [
+        "205.3m",
+        "302.6",
+        "508.1d",
+        "604.1"
+      ],
+      "positive_tests": [
+        "test_must_attack_without_another_ally_and_optional_with_another_ally"
+      ],
+      "privacy_tests": [
+        "test_must_attack_without_another_ally_and_optional_with_another_ally"
+      ],
+      "replay_tests": [
+        "test_forced_attack_intent_state_hash_determinism"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "bands with other quality abilities",
           "unrepresented effects making creatures blocked or adding blockers after declaration",
           "other effects changing damage assignment control",
@@ -77605,6 +77737,88 @@
         "test_paid_land_entry_reapplies_the_type_dependency_order_across_two_recipients",
         "test_paid_original_tracks_a_borrowed_creature_and_retains_its_printed_types",
         "test_replay_codec_keeps_legacy_shapes_and_rejects_orphan_or_foreign_followers"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Other controller relations or types",
+          "Compound, targeted, variable or temporary instructions"
+        ],
+        "inputs": [
+          "One current static component",
+          "Public creature membership and current control"
+        ],
+        "outputs": [
+          "One source timestamped layer-7b toughness operation"
+        ],
+        "summary": "Set the base toughness of current opposing battlefield creatures to one fixed integer."
+      },
+      "blockers": [],
+      "dependencies": [
+        "continuous.characteristics.fixed_public_setting"
+      ],
+      "dependency_fail_closed_rationale": "Raw current-opponent creature qualification and fixed integer value are independently validated. Omitting static setter authority prevents runtime enablement.",
+      "dependency_fail_closed_status": "passed",
+      "id": "continuous.characteristics.fixed_opponent_base_toughness",
+      "implementation_components": [
+        "quorune.compiler.fixed_characteristic_settings.fixed_opponent_base_toughness_handler",
+        "quorune.semantic_runtime.fixed_characteristic_settings.FixedOpponentBaseToughnessHandler",
+        "quorune.semantic_runtime.continuous_components._fixed_query_effect_predicate",
+        "quorune.continuous_stat_operations.apply_stat_operation"
+      ],
+      "implementation_mutation_rationale": "Omitting the layer-7b setting breaks the current toughness after genuinely casting the complete source over an earlier timestamped base-stat effect.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_actual_base_toughness_stacks_with_timestamps_counters_switch_and_departure",
+        "test_actual_discard_ward_keeps_private_payment_and_paid_control_rebinds_opponents"
+      ],
+      "multiplayer_tests": [
+        "test_actual_base_toughness_stacks_with_timestamps_counters_switch_and_departure",
+        "test_actual_discard_ward_keeps_private_payment_and_paid_control_rebinds_opponents"
+      ],
+      "negative_tests": [
+        "test_complete_original_keeps_printed_flying_trample_and_discard_ward",
+        "test_raw_setting_rejects_forged_subject_noninteger_and_missing_authority"
+      ],
+      "official_rules": [
+        "102.2",
+        "102.3",
+        "107.1b",
+        "109.5",
+        "611.3a",
+        "611.3b",
+        "613.4b",
+        "613.4c",
+        "613.4d",
+        "613.7a",
+        "702.21a"
+      ],
+      "positive_tests": [
+        "test_complete_original_keeps_printed_flying_trample_and_discard_ward",
+        "test_actual_base_toughness_stacks_with_timestamps_counters_switch_and_departure"
+      ],
+      "privacy_tests": [
+        "test_actual_discard_ward_keeps_private_payment_and_paid_control_rebinds_opponents"
+      ],
+      "replay_tests": [
+        "test_actual_base_toughness_stacks_with_timestamps_counters_switch_and_departure",
+        "test_actual_discard_ward_keeps_private_payment_and_paid_control_rebinds_opponents"
       ],
       "required_evidence": [
         "positive",

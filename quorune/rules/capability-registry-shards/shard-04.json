@@ -34764,6 +34764,142 @@
     {
       "applicability": {
         "exclusions": [
+          "Other step triggers, power comparisons, and multi-card draws when tied"
+        ],
+        "inputs": [
+          "Current creatures on the battlefield across all players and their effective toughness values at resolution"
+        ],
+        "outputs": [
+          "Single card draw for controller when controlling a creature with or tied for greatest toughness"
+        ],
+        "summary": "At the beginning of the controller's upkeep, check creatures on the battlefield on resolution and draw a maximum of one card if the controller controls a creature with the greatest toughness or tied for the greatest toughness."
+      },
+      "blockers": [],
+      "dependencies": [
+        "zone.draw.library_to_hand",
+        "trigger.effect.fixed_event",
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "Verified fail-closed behavior when controller controls no creatures or strictly lower toughness creatures in tests.test_greatest_toughness_draw_and_regrow_shrink.GreatestToughnessDrawAndRegrowShrinkTests.test_abzan_beastmaster_does_not_draw_when_out_toughnessed_or_empty.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.upkeep.draw_if_control_greatest_toughness",
+      "implementation_components": [
+        "quorune.semantic_runtime.greatest_toughness_draw_and_regrow_shrink.execute_greatest_toughness_draw_and_regrow_shrink_intent",
+        "quorune.semantic_runtime.greatest_toughness_draw_and_regrow_shrink.controls_greatest_toughness",
+        "quorune.semantic_choices.greatest_toughness_draw_and_regrow_shrink.AbzanBeastmasterChoiceHandler"
+      ],
+      "implementation_mutation_rationale": "Verified tie-cap (at most one card drawn) and resolution-time evaluation in tests.test_greatest_toughness_draw_and_regrow_shrink.GreatestToughnessDrawAndRegrowShrinkTests.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_abzan_beastmaster_evaluates_on_resolution_and_handles_negative_toughness"
+      ],
+      "multiplayer_tests": [
+        "test_abzan_beastmaster_draws_at_most_one_card_on_tie"
+      ],
+      "negative_tests": [
+        "test_abzan_beastmaster_does_not_draw_when_out_toughnessed_or_empty"
+      ],
+      "official_rules": [
+        "121.1",
+        "503.1",
+        "603.2",
+        "608.2h"
+      ],
+      "positive_tests": [
+        "test_abzan_beastmaster_draws_when_controlling_greatest_toughness",
+        "test_abzan_beastmaster_compiles_with_capability"
+      ],
+      "privacy_tests": [
+        "test_abzan_beastmaster_state_hash_and_replay_deterministic"
+      ],
+      "replay_tests": [
+        "test_abzan_beastmaster_state_hash_and_replay_deterministic"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "non-upkeep triggers, discarding multiple cards per player, and matching supertypes or subtypes"
+        ],
+        "inputs": [
+          "APNAP turn order, each player's hand cards, and normalized card types of simultaneously discarded cards"
+        ],
+        "outputs": [
+          "simultaneous hand-to-graveyard discards and 3 life loss once per opponent sharing at least one card type with the controller"
+        ],
+        "summary": "At the beginning of your upkeep, each player discards a card simultaneously and each opponent sharing a card type with your discarded card loses 3 life."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Rejects missing or out-of-hand discard choices via CreepingDreadChoiceHandler in tests.test_upkeep_discard_and_cant_block_ping.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.upkeep.each_player_discards_shared_type_life_loss",
+      "implementation_components": [
+        "quorune.semantic_runtime.upkeep_discard_and_cant_block_ping.execute_upkeep_discard_and_cant_block_ping_intent",
+        "quorune.semantic_runtime.upkeep_discard_and_cant_block_ping.bind_upkeep_discard_and_cant_block_ping_effect",
+        "quorune.semantic_choices.upkeep_discard_and_cant_block_ping.CreepingDreadChoiceHandler"
+      ],
+      "implementation_mutation_rationale": "Verified by shared-type, multi-type single life loss, empty-hand, subtype non-match, and privacy tests in tests.test_upkeep_discard_and_cant_block_ping.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_creeping_dread_multi_type_card_matches_and_loses_life_once"
+      ],
+      "multiplayer_tests": [
+        "test_creeping_dread_multiplayer_apnap_simultaneous_discard_and_life_loss"
+      ],
+      "negative_tests": [
+        "test_creeping_dread_rejects_illegal_discard_and_ignores_subtypes_and_supertypes",
+        "test_creeping_dread_controller_empty_hand_causes_no_life_loss"
+      ],
+      "official_rules": [
+        "101.4",
+        "603.2",
+        "701.8"
+      ],
+      "positive_tests": [
+        "test_creeping_dread_multiplayer_apnap_simultaneous_discard_and_life_loss",
+        "test_creeping_dread_multi_type_card_matches_and_loses_life_once"
+      ],
+      "privacy_tests": [
+        "test_creeping_dread_private_choice_does_not_leak_prior_discards"
+      ],
+      "replay_tests": [
+        "test_creeping_dread_replay_state_hash_deterministic"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
         ],
         "inputs": [
