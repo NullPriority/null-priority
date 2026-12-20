@@ -53,16 +53,12 @@ _WIRE_SPEC_PATH = _REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b3
 
 def _make_engine(seed: int = 115) -> tuple[CardDatabase, CommanderEngine]:
     db = CardDatabase(resolve_pinned_card_db())
-    decks = {
-        "p1": DeckDefinition(
-            commanders=("Mountain",),
-            entries=(DeckEntry("Mountain", 1, "commander"),),
-        ),
-        "p2": DeckDefinition(
-            commanders=("Plains",),
-            entries=(DeckEntry("Plains", 1, "commander"),),
-        ),
-    }
+    deck = DeckDefinition(
+        "P2 SB115 Test",
+        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 40)],
+        ("Isamaru, Hound of Konda",),
+    )
+    decks = {"p1": deck, "p2": deck}
     engine = CommanderEngine.create(
         db,
         decks,
@@ -83,10 +79,11 @@ def _place_card(
     ref: str,
     oid: int,
 ) -> CardInstance:
+    del oid
     rec = db.lookup(name)
     ctrl = controller or owner
     inst = CardInstance(
-        object_id=oid,
+        object_id=ref,
         ref=ref,
         oracle_id=rec.oracle_id,
         printed_name=rec.name,
@@ -94,10 +91,11 @@ def _place_card(
         controller=ctrl,
         zone=zone,
     )
-    engine.state.cards[oid] = inst
-    p_zones = engine.state.players[owner].zones
-    if zone in p_zones and oid not in p_zones[zone]:
-        p_zones[zone].append(oid)
+    inst.annotations = {"type_line": rec.type_line}
+    engine.state.cards[inst.object_id] = inst
+    p_zones = engine.state.players[ctrl].zones
+    if zone in p_zones and inst.object_id not in p_zones[zone]:
+        p_zones[zone].append(inst.object_id)
     return inst
 
 
