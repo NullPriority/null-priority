@@ -12,7 +12,7 @@ Cards covered (2, ``counter.lifecycle`` / Vanishing):
      card and gets +X/+X, where X is the exiled card's mana value (CR 202.3e, X=0 in exile),
      committed via Layer 6 ``add_ability_fragment`` (``GrantedActivatedAbilitySpec`` and
      ``GrantedTriggeredAbilitySpec``) and Layer 7c ``modify_power_toughness`` continuous
-     effects with ``ContinuousEffectDuration.UNTIL_SOURCE_LEAVES``.
+     effects with ``ContinuousEffectDuration.ZONE_OBJECT``.
 2. Regenerations Restored (``a1e691f3-a3e9-4cfa-a761-d7e020364dfa``, ``{W}{U}``)
    - Vanishing 12 (already compiled natively).
    - Triggered ability (``counter.removed``): Whenever one or more time counters are removed
@@ -391,7 +391,6 @@ def execute_idris_imprint_exile_intent(
         create_resolution_continuous_effect_components,
     )
     from ..continuous_effects import ContinuousOperation, Layer
-    from ..control_effects import prepare_source_presence_duration
     from ..linked_exile_return_model import ExiledObjectIdentity
     from ..zone_transitions import ZoneTransitionOwner
     from ..zone_trigger_events import ZoneTransitionKind
@@ -485,16 +484,13 @@ def execute_idris_imprint_exile_intent(
             logical_object_id=source_identity.logical_object_id,
             card_ref=source_card.ref,
         )
-        history = prepare_source_presence_duration(sink.state, res_source)
-        if history is not None:
-            create_resolution_continuous_effect_components(
-                sink,
-                source=res_source,
-                targets=[source_card],
-                components=tuple(components),
-                duration=ContinuousEffectDuration.UNTIL_SOURCE_LEAVES,
-                duration_history=history,
-            )
+        create_resolution_continuous_effect_components(
+            sink,
+            source=res_source,
+            targets=[source_card],
+            components=tuple(components),
+            duration=ContinuousEffectDuration.ZONE_OBJECT,
+        )
 
     existing = list(source_card.annotations.get(IDRIS_IMPRINT_ANNOTATION, ()))
     existing.append({

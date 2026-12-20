@@ -164,10 +164,10 @@ def _build_session(db: CardDatabase, seed: int = 4801) -> tuple[CommanderSession
     )
 
     target_keys: set[str] = set()
-    for oid in _TARGET_ORACLE_IDS:
-        for prog in list(sem.programs_for_oracle(oid)):
+    for rec in records:
+        for prog in list(sem.programs_for_oracle(rec.oracle_id)):
+            closure = dict(prog.capability_closure or {})
             if _is_sb48_program(prog):
-                closure = dict(prog.capability_closure or {})
                 closure["trusted"] = True
                 closure["blockers"] = []
                 sem.put(
@@ -176,6 +176,18 @@ def _build_session(db: CardDatabase, seed: int = 4801) -> tuple[CommanderSession
                         trust_level="trusted",
                         requires_arbiter=False,
                         capability_closure=closure,
+                    )
+                )
+                target_keys.add(prog.key)
+            elif (
+                closure.get("trusted") is True
+                and closure.get("blockers") == []
+            ):
+                sem.put(
+                    replace(
+                        prog,
+                        trust_level="trusted",
+                        requires_arbiter=False,
                     )
                 )
                 target_keys.add(prog.key)
