@@ -1,0 +1,87 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b6-49-multiple-choice",
+      "card_name": "Multiple Choice",
+      "face_name": "Multiple Choice",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "If X is 1, scry 1, then draw a card.\nIf X is 2, you may choose a player. They return a creature they control to its owner's hand.\nIf X is 3, create a 4/4 blue and red Elemental creature token.\nIf X is 4 or more, do all of the above."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b6-49-multiple-choice-v1",
+          "effects": [
+            {
+              "op": "p2_b6_49_multiple_choice",
+              "p2_b6_49_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-49",
+            "cr-107-3a",
+            "cr-111-1",
+            "cr-121-1",
+            "cr-400-7",
+            "cr-608-2",
+            "cr-701-18"
+          ],
+          "capability_deps": [
+            "spell.multiple_choice.x_modes_scry_bounce_elemental_token"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via MultipleChoiceChoiceHandler: branches on announced X (1 scry 1 then draw; 2 optional choose a player to return a creature they control to its owner's hand; 3 create a 4/4 blue and red Elemental creature token; 4 or more does all three in order)."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b6-49-not-forgotten",
+      "card_name": "Not Forgotten",
+      "face_name": "Not Forgotten",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Put target card from a graveyard on your choice of the top or bottom of its owner's library. Create a 1/1 white Spirit creature token with flying."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b6-49-not-forgotten-v1",
+          "effects": [
+            {
+              "op": "p2_b6_49_not_forgotten",
+              "p2_b6_49_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-49",
+            "cr-111-1",
+            "cr-115-1",
+            "cr-401-2",
+            "cr-404-1",
+            "cr-608-2",
+            "cr-702-9"
+          ],
+          "capability_deps": [
+            "spell.not_forgotten.graveyard_to_library_top_or_bottom_spirit_token"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via NotForgottenChoiceHandler: targets a card in any graveyard, lets its controller put it on the top or bottom of its owner's library, and creates a 1/1 white Spirit creature token with flying."
+        }
+      ]
+    }
+  ]
+}
