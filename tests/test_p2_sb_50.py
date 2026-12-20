@@ -765,7 +765,7 @@ class P2Sb50KateStewartTests(unittest.TestCase):
         self.assertEqual(_effective_pt_p2_sb_50(engine, ally), (5, 5))
 
         # Cleanup step removes EoT pump.
-        expire_end_of_turn_continuous_effects(engine)
+        expire_end_of_turn_continuous_effects(engine.state)
         self.assertEqual(_effective_pt_p2_sb_50(engine, ks), (3, 3))
         self.assertEqual(ks.counters.get("+1/+1", 0), 1)
         self.assertEqual(_effective_pt_p2_sb_50(engine, ally), (2, 2))
