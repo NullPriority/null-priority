@@ -1,0 +1,182 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b3-11-sparkshaper-visionary",
+      "card_name": "Sparkshaper Visionary",
+      "face_name": "Sparkshaper Visionary",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "At the beginning of combat on your turn, choose any number of target planeswalkers you control. Until end of turn, they become 3/3 blue Bird creatures with flying, hexproof, and \"Whenever this creature deals combat damage to a player, scry 1.\""
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "step.begin",
+          "event_condition": {
+            "all": [
+              {
+                "field": "step",
+                "op": "eq",
+                "value": "beginning_combat"
+              },
+              {
+                "field": "player",
+                "op": "eq",
+                "value": "$controller"
+              }
+            ]
+          },
+          "template_id": "p2-b3-11-sparkshaper-visionary-animate-v1",
+          "effects": [
+            {
+              "op": "p2_b3_11_sparkshaper_visionary_animate",
+              "p2_b3_11_version": 1,
+              "power": 3,
+              "toughness": 3,
+              "colors": [
+                "U"
+              ],
+              "card_types": [
+                "Creature"
+              ],
+              "subtypes": [
+                "Bird"
+              ],
+              "keywords": [
+                "Flying",
+                "Hexproof"
+              ],
+              "scry_count": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b3-11",
+            "cr-507-beginning-of-combat-step",
+            "cr-603-handling-triggered-abilities",
+            "cr-606-loyalty-abilities",
+            "cr-611-2c-locked-affected-set",
+            "cr-613-interaction-of-continuous-effects",
+            "cr-701-18-scry",
+            "cr-702-9-flying",
+            "cr-702-11-hexproof"
+          ],
+          "capability_deps": [
+            "trigger.combat_begin.animate_planeswalkers_3_3_blue_bird_scry",
+            "continuous.resolution.fixed_characteristics_until_end_of_turn",
+            "trigger.placement.apnap",
+            "target.revalidate_resolution"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via SparkshaperVisionaryAnimateChoiceHandler and create_resolution_continuous_effect_components with GrantedTriggeredAbilitySpec scry 1; awaiting trust promotion of trigger.combat_begin.animate_planeswalkers_3_3_blue_bird_scry."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b3-11-archivist-of-gondor",
+      "card_name": "Archivist of Gondor",
+      "face_name": "Archivist of Gondor",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "When your commander deals combat damage to a player, if there is no monarch, you become the monarch."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "damage.dealt",
+          "event_condition": {
+            "all": [
+              {
+                "field": "combat",
+                "op": "eq",
+                "value": true
+              },
+              {
+                "field": "target_kind",
+                "op": "eq",
+                "value": "player"
+              },
+              {
+                "field": "source_is_commander",
+                "op": "eq",
+                "value": true
+              },
+              {
+                "field": "source_owner",
+                "op": "eq",
+                "value": "$controller"
+              }
+            ]
+          },
+          "template_id": "p2-b3-11-archivist-commander-monarch-v1",
+          "effects": [
+            {
+              "op": "p2_b3_11_archivist_commander_monarch",
+              "p2_b3_11_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-11",
+            "cr-510-combat-damage",
+            "cr-603-4-intervening-if",
+            "cr-725-the-monarch",
+            "cr-903-commander"
+          ],
+          "capability_deps": [
+            "trigger.commander_combat_damage.become_monarch_if_none",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ArchivistCommanderMonarchHandler using become_monarch with intervening-if check; awaiting trust promotion of trigger.commander_combat_damage.become_monarch_if_none."
+        },
+        {
+          "match": {
+            "exact_material": "At the beginning of the monarch's end step, that player draws a card."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "step.begin",
+          "event_condition": {
+            "all": [
+              {
+                "field": "step",
+                "op": "eq",
+                "value": "end_step"
+              }
+            ]
+          },
+          "template_id": "p2-b3-11-archivist-monarch-end-step-draw-v1",
+          "effects": [
+            {
+              "op": "p2_b3_11_archivist_monarch_end_step_draw",
+              "p2_b3_11_version": 1,
+              "count": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b3-11",
+            "cr-513-end-step",
+            "cr-603-handling-triggered-abilities",
+            "cr-725-the-monarch"
+          ],
+          "capability_deps": [
+            "trigger.end_step.monarch_draws_card",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ArchivistMonarchEndStepDrawHandler drawing an additional card for the monarch at the beginning of the monarch's end step; awaiting trust promotion of trigger.end_step.monarch_draws_card."
+        }
+      ]
+    }
+  ]
+}
