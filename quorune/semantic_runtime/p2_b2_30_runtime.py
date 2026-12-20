@@ -192,6 +192,8 @@ def bind_p2_b2_30_effect(host: Any, item: Any, raw_effect: Mapping[str, Any]) ->
         raise ValueError(f"{op} requires a resolving triggered ability")
 
     if op == GENESIS_CH4_OP:
+        if "started" in raw_effect:
+            return dict(raw_effect)
         bound: dict[str, Any] = {
             "op": GENESIS_CH4_OP,
             "p2_b2_30_version": 1,

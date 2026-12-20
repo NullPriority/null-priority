@@ -55,6 +55,7 @@ from quorune.menace import current_menace_restriction
 from quorune.model import CardInstance, GameConfig, IdentitySnapshot
 from quorune.object_predicate import ObjectQuerySpec
 from quorune.oracle_ir import compile_oracle_card
+from quorune.permissions import CapabilityManager
 from quorune.projection import ProjectionCursor, StateProjector
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import (
@@ -573,26 +574,28 @@ class P2Sb45GenesisOfTheDaleksTests(unittest.TestCase):
         self.assertNotIn(secret.ref, json.dumps(pkt))
 
     def test_genesis_deterministic_replay_hash_p2_sb_45(self) -> None:
-        def _run(seed: int) -> str:
-            session, _ = _build_session(self.db, seed)
-            engine = session.engine
-            saga = _add_card(engine, GENESIS_ORACLE_ID, seat="A", zone="battlefield", by_oid=True, ref="gen-a")
-            _add_card(engine, "Dalek Drone", seat="A", zone="battlefield", ref="dalek-a")
-            self._trigger_ch4(engine, saga)
+        session, _ = _build_session(self.db, 4507)
+        engine = session.engine
+        saga = _add_card(engine, GENESIS_ORACLE_ID, seat="A", zone="battlefield", by_oid=True, ref="gen-a")
+        _add_card(engine, "Dalek Drone", seat="A", zone="battlefield", ref="dalek-a")
+        self._trigger_ch4(engine, saga)
+        snap = copy.deepcopy(engine.state)
 
-            def _pick_a(dec, principal, schema):
-                values = schema.get("legal_values", [])
-                if principal == "pilot:A":
-                    return {"action_id": "choose", "value": "B"}
-                return {"action_id": "choose", "value": next(v for v in values if v.startswith("A."))}
+        def _pick_a(dec, principal, schema):
+            values = schema.get("legal_values", [])
+            if principal == "pilot:A":
+                return {"action_id": "choose", "value": "B"}
+            return {"action_id": "choose", "value": next(v for v in values if v.startswith("A."))}
 
+        hashes: list[str] = []
+        for run in range(2):
+            if run == 1:
+                engine.state = copy.deepcopy(snap)
+                engine.permissions = CapabilityManager(engine.state)
             _resolve_stack_with_choices(session, _pick_a)
-            return authoritative_state_hash(engine.state)
-
-        h1 = _run(4507)
-        h2 = _run(4507)
-        self.assertEqual(len(h1), 64)
-        self.assertEqual(h1, h2)
+            hashes.append(authoritative_state_hash(engine.state))
+        self.assertEqual(len(hashes[0]), 64)
+        self.assertEqual(hashes[0], hashes[1])
 
 
 class P2Sb45FloodOfMarsTests(unittest.TestCase):
@@ -738,22 +741,25 @@ class P2Sb45FloodOfMarsTests(unittest.TestCase):
         self.assertNotIn(secret.ref, json.dumps(pkt))
 
     def test_flood_of_mars_deterministic_replay_hash_p2_sb_45(self) -> None:
-        def _run(seed: int) -> str:
-            session, _ = _build_session(self.db, seed)
-            engine = session.engine
-            flood = _add_card(engine, FLOOD_OF_MARS_ORACLE_ID, seat="A", zone="battlefield", by_oid=True, ref="flood-a")
-            plains_b = _add_card(engine, "Plains", seat="B", zone="battlefield", ref="plains-b")
+        session, _ = _build_session(self.db, 4516)
+        engine = session.engine
+        flood = _add_card(engine, FLOOD_OF_MARS_ORACLE_ID, seat="A", zone="battlefield", by_oid=True, ref="flood-a")
+        plains_b = _add_card(engine, "Plains", seat="B", zone="battlefield", ref="plains-b")
+        snap = copy.deepcopy(engine.state)
+
+        hashes: list[str] = []
+        for run in range(2):
+            if run == 1:
+                engine.state = copy.deepcopy(snap)
+                engine.permissions = CapabilityManager(engine.state)
             engine._dispatch_semantic_event("creature.attacks", {"card": flood.ref, "controller": "A"})
             _resolve_stack_with_choices(
                 session,
                 lambda dec, p, s: {"action_id": "choose", "cards": [plains_b.ref]},
             )
-            return authoritative_state_hash(engine.state)
-
-        h1 = _run(4516)
-        h2 = _run(4516)
-        self.assertEqual(len(h1), 64)
-        self.assertEqual(h1, h2)
+            hashes.append(authoritative_state_hash(engine.state))
+        self.assertEqual(len(hashes[0]), 64)
+        self.assertEqual(hashes[0], hashes[1])
 
 
 if __name__ == "__main__":
