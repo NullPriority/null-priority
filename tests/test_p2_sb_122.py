@@ -320,9 +320,9 @@ class TestP2Sb122(unittest.TestCase):
         prep = discard_handler.prepare(bound, sink)
         self.assertIsInstance(prep, SemanticChoicePreparation)
         self.assertIsInstance(prep.request.choice, ObjectChoice)
-        self.assertEqual(prep.request.choice.candidates, ("vamp-1",))
+        self.assertEqual(prep.request.choice.legal_refs, ("vamp-1",))
 
-        comp = discard_handler.complete(bound, prep.request, {"refs": ["vamp-1"]}, sink)
+        comp = discard_handler.complete(bound, {"refs": ["vamp-1"]}, sink)
         self.assertIsInstance(comp, SemanticChoiceCompletion)
         self.assertEqual(len(comp.intents), 1)
         self.assertIsInstance(comp.intents[0], FalkenrathGorgerMadnessDiscardIntent)
@@ -337,7 +337,7 @@ class TestP2Sb122(unittest.TestCase):
         self.assertIsInstance(m_prep.request.choice, ScalarChoice)
 
         m_comp = madness_handler.complete(
-            madness_effect, m_prep.request, {"value": "cast"}, sink
+            madness_effect, {"value": "cast"}, sink
         )
         self.assertIsInstance(m_comp.intents[0], FalkenrathGorgerMadnessResolveIntent)
         execute_creation_intent(sink, m_comp.intents[0])
@@ -475,10 +475,10 @@ class TestP2Sb122(unittest.TestCase):
         prep = bounce_handler.prepare(effect, sink)
         self.assertIsNone(prep.request)
         self.assertIsInstance(prep.auto_continue, AutoContinue)
-        self.assertIsInstance(prep.auto_continue.intents[0], FloodOfTearsBounceIntent)
+        self.assertIsInstance(prep.preparation_intents[0], FloodOfTearsBounceIntent)
         self.assertEqual(len(prep.auto_continue.prepend_effects), 1)
 
-        _actor, details = execute_creation_intent(sink, prep.auto_continue.intents[0])
+        _actor, details = execute_creation_intent(sink, prep.preparation_intents[0])
         self.assertEqual(details["returned_nontoken_controlled"], 3)
         self.assertEqual(details["returned_token_controlled"], 1)
         self.assertFalse(details["qualifies_for_put"])
@@ -539,14 +539,14 @@ class TestP2Sb122(unittest.TestCase):
         }
         put_prep = put_handler.prepare(put_effect, sink)
         self.assertIsInstance(put_prep.request.choice, ObjectChoice)
-        self.assertEqual(put_prep.request.choice.min_choices, 0)
-        self.assertEqual(put_prep.request.choice.max_choices, 1)
-        self.assertIn("perm-0", put_prep.request.choice.candidates)
-        self.assertNotIn(instant_in_hand.ref, put_prep.request.choice.candidates)
+        self.assertEqual(put_prep.request.choice.minimum, 0)
+        self.assertEqual(put_prep.request.choice.maximum, 1)
+        self.assertIn("perm-0", put_prep.request.choice.legal_refs)
+        self.assertNotIn(instant_in_hand.ref, put_prep.request.choice.legal_refs)
 
         # Put one of the just-returned permanents back onto the battlefield.
         comp = put_handler.complete(
-            put_effect, put_prep.request, {"refs": ["perm-0"]}, sink
+            put_effect, {"refs": ["perm-0"]}, sink
         )
         self.assertIsInstance(comp.intents[0], FloodOfTearsPutIntent)
         execute_creation_intent(sink, comp.intents[0])

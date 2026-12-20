@@ -10,9 +10,9 @@
    ``ScalarChoice`` to either cast the exiled Vampire creature card for its
    madness cost (equal to its mana cost) or put it into their graveyard.
 3. ``FloodOfTearsChoiceHandler`` — Auto-continues to emit
-   ``FloodOfTearsBounceIntent`` and prepends ``p2_b4_02_flood_of_tears_put``
-   so that the subsequent hand choice sees all cards just returned by
-   Flood of Tears.
+   ``FloodOfTearsBounceIntent`` via ``preparation_intents`` and prepends
+   ``p2_b4_02_flood_of_tears_put`` so that the subsequent hand choice sees all
+   cards just returned by Flood of Tears.
 4. ``FloodOfTearsPutChoiceHandler`` — If four or more nontoken permanents
    controlled by the caster were returned, prompts via ``ObjectChoice``
    (optional, 0 or 1) over permanent cards in hand and emits
@@ -76,6 +76,26 @@ def _extract_selected_ref(value: Mapping[str, Any]) -> str | None:
     raise SemanticChoiceError("Choice ref must be a non-empty string or None")
 
 
+def _extract_effect(continuation: Any) -> Mapping[str, Any]:
+    if isinstance(continuation, Mapping):
+        return continuation
+    effect = getattr(continuation, "effect", None)
+    if isinstance(effect, Mapping):
+        return effect
+    raise SemanticChoiceError("Choice continuation must be a mapping")
+
+
+def _extract_actor(continuation: Any, effect: Mapping[str, Any], query: Any) -> str:
+    actor = (
+        getattr(continuation, "actor", None)
+        or effect.get("_actor")
+        or getattr(query, "actor", None)
+    )
+    if type(actor) is not str or not actor:
+        raise SemanticChoiceError("Choice requires a valid actor")
+    return actor
+
+
 # ---------------------------------------------------------------------------
 # 1. Falkenrath Gorger — discard Vampire creature card into exile
 # ---------------------------------------------------------------------------
@@ -116,21 +136,20 @@ class FalkenrathGorgerDiscardChoiceHandler:
         if not candidates:
             return SemanticChoicePreparation(
                 request=None,
+                continuation_effect=FrozenMap(dict(effect)),
                 auto_continue=AutoContinue(reason="no_eligible_vampire_in_hand"),
-                continuation_effect=None,
             )
 
         request = SemanticChoiceRequest(
-            request_id=f"p2-b4-02-gorger-discard:{source_ref}:{actor}",
-            operation=self.operation,
-            actor=actor,
             prompt=f"{FALKENRATH_GORGER_NAME}: Choose a Vampire creature card in your hand to discard into exile with madness.",
             choice=ObjectChoice(
-                candidates=candidates,
-                min_choices=1,
-                max_choices=1,
+                field_name="refs",
+                legal_refs=candidates,
+                zones=("hand",),
+                minimum=1,
+                maximum=1,
             ),
-            metadata=FrozenMap(
+            public_context=FrozenMap(
                 {
                     "card_name": FALKENRATH_GORGER_NAME,
                     "source_ref": source_ref,
@@ -140,24 +159,23 @@ class FalkenrathGorgerDiscardChoiceHandler:
         )
         return SemanticChoicePreparation(
             request=request,
-            auto_continue=None,
             continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
         self,
-        effect: Mapping[str, Any],
-        request: SemanticChoiceRequest,
+        continuation: Any,
         response: Mapping[str, Any],
-        context: Any,
+        query: Any,
     ) -> SemanticChoiceCompletion:
-        actor = request.actor
+        effect = _extract_effect(continuation)
+        actor = _extract_actor(continuation, effect, query)
         source_ref = effect["_source_ref"]
         chosen_ref = _extract_selected_ref(response)
         if chosen_ref is None:
             raise SemanticChoiceError("Must choose a Vampire creature card to discard")
-        card = _card_by_ref(context, chosen_ref)
-        madness_cost = granted_madness_cost(context, card, actor)
+        card = _card_by_ref(query, chosen_ref)
+        madness_cost = granted_madness_cost(query, card, actor)
         if card is None or madness_cost is None:
             raise SemanticChoiceError(
                 f"Card {chosen_ref!r} does not have madness granted by {FALKENRATH_GORGER_NAME}"
@@ -227,15 +245,12 @@ class FalkenrathGorgerMadnessChoiceHandler:
             raise SemanticChoiceError("Falkenrath Gorger madness choice is missing required fields")
 
         request = SemanticChoiceRequest(
-            request_id=f"p2-b4-02-gorger-madness:{source_ref}:{card_ref}",
-            operation=self.operation,
-            actor=actor,
             prompt=f"{FALKENRATH_GORGER_NAME}: Cast {card_ref} for its madness cost ({madness_cost}) or put it into your graveyard?",
             choice=ScalarChoice(
-                kind="enum",
-                options=("cast", "graveyard"),
+                field_name="value",
+                legal_values=("cast", "graveyard"),
             ),
-            metadata=FrozenMap(
+            public_context=FrozenMap(
                 {
                     "card_name": FALKENRATH_GORGER_NAME,
                     "source_ref": source_ref,
@@ -246,22 +261,22 @@ class FalkenrathGorgerMadnessChoiceHandler:
         )
         return SemanticChoicePreparation(
             request=request,
-            auto_continue=None,
             continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
         self,
-        effect: Mapping[str, Any],
-        request: SemanticChoiceRequest,
+        continuation: Any,
         response: Mapping[str, Any],
-        context: Any,
+        query: Any,
     ) -> SemanticChoiceCompletion:
+        effect = _extract_effect(continuation)
+        actor = _extract_actor(continuation, effect, query)
         decision = response.get("value")
         if decision not in {"cast", "graveyard"}:
             raise SemanticChoiceError("Madness choice must be 'cast' or 'graveyard'")
         intent = FalkenrathGorgerMadnessResolveIntent(
-            actor=request.actor,
+            actor=actor,
             source_ref=effect["_source_ref"],
             card_ref=effect["_card_ref"],
             decision=str(decision),
@@ -316,20 +331,19 @@ class FloodOfTearsChoiceHandler:
         )
         return SemanticChoicePreparation(
             request=None,
+            continuation_effect=FrozenMap(dict(effect)),
+            preparation_intents=(FloodOfTearsBounceIntent(actor=actor, source_ref=source_ref),),
             auto_continue=AutoContinue(
                 reason="flood_of_tears_bounce_nonland_permanents",
-                intents=(FloodOfTearsBounceIntent(actor=actor, source_ref=source_ref),),
                 prepend_effects=(follow_up,),
             ),
-            continuation_effect=None,
         )
 
     def complete(
         self,
-        effect: Mapping[str, Any],
-        request: SemanticChoiceRequest,
+        continuation: Any,
         response: Mapping[str, Any],
-        context: Any,
+        query: Any,
     ) -> SemanticChoiceCompletion:
         raise SemanticChoiceError("FloodOfTearsChoiceHandler auto-continues and has no completion")
 
@@ -374,38 +388,36 @@ class FloodOfTearsPutChoiceHandler:
         if not isinstance(rider, Mapping) or not rider.get("qualifies_for_put"):
             return SemanticChoicePreparation(
                 request=None,
+                continuation_effect=FrozenMap(dict(effect)),
                 auto_continue=AutoContinue(reason="fewer_than_four_nontoken_permanents_returned"),
-                continuation_effect=None,
             )
 
         candidates = permanent_card_refs_in_hand(context, actor)
         if not candidates:
             return SemanticChoicePreparation(
                 request=None,
-                auto_continue=AutoContinue(
-                    reason="no_permanent_card_in_hand",
-                    intents=(
-                        FloodOfTearsPutIntent(
-                            actor=actor,
-                            source_ref=source_ref,
-                            chosen_ref=None,
-                        ),
+                continuation_effect=FrozenMap(dict(effect)),
+                preparation_intents=(
+                    FloodOfTearsPutIntent(
+                        actor=actor,
+                        source_ref=source_ref,
+                        chosen_ref=None,
                     ),
                 ),
-                continuation_effect=None,
+                auto_continue=AutoContinue(reason="no_permanent_card_in_hand"),
             )
 
         request = SemanticChoiceRequest(
-            request_id=f"p2-b4-02-flood-put:{source_ref}:{actor}",
-            operation=self.operation,
-            actor=actor,
             prompt=f"{FLOOD_OF_TEARS_NAME}: You may put a permanent card from your hand onto the battlefield.",
             choice=ObjectChoice(
-                candidates=candidates,
-                min_choices=0,
-                max_choices=1,
+                field_name="refs",
+                legal_refs=candidates,
+                zones=("hand",),
+                minimum=0,
+                maximum=1,
+                optional=True,
             ),
-            metadata=FrozenMap(
+            public_context=FrozenMap(
                 {
                     "card_name": FLOOD_OF_TEARS_NAME,
                     "source_ref": source_ref,
@@ -415,20 +427,20 @@ class FloodOfTearsPutChoiceHandler:
         )
         return SemanticChoicePreparation(
             request=request,
-            auto_continue=None,
             continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
         self,
-        effect: Mapping[str, Any],
-        request: SemanticChoiceRequest,
+        continuation: Any,
         response: Mapping[str, Any],
-        context: Any,
+        query: Any,
     ) -> SemanticChoiceCompletion:
+        effect = _extract_effect(continuation)
+        actor = _extract_actor(continuation, effect, query)
         chosen_ref = _extract_selected_ref(response)
         intent = FloodOfTearsPutIntent(
-            actor=request.actor,
+            actor=actor,
             source_ref=effect["_source_ref"],
             chosen_ref=chosen_ref,
         )
