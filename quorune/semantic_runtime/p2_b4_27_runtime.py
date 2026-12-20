@@ -19,7 +19,7 @@ from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
 from ..model import CardInstance
-from ..replacement.ordering import apnap_order
+from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError
 
 # ---------------------------------------------------------------------------
