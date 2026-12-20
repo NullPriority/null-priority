@@ -107,7 +107,7 @@ def _make_handler(face_name: str, specs: Sequence[_MscWireSpec]):
                         span=span,
                         active_zone=spec.active_zone,
                         event=spec.event,
-                        lowerable=True,
+                        lowerable=not blocked,
                         exact=not blocked,
                         template_id=spec.template_id,
                         cost=node.cost,

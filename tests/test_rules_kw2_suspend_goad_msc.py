@@ -233,7 +233,7 @@ class Kw2SuspendExternalAndMscTests(unittest.TestCase):
                     ir = compile_oracle_card(rec, capability_registry=self.registry, capability_profile="commander_review")
                     kw_nodes = [n for n in ir.faces[0].nodes if n.template_id and n.template_id.startswith("kw2-suspend-")]
                     self.assertTrue(kw_nodes, f"{name} missing kw2-suspend-* node")
-                    self.assertTrue(all(n.lowerable and CAP_SUSPEND_TIME_COUNTER_MANIPULATION in n.capability_dependencies for n in kw_nodes))
+                    self.assertTrue(all(not n.lowerable and not n.exact and CAP_SUSPEND_TIME_COUNTER_MANIPULATION in n.capability_dependencies for n in kw_nodes))
 
             for name in (
                 "Jhoira of the Ghitu", "The Tenth Doctor", "The Face of Boe", "Rory Williams",
@@ -246,7 +246,7 @@ class Kw2SuspendExternalAndMscTests(unittest.TestCase):
                     ir = compile_oracle_card(rec, capability_registry=self.registry, capability_profile="commander_review")
                     kw_nodes = [n for n in ir.faces[0].nodes if n.template_id and n.template_id.startswith("kw2-suspend-")]
                     self.assertTrue(kw_nodes, f"{name} missing kw2-suspend-* node")
-                    self.assertTrue(all(n.lowerable and CAP_SUSPEND_EXTERNAL_GRANT in n.capability_dependencies for n in kw_nodes))
+                    self.assertTrue(all(not n.lowerable and not n.exact and CAP_SUSPEND_EXTERNAL_GRANT in n.capability_dependencies for n in kw_nodes))
 
             # Crew / Storm / Goad stragglers lower cleanly with staged caps.
             for name, expected_prefix, expected_cap in (
@@ -261,7 +261,11 @@ class Kw2SuspendExternalAndMscTests(unittest.TestCase):
                     ir = compile_oracle_card(rec, capability_registry=self.registry, capability_profile="commander_review")
                     kw_nodes = [n for n in ir.faces[0].nodes if n.template_id and n.template_id.startswith(expected_prefix)]
                     self.assertTrue(kw_nodes, f"{name} missing {expected_prefix}* node")
-                    self.assertTrue(all(n.lowerable and expected_cap in n.capability_dependencies for n in kw_nodes))
+                    self.assertTrue(all(
+                        (n.exact if expected_cap == CAP_CREW_ONCE_EACH_TURN else not n.lowerable)
+                        and expected_cap in n.capability_dependencies
+                        for n in kw_nodes
+                    ))
         finally:
             db.close()
 

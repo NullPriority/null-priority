@@ -16,11 +16,10 @@ Verifies the full live CommanderEngine lifecycle for Warbreak Trumpeter
      and morph variable-X costs (with explicit max_x).
   7. End-to-end checkpoint serialization and state-hash round-trip.
 
-Note: `casting.morph.variable_x` is not yet registered in
-`quorune/rules/capability-registry.json`, so these live engine tests inject
-only the compiled Warbreak Trumpeter semantic program descriptor (with NO
-mock on `compiled_morph`, `morph_actions`, `casting.proposal`,
-`casting.commit`, or `zone_object_state`).
+Note: `casting.morph.variable_x` is registered in the capability registry;
+these live engine tests verify the compiled Warbreak Trumpeter semantic
+program descriptor (with NO mock on `compiled_morph`, `morph_actions`,
+`casting.proposal`, `casting.commit`, or `zone_object_state`).
 """
 
 from __future__ import annotations
@@ -87,7 +86,7 @@ def _warbreak_descriptor(capabilities, record):
         capability_profile="commander_review",
     )
     node = next(n for n in ir.faces[0].nodes if "morph" in n.mechanics)
-    assert node.lowerable and not node.exact
+    assert node.lowerable and node.exact
     assert node.template_id == "morph-variable-x-face-down-special-action-v1"
     assert node.capability_dependencies == (VARIABLE_X_MORPH_CAPABILITY_ID,)
     descriptor = node.handlers[0]
