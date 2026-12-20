@@ -1,0 +1,113 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b5-33-stunning-shot",
+      "card_name": "Stunning Shot",
+      "face_name": "Stunning Shot",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Put two +1/+1 counters on up to one target creature you control. Tap up to one target creature an opponent controls and put a stun counter on it."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b5-33-stunning-shot-v1",
+          "effects": [
+            {
+              "op": "p2_b5_33_stunning_shot",
+              "p2_b5_33_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-33",
+            "cr-115-1",
+            "cr-122-1a",
+            "cr-122-1d",
+            "cr-608-2b",
+            "cr-701-21"
+          ],
+          "capability_deps": [
+            "spell.stunning_shot.plus_counters_and_tap_stun"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via StunningShotChoiceHandler and StunningShotTapStunChoiceHandler: puts two +1/+1 counters on up to one target creature you control, then taps up to one target creature an opponent controls and puts a stun counter on it."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b5-33-team-tactics",
+      "card_name": "Team Tactics",
+      "face_name": "Team Tactics",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Teamwork 1"
+          },
+          "node_index": 0,
+          "kind": "keyword_ability",
+          "active_zone": "stack",
+          "event": "cast",
+          "template_id": "p2-b5-33-team-tactics-keyword-v1",
+          "effects": [
+            {
+              "op": "p2_b5_33_team_tactics_keyword",
+              "p2_b5_33_version": 1,
+              "player": "$controller",
+              "threshold": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b5-33",
+            "cr-702-194"
+          ],
+          "capability_deps": [
+            "keyword.teamwork.additional_tap_cost"
+          ],
+          "lowerable": true,
+          "reason": "Stage B teamwork keyword wired via TeamworkDeclaration (threshold 1) and TeamTacticsKeywordChoiceHandler: as an additional cost to cast Team Tactics, the controller may tap any number of untapped creatures they control with total power 1 or more."
+        },
+        {
+          "match": {
+            "exact_material": "Target creature gains double strike until end of turn. If this spell was cast using teamwork, that creature also gains trample until end of turn."
+          },
+          "node_index": 1,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b5-33-team-tactics-v1",
+          "effects": [
+            {
+              "op": "p2_b5_33_team_tactics",
+              "p2_b5_33_version": 1,
+              "player": "$controller",
+              "threshold": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b5-33",
+            "cr-608-2b",
+            "cr-613-1f",
+            "cr-702-4",
+            "cr-702-19",
+            "cr-702-194"
+          ],
+          "capability_deps": [
+            "spell.team_tactics.target_double_strike_teamwork_trample"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via TeamTacticsChoiceHandler and TeamTacticsIntent: target creature gains double strike until end of turn, and also gains trample until end of turn if cast using teamwork (threshold 1)."
+        }
+      ]
+    }
+  ]
+}
