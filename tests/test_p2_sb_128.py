@@ -10,8 +10,8 @@ from dataclasses import dataclass, field
 import json
 from pathlib import Path
 from typing import Any
-
-import pytest
+import unittest
+from unittest.mock import patch
 
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
@@ -29,12 +29,10 @@ from quorune.semantic_runtime.p2_b4_08_runtime import (
     DARK_SALVATION_EVENT,
     DARK_SALVATION_NAME,
     DARK_SALVATION_OP,
-    DARK_SALVATION_ORACLE_ID,
     EMPTY_THE_LABORATORY_CAPABILITY,
     EMPTY_THE_LABORATORY_EVENT,
     EMPTY_THE_LABORATORY_NAME,
     EMPTY_THE_LABORATORY_OP,
-    EMPTY_THE_LABORATORY_ORACLE_ID,
     DarkSalvationIntent,
     EmptyTheLaboratoryIntent,
     P2_B4_08_INTENT_TYPES,
@@ -267,235 +265,242 @@ def _add_card(
     return card
 
 
-# ---------------------------------------------------------------------------
-# 1. Wire spec & registration checks
-# ---------------------------------------------------------------------------
+class TestP2Sb128(unittest.TestCase):
+    # ------------------------------------------------------------------
+    # 1. Wire spec & registration checks
+    # ------------------------------------------------------------------
 
-def test_wire_spec_and_registration_p2_sb_128() -> None:
-    spec_path = Path("quorune/compiler/p2_wire_specs/p2_b4_08.json")
-    raw = json.loads(spec_path.read_text(encoding="utf-8"))
-    handlers_json = raw["handlers"]
-    assert len(handlers_json) == 2
-    for h in handlers_json:
-        assert "oracle_id" not in h
-        assert "oracle_text_hash" not in h
+    def test_wire_spec_and_registration_p2_sb_128(self) -> None:
+        spec_path = Path("quorune/compiler/p2_wire_specs/p2_b4_08.json")
+        raw = json.loads(spec_path.read_text(encoding="utf-8"))
+        handlers_json = raw["handlers"]
+        self.assertEqual(len(handlers_json), 2)
+        for h in handlers_json:
+            self.assertNotIn("oracle_id", h)
+            self.assertNotIn("oracle_text_hash", h)
 
-    loaded = load_p2_wire_spec_handlers()
-    by_name = {next(iter(h.face_names)): h for h in loaded if h.handler_id.startswith("p2-b4-08-")}
-    assert DARK_SALVATION_NAME in by_name
-    assert EMPTY_THE_LABORATORY_NAME in by_name
+        loaded = load_p2_wire_spec_handlers()
+        by_name = {
+            next(iter(h.face_names)): h
+            for h in loaded
+            if h.handler_id.startswith("p2-b4-08-")
+        }
+        self.assertIn(DARK_SALVATION_NAME, by_name)
+        self.assertIn(EMPTY_THE_LABORATORY_NAME, by_name)
 
-    registry = default_semantic_choice_registry()
-    assert registry.handler_for_operation(DARK_SALVATION_OP).capability_dependencies == (
-        DARK_SALVATION_CAPABILITY,
-    )
-    assert registry.handler_for_operation(EMPTY_THE_LABORATORY_OP).capability_dependencies == (
-        EMPTY_THE_LABORATORY_CAPABILITY,
-    )
-
-    for intent_cls in P2_B4_08_INTENT_TYPES:
-        assert intent_cls in CREATION_INTENT_TYPES
-    assert DARK_SALVATION_OP in P2_B4_08_OPS
-    assert EMPTY_THE_LABORATORY_OP in P2_B4_08_OPS
-
-
-# ---------------------------------------------------------------------------
-# 2. Dark Salvation tests
-# ---------------------------------------------------------------------------
-
-def test_dark_salvation_choice_flow_and_binding_p2_sb_128() -> None:
-    state = _make_base_state()
-    _add_card(state, "c1", "Grizzly Bears", "p2", "battlefield", "Creature — Bear", power=2, toughness=2)
-    item = _FakeStackItem(ref="stack:ds1", controller="p1", card_ref="ref:ds", x_value=2)
-    bound = bind_p2_b4_08_effect(None, item, {"op": DARK_SALVATION_OP, "p2_b4_08_version": 1})
-    assert bound is not None
-    assert bound["_x_value"] == 2
-
-    handler = DarkSalvationChoiceHandler()
-    ctx = _FakeContext(actor="p1")
-
-    prep1 = handler.prepare(ctx, bound, state)
-    assert prep1.request is not None
-    assert prep1.request.choices[0].field_name == "target_player"
-
-    with pytest.raises(SemanticChoiceError):
-        handler.complete(ctx, prep1.continuation_effect, {"target_player": "p9"}, state)
-
-    comp1 = handler.complete(ctx, prep1.continuation_effect, {"target_player": "p1"}, state)
-    next_eff = dict(comp1.prepend_effects[0])
-    prep2 = handler.prepare(ctx, next_eff, state)
-    assert prep2.request is not None
-    assert prep2.request.choices[0].field_name == "target_creature"
-    assert prep2.request.choices[0].minimum == 0
-    assert prep2.request.choices[0].maximum == 1
-
-    comp2 = handler.complete(ctx, prep2.continuation_effect, {"target_creature": ("ref:c1",)}, state)
-    final_eff = dict(comp2.prepend_effects[0])
-    prep3 = handler.prepare(ctx, final_eff, state)
-    assert prep3.request is None
-    intent = handler.build_intent(ctx, final_eff, state)
-    assert isinstance(intent, DarkSalvationIntent)
-    assert intent.target_player == "p1"
-    assert intent.target_creature_ref == "ref:c1"
-    assert intent.x_value == 2
-
-
-def test_dark_salvation_auto_skips_when_no_creatures_p2_sb_128() -> None:
-    state = _make_base_state()
-    handler = DarkSalvationChoiceHandler()
-    ctx = _FakeContext(actor="p1")
-    eff = {
-        "op": DARK_SALVATION_OP,
-        "p2_b4_08_version": 1,
-        "_actor": "p1",
-        "_source_ref": "ref:ds",
-        "_stack_ref": "stack:ds2",
-        "_x_value": 1,
-        "_target_player": "p2",
-    }
-    prep = handler.prepare(ctx, eff, state)
-    assert prep.request is None
-    assert prep.auto_continue is not None
-    assert prep.auto_continue.prepend_effects[0]["_target_creature_chosen"] is True
-    assert prep.auto_continue.prepend_effects[0]["_target_creature_ref"] == ""
-
-
-def test_dark_salvation_creates_zombies_and_debuffs_total_count_p2_sb_128(monkeypatch: pytest.MonkeyPatch) -> None:
-    state = _make_base_state()
-    sink = _FakeSink(state)
-    _add_card(state, "z0", "Walking Corpse", "p1", "battlefield", "Creature — Zombie", power=2, toughness=2)
-    target = _add_card(state, "bear", "Hill Giant", "p2", "battlefield", "Creature — Giant", power=3, toughness=3)
-
-    import quorune.token_creation as tc
-
-    def _fake_create_tokens(s, controller, *, name, quantity, tapped=False, characteristics=None, reason=""):
-        return tuple(
-            s.create_token(controller, name, tapped=tapped, characteristics=characteristics, reason=reason).ref
-            for _ in range(quantity)
+        registry = default_semantic_choice_registry()
+        self.assertEqual(
+            registry.handler_for_operation(DARK_SALVATION_OP).capability_dependencies,
+            (DARK_SALVATION_CAPABILITY,),
+        )
+        self.assertEqual(
+            registry.handler_for_operation(EMPTY_THE_LABORATORY_OP).capability_dependencies,
+            (EMPTY_THE_LABORATORY_CAPABILITY,),
         )
 
-    monkeypatch.setattr(tc, "create_tokens", _fake_create_tokens)
+        for intent_cls in P2_B4_08_INTENT_TYPES:
+            self.assertIn(intent_cls, CREATION_INTENT_TYPES)
+        self.assertIn(DARK_SALVATION_OP, P2_B4_08_OPS)
+        self.assertIn(EMPTY_THE_LABORATORY_OP, P2_B4_08_OPS)
 
-    intent = DarkSalvationIntent(
-        actor="p1",
-        stack_ref="stack:ds3",
-        source_ref="ref:ds",
-        target_player="p1",
-        target_creature_ref=target.ref,
-        x_value=2,
-    )
-    actor, details = execute_creation_intent(sink, intent)
-    assert actor == "p1"
-    assert details["outcome"] == "applied"
-    assert len(details["created_token_refs"]) == 2
-    assert details["zombie_count"] == 3
-    assert details["power_delta"] == -3
-    assert details["toughness_delta"] == -3
-    assert len(state.continuous_effects) == 1
-    assert state.events[-1].code == DARK_SALVATION_EVENT
+    # ------------------------------------------------------------------
+    # 2. Dark Salvation tests
+    # ------------------------------------------------------------------
+
+    def test_dark_salvation_choice_flow_and_binding_p2_sb_128(self) -> None:
+        state = _make_base_state()
+        _add_card(state, "c1", "Grizzly Bears", "p2", "battlefield", "Creature — Bear", power=2, toughness=2)
+        item = _FakeStackItem(ref="stack:ds1", controller="p1", card_ref="ref:ds", x_value=2)
+        bound = bind_p2_b4_08_effect(None, item, {"op": DARK_SALVATION_OP, "p2_b4_08_version": 1})
+        self.assertIsNotNone(bound)
+        self.assertEqual(bound["_x_value"], 2)
+
+        handler = DarkSalvationChoiceHandler()
+        ctx = _FakeContext(actor="p1")
+
+        prep1 = handler.prepare(ctx, bound, state)
+        self.assertIsNotNone(prep1.request)
+        self.assertEqual(prep1.request.choices[0].field_name, "target_player")
+
+        with self.assertRaises(SemanticChoiceError):
+            handler.complete(ctx, prep1.continuation_effect, {"target_player": "p9"}, state)
+
+        comp1 = handler.complete(ctx, prep1.continuation_effect, {"target_player": "p1"}, state)
+        next_eff = dict(comp1.prepend_effects[0])
+        prep2 = handler.prepare(ctx, next_eff, state)
+        self.assertIsNotNone(prep2.request)
+        self.assertEqual(prep2.request.choices[0].field_name, "target_creature")
+        self.assertEqual(prep2.request.choices[0].minimum, 0)
+        self.assertEqual(prep2.request.choices[0].maximum, 1)
+
+        comp2 = handler.complete(ctx, prep2.continuation_effect, {"target_creature": ("ref:c1",)}, state)
+        final_eff = dict(comp2.prepend_effects[0])
+        prep3 = handler.prepare(ctx, final_eff, state)
+        self.assertIsNone(prep3.request)
+        intent = handler.build_intent(ctx, final_eff, state)
+        self.assertIsInstance(intent, DarkSalvationIntent)
+        self.assertEqual(intent.target_player, "p1")
+        self.assertEqual(intent.target_creature_ref, "ref:c1")
+        self.assertEqual(intent.x_value, 2)
+
+    def test_dark_salvation_auto_skips_when_no_creatures_p2_sb_128(self) -> None:
+        state = _make_base_state()
+        handler = DarkSalvationChoiceHandler()
+        ctx = _FakeContext(actor="p1")
+        eff = {
+            "op": DARK_SALVATION_OP,
+            "p2_b4_08_version": 1,
+            "_actor": "p1",
+            "_source_ref": "ref:ds",
+            "_stack_ref": "stack:ds2",
+            "_x_value": 1,
+            "_target_player": "p2",
+        }
+        prep = handler.prepare(ctx, eff, state)
+        self.assertIsNone(prep.request)
+        self.assertIsNotNone(prep.auto_continue)
+        self.assertTrue(prep.auto_continue.prepend_effects[0]["_target_creature_chosen"])
+        self.assertEqual(prep.auto_continue.prepend_effects[0]["_target_creature_ref"], "")
+
+    def test_dark_salvation_creates_zombies_and_debuffs_total_count_p2_sb_128(self) -> None:
+        state = _make_base_state()
+        sink = _FakeSink(state)
+        _add_card(state, "z0", "Walking Corpse", "p1", "battlefield", "Creature — Zombie", power=2, toughness=2)
+        target = _add_card(state, "bear", "Hill Giant", "p2", "battlefield", "Creature — Giant", power=3, toughness=3)
+
+        def _fake_create_tokens(s, controller, *, name, quantity, tapped=False, characteristics=None, reason=""):
+            return tuple(
+                s.create_token(controller, name, tapped=tapped, characteristics=characteristics, reason=reason).ref
+                for _ in range(quantity)
+            )
+
+        with patch("quorune.token_creation.create_tokens", side_effect=_fake_create_tokens):
+            intent = DarkSalvationIntent(
+                actor="p1",
+                stack_ref="stack:ds3",
+                source_ref="ref:ds",
+                target_player="p1",
+                target_creature_ref=target.ref,
+                x_value=2,
+            )
+            actor, details = execute_creation_intent(sink, intent)
+
+        self.assertEqual(actor, "p1")
+        self.assertEqual(details["outcome"], "applied")
+        self.assertEqual(len(details["created_token_refs"]), 2)
+        self.assertEqual(details["zombie_count"], 3)
+        self.assertEqual(details["power_delta"], -3)
+        self.assertEqual(details["toughness_delta"], -3)
+        self.assertEqual(len(state.continuous_effects), 1)
+        self.assertEqual(state.events[-1].code, DARK_SALVATION_EVENT)
+
+    # ------------------------------------------------------------------
+    # 3. Empty the Laboratory tests
+    # ------------------------------------------------------------------
+
+    def test_empty_the_laboratory_choice_modes_p2_sb_128(self) -> None:
+        state = _make_base_state()
+        _add_card(state, "z1", "Zombie A", "p1", "battlefield", "Creature — Zombie", power=2, toughness=2)
+        _add_card(state, "z2", "Zombie B", "p1", "battlefield", "Creature — Zombie", power=2, toughness=2)
+        _add_card(state, "z3", "Zombie C", "p1", "battlefield", "Creature — Zombie", power=2, toughness=2)
+
+        handler = EmptyTheLaboratoryChoiceHandler()
+        ctx = _FakeContext(actor="p1")
+
+        # X = 0 -> auto-continue with empty sacrifice list
+        eff0 = {
+            "op": EMPTY_THE_LABORATORY_OP,
+            "p2_b4_08_version": 1,
+            "_actor": "p1",
+            "_source_ref": "ref:el",
+            "_stack_ref": "stack:el0",
+            "_x_value": 0,
+        }
+        prep0 = handler.prepare(ctx, eff0, state)
+        self.assertIsNone(prep0.request)
+        self.assertEqual(prep0.auto_continue.prepend_effects[0]["_sacrifice_refs"], ())
+
+        # X = 5 >= 3 zombies -> auto-continue sacrificing all 3
+        eff5 = dict(eff0, _x_value=5, _stack_ref="stack:el5")
+        prep5 = handler.prepare(ctx, eff5, state)
+        self.assertIsNone(prep5.request)
+        self.assertEqual(len(prep5.auto_continue.prepend_effects[0]["_sacrifice_refs"]), 3)
+
+        # X = 2 < 3 zombies -> prompts ObjectChoice with min=2, max=2
+        eff2 = dict(eff0, _x_value=2, _stack_ref="stack:el2")
+        prep2 = handler.prepare(ctx, eff2, state)
+        self.assertIsNotNone(prep2.request)
+        choice = prep2.request.choices[0]
+        self.assertEqual(choice.minimum, 2)
+        self.assertEqual(choice.maximum, 2)
+
+        with self.assertRaises(SemanticChoiceError):
+            handler.complete(ctx, prep2.continuation_effect, {"sacrifice_zombies": ("ref:z1",)}, state)
+
+        comp = handler.complete(
+            ctx,
+            prep2.continuation_effect,
+            {"sacrifice_zombies": ("ref:z1", "ref:z3")},
+            state,
+        )
+        intent = handler.build_intent(ctx, dict(comp.prepend_effects[0]), state)
+        self.assertIsInstance(intent, EmptyTheLaboratoryIntent)
+        self.assertEqual(intent.sacrifice_refs, ("ref:z1", "ref:z3"))
+
+    def test_empty_the_laboratory_reveals_puts_and_bottoms_p2_sb_128(self) -> None:
+        state = _make_base_state()
+        sink = _FakeSink(state)
+
+        z1 = _add_card(state, "z1", "Zombie 1", "p1", "battlefield", "Creature — Zombie", power=2, toughness=2)
+        z2 = _add_card(state, "z2", "Zombie 2", "p1", "battlefield", "Creature — Zombie", power=2, toughness=2)
+
+        # Library order: index 0 is bottom, index -1 is top.
+        # Top -> bottom: miss1 (Land), hit1 (Zombie), miss2 (Human), miss3 (Instant), hit2 (Zombie), deep (Zombie)
+        deep = _add_card(state, "deep", "Deep Zombie", "p1", "library", "Creature — Zombie", power=2, toughness=2)
+        hit2 = _add_card(state, "hit2", "Hit Zombie 2", "p1", "library", "Creature — Zombie", power=3, toughness=3)
+        miss3 = _add_card(state, "miss3", "Counterspell", "p1", "library", "Instant")
+        miss2 = _add_card(state, "miss2", "Townsfolk", "p1", "library", "Creature — Human", power=1, toughness=1)
+        hit1 = _add_card(state, "hit1", "Hit Zombie 1", "p1", "library", "Creature — Zombie", power=2, toughness=2)
+        miss1 = _add_card(state, "miss1", "Swamp", "p1", "library", "Basic Land — Swamp")
+
+        self.assertEqual(
+            state.players["p1"].zones["library"],
+            [
+                deep.object_id,
+                hit2.object_id,
+                miss3.object_id,
+                miss2.object_id,
+                hit1.object_id,
+                miss1.object_id,
+            ],
+        )
+
+        intent = EmptyTheLaboratoryIntent(
+            actor="p1",
+            stack_ref="stack:el_exec",
+            source_ref="ref:el",
+            sacrifice_refs=(z1.ref, z2.ref),
+            x_value=2,
+        )
+        actor, details = execute_creation_intent(sink, intent)
+        self.assertEqual(actor, "p1")
+        self.assertEqual(details["outcome"], "applied")
+        self.assertEqual(details["sacrificed_count"], 2)
+        self.assertEqual(set(details["put_onto_battlefield_refs"]), {hit1.ref, hit2.ref})
+        self.assertEqual(set(details["bottomed_refs"]), {miss1.ref, miss2.ref, miss3.ref})
+
+        # Both sacrificed zombies are in graveyard.
+        self.assertEqual(z1.zone, "graveyard")
+        self.assertEqual(z2.zone, "graveyard")
+        # Both hit zombie creatures are on battlefield.
+        self.assertEqual(hit1.zone, "battlefield")
+        self.assertEqual(hit2.zone, "battlefield")
+        # Deep zombie remains on top of library; misses are on the bottom.
+        lib = state.players["p1"].zones["library"]
+        self.assertEqual(lib[-1], deep.object_id)
+        self.assertEqual(set(lib[:3]), {miss1.object_id, miss2.object_id, miss3.object_id})
+        self.assertEqual(state.events[-1].code, EMPTY_THE_LABORATORY_EVENT)
 
 
-# ---------------------------------------------------------------------------
-# 3. Empty the Laboratory tests
-# ---------------------------------------------------------------------------
-
-def test_empty_the_laboratory_choice_modes_p2_sb_128() -> None:
-    state = _make_base_state()
-    _add_card(state, "z1", "Zombie A", "p1", "battlefield", "Creature — Zombie", power=2, toughness=2)
-    _add_card(state, "z2", "Zombie B", "p1", "battlefield", "Creature — Zombie", power=2, toughness=2)
-    _add_card(state, "z3", "Zombie C", "p1", "battlefield", "Creature — Zombie", power=2, toughness=2)
-
-    handler = EmptyTheLaboratoryChoiceHandler()
-    ctx = _FakeContext(actor="p1")
-
-    # X = 0 -> auto-continue with empty sacrifice list
-    eff0 = {
-        "op": EMPTY_THE_LABORATORY_OP,
-        "p2_b4_08_version": 1,
-        "_actor": "p1",
-        "_source_ref": "ref:el",
-        "_stack_ref": "stack:el0",
-        "_x_value": 0,
-    }
-    prep0 = handler.prepare(ctx, eff0, state)
-    assert prep0.request is None
-    assert prep0.auto_continue.prepend_effects[0]["_sacrifice_refs"] == ()
-
-    # X = 5 >= 3 zombies -> auto-continue sacrificing all 3
-    eff5 = dict(eff0, _x_value=5, _stack_ref="stack:el5")
-    prep5 = handler.prepare(ctx, eff5, state)
-    assert prep5.request is None
-    assert len(prep5.auto_continue.prepend_effects[0]["_sacrifice_refs"]) == 3
-
-    # X = 2 < 3 zombies -> prompts ObjectChoice with min=2, max=2
-    eff2 = dict(eff0, _x_value=2, _stack_ref="stack:el2")
-    prep2 = handler.prepare(ctx, eff2, state)
-    assert prep2.request is not None
-    choice = prep2.request.choices[0]
-    assert choice.minimum == 2
-    assert choice.maximum == 2
-
-    with pytest.raises(SemanticChoiceError):
-        handler.complete(ctx, prep2.continuation_effect, {"sacrifice_zombies": ("ref:z1",)}, state)
-
-    comp = handler.complete(
-        ctx,
-        prep2.continuation_effect,
-        {"sacrifice_zombies": ("ref:z1", "ref:z3")},
-        state,
-    )
-    intent = handler.build_intent(ctx, dict(comp.prepend_effects[0]), state)
-    assert isinstance(intent, EmptyTheLaboratoryIntent)
-    assert intent.sacrifice_refs == ("ref:z1", "ref:z3")
-
-
-def test_empty_the_laboratory_reveals_puts_and_bottoms_p2_sb_128() -> None:
-    state = _make_base_state()
-    sink = _FakeSink(state)
-
-    z1 = _add_card(state, "z1", "Zombie 1", "p1", "battlefield", "Creature — Zombie", power=2, toughness=2)
-    z2 = _add_card(state, "z2", "Zombie 2", "p1", "battlefield", "Creature — Zombie", power=2, toughness=2)
-
-    # Library order: index 0 is bottom, index -1 is top.
-    # Top -> bottom: miss1 (Land), hit1 (Zombie), miss2 (Human), miss3 (Instant), hit2 (Zombie), deep (Zombie)
-    deep = _add_card(state, "deep", "Deep Zombie", "p1", "library", "Creature — Zombie", power=2, toughness=2)
-    hit2 = _add_card(state, "hit2", "Hit Zombie 2", "p1", "library", "Creature — Zombie", power=3, toughness=3)
-    miss3 = _add_card(state, "miss3", "Counterspell", "p1", "library", "Instant")
-    miss2 = _add_card(state, "miss2", "Townsfolk", "p1", "library", "Creature — Human", power=1, toughness=1)
-    hit1 = _add_card(state, "hit1", "Hit Zombie 1", "p1", "library", "Creature — Zombie", power=2, toughness=2)
-    miss1 = _add_card(state, "miss1", "Swamp", "p1", "library", "Basic Land — Swamp")
-
-    assert state.players["p1"].zones["library"] == [
-        deep.object_id,
-        hit2.object_id,
-        miss3.object_id,
-        miss2.object_id,
-        hit1.object_id,
-        miss1.object_id,
-    ]
-
-    intent = EmptyTheLaboratoryIntent(
-        actor="p1",
-        stack_ref="stack:el_exec",
-        source_ref="ref:el",
-        sacrifice_refs=(z1.ref, z2.ref),
-        x_value=2,
-    )
-    actor, details = execute_creation_intent(sink, intent)
-    assert actor == "p1"
-    assert details["outcome"] == "applied"
-    assert details["sacrificed_count"] == 2
-    assert set(details["put_onto_battlefield_refs"]) == {hit1.ref, hit2.ref}
-    assert set(details["bottomed_refs"]) == {miss1.ref, miss2.ref, miss3.ref}
-
-    # Both sacrificed zombies are in graveyard.
-    assert z1.zone == "graveyard"
-    assert z2.zone == "graveyard"
-    # Both hit zombie creatures are on battlefield.
-    assert hit1.zone == "battlefield"
-    assert hit2.zone == "battlefield"
-    # Deep zombie remains on top of library; misses are on the bottom.
-    lib = state.players["p1"].zones["library"]
-    assert lib[-1] == deep.object_id
-    assert set(lib[:3]) == {miss1.object_id, miss2.object_id, miss3.object_id}
-    assert state.events[-1].code == EMPTY_THE_LABORATORY_EVENT
+if __name__ == "__main__":
+    unittest.main()
