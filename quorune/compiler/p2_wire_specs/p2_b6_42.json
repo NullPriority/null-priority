@@ -1,0 +1,81 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b6-42-hexgold-slash",
+      "card_name": "Hexgold Slash",
+      "face_name": "Hexgold Slash",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Hexgold Slash deals 2 damage to target creature. If that creature has toxic, Hexgold Slash deals 4 damage to that creature instead."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b6-42-hexgold-slash-v1",
+          "effects": [
+            {
+              "op": "p2_b6_42_hexgold_slash",
+              "p2_b6_42_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-42",
+            "cr-120-3",
+            "cr-608-2",
+            "cr-702-164"
+          ],
+          "capability_deps": [
+            "spell.hexgold_slash.damage_creature_toxic_double"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via HexgoldSlashChoiceHandler: targets a creature on the battlefield and deals 2 damage to it, or 4 damage instead if that creature has toxic (checked against runtime keywords, annotations, and card database metadata)."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b6-42-chandras-pyreling",
+      "card_name": "Chandra's Pyreling",
+      "face_name": "Chandra's Pyreling",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever a source you control deals noncombat damage to an opponent, this creature gets +1/+0 and gains double strike until end of turn."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "damage.dealt",
+          "template_id": "p2-b6-42-chandras-pyreling-v1",
+          "effects": [
+            {
+              "op": "p2_b6_42_chandras_pyreling",
+              "p2_b6_42_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-42",
+            "cr-603-2",
+            "cr-613-4c",
+            "cr-702-4"
+          ],
+          "capability_deps": [
+            "trigger.chandras_pyreling.noncombat_damage_pump_double_strike"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ChandrasPyrelingChoiceHandler: triggers when a source you control deals noncombat damage to an opponent, giving this creature +1/+0 and double strike until end of turn (stacking +1/+0 per trigger, double strike idempotent, fizzling if it left the battlefield, scoped per CR 400.7 object instance)."
+        }
+      ]
+    }
+  ]
+}
