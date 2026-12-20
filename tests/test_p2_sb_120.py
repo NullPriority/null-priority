@@ -72,36 +72,44 @@ def _cloned_registry_with_sb120_trusted() -> CapabilityRegistry:
         if any(c["id"] == cap_id for c in raw["capabilities"]):
             continue
         entry = copy.deepcopy(tmpl)
-        entry["id"] = cap_id
-        entry["status"] = "trusted"
-        entry["test_modules"] = ["tests.test_p2_sb_120"]
+        entry.update(
+            id=cap_id,
+            dependencies=[],
+            dependency_fail_closed_status="passed",
+            dependency_fail_closed_rationale="",
+            status="trusted",
+            blockers=[],
+        )
         raw["capabilities"].append(entry)
-    return CapabilityRegistry.from_document(raw)
+    return CapabilityRegistry(raw)
 
 
 def _make_engine(db: CardDatabase, *, seed: int = 20261220) -> CommanderEngine:
     decks = {
         "p1": DeckDefinition(
-            commanders=(KAIMA_NAME,),
-            entries=(
+            "P2 SB120 P1",
+            [
                 DeckEntry(KAIMA_NAME, 1, "commander"),
                 DeckEntry(KOSEI_NAME, 1, "mainboard"),
                 DeckEntry("Forest", 98, "mainboard"),
-            ),
+            ],
+            (KAIMA_NAME,),
         ),
         "p2": DeckDefinition(
-            commanders=(KOSEI_NAME,),
-            entries=(
+            "P2 SB120 P2",
+            [
                 DeckEntry(KOSEI_NAME, 1, "commander"),
                 DeckEntry("Forest", 99, "mainboard"),
-            ),
+            ],
+            (KOSEI_NAME,),
         ),
         "p3": DeckDefinition(
-            commanders=(KAIMA_NAME,),
-            entries=(
+            "P2 SB120 P3",
+            [
                 DeckEntry(KAIMA_NAME, 1, "commander"),
                 DeckEntry("Forest", 99, "mainboard"),
-            ),
+            ],
+            (KAIMA_NAME,),
         ),
     }
     return CommanderEngine.create(
@@ -178,13 +186,16 @@ class TestP2Sb120KaimaAndKosei(unittest.TestCase):
 
         cap_reg = _cloned_registry_with_sb120_trusted()
         sem_reg = SemanticRegistry()
-        count = register_generated_programs(
-            sem_reg,
+        records = [self.db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
+        register_generated_programs(
             self.db,
+            sem_reg,
+            records,
+            trust_level="provisional",
             capability_registry=cap_reg,
-            oracle_ids=_TARGET_ORACLE_IDS,
+            capability_profile="commander_review",
         )
-        self.assertGreaterEqual(count, 2)
+        self.assertEqual(len(records), 2)
 
         choice_reg = default_semantic_choice_registry()
         self.assertIsNotNone(choice_reg.handler_for_operation(KAIMA_OP))
