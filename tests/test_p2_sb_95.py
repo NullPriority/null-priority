@@ -404,6 +404,8 @@ class OutOfTheTombsRuntimeTests(unittest.TestCase):
 
     def test_draw_choice_handler_prompts_when_two_creatures(self) -> None:
         engine = _make_engine(self.db, seed=9514)
+        for oid in engine.state.players["p1"].zones["library"]:
+            engine.state.cards[oid].zone = "exile"
         engine.state.players["p1"].zones["library"].clear()
         c1 = _find_or_place_card(engine, "Grizzly Bears", "p1", "graveyard", suffix="c1")
         c2 = _find_or_place_card(engine, "Grizzly Bears", "p1", "graveyard", suffix="c2")
