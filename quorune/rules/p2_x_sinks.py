@@ -16,11 +16,10 @@ global state or calling unseeded randomness.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-import hashlib
-import random
 from typing import Any
 
 from ..errors import GameRuleError
+from .p2_library_ops import peek_top_card, shuffle_sequence_seeded, split_top_cards
 
 
 # ---------------------------------------------------------------------------
@@ -161,15 +160,6 @@ def _is_legendary_creature(card: Mapping[str, Any]) -> bool:
     return ("legendary" in supertypes or "legendary" in types) and "creature" in types
 
 
-def _deterministic_shuffle(items: Sequence[str], *, seed: str) -> tuple[str, ...]:
-    """Deterministically shuffle a sequence of refs using a SHA-256-derived seed."""
-    digest = hashlib.sha256(seed.encode("utf-8")).digest()
-    rng = random.Random(int.from_bytes(digest[:16], "big"))
-    out = list(items)
-    rng.shuffle(out)
-    return tuple(out)
-
-
 def _require_nonempty_str(value: Any, label: str) -> str:
     if type(value) is not str or not value:
         raise GameRuleError(f"{label} must be a non-empty string, got {value!r}")
@@ -278,9 +268,7 @@ def execute_geth_ability(
             "remaining_library": tuple(opponent_library),
         }
     ref = _require_nonempty_str(target_card.get("ref"), "target_card.ref")
-    mill_count = min(x, len(opponent_library))
-    milled = tuple(opponent_library[:mill_count])
-    remaining = tuple(opponent_library[mill_count:])
+    milled, remaining = split_top_cards(opponent_library, x, top_at_end=False)
     return {
         "op": GETH_OPERATION,
         "fizzled": False,
@@ -349,9 +337,9 @@ def execute_heroes_podium_look(
     """Resolve Heroes' Podium's `{X}, {T}` ability deterministically."""
     x = validate_announced_x(x_value)
     _require_nonempty_str(seed, "seed")
-    look_count = min(x, len(library))
-    looked = list(library[:look_count])
-    untouched = [card["ref"] for card in library[look_count:]]
+    looked, untouched_cards = split_top_cards(library, x, top_at_end=False)
+    look_count = len(looked)
+    untouched = [card["ref"] for card in untouched_cards]
 
     revealed_ref: str | None = None
     if chosen_ref is not None:
@@ -364,7 +352,11 @@ def execute_heroes_podium_look(
         revealed_ref = chosen_ref
 
     rest_refs = [c["ref"] for c in looked if c.get("ref") != revealed_ref]
-    bottom_refs = _deterministic_shuffle(rest_refs, seed=f"heroes-podium:{seed}")
+    bottom_refs = shuffle_sequence_seeded(
+        rest_refs,
+        seed_material=f"heroes-podium:{seed}",
+        digest_bytes=16,
+    )
     new_library = tuple(untouched) + bottom_refs
     return {
         "op": HEROES_PODIUM_OPERATION,
@@ -593,7 +585,8 @@ def resolve_urianger_draw_arcanum(
     _require_nonempty_str(source_incarnation, "source_incarnation")
     _require_nonempty_str(controller, "controller")
     linked = {k: tuple(v) for k, v in (existing_linked_exile or {}).items()}
-    if not library:
+    top = peek_top_card(library, top_at_end=False)
+    if top is None:
         return {
             "op": URIANGER_DRAW_ARCANUM_OPERATION,
             "looked_ref": None,
@@ -602,7 +595,6 @@ def resolve_urianger_draw_arcanum(
             "remaining_library": (),
             "linked_exile": linked,
         }
-    top = library[0]
     if not exile_card:
         return {
             "op": URIANGER_DRAW_ARCANUM_OPERATION,
