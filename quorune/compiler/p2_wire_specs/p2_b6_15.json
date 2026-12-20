@@ -1,0 +1,138 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b6-15-caparocti-sunborn",
+      "card_name": "Caparocti Sunborn",
+      "face_name": "Caparocti Sunborn",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever Caparocti Sunborn attacks, you may tap two untapped artifacts and/or creatures you control. If you do, discover 3."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "attacks",
+          "template_id": "p2-b6-15-caparocti-sunborn-v1",
+          "effects": [
+            {
+              "op": "p2_b6_15_caparocti_tap_cost",
+              "p2_b6_15_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-15",
+            "cr-508-1m",
+            "cr-603-5",
+            "cr-701-21",
+            "cr-701-55"
+          ],
+          "capability_deps": [
+            "trigger.attacks.caparocti_tap_two_discover_3"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via CaparoctiTapCostChoiceHandler, CaparoctiDiscoverChoiceHandler, CaparoctiTapCostIntent, and CaparoctiDiscoverIntent: when Caparocti Sunborn attacks, controller may tap two untapped artifacts and/or creatures they control to discover 3 (exile until nonland MV <= 3, cast without paying mana cost or put into hand, put rest on bottom in random order)."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b6-15-case-of-the-crimson-pulse",
+      "card_name": "Case of the Crimson Pulse",
+      "face_name": "Case of the Crimson Pulse",
+      "expected_node_count": 3,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "When this Case enters, discard a card, then draw two cards."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "enters_battlefield",
+          "template_id": "p2-b6-15-case-crimson-pulse-etb-v1",
+          "effects": [
+            {
+              "op": "p2_b6_15_case_crimson_pulse_etb",
+              "p2_b6_15_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-15",
+            "cr-121-1",
+            "cr-603-6a",
+            "cr-701-8"
+          ],
+          "capability_deps": [
+            "trigger.etb.case_crimson_pulse_discard_draw_two"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via CaseCrimsonPulseEtbChoiceHandler and CaseCrimsonPulseEtbIntent: discards a card from hand if able, then draws two cards."
+        },
+        {
+          "match": {
+            "exact_material": "To solve — You have no cards in hand."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "beginning_of_end_step",
+          "template_id": "p2-b6-15-case-crimson-pulse-solve-v1",
+          "effects": [
+            {
+              "op": "p2_b6_15_case_crimson_pulse_solve",
+              "p2_b6_15_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-15",
+            "cr-603-4",
+            "cr-719-3a",
+            "cr-719-3b"
+          ],
+          "capability_deps": [
+            "trigger.end_step.case_crimson_pulse_solve_empty_hand"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via CaseCrimsonPulseSolveChoiceHandler and CaseCrimsonPulseSolveIntent: at beginning of controller's end step, if unsolved and controller has no cards in hand, solves Case of the Crimson Pulse."
+        },
+        {
+          "match": {
+            "exact_material": "Solved — At the beginning of your upkeep, discard your hand, then draw two cards."
+          },
+          "node_index": 2,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "beginning_of_upkeep",
+          "template_id": "p2-b6-15-case-crimson-pulse-upkeep-v1",
+          "effects": [
+            {
+              "op": "p2_b6_15_case_crimson_pulse_upkeep",
+              "p2_b6_15_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-15",
+            "cr-121-1",
+            "cr-701-8",
+            "cr-719-3c"
+          ],
+          "capability_deps": [
+            "trigger.upkeep.case_crimson_pulse_solved_wheel"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via CaseCrimsonPulseUpkeepChoiceHandler and CaseCrimsonPulseUpkeepIntent: when solved, at the beginning of controller's upkeep, discards controller's hand and draws two cards."
+        }
+      ]
+    }
+  ]
+}
