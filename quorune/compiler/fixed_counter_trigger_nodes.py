@@ -10,11 +10,10 @@ from .trigger_event_vocabulary import FixedCounterTriggerEvent
 from . import regex_working_set as re
 from typing import Any, Callable, Mapping, Sequence
 
-from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..entry_designations import LINKED_PLAYER_CAST_MILL_TEMPLATE, LINKED_PLAYER_RECEIVED_DAMAGE_TEMPLATE
 from ..rules.event_subscriptions import (
-    CREATURE_DEATH_OR_LIBRARY_GRAVEYARD_TEMPLATE, GRAVEYARD_CREATURE_TRANSITIONS_TEMPLATE,
-    GRAVEYARD_CREATURE_TRANSITIONS_VARIANT,
+    CREATURE_DEATH_OR_LIBRARY_GRAVEYARD_TEMPLATE, FixedEventSubscriptionSet,
+    GRAVEYARD_CREATURE_TRANSITIONS_TEMPLATE, OWNED_ZONE_EXILE_VARIANT,
 )
 from ..power_sacrifice_model import (
     ATTACK_SACRIFICE_STAT_TEMPLATE, CONTROLLER_SACRIFICE_LIFE_TEMPLATE, ENTRY_SACRIFICE_POWER_DRAW_TEMPLATE,
@@ -23,12 +22,8 @@ from ..attack_batch_model import DECLARED_ATTACK_POWER_CAPABILITY, declared_atta
 from ..rules.source_references import SourceReferenceSpec
 from .source_self_effect_templates import normalized_source_event_line
 from .counter_zone_trigger_templates import _zone_change_trigger_binding
-from ..continuous_conditions import (
-    FIXED_PUBLIC_STATE_INTERVENING_CONDITION_FIELD,
-    FIXED_PUBLIC_STATE_INTERVENING_COVERAGE,
-)
+from ..continuous_conditions import FIXED_PUBLIC_STATE_INTERVENING_CONDITION_FIELD
 from ..rules.capabilities import CapabilityRegistry
-from ..rules.event_subscriptions import COMBAT_PARTICIPANT_DAMAGE_VARIANT, FixedEventSubscriptionSet
 from ..rules.scheduled_player_shapes import SCHEDULED_PLAYER_DEPARTURE_COVERAGE, SCHEDULED_PLAYER_MECHANIC
 from .announced_damage_templates import fixed_announced_damage_template
 from .dependency_gate import dependency_gate
@@ -37,11 +32,7 @@ from . import trigger_result_templates
 from .trigger_result_templates import accepts_counter_binding_result
 from .fixed_public_event_trigger_bindings import source_damage_incarnation_condition, validate_public_trigger_metadata
 from .ir_model import OracleNode, OracleResidual, SourceSpan, append_residual
-from .fixed_source_combat_growth import fixed_source_combat_growth_effect_template
 from .trigger_runtime_coverage import fixed_typed_result_requires_current_ability
-from .fixed_entry_return_requirements import (
-    fixed_entry_return_effect_template,
-)
 from .spell_cast_predicates import (
     FixedSpellCastCharacteristicKind,
     FixedSpellCastCharacteristicQuery,
@@ -64,188 +55,170 @@ from .counter_placement_event_bindings import COUNTER_EVENT_VARIANTS
 from .fixed_public_action_event_bindings import QUALIFIED_DAMAGE_BATCH_VARIANT, QUALIFIED_DAMAGE_SINGULAR_VARIANT
 from .tap_state_event_bindings import (
     TAP_STATE_EVENT_VARIANT, TAP_STATE_EVENT_VARIANTS,
-    public_trigger_binding_spec, tap_state_bound_result, tap_state_event_binding_spec,
+    public_trigger_binding_spec, tap_state_event_binding_spec,
 )
 from .chosen_color_event_bindings import CHOSEN_COLOR_CAST_VARIANTS
 from .chosen_type_event_bindings import CHOSEN_TYPE_EVENT_VARIANTS
 from .explore_event_bindings import CREATURE_EXPLORE_VARIANT
-from .mutate_event_bindings import MUTATE_SOURCE_VARIANT,MUTATE_TRIGGER_TEMPLATE
+from .mutate_event_bindings import MUTATE_SOURCE_VARIANT, MUTATE_TRIGGER_TEMPLATE
 from ..rules.first_own_turn_life_loss import TEMPLATE as FIRST_OWN_TURN_LIFE_LOSS_TEMPLATE
 from ..rules.event_damage_sources import COMMANDER_COMBAT_DAMAGE_BINDING
-
-
-FIXED_COUNTER_EVENT_TRIGGER_MECHANIC = "fixed-counter-event-trigger"
-FIXED_TYPED_EVENT_EFFECT_TRIGGER_MECHANIC = (
-    "fixed-typed-event-effect-trigger"
-)
-FIXED_SPELL_CAST_CHARACTERISTIC_MECHANIC = (
-    "trigger-event-spell-cast-fixed-characteristics"
-)
-FIXED_COUNTER_EVENT_TRIGGER_TEMPLATE_IDS = frozenset(
-    {
-        COMMANDER_COMBAT_DAMAGE_BINDING,
-        MUTATE_TRIGGER_TEMPLATE,
-        FIRST_OWN_TURN_LIFE_LOSS_TEMPLATE,
-        'fixed-counter-creature-explore-trigger-v1',
-        "fixed-counter-step-trigger-v1",
-        CONTROLLER_SACRIFICE_LIFE_TEMPLATE,
-        ENTRY_SACRIFICE_POWER_DRAW_TEMPLATE,
-        ATTACK_SACRIFICE_STAT_TEMPLATE,
-        "fixed-counter-upkeep-target-hand-life-v1",
-        "fixed-counter-controlled-land-entry-trigger-v1",
-        "fixed-counter-controller-spell-cast-trigger-v1",
-        "fixed-counter-spell-cast-trigger-v1",
-        LINKED_PLAYER_CAST_MILL_TEMPLATE,
-        "fixed-counter-spell-cast-characteristic-trigger-v1",
-        "fixed-counter-source-attacks-trigger-v1",
-        "fixed-counter-direct-player-attack-v1",
-        "fixed-counter-controller-life-gain-trigger-v1",
-        "fixed-counter-controller-card-draw-trigger-v1",
-        "fixed-counter-controller-second-draw-trigger-v1",
-        "fixed-counter-permanent-entry-trigger-v1",
-        "fixed-counter-artifact-entry-trigger-v1",
-        "fixed-counter-creature-entry-trigger-v1",
-        "fixed-counter-enchantment-entry-trigger-v1",
-        "fixed-counter-subtype-entry-trigger-v1",
-        "fixed-counter-creature-death-trigger-v1",
-        "fixed-counter-source-vehicle-entry-trigger-v1",
-        "fixed-counter-source-vehicle-death-trigger-v1",
-        "fixed-counter-source-graveyard-trigger-v1",
-        "fixed-counter-source-combat-damage-player-trigger-v1",
-        "fixed-counter-source-combat-damage-opponent-trigger-v1",
-        "fixed-counter-source-damage-opponent-trigger-v1",
-        "fixed-counter-source-dealt-damage-trigger-v1",
-        "fixed-counter-source-received-damage-trigger-v1",
-        LINKED_PLAYER_RECEIVED_DAMAGE_TEMPLATE,
-        "fixed-counter-source-received-combat-damage-trigger-v1",
-        "fixed-counter-targeted-receiving-damage-v1",
-        "fixed-counter-targeted-receiving-life-prohibition-v1",
-        "fixed-counter-public-zone-trigger-v1",
-        "fixed-counter-public-damage-trigger-v1",
-        "fixed-counter-public-damage-dealer-response-v1",
-        "fixed-counter-source-graveyard-arrival-shuffle-v1",
-        "fixed-counter-source-graveyard-arrival-owner-shuffle-v1",
-        "fixed-counter-opponent-damage-source-counters-optional-v1",
-        "fixed-counter-recipient-damage-source-counters-optional-v1",
-        "fixed-counter-opponent-damage-untapped-source-draw-v1",
-        "fixed-counter-public-attack-trigger-v1",
-        "fixed-counter-public-block-trigger-v1",
-        "fixed-counter-public-cycle-trigger-v1",
-        "fixed-counter-public-face-up-trigger-v1",
-        "fixed-counter-public-designation-trigger-v1",
-        "fixed-counter-public-multi-event-trigger-v1",
-        GRAVEYARD_CREATURE_TRANSITIONS_TEMPLATE,
-        CREATURE_DEATH_OR_LIBRARY_GRAVEYARD_TEMPLATE,
-        "fixed-counter-public-room-door-trigger-v1",
-        "fixed-counter-opponent-card-draw-trigger-v1",
-        "fixed-counter-public-second-draw-trigger-v1",
-        "fixed-counter-entry-return-public-zone-trigger-v1",
-        "fixed-counter-heroic-spell-cast-trigger-v1",
-        "fixed-counter-magecraft-spell-action-trigger-v1",
-        "fixed-counter-constellation-entry-trigger-v1",
-        "fixed-counter-battalion-attack-trigger-v1",
-        "fixed-counter-public-state-source-zone-trigger-v1",
-        "fixed-counter-tap-state-trigger-v1",
-        "fixed-counter-placement-occurrence-trigger-v1",
-    }
-)
-FIXED_TYPED_EVENT_EFFECT_TRIGGER_TEMPLATE_IDS = frozenset(
-    template_id.replace(
-        "fixed-counter-",
-        "fixed-typed-effect-",
-        1,
-    )
-    for template_id in FIXED_COUNTER_EVENT_TRIGGER_TEMPLATE_IDS
-)
-OPTIONAL_FIXED_COUNTER_EVENT_TRIGGER_MECHANIC = (
-    "optional-fixed-counter-event-trigger"
-)
-OPTIONAL_COUNTER_PLACEMENT_OPERATION = "offer_optional_counter_placement"
-
-_COUNTER_PLACEMENT_OPERATIONS = frozenset(
-    {
-        "place_counter_batch",
-        "place_counters",
-        "place_counters_on_set",
-        "place_counters_on_targets",
-        "place_player_counters",
-    }
-)
-_ABILITY_WORD_PUBLIC_EVENT_VARIANTS = frozenset(
-    {
-        "heroic_source_targeted",
-        "magecraft_instant_or_sorcery",
-        "constellation_controlled_enchantment",
-        "constellation_source_or_controlled_enchantment",
-        "controlled_enchantment_entry_or_room_unlock",
-        "battalion_source_and_two_others_attack",
-    }
-)
-from ..rules.event_subscriptions import OWNED_ZONE_EXILE_VARIANT
 from ..rules.entry_permanent_results import UNTAPPED_ENTRY_TAP_VARIANT
-from ..rules.library_creature_arrival import VARIANT as LIBRARY_CREATURE_ARRIVAL_VARIANT
-from ..rules.library_creature_arrival import LAND_VARIANT as LIBRARY_LAND_ARRIVAL_VARIANT
-
+from ..rules.library_creature_arrival import (
+    LAND_VARIANT as LIBRARY_LAND_ARRIVAL_VARIANT, VARIANT as LIBRARY_CREATURE_ARRIVAL_VARIANT,
+)
 from .public_event_closure_variants import (
     MULTI_EVENT_BINDING_CLOSURE_VARIANTS, PUBLIC_ACTION_VARIANTS,
     PUBLIC_EVENT_BINDING_CLOSURE_VARIANTS,
 )
 
-PUBLIC_ACTION_EVENT_BINDING_CLOSURE_VARIANTS = frozenset(
-    {
-        *TOKEN_CREATION_VARIANTS,
-        *CRIME_VARIANTS,
-        *CHOSEN_COLOR_CAST_VARIANTS,
-        *CHOSEN_TYPE_EVENT_VARIANTS,
-        CREATURE_EXPLORE_VARIANT,
-        MUTATE_SOURCE_VARIANT,
-        'player_expend',
-        OWNED_ZONE_EXILE_VARIANT,
-        LIBRARY_CREATURE_ARRIVAL_VARIANT,
-        LIBRARY_LAND_ARRIVAL_VARIANT,
-        'ordinary_land_mana_tap',
-        'opponent_land_enters_with_other_arrival',
-        'public_waterbend',
-        'public_ring_temptation', 'public_ring_bearer_choice',
-        QUALIFIED_DAMAGE_BATCH_VARIANT, QUALIFIED_DAMAGE_SINGULAR_VARIANT,
-        TAP_STATE_EVENT_VARIANT,
-        "source_" + TAP_STATE_EVENT_VARIANT,
-        *PUBLIC_ACTION_VARIANTS,
-        UNTAPPED_ENTRY_TAP_VARIANT,
-    }
+FIXED_COUNTER_EVENT_TRIGGER_MECHANIC = "fixed-counter-event-trigger"
+FIXED_TYPED_EVENT_EFFECT_TRIGGER_MECHANIC = "fixed-typed-event-effect-trigger"
+FIXED_SPELL_CAST_CHARACTERISTIC_MECHANIC = "trigger-event-spell-cast-fixed-characteristics"
+_ZONE_CHANGE_MECHANIC = "trigger-event-normalized-zone-change"
+_CARD_DRAW_MECHANIC = "trigger-event-normalized-card-draw"
+_DAMAGE_MECHANIC = "trigger-event-normalized-damage"
+_RECEIVED_DAMAGE_MECHANIC = "trigger-event-normalized-received-damage"
+
+FIXED_COUNTER_EVENT_TRIGGER_TEMPLATE_IDS = frozenset({
+    COMMANDER_COMBAT_DAMAGE_BINDING,
+    MUTATE_TRIGGER_TEMPLATE,
+    FIRST_OWN_TURN_LIFE_LOSS_TEMPLATE,
+    'fixed-counter-creature-explore-trigger-v1',
+    "fixed-counter-step-trigger-v1",
+    CONTROLLER_SACRIFICE_LIFE_TEMPLATE,
+    ENTRY_SACRIFICE_POWER_DRAW_TEMPLATE,
+    ATTACK_SACRIFICE_STAT_TEMPLATE,
+    "fixed-counter-upkeep-target-hand-life-v1",
+    "fixed-counter-controlled-land-entry-trigger-v1",
+    "fixed-counter-controller-spell-cast-trigger-v1",
+    "fixed-counter-spell-cast-trigger-v1",
+    LINKED_PLAYER_CAST_MILL_TEMPLATE,
+    "fixed-counter-spell-cast-characteristic-trigger-v1",
+    "fixed-counter-source-attacks-trigger-v1",
+    "fixed-counter-direct-player-attack-v1",
+    "fixed-counter-controller-life-gain-trigger-v1",
+    "fixed-counter-controller-card-draw-trigger-v1",
+    "fixed-counter-controller-second-draw-trigger-v1",
+    "fixed-counter-permanent-entry-trigger-v1",
+    "fixed-counter-artifact-entry-trigger-v1",
+    "fixed-counter-creature-entry-trigger-v1",
+    "fixed-counter-enchantment-entry-trigger-v1",
+    "fixed-counter-subtype-entry-trigger-v1",
+    "fixed-counter-creature-death-trigger-v1",
+    "fixed-counter-source-vehicle-entry-trigger-v1",
+    "fixed-counter-source-vehicle-death-trigger-v1",
+    "fixed-counter-source-graveyard-trigger-v1",
+    "fixed-counter-source-combat-damage-player-trigger-v1",
+    "fixed-counter-source-combat-damage-opponent-trigger-v1",
+    "fixed-counter-source-damage-opponent-trigger-v1",
+    "fixed-counter-source-dealt-damage-trigger-v1",
+    "fixed-counter-source-received-damage-trigger-v1",
+    LINKED_PLAYER_RECEIVED_DAMAGE_TEMPLATE,
+    "fixed-counter-source-received-combat-damage-trigger-v1",
+    "fixed-counter-targeted-receiving-damage-v1",
+    "fixed-counter-targeted-receiving-life-prohibition-v1",
+    "fixed-counter-public-zone-trigger-v1",
+    "fixed-counter-public-damage-trigger-v1",
+    "fixed-counter-public-damage-dealer-response-v1",
+    "fixed-counter-source-graveyard-arrival-shuffle-v1",
+    "fixed-counter-source-graveyard-arrival-owner-shuffle-v1",
+    "fixed-counter-opponent-damage-source-counters-optional-v1",
+    "fixed-counter-recipient-damage-source-counters-optional-v1",
+    "fixed-counter-opponent-damage-untapped-source-draw-v1",
+    "fixed-counter-public-attack-trigger-v1",
+    "fixed-counter-public-block-trigger-v1",
+    "fixed-counter-public-cycle-trigger-v1",
+    "fixed-counter-public-face-up-trigger-v1",
+    "fixed-counter-public-designation-trigger-v1",
+    "fixed-counter-public-multi-event-trigger-v1",
+    GRAVEYARD_CREATURE_TRANSITIONS_TEMPLATE,
+    CREATURE_DEATH_OR_LIBRARY_GRAVEYARD_TEMPLATE,
+    "fixed-counter-public-room-door-trigger-v1",
+    "fixed-counter-opponent-card-draw-trigger-v1",
+    "fixed-counter-public-second-draw-trigger-v1",
+    "fixed-counter-entry-return-public-zone-trigger-v1",
+    "fixed-counter-heroic-spell-cast-trigger-v1",
+    "fixed-counter-magecraft-spell-action-trigger-v1",
+    "fixed-counter-constellation-entry-trigger-v1",
+    "fixed-counter-battalion-attack-trigger-v1",
+    "fixed-counter-public-state-source-zone-trigger-v1",
+    "fixed-counter-tap-state-trigger-v1",
+    "fixed-counter-placement-occurrence-trigger-v1",
+})
+FIXED_TYPED_EVENT_EFFECT_TRIGGER_TEMPLATE_IDS = frozenset(
+    template_id.replace("fixed-counter-", "fixed-typed-effect-", 1)
+    for template_id in FIXED_COUNTER_EVENT_TRIGGER_TEMPLATE_IDS
 )
-_ALL_PUBLIC_EVENT_BINDING_CLOSURE_VARIANTS = frozenset(
-    {
-        *PUBLIC_EVENT_BINDING_CLOSURE_VARIANTS,
-        *COUNTER_EVENT_VARIANTS,
-        *PUBLIC_ACTION_EVENT_BINDING_CLOSURE_VARIANTS,
-        *MULTI_EVENT_BINDING_CLOSURE_VARIANTS,
-    }
+OPTIONAL_FIXED_COUNTER_EVENT_TRIGGER_MECHANIC = "optional-fixed-counter-event-trigger"
+OPTIONAL_COUNTER_PLACEMENT_OPERATION = "offer_optional_counter_placement"
+
+_COUNTER_PLACEMENT_OPERATIONS = frozenset({
+    "place_counter_batch",
+    "place_counters",
+    "place_counters_on_set",
+    "place_counters_on_targets",
+    "place_player_counters",
+})
+_ABILITY_WORD_PUBLIC_EVENT_VARIANTS = frozenset({
+    "heroic_source_targeted",
+    "magecraft_instant_or_sorcery",
+    "constellation_controlled_enchantment",
+    "constellation_source_or_controlled_enchantment",
+    "controlled_enchantment_entry_or_room_unlock",
+    "battalion_source_and_two_others_attack",
+})
+PUBLIC_ACTION_EVENT_BINDING_CLOSURE_VARIANTS = frozenset({
+    *TOKEN_CREATION_VARIANTS,
+    *CRIME_VARIANTS,
+    *CHOSEN_COLOR_CAST_VARIANTS,
+    *CHOSEN_TYPE_EVENT_VARIANTS,
+    CREATURE_EXPLORE_VARIANT,
+    MUTATE_SOURCE_VARIANT,
+    'player_expend',
+    OWNED_ZONE_EXILE_VARIANT,
+    LIBRARY_CREATURE_ARRIVAL_VARIANT,
+    LIBRARY_LAND_ARRIVAL_VARIANT,
+    'ordinary_land_mana_tap',
+    'opponent_land_enters_with_other_arrival',
+    'public_waterbend',
+    'public_ring_temptation', 'public_ring_bearer_choice',
+    QUALIFIED_DAMAGE_BATCH_VARIANT, QUALIFIED_DAMAGE_SINGULAR_VARIANT,
+    TAP_STATE_EVENT_VARIANT,
+    "source_" + TAP_STATE_EVENT_VARIANT,
+    *PUBLIC_ACTION_VARIANTS,
+    UNTAPPED_ENTRY_TAP_VARIANT,
+})
+_ALL_PUBLIC_EVENT_BINDING_CLOSURE_VARIANTS = frozenset({
+    *PUBLIC_EVENT_BINDING_CLOSURE_VARIANTS,
+    *COUNTER_EVENT_VARIANTS,
+    *PUBLIC_ACTION_EVENT_BINDING_CLOSURE_VARIANTS,
+    *MULTI_EVENT_BINDING_CLOSURE_VARIANTS,
+})
+_NONCOUNTER_PUBLIC_EVENT_VARIANTS = (
+    _ALL_PUBLIC_EVENT_BINDING_CLOSURE_VARIANTS
+    - TAP_STATE_EVENT_VARIANTS - COUNTER_EVENT_VARIANTS
+    - {QUALIFIED_DAMAGE_BATCH_VARIANT, QUALIFIED_DAMAGE_SINGULAR_VARIANT}
 )
-_NONCOUNTER_PUBLIC_EVENT_VARIANTS = (_ALL_PUBLIC_EVENT_BINDING_CLOSURE_VARIANTS
-    - TAP_STATE_EVENT_VARIANTS - COUNTER_EVENT_VARIANTS - {QUALIFIED_DAMAGE_BATCH_VARIANT, QUALIFIED_DAMAGE_SINGULAR_VARIANT})
-_ONE_OR_MORE_PUBLIC_EVENT_VARIANTS = frozenset(
-    {
-        QUALIFIED_DAMAGE_BATCH_VARIANT,
-        "one_or_more_qualified_attack",
-        OWNED_ZONE_EXILE_VARIANT,
-        LIBRARY_CREATURE_ARRIVAL_VARIANT,
-        LIBRARY_LAND_ARRIVAL_VARIANT,
-        AGGREGATED_ZONE_VARIANT,
-        "controller_attack_batch",
-        "controller_attack_batch_at_least_2",
-        "controller_attack_batch_at_least_3",
-        "one_or_more_controlled_tokens_enter",
-        "one_or_more_controlled_creatures_combat_damage_player",
-        "one_or_more_controlled_artifact_creatures_combat_damage_player",
-        *{
-            variant
-            for variant in PUBLIC_ACTION_EVENT_BINDING_CLOSURE_VARIANTS
-            if variant.startswith("one_or_more_controller_")
-            and "leave_graveyard" in variant
-        },
-    }
-)
+_ONE_OR_MORE_PUBLIC_EVENT_VARIANTS = frozenset({
+    QUALIFIED_DAMAGE_BATCH_VARIANT,
+    "one_or_more_qualified_attack",
+    OWNED_ZONE_EXILE_VARIANT,
+    LIBRARY_CREATURE_ARRIVAL_VARIANT,
+    LIBRARY_LAND_ARRIVAL_VARIANT,
+    AGGREGATED_ZONE_VARIANT,
+    "controller_attack_batch",
+    "controller_attack_batch_at_least_2",
+    "controller_attack_batch_at_least_3",
+    "one_or_more_controlled_tokens_enter",
+    "one_or_more_controlled_creatures_combat_damage_player",
+    "one_or_more_controlled_artifact_creatures_combat_damage_player",
+    *{
+        variant for variant in PUBLIC_ACTION_EVENT_BINDING_CLOSURE_VARIANTS
+        if variant.startswith("one_or_more_controller_") and "leave_graveyard" in variant
+    },
+})
+
 _SCHEDULED_TRIGGER = re.compile(
     r"^At the beginning of "
     r"(?P<schedule>your upkeep|each upkeep|your draw step|your end step|each end step|"
@@ -253,27 +226,11 @@ _SCHEDULED_TRIGGER = re.compile(
     r"your second main phase|your postcombat main phase), (?P<body>.+)$",
     re.IGNORECASE,
 )
-_CONTROLLED_LAND_ENTRY_TRIGGER = re.compile(
-    r"^(?:Landfall\s+[—-]\s+)?Whenever a land you control enters, "
-    r"(?P<body>.+)$",
-    re.IGNORECASE,
-)
-_SOURCE_ATTACK_TRIGGER = re.compile(
-    r"^When(?:ever)? this creature attacks, (?P<body>.+)$",
-    re.IGNORECASE,
-)
-_CONTROLLER_LIFE_GAIN_TRIGGER = re.compile(
-    r"^Whenever you gain life, (?P<body>.+)$",
-    re.IGNORECASE,
-)
-_CONTROLLER_CARD_DRAW_TRIGGER = re.compile(
-    r"^Whenever you draw a card, (?P<body>.+)$",
-    re.IGNORECASE,
-)
-_CONTROLLER_SECOND_DRAW_TRIGGER = re.compile(
-    r"^Whenever you draw your second card each turn, (?P<body>.+)$",
-    re.IGNORECASE,
-)
+_CONTROLLED_LAND_ENTRY_TRIGGER = re.compile(r"^(?:Landfall\s+[—-]\s+)?Whenever a land you control enters, (?P<body>.+)$", re.IGNORECASE)
+_SOURCE_ATTACK_TRIGGER = re.compile(r"^When(?:ever)? this creature attacks, (?P<body>.+)$", re.IGNORECASE)
+_CONTROLLER_LIFE_GAIN_TRIGGER = re.compile(r"^Whenever you gain life, (?P<body>.+)$", re.IGNORECASE)
+_CONTROLLER_CARD_DRAW_TRIGGER = re.compile(r"^Whenever you draw a card, (?P<body>.+)$", re.IGNORECASE)
+_CONTROLLER_SECOND_DRAW_TRIGGER = re.compile(r"^Whenever you draw your second card each turn, (?P<body>.+)$", re.IGNORECASE)
 _SUBTYPE_ENTRY_TRIGGER = re.compile(
     r"^Whenever "
     r"(?:(?P<this_source>this (?:artifact|creature|enchantment|permanent)) or )?"
@@ -282,14 +239,11 @@ _SUBTYPE_ENTRY_TRIGGER = re.compile(
     r"(?: (?P<relation>you control|an opponent controls|you don't control))? "
     r"enters, (?P<body>.+)$",
 )
-
 _SOURCE_ARTIFACT_SUBTYPE_ZONE_TRIGGER = re.compile(
-    r"^When this (?:Vehicle|Spacecraft) (?P<transition>enters|dies), (?P<body>.+)$",
-    re.IGNORECASE,
+    r"^When this (?:Vehicle|Spacecraft) (?P<transition>enters|dies), (?P<body>.+)$", re.IGNORECASE,
 )
 _SOURCE_GRAVEYARD_TRIGGER = re.compile(
-    r"^When this (?P<kind>artifact|Aura|enchantment|land) is put into a "
-    r"graveyard from the battlefield, (?P<body>.+)$",
+    r"^When this (?P<kind>artifact|Aura|enchantment|land) is put into a graveyard from the battlefield, (?P<body>.+)$",
     re.IGNORECASE,
 )
 _SOURCE_DAMAGE_TRIGGER = re.compile(
@@ -298,9 +252,94 @@ _SOURCE_DAMAGE_TRIGGER = re.compile(
     r"is dealt damage), (?P<body>.+)$",
     re.IGNORECASE,
 )
-_ZONE_SUBJECT_TYPES = frozenset(
-    {"artifact", "creature", "enchantment", "land", "permanent"}
+_ZONE_SUBJECT_TYPES = frozenset({"artifact", "creature", "enchantment", "land", "permanent"})
+_ZONE_SUBJECT_EVENTS = frozenset({
+    FixedCounterTriggerEvent.PERMANENT_ENTER,
+    FixedCounterTriggerEvent.ARTIFACT_ENTER,
+    FixedCounterTriggerEvent.CREATURE_ENTER,
+    FixedCounterTriggerEvent.ENCHANTMENT_ENTER,
+    FixedCounterTriggerEvent.CREATURE_DIES,
+})
+_SOURCE_DAMAGE_TEMPLATES = {
+    "source_combat_damage_player": "fixed-counter-source-combat-damage-player-trigger-v1",
+    "source_combat_damage_opponent": "fixed-counter-source-combat-damage-opponent-trigger-v1",
+    "source_damage_opponent": "fixed-counter-source-damage-opponent-trigger-v1",
+    "source_damage_player": "fixed-counter-source-damage-player-trigger-v1",
+}
+_EVENT_TEMPLATES = {
+    FixedCounterTriggerEvent.SOURCE_VEHICLE_ENTER: "fixed-counter-source-vehicle-entry-trigger-v1",
+    FixedCounterTriggerEvent.SOURCE_VEHICLE_DIES: "fixed-counter-source-vehicle-death-trigger-v1",
+    FixedCounterTriggerEvent.SOURCE_GRAVEYARD: "fixed-counter-source-graveyard-trigger-v1",
+    FixedCounterTriggerEvent.SOURCE_DEALT_DAMAGE: "fixed-counter-source-received-damage-trigger-v1",
+    FixedCounterTriggerEvent.SOURCE_RECEIVED_COMBAT_DAMAGE: "fixed-counter-source-received-combat-damage-trigger-v1",
+    FixedCounterTriggerEvent.STEP_BEGIN: "fixed-counter-step-trigger-v1",
+    FixedCounterTriggerEvent.CONTROLLED_LAND_ENTER: "fixed-counter-controlled-land-entry-trigger-v1",
+    FixedCounterTriggerEvent.CONTROLLER_SPELL_CAST: "fixed-counter-controller-spell-cast-trigger-v1",
+    FixedCounterTriggerEvent.SOURCE_ATTACKS: "fixed-counter-source-attacks-trigger-v1",
+    FixedCounterTriggerEvent.CONTROLLER_LIFE_GAIN: "fixed-counter-controller-life-gain-trigger-v1",
+    FixedCounterTriggerEvent.CONTROLLER_CARD_DRAW: "fixed-counter-controller-card-draw-trigger-v1",
+    FixedCounterTriggerEvent.CONTROLLER_SECOND_DRAW: "fixed-counter-controller-second-draw-trigger-v1",
+    FixedCounterTriggerEvent.PERMANENT_ENTER: "fixed-counter-permanent-entry-trigger-v1",
+    FixedCounterTriggerEvent.ARTIFACT_ENTER: "fixed-counter-artifact-entry-trigger-v1",
+    FixedCounterTriggerEvent.CREATURE_ENTER: "fixed-counter-creature-entry-trigger-v1",
+    FixedCounterTriggerEvent.ENCHANTMENT_ENTER: "fixed-counter-enchantment-entry-trigger-v1",
+    FixedCounterTriggerEvent.CREATURE_DIES: "fixed-counter-creature-death-trigger-v1",
+}
+_EVENT_MECHANICS = {
+    FixedCounterTriggerEvent.STEP_BEGIN: (),
+    FixedCounterTriggerEvent.CONTROLLED_LAND_ENTER: (_ZONE_CHANGE_MECHANIC,),
+    FixedCounterTriggerEvent.CONTROLLER_SPELL_CAST: ("trigger-event-normalized-spell-cast",),
+    FixedCounterTriggerEvent.SOURCE_ATTACKS: ("trigger-event-normalized-self-attack",),
+    FixedCounterTriggerEvent.CONTROLLER_LIFE_GAIN: ("trigger-event-normalized-life-gain",),
+    FixedCounterTriggerEvent.CONTROLLER_CARD_DRAW: (_CARD_DRAW_MECHANIC,),
+    FixedCounterTriggerEvent.CONTROLLER_SECOND_DRAW: (_CARD_DRAW_MECHANIC,),
+    FixedCounterTriggerEvent.PERMANENT_ENTER: (_ZONE_CHANGE_MECHANIC,),
+    FixedCounterTriggerEvent.ARTIFACT_ENTER: (_ZONE_CHANGE_MECHANIC,),
+    FixedCounterTriggerEvent.CREATURE_ENTER: (_ZONE_CHANGE_MECHANIC,),
+    FixedCounterTriggerEvent.ENCHANTMENT_ENTER: (_ZONE_CHANGE_MECHANIC,),
+    FixedCounterTriggerEvent.CREATURE_DIES: (_ZONE_CHANGE_MECHANIC,),
+    FixedCounterTriggerEvent.SOURCE_VEHICLE_ENTER: (_ZONE_CHANGE_MECHANIC,),
+    FixedCounterTriggerEvent.SOURCE_VEHICLE_DIES: (_ZONE_CHANGE_MECHANIC,),
+    FixedCounterTriggerEvent.SOURCE_GRAVEYARD: (_ZONE_CHANGE_MECHANIC,),
+    FixedCounterTriggerEvent.SOURCE_DEALS_DAMAGE: (_DAMAGE_MECHANIC,),
+    FixedCounterTriggerEvent.SOURCE_DEALT_DAMAGE: (_DAMAGE_MECHANIC, _RECEIVED_DAMAGE_MECHANIC),
+    FixedCounterTriggerEvent.SOURCE_RECEIVED_COMBAT_DAMAGE: (_DAMAGE_MECHANIC, _RECEIVED_DAMAGE_MECHANIC),
+}
+_STEP_VARIANTS = {
+    "your upkeep": ("upkeep", True),
+    "each upkeep": ("upkeep", False),
+    "your draw step": ("draw", True),
+    "your end step": ("end_step", True),
+    "each end step": ("end_step", False),
+    "the end step": ("end_step", False),
+    "combat on your turn": ("beginning_combat", True),
+    "each combat": ("beginning_combat", False),
+    'your first main phase': ('main', True),
+    'your precombat main phase': ('main', True),
+    'your second main phase': ('main', True),
+    'your postcombat main phase': ('main', True),
+}
+_MAIN_PHASE_VARIANTS = {
+    'your first main phase': 'precombat_main',
+    'your precombat main phase': 'precombat_main',
+    'your second main phase': 'postcombat_main',
+    'your postcombat main phase': 'postcombat_main',
+}
+_SOURCE_DAMAGE_VARIANTS = {
+    "deals combat damage to a player": "source_combat_damage_player",
+    "deals combat damage to an opponent": "source_combat_damage_opponent",
+    "deals damage to an opponent": "source_damage_opponent",
+    "deals damage to a player": "source_damage_player",
+    "is dealt damage": "source_dealt_damage",
+}
+_SIMPLE_FIXED_TRIGGERS = (
+    (_CONTROLLED_LAND_ENTRY_TRIGGER, FixedCounterTriggerEvent.CONTROLLED_LAND_ENTER, "controlled_land"),
+    (_SOURCE_ATTACK_TRIGGER, FixedCounterTriggerEvent.SOURCE_ATTACKS, "source_attacks"),
+    (_CONTROLLER_LIFE_GAIN_TRIGGER, FixedCounterTriggerEvent.CONTROLLER_LIFE_GAIN, "controller_life_gain"),
+    (_CONTROLLER_CARD_DRAW_TRIGGER, FixedCounterTriggerEvent.CONTROLLER_CARD_DRAW, "controller_card_draw"),
+    (_CONTROLLER_SECOND_DRAW_TRIGGER, FixedCounterTriggerEvent.CONTROLLER_SECOND_DRAW, "controller_second_draw"),
 )
+_OPPONENT_CREATURE_NONDECLARATION_TAP_VARIANT = "opponent_creature_nondeclaration_tap"
 
 
 class FixedCounterZoneController(str, Enum):
@@ -326,17 +365,11 @@ class FixedCounterZoneSubject:
         if self.permanent_type not in _ZONE_SUBJECT_TYPES - {"land"}:
             raise ValueError("Fixed counter zone subjects require a closed type")
         if not isinstance(self.controller, FixedCounterZoneController):
-            raise ValueError(
-                "Fixed counter zone subjects require a closed controller relation"
-            )
+            raise ValueError("Fixed counter zone subjects require a closed controller relation")
         if type(self.exclude_source) is not bool:
-            raise ValueError(
-                "Fixed counter zone subject exclusion must be a boolean"
-            )
+            raise ValueError("Fixed counter zone subject exclusion must be a boolean")
         if self.token is not None and type(self.token) is not bool:
-            raise ValueError(
-                "Fixed counter zone subject token state must be boolean or absent"
-            )
+            raise ValueError("Fixed counter zone subject token state must be boolean or absent")
         if self.subtype is not None:
             normalized_subtype = self.subtype.casefold()
             if (
@@ -350,12 +383,8 @@ class FixedCounterZoneSubject:
                 )
             object.__setattr__(self, "subtype", normalized_subtype)
         if type(self.include_source) is not bool:
-            raise ValueError(
-                "Fixed counter zone subject source inclusion must be a boolean"
-            )
-        if self.include_source and (
-            self.subtype is None or self.exclude_source
-        ):
+            raise ValueError("Fixed counter zone subject source inclusion must be a boolean")
+        if self.include_source and (self.subtype is None or self.exclude_source):
             raise ValueError(
                 "Fixed counter zone source inclusion requires one subtype and "
                 "cannot exclude the source"
@@ -365,76 +394,26 @@ class FixedCounterZoneSubject:
     def event_condition(self) -> Mapping[str, Any] | None:
         conditions: list[Mapping[str, Any]] = []
         if self.controller is FixedCounterZoneController.SOURCE:
-            conditions.append(
-                {
-                    "field": "controller",
-                    "op": "eq",
-                    "value": "$source.controller",
-                }
-            )
+            conditions.append({"field": "controller", "op": "eq", "value": "$source.controller"})
         elif self.controller is FixedCounterZoneController.OPPONENT:
-            conditions.append(
-                {
-                    "field": "controller",
-                    "op": "ne",
-                    "value": "$source.controller",
-                }
-            )
+            conditions.append({"field": "controller", "op": "ne", "value": "$source.controller"})
         if self.subtype is not None:
-            subtype_condition: Mapping[str, Any] = {
-                "field": "subtypes",
-                "op": "contains_any",
-                "value": [self.subtype],
-            }
+            subtype_condition: Mapping[str, Any] = {"field": "subtypes", "op": "contains_any", "value": [self.subtype]}
             conditions.append(
-                {
-                    "any": [
-                        {
-                            "field": "card",
-                            "op": "eq",
-                            "value": "$source.ref",
-                        },
-                        subtype_condition,
-                    ]
-                }
-                if self.include_source
-                else subtype_condition
+                {"any": [{"field": "card", "op": "eq", "value": "$source.ref"}, subtype_condition]}
+                if self.include_source else subtype_condition
             )
         if self.exclude_source:
-            conditions.append(
-                {
-                    "field": "card",
-                    "op": "ne",
-                    "value": "$source.ref",
-                }
-            )
+            conditions.append({"field": "card", "op": "ne", "value": "$source.ref"})
         if self.token is not None:
-            conditions.append(
-                {
-                    "field": "token",
-                    "op": "eq",
-                    "value": self.token,
-                }
-            )
+            conditions.append({"field": "token", "op": "eq", "value": self.token})
         if not conditions:
-            return {
-                "field": "token",
-                "op": "in",
-                "value": [False, True],
-            }
-        if len(conditions) == 1:
-            return conditions[0]
-        return {"all": conditions}
+            return {"field": "token", "op": "in", "value": [False, True]}
+        return conditions[0] if len(conditions) == 1 else {"all": conditions}
 
     @property
     def variant(self) -> str:
-        token = (
-            "token"
-            if self.token is True
-            else "nontoken"
-            if self.token is False
-            else "any_object"
-        )
+        token = "token" if self.token is True else "nontoken" if self.token is False else "any_object"
         source = "other" if self.exclude_source else "including_source"
         values = [self.permanent_type, self.controller.value, source, token]
         if self.subtype is not None:
@@ -478,119 +457,35 @@ class FixedCounterTriggerBinding:
             or self.attacked_player_life or self.public_state_condition is not None or self.public_mechanic is not None
         ):
             raise ValueError("Declared attack power requires one source attack and a fixed threshold")
-        zone_events = {
-            FixedCounterTriggerEvent.PERMANENT_ENTER,
-            FixedCounterTriggerEvent.ARTIFACT_ENTER,
-            FixedCounterTriggerEvent.CREATURE_ENTER,
-            FixedCounterTriggerEvent.ENCHANTMENT_ENTER,
-            FixedCounterTriggerEvent.CREATURE_DIES,
-        }
-        if (
-            self.public_mechanic is None
-            and (self.event in zone_events) != (self.zone_subject is not None)
-        ):
-            raise ValueError(
-                "Fixed counter zone-change events require exactly one typed subject"
-            )
+        if self.public_mechanic is None and (self.event in _ZONE_SUBJECT_EVENTS) != (self.zone_subject is not None):
+            raise ValueError("Fixed counter zone-change events require exactly one typed subject")
         if self.public_mechanic is None and (
-            (
-                self.event is FixedCounterTriggerEvent.CONTROLLER_SPELL_CAST
-            )
-            != (self.spell_subject is not None)
+            (self.event is FixedCounterTriggerEvent.CONTROLLER_SPELL_CAST) != (self.spell_subject is not None)
         ):
-            raise ValueError(
-                "Fixed spell-cast events require exactly one typed subject"
-            )
+            raise ValueError("Fixed spell-cast events require exactly one typed subject")
         validate_public_trigger_metadata(self)
-        if self.public_state_condition is not None and not isinstance(
-            self.public_state_condition,
-            PublicTriggerCondition,
-        ):
-            raise ValueError(
-                "Intervening-if triggers require one typed public-state condition"
-            )
+        if self.public_state_condition is not None and not isinstance(self.public_state_condition, PublicTriggerCondition):
+            raise ValueError("Intervening-if triggers require one typed public-state condition")
 
     @property
     def template_id(self) -> str:
         if self.public_template_id is not None:
             return self.public_template_id
-        source_template = {
-            FixedCounterTriggerEvent.SOURCE_VEHICLE_ENTER:
-                "fixed-counter-source-vehicle-entry-trigger-v1",
-            FixedCounterTriggerEvent.SOURCE_VEHICLE_DIES:
-                "fixed-counter-source-vehicle-death-trigger-v1",
-            FixedCounterTriggerEvent.SOURCE_GRAVEYARD:
-                "fixed-counter-source-graveyard-trigger-v1",
-            FixedCounterTriggerEvent.SOURCE_DEALT_DAMAGE:
-                "fixed-counter-source-received-damage-trigger-v1",
-            FixedCounterTriggerEvent.SOURCE_RECEIVED_COMBAT_DAMAGE:
-                "fixed-counter-source-received-combat-damage-trigger-v1",
-        }.get(self.event)
-        if source_template is not None:
-            return source_template
         if self.event is FixedCounterTriggerEvent.SOURCE_DEALS_DAMAGE:
-            return {
-                "source_combat_damage_player": (
-                    "fixed-counter-source-combat-damage-player-trigger-v1"
-                ),
-                "source_combat_damage_opponent": (
-                    "fixed-counter-source-combat-damage-opponent-trigger-v1"
-                ),
-                "source_damage_opponent": (
-                    "fixed-counter-source-damage-opponent-trigger-v1"
-                ),
-                "source_damage_player": "fixed-counter-source-damage-player-trigger-v1",
-            }[self.variant]
+            return _SOURCE_DAMAGE_TEMPLATES[self.variant]
         if self.zone_subject is not None and self.zone_subject.subtype is not None:
             return "fixed-counter-subtype-entry-trigger-v1"
-        if (
-            self.event is FixedCounterTriggerEvent.CONTROLLER_SPELL_CAST
-            and self.spell_subject is not None
-            and self.spell_subject.characteristic_query is not None
-        ):
-            return "fixed-counter-spell-cast-characteristic-trigger-v1"
-        if (
-            self.event is FixedCounterTriggerEvent.CONTROLLER_SPELL_CAST
-            and self.variant
-            not in {"noncreature", "instant_or_sorcery"}
-        ):
-            return "fixed-counter-spell-cast-trigger-v1"
-        return {
-            FixedCounterTriggerEvent.STEP_BEGIN:
-                "fixed-counter-step-trigger-v1",
-            FixedCounterTriggerEvent.CONTROLLED_LAND_ENTER:
-                "fixed-counter-controlled-land-entry-trigger-v1",
-            FixedCounterTriggerEvent.CONTROLLER_SPELL_CAST:
-                "fixed-counter-controller-spell-cast-trigger-v1",
-            FixedCounterTriggerEvent.SOURCE_ATTACKS:
-                "fixed-counter-source-attacks-trigger-v1",
-            FixedCounterTriggerEvent.CONTROLLER_LIFE_GAIN:
-                "fixed-counter-controller-life-gain-trigger-v1",
-            FixedCounterTriggerEvent.CONTROLLER_CARD_DRAW:
-                "fixed-counter-controller-card-draw-trigger-v1",
-            FixedCounterTriggerEvent.CONTROLLER_SECOND_DRAW:
-                "fixed-counter-controller-second-draw-trigger-v1",
-            FixedCounterTriggerEvent.PERMANENT_ENTER:
-                "fixed-counter-permanent-entry-trigger-v1",
-            FixedCounterTriggerEvent.ARTIFACT_ENTER:
-                "fixed-counter-artifact-entry-trigger-v1",
-            FixedCounterTriggerEvent.CREATURE_ENTER:
-                "fixed-counter-creature-entry-trigger-v1",
-            FixedCounterTriggerEvent.ENCHANTMENT_ENTER:
-                "fixed-counter-enchantment-entry-trigger-v1",
-            FixedCounterTriggerEvent.CREATURE_DIES:
-                "fixed-counter-creature-death-trigger-v1",
-        }[self.event]
+        if self.event is FixedCounterTriggerEvent.CONTROLLER_SPELL_CAST:
+            if self.spell_subject is not None and self.spell_subject.characteristic_query is not None:
+                return "fixed-counter-spell-cast-characteristic-trigger-v1"
+            if self.variant not in {"noncreature", "instant_or_sorcery"}:
+                return "fixed-counter-spell-cast-trigger-v1"
+        return _EVENT_TEMPLATES[self.event]
 
     @property
     def typed_effect_template_id(self) -> str:
         """Return the generic typed-effect composition identity."""
-
-        return self.template_id.replace(
-            "fixed-counter-",
-            "fixed-typed-effect-",
-            1,
-        )
+        return self.template_id.replace("fixed-counter-", "fixed-typed-effect-", 1)
 
     @property
     def active_zone(self) -> str:
@@ -604,111 +499,53 @@ class FixedCounterTriggerBinding:
     def explicit_capabilities(self) -> tuple[str, ...]:
         from ..received_damage_model import RECEIVED_DAMAGE_CAPABILITY
         from ..rules.attacked_player_life import ATTACKED_PLAYER_LIFE_CAPABILITY
-        receiving = (RECEIVED_DAMAGE_CAPABILITY,) if self.event in {
-            FixedCounterTriggerEvent.SOURCE_DEALT_DAMAGE, FixedCounterTriggerEvent.SOURCE_RECEIVED_COMBAT_DAMAGE,
-        } else ()
         from ..characteristic_fragments import characteristic_quantity_capabilities
         from ..public_history_query_model import public_history_query_dependencies
-        condition_capabilities=characteristic_quantity_capabilities(
-            self.public_state_condition.to_dict() if self.public_state_condition is not None else {})
         from ..other_spell_history_model import other_spell_self_cast_condition_capabilities
         from ..rules.spell_cast_events import (
             SOURCE_KICKED_CAST_CAPABILITIES, source_kicked_cast_condition_matches,
             spell_cast_keyword_condition_dependencies,
         )
-
-        ordinal=self.spell_subject.qualified_ordinal_spec if self.spell_subject is not None else None
-        cast_condition = self.spell_subject.event_condition if self.spell_subject is not None else None
-        cast_keywords = spell_cast_keyword_condition_dependencies(cast_condition)
-        other_spell = other_spell_self_cast_condition_capabilities(cast_condition)
-        kicker = SOURCE_KICKED_CAST_CAPABILITIES if source_kicked_cast_condition_matches(cast_condition) else ()
-        attacked_life = (ATTACKED_PLAYER_LIFE_CAPABILITY,) if self.attacked_player_life else ()
-        attack_power = (DECLARED_ATTACK_POWER_CAPABILITY,) if self.minimum_declared_attack_power is not None else ()
         from ..rules.x_cost_spell_history import FIRST_X_COST_TRIGGER_CAPABILITY
 
+        receiving = (RECEIVED_DAMAGE_CAPABILITY,) if self.event in {
+            FixedCounterTriggerEvent.SOURCE_DEALT_DAMAGE, FixedCounterTriggerEvent.SOURCE_RECEIVED_COMBAT_DAMAGE,
+        } else ()
+        state_dict = self.public_state_condition.to_dict() if self.public_state_condition is not None else {}
+        ordinal = self.spell_subject.qualified_ordinal_spec if self.spell_subject is not None else None
+        cast_condition = self.spell_subject.event_condition if self.spell_subject is not None else None
         x_cost_ordinal = (
             (FIRST_X_COST_TRIGGER_CAPABILITY,)
-            if self.spell_subject is not None and self.spell_subject.x_cost_spell_number is not None
-            else ()
+            if self.spell_subject is not None and self.spell_subject.x_cost_spell_number is not None else ()
         )
-        return (*receiving,*self.public_capabilities,*condition_capabilities,*attacked_life,*attack_power,*cast_keywords,*other_spell,*kicker,*x_cost_ordinal,*(ordinal.capability_dependencies if ordinal else ()),*public_history_query_dependencies(
-            self.public_state_condition.to_dict() if self.public_state_condition is not None else {}), *(("trigger.event.spell_cast_creature_target",)
-            if self.spell_subject is not None and self.spell_subject.targets_creature else ()))
+        return (
+            *receiving,
+            *self.public_capabilities,
+            *characteristic_quantity_capabilities(state_dict),
+            *((ATTACKED_PLAYER_LIFE_CAPABILITY,) if self.attacked_player_life else ()),
+            *((DECLARED_ATTACK_POWER_CAPABILITY,) if self.minimum_declared_attack_power is not None else ()),
+            *spell_cast_keyword_condition_dependencies(cast_condition),
+            *other_spell_self_cast_condition_capabilities(cast_condition),
+            *(SOURCE_KICKED_CAST_CAPABILITIES if source_kicked_cast_condition_matches(cast_condition) else ()),
+            *x_cost_ordinal,
+            *(ordinal.capability_dependencies if ordinal else ()),
+            *public_history_query_dependencies(state_dict),
+            *(("trigger.event.spell_cast_creature_target",)
+              if self.spell_subject is not None and self.spell_subject.targets_creature else ()),
+        )
 
     @property
     def event_mechanics(self) -> tuple[str, ...]:
         """Return only the normalized-event owners this binding consumes."""
-
         if (
             self.event is FixedCounterTriggerEvent.CONTROLLER_SPELL_CAST
             and self.spell_subject is not None
-            and (
-                self.spell_subject.characteristic_query is not None
-                or self.spell_subject.extended
-            )
+            and (self.spell_subject.characteristic_query is not None or self.spell_subject.extended)
         ):
-            return (
-                "trigger-event-normalized-spell-cast",
-                FIXED_SPELL_CAST_CHARACTERISTIC_MECHANIC,
-            )
+            return ("trigger-event-normalized-spell-cast", FIXED_SPELL_CAST_CHARACTERISTIC_MECHANIC)
         if self.public_mechanic is not None:
             return (self.public_mechanic,)
-        return {
-            FixedCounterTriggerEvent.STEP_BEGIN: (),
-            FixedCounterTriggerEvent.CONTROLLED_LAND_ENTER: (
-                "trigger-event-normalized-zone-change",
-            ),
-            FixedCounterTriggerEvent.CONTROLLER_SPELL_CAST: (
-                "trigger-event-normalized-spell-cast",
-            ),
-            FixedCounterTriggerEvent.SOURCE_ATTACKS: (
-                "trigger-event-normalized-self-attack",
-            ),
-            FixedCounterTriggerEvent.CONTROLLER_LIFE_GAIN: (
-                "trigger-event-normalized-life-gain",
-            ),
-            FixedCounterTriggerEvent.CONTROLLER_CARD_DRAW: (
-                "trigger-event-normalized-card-draw",
-            ),
-            FixedCounterTriggerEvent.CONTROLLER_SECOND_DRAW: (
-                "trigger-event-normalized-card-draw",
-            ),
-            FixedCounterTriggerEvent.PERMANENT_ENTER: (
-                "trigger-event-normalized-zone-change",
-            ),
-            FixedCounterTriggerEvent.ARTIFACT_ENTER: (
-                "trigger-event-normalized-zone-change",
-            ),
-            FixedCounterTriggerEvent.CREATURE_ENTER: (
-                "trigger-event-normalized-zone-change",
-            ),
-            FixedCounterTriggerEvent.ENCHANTMENT_ENTER: (
-                "trigger-event-normalized-zone-change",
-            ),
-            FixedCounterTriggerEvent.CREATURE_DIES: (
-                "trigger-event-normalized-zone-change",
-            ),
-            FixedCounterTriggerEvent.SOURCE_VEHICLE_ENTER: (
-                "trigger-event-normalized-zone-change",
-            ),
-            FixedCounterTriggerEvent.SOURCE_VEHICLE_DIES: (
-                "trigger-event-normalized-zone-change",
-            ),
-            FixedCounterTriggerEvent.SOURCE_GRAVEYARD: (
-                "trigger-event-normalized-zone-change",
-            ),
-            FixedCounterTriggerEvent.SOURCE_DEALS_DAMAGE: (
-                "trigger-event-normalized-damage",
-            ),
-            FixedCounterTriggerEvent.SOURCE_DEALT_DAMAGE: (
-                "trigger-event-normalized-damage",
-                "trigger-event-normalized-received-damage",
-            ),
-            FixedCounterTriggerEvent.SOURCE_RECEIVED_COMBAT_DAMAGE: (
-                "trigger-event-normalized-damage",
-                "trigger-event-normalized-received-damage",
-            ),
-        }[self.event]
+        return _EVENT_MECHANICS[self.event]
 
     @property
     def _base_event_condition(self) -> Mapping[str, Any] | None:
@@ -717,20 +554,12 @@ class FixedCounterTriggerBinding:
         if self.zone_subject is not None:
             return self.zone_subject.event_condition
         if self.event is FixedCounterTriggerEvent.CONTROLLED_LAND_ENTER:
-            return {
-                "field": "controller",
-                "op": "eq",
-                "value": "$source.controller",
-            }
+            return {"field": "controller", "op": "eq", "value": "$source.controller"}
         if self.event is FixedCounterTriggerEvent.CONTROLLER_SPELL_CAST:
             assert self.spell_subject is not None
             return self.spell_subject.event_condition
         if self.event is FixedCounterTriggerEvent.SOURCE_ATTACKS:
-            return {
-                "field": "card",
-                "op": "eq",
-                "value": "$source.ref",
-            }
+            return {"field": "card", "op": "eq", "value": "$source.ref"}
         if self.event in {
             FixedCounterTriggerEvent.SOURCE_VEHICLE_ENTER,
             FixedCounterTriggerEvent.SOURCE_VEHICLE_DIES,
@@ -738,80 +567,31 @@ class FixedCounterTriggerBinding:
         }:
             return None
         if self.event is FixedCounterTriggerEvent.SOURCE_DEALS_DAMAGE:
-            conditions: list[Mapping[str, Any]] = [
-                {
-                    "field": "target_kind",
-                    "op": "eq",
-                    "value": "player",
-                }
-            ]
+            conditions: list[Mapping[str, Any]] = [{"field": "target_kind", "op": "eq", "value": "player"}]
             if "combat_damage" in self.variant:
-                conditions.append(
-                    {
-                        "field": "combat",
-                        "op": "truthy",
-                        "value": True,
-                    }
-                )
+                conditions.append({"field": "combat", "op": "truthy", "value": True})
             if self.variant.endswith("opponent"):
-                conditions.append(
-                    {
-                        "field": "target",
-                        "op": "ne",
-                        "value": "$source.controller",
-                    }
-                )
+                conditions.append({"field": "target", "op": "ne", "value": "$source.controller"})
             conditions.append(source_damage_incarnation_condition())
             return {"all": conditions}
         if self.event in {FixedCounterTriggerEvent.SOURCE_DEALT_DAMAGE, FixedCounterTriggerEvent.SOURCE_RECEIVED_COMBAT_DAMAGE}:
-            recipient = {
-                "field": "target",
-                "op": "eq",
-                "value": "$source.ref",
-            }
+            recipient = {"field": "target", "op": "eq", "value": "$source.ref"}
             return {"all": [recipient, {"field": "combat", "op": "eq", "value": True}]} if self.event is FixedCounterTriggerEvent.SOURCE_RECEIVED_COMBAT_DAMAGE else recipient
         if self.event in {
             FixedCounterTriggerEvent.CONTROLLER_LIFE_GAIN,
             FixedCounterTriggerEvent.CONTROLLER_CARD_DRAW,
             FixedCounterTriggerEvent.CONTROLLER_SECOND_DRAW,
         }:
-            return {
-                "field": "player",
-                "op": "eq",
-                "value": "$source.controller",
-            }
-        step, controller_only = {
-            "your upkeep": ("upkeep", True),
-            "each upkeep": ("upkeep", False),
-            "your draw step": ("draw", True),
-            "your end step": ("end_step", True),
-            "each end step": ("end_step", False),
-            "the end step": ("end_step", False),
-            "combat on your turn": ("beginning_combat", True),
-            "each combat": ("beginning_combat", False),
-            'your first main phase': ('main',True),
-            'your precombat main phase': ('main',True),
-            'your second main phase': ('main',True),
-            'your postcombat main phase': ('main',True),
-        }[self.variant]
-        conditions: list[Mapping[str, Any]] = [
-            {"field": "step", "op": "eq", "value": step}
-        ]
-        if self.variant in {'your first main phase','your precombat main phase','your second main phase','your postcombat main phase'}:
-            conditions.append({'field':'phase','op':'eq','value':'precombat_main' if self.variant in {'your first main phase','your precombat main phase'} else 'postcombat_main'})
+            return {"field": "player", "op": "eq", "value": "$source.controller"}
+        step, controller_only = _STEP_VARIANTS[self.variant]
+        conditions = [{"field": "step", "op": "eq", "value": step}]
+        if (phase := _MAIN_PHASE_VARIANTS.get(self.variant)) is not None:
+            conditions.append({'field': 'phase', 'op': 'eq', 'value': phase})
         if self.variant == "your second main phase":
             from ..extra_combat_model import LATER_MAIN_PHASE_FIELD
-
             conditions.append({"field": LATER_MAIN_PHASE_FIELD, "op": "ne", "value": True})
         if controller_only:
-            conditions.insert(
-                0,
-                {
-                    "field": "player",
-                    "op": "eq",
-                    "value": "$source.controller",
-                },
-            )
+            conditions.insert(0, {"field": "player", "op": "eq", "value": "$source.controller"})
         return {"all": conditions}
 
     @property
@@ -838,67 +618,61 @@ class FixedCounterTriggerBinding:
         return {"all": [condition, public_condition]}
 
 
-def _source_event_trigger_binding(
-    material_line: str,
-) -> FixedCounterTriggerBinding | None:
-    vehicle = _SOURCE_ARTIFACT_SUBTYPE_ZONE_TRIGGER.fullmatch(material_line)
-    if vehicle is not None:
+def _public_binding(spec):
+    return public_binding_from_spec(
+        spec, binding_type=FixedCounterTriggerBinding, event_type=FixedCounterTriggerEvent,
+    )
+
+
+def _ordinal_draw_binding(ordinal: int, body: str) -> FixedCounterTriggerBinding:
+    from .public_event_binding_spec import FixedPublicEventBindingSpec
+    return _public_binding(FixedPublicEventBindingSpec(
+        event="card.drawn", variant="controller_card_draw", body=body,
+        template_id="fixed-counter-controller-card-draw-trigger-v1",
+        mechanic=_CARD_DRAW_MECHANIC,
+        condition={"all": [
+            {"field": "player", "op": "eq", "value": "$source.controller"},
+            {"field": "draw_ordinal", "op": "eq", "value": ordinal},
+        ]},
+    ))
+
+
+def _source_event_trigger_binding(material_line: str) -> FixedCounterTriggerBinding | None:
+    if (vehicle := _SOURCE_ARTIFACT_SUBTYPE_ZONE_TRIGGER.fullmatch(material_line)) is not None:
         transition = vehicle.group("transition").casefold()
         return FixedCounterTriggerBinding(
             event=(
                 FixedCounterTriggerEvent.SOURCE_VEHICLE_DIES
-                if transition == "dies"
-                else FixedCounterTriggerEvent.SOURCE_VEHICLE_ENTER
+                if transition == "dies" else FixedCounterTriggerEvent.SOURCE_VEHICLE_ENTER
             ),
-            variant=f"source_vehicle_{transition}",
-            body=vehicle.group("body"),
+            variant=f"source_vehicle_{transition}", body=vehicle.group("body"),
         )
-    graveyard = _SOURCE_GRAVEYARD_TRIGGER.fullmatch(material_line)
-    if graveyard is not None:
+    if (graveyard := _SOURCE_GRAVEYARD_TRIGGER.fullmatch(material_line)) is not None:
         return FixedCounterTriggerBinding(
             event=FixedCounterTriggerEvent.SOURCE_GRAVEYARD,
             variant=f"source_{graveyard.group('kind').casefold()}_graveyard",
             body=graveyard.group("body"),
         )
     from ..native_rules import native
-
     if vehicle_body := native.DamageEventBindings.vehicle_artifact_treasure_body(material_line):
         return FixedCounterTriggerBinding(
             event=FixedCounterTriggerEvent.SOURCE_DEALS_DAMAGE,
             variant="source_combat_damage_player", body=vehicle_body,
         )
-    source_damage = re.fullmatch(
-        r"Whenever a source deals damage to this creature, (?P<body>.+)",
-        material_line,
-        re.IGNORECASE,
-    )
+    source_damage = re.fullmatch(r"Whenever a source deals damage to this creature, (?P<body>.+)", material_line, re.IGNORECASE)
     if source_damage is not None and re.search(r"\bthat source\b", source_damage.group("body"), re.IGNORECASE) is None:
         return FixedCounterTriggerBinding(
             event=FixedCounterTriggerEvent.SOURCE_DEALT_DAMAGE,
-            variant="source_dealt_damage",
-            body=source_damage.group("body"),
+            variant="source_dealt_damage", body=source_damage.group("body"),
         )
-    damage = _SOURCE_DAMAGE_TRIGGER.fullmatch(material_line)
-    if damage is not None:
+    if (damage := _SOURCE_DAMAGE_TRIGGER.fullmatch(material_line)) is not None:
         event = damage.group("event").casefold()
         return FixedCounterTriggerBinding(
             event=(
                 FixedCounterTriggerEvent.SOURCE_DEALT_DAMAGE
-                if event == "is dealt damage"
-                else FixedCounterTriggerEvent.SOURCE_DEALS_DAMAGE
+                if event == "is dealt damage" else FixedCounterTriggerEvent.SOURCE_DEALS_DAMAGE
             ),
-            variant={
-                "deals combat damage to a player": (
-                    "source_combat_damage_player"
-                ),
-                "deals combat damage to an opponent": (
-                    "source_combat_damage_opponent"
-                ),
-                "deals damage to an opponent": "source_damage_opponent",
-                "deals damage to a player": "source_damage_player",
-                "is dealt damage": "source_dealt_damage",
-            }[event],
-            body=damage.group("body"),
+            variant=_SOURCE_DAMAGE_VARIANTS[event], body=damage.group("body"),
         )
     return None
 
@@ -906,16 +680,11 @@ def _source_event_trigger_binding(
 def _public_state_source_self_trigger_binding(
     material_line: str, *, card_name: str | None,
 ) -> FixedCounterTriggerBinding | None:
-    return public_binding_from_spec(
-        public_state_source_self_trigger_spec(material_line, card_name=card_name),
-        binding_type=FixedCounterTriggerBinding, event_type=FixedCounterTriggerEvent,
-    )
+    return _public_binding(public_state_source_self_trigger_spec(material_line, card_name=card_name))
 
 
 def _public_trigger_binding(
-    material_line: str,
-    *,
-    card_name: str | None,
+    material_line: str, *, card_name: str | None,
 ) -> FixedCounterTriggerBinding | None:
     from .committed_nonland_mill import committed_nonland_mill_binding_spec
     from .counter_movement_templates import departure_counter_token_binding, source_departure_counter_transfer_binding
@@ -925,24 +694,17 @@ def _public_trigger_binding(
     ):
         return departure
     if source_transfer := source_departure_counter_transfer_binding(material_line, card_name=card_name):
-        return public_binding_from_spec(
-            source_transfer, binding_type=FixedCounterTriggerBinding, event_type=FixedCounterTriggerEvent,
-        )
+        return _public_binding(source_transfer)
     spec = committed_nonland_mill_binding_spec(material_line) or public_trigger_binding_spec(material_line, card_name=card_name)
     if spec is None:
         return None
     from .attacking_card_entry_templates import source_graveyard_attacking_entry_binding
-    return public_binding_from_spec(source_graveyard_attacking_entry_binding(spec),
-        binding_type=FixedCounterTriggerBinding, event_type=FixedCounterTriggerEvent)
-
-
-_OPPONENT_CREATURE_NONDECLARATION_TAP_VARIANT = "opponent_creature_nondeclaration_tap"
+    return _public_binding(source_graveyard_attacking_entry_binding(spec))
 
 
 def _opponent_creature_nondeclaration_tap_draw(material_line, *, card_name):
     from .draw_templates import fixed_draw_effect_template
     from .optional_effect_templates import fixed_optional_effect_template
-    from ..rules.source_references import SourceReferenceSpec
 
     spec = tap_state_event_binding_spec(material_line, card_name=card_name)
     condition = {"all": [
@@ -956,31 +718,27 @@ def _opponent_creature_nondeclaration_tap_draw(material_line, *, card_name):
             or spec.condition != condition):
         return None
     counter_match = re.fullmatch(
-        r"put a \+1/\+1 counter on (?P<target>this creature|.+?)\.",
-        " ".join(spec.body.split()),
-        re.IGNORECASE,
+        r"put a \+1/\+1 counter on (?P<target>this creature|.+?)\.", " ".join(spec.body.split()), re.IGNORECASE,
     )
     if counter_match is not None and (
         counter_match["target"].casefold() == "this creature"
         or (card_name and SourceReferenceSpec(card_name).matches(counter_match["target"]))
     ):
-        return public_binding_from_spec(
-            replace(spec, variant=_OPPONENT_CREATURE_NONDECLARATION_TAP_VARIANT,
-                    body="put a +1/+1 counter on this creature.",
-                    template_id="fixed-opponent-creature-nondeclaration-tap-counter-v1"),
-            binding_type=FixedCounterTriggerBinding, event_type=FixedCounterTriggerEvent,
-        )
+        return _public_binding(replace(
+            spec, variant=_OPPONENT_CREATURE_NONDECLARATION_TAP_VARIANT,
+            body="put a +1/+1 counter on this creature.",
+            template_id="fixed-opponent-creature-nondeclaration-tap-counter-v1",
+        ))
     draw = fixed_optional_effect_template(spec.body, compile_effect=fixed_draw_effect_template)
     if draw is None or draw.effects != ({
         "op": "offer_optional_effect", "player": "$controller",
         "effects": [{"op": "draw", "player": "$controller", "count": 1, "private": True}],
     },):
         return None
-    return public_binding_from_spec(
-        replace(spec, variant=_OPPONENT_CREATURE_NONDECLARATION_TAP_VARIANT,
-                template_id="fixed-opponent-creature-nondeclaration-tap-draw-v1"),
-        binding_type=FixedCounterTriggerBinding, event_type=FixedCounterTriggerEvent,
-    )
+    return _public_binding(replace(
+        spec, variant=_OPPONENT_CREATURE_NONDECLARATION_TAP_VARIANT,
+        template_id="fixed-opponent-creature-nondeclaration-tap-draw-v1",
+    ))
 
 
 def fixed_counter_trigger_binding(
@@ -992,158 +750,80 @@ def fixed_counter_trigger_binding(
 ) -> FixedCounterTriggerBinding | None:
     if _graveyard_self_return:
         from .graveyard_self_return import graveyard_self_return_binding
-        returned=graveyard_self_return_binding(material_line,card_name=card_name,compile_binding=lambda text:
-            fixed_counter_trigger_binding(text,card_name=card_name,_source_normalized=_source_normalized,_graveyard_self_return=False))
-        if returned is not None:return returned
+        returned = graveyard_self_return_binding(material_line, card_name=card_name, compile_binding=lambda text:
+            fixed_counter_trigger_binding(text, card_name=card_name, _source_normalized=_source_normalized, _graveyard_self_return=False))
+        if returned is not None:
+            return returned
     normalized = normalized_source_event_line(material_line, source_name=card_name, named_only=True) if not _source_normalized and card_name else None
     if normalized is not None:
         source_binding = fixed_counter_trigger_binding(normalized, card_name=card_name, _source_normalized=True)
-        if source_binding is not None:return source_binding
+        if source_binding is not None:
+            return source_binding
     from .nonmana_activation_copy import nonmana_activation_copy_binding
-
     if activation_copy := nonmana_activation_copy_binding(material_line):
-        return public_binding_from_spec(activation_copy, binding_type=FixedCounterTriggerBinding,
-                                        event_type=FixedCounterTriggerEvent)
+        return _public_binding(activation_copy)
     intervening = PUBLIC_INTERVENING_IF_TRIGGER.fullmatch(material_line)
     if intervening is not None:
         if tap := _opponent_creature_nondeclaration_tap_draw(material_line, card_name=card_name):
             return tap
+        prefix = intervening["prefix"].casefold()
+        cond_text = intervening["condition"].replace("’", "'").casefold()
         if (
-            intervening["prefix"].casefold() == "whenever another permanent you control is turned face up"
-            and intervening["condition"].replace("’", "'").casefold() == "it's a creature"
+            (prefix in {
+                "whenever another permanent you control is turned face up",
+                "whenever a permanent you control is turned face up",
+            } and cond_text == "it's a creature")
+            or (prefix == "whenever a creature you control enters" and cond_text == "that creature is 1/1")
         ):
-            if turned := _public_trigger_binding(material_line, card_name=card_name):
-                return turned
-        if (
-            intervening["prefix"].casefold() == "whenever a creature you control enters"
-            and intervening["condition"].casefold() == "that creature is 1/1"
-        ):
-            if entered := _public_trigger_binding(material_line, card_name=card_name):
-                return entered
+            if matched := _public_trigger_binding(material_line, card_name=card_name):
+                return matched
         from .defended_attacker_payment import defended_attacker_binding
-
         if defended := defended_attacker_binding(intervening):
             return defended
-        if (intervening['prefix'].casefold() == 'whenever this creature attacks a player'
+        if (prefix == 'whenever this creature attacks a player'
                 and intervening['condition'].casefold() == 'no opponent has more life than that player'):
             return FixedCounterTriggerBinding(
                 event=FixedCounterTriggerEvent.SOURCE_ATTACKS,
                 variant='source_attacks', body=intervening['body'], attacked_player_life=True,
             )
-        if (intervening["prefix"].casefold() == "whenever a permanent you control is turned face up"
-                and intervening["condition"].replace("’", "'").casefold() == "it's a creature"):
-            turned = _public_trigger_binding(material_line, card_name=card_name)
-            if turned is not None:
-                return turned
         return bind_public_intervening_trigger(
             intervening, card_name=card_name, compile_binding=fixed_counter_trigger_binding,
             compile_source_binding=_public_state_source_self_trigger_binding,
         )
     from .opponent_library_search_templates import library_observer_binding_spec
-
-    observer = library_observer_binding_spec(material_line, card_name=card_name)
-    if observer is not None:
-        return public_binding_from_spec(observer,
-            binding_type=FixedCounterTriggerBinding, event_type=FixedCounterTriggerEvent)
-    public = _public_trigger_binding(
-        material_line,
-        card_name=card_name,
-    )
-    if public is not None:
+    if (observer := library_observer_binding_spec(material_line, card_name=card_name)) is not None:
+        return _public_binding(observer)
+    if (public := _public_trigger_binding(material_line, card_name=card_name)) is not None:
         return public
-    source_event = _source_event_trigger_binding(material_line)
-    if source_event is not None:
+    if (source_event := _source_event_trigger_binding(material_line)) is not None:
         return source_event
-    scheduled = _SCHEDULED_TRIGGER.fullmatch(material_line)
-    if scheduled is not None:
+    if (scheduled := _SCHEDULED_TRIGGER.fullmatch(material_line)) is not None:
         return FixedCounterTriggerBinding(
             event=FixedCounterTriggerEvent.STEP_BEGIN,
-            variant=scheduled.group("schedule").casefold(),
-            body=scheduled.group("body"),
+            variant=scheduled.group("schedule").casefold(), body=scheduled.group("body"),
         )
-    land_entry = _CONTROLLED_LAND_ENTRY_TRIGGER.fullmatch(material_line)
-    if land_entry is not None:
-        return FixedCounterTriggerBinding(
-            event=FixedCounterTriggerEvent.CONTROLLED_LAND_ENTER,
-            variant="controlled_land",
-            body=land_entry.group("body"),
-        )
-    spell_cast = fixed_spell_cast_binding_spec(material_line)
-    if spell_cast is not None:
-        return FixedCounterTriggerBinding(
-            event=FixedCounterTriggerEvent.CONTROLLER_SPELL_CAST,
-            variant=spell_cast.binding_variant,
-            body=spell_cast.body,
-            spell_subject=spell_cast.subject,
-        )
-    source_attack = _SOURCE_ATTACK_TRIGGER.fullmatch(material_line)
-    if source_attack is not None:
-        return FixedCounterTriggerBinding(
-            event=FixedCounterTriggerEvent.SOURCE_ATTACKS,
-            variant="source_attacks",
-            body=source_attack.group("body"),
-        )
-    life_gain = _CONTROLLER_LIFE_GAIN_TRIGGER.fullmatch(material_line)
-    if life_gain is not None:
-        return FixedCounterTriggerBinding(
-            event=FixedCounterTriggerEvent.CONTROLLER_LIFE_GAIN,
-            variant="controller_life_gain",
-            body=life_gain.group("body"),
-        )
-    card_draw = _CONTROLLER_CARD_DRAW_TRIGGER.fullmatch(material_line)
-    if card_draw is not None:
-        return FixedCounterTriggerBinding(
-            event=FixedCounterTriggerEvent.CONTROLLER_CARD_DRAW,
-            variant="controller_card_draw",
-            body=card_draw.group("body"),
-        )
-    second_draw = _CONTROLLER_SECOND_DRAW_TRIGGER.fullmatch(material_line)
-    if second_draw is not None:
-        return FixedCounterTriggerBinding(
-            event=FixedCounterTriggerEvent.CONTROLLER_SECOND_DRAW,
-            variant="controller_second_draw",
-            body=second_draw.group("body"),
-        )
-    ordinal_draw = re.fullmatch(
+    for pattern, event, variant in _SIMPLE_FIXED_TRIGGERS:
+        if (match := pattern.fullmatch(material_line)) is not None:
+            return FixedCounterTriggerBinding(event=event, variant=variant, body=match.group("body"))
+        if event is FixedCounterTriggerEvent.CONTROLLED_LAND_ENTER:
+            if (spell_cast := fixed_spell_cast_binding_spec(material_line)) is not None:
+                return FixedCounterTriggerBinding(
+                    event=FixedCounterTriggerEvent.CONTROLLER_SPELL_CAST,
+                    variant=spell_cast.binding_variant, body=spell_cast.body, spell_subject=spell_cast.subject,
+                )
+    if (ordinal_draw := re.fullmatch(
         r"When(?:ever)? you draw your (?P<ordinal>third|fourth) card (?:each turn|in a turn), (?P<body>.+)",
-        material_line,
-        re.IGNORECASE,
-    )
-    if ordinal_draw is not None:
-        from .public_event_binding_spec import FixedPublicEventBindingSpec
-
-        ordinal = {"third": 3, "fourth": 4}[ordinal_draw["ordinal"].casefold()]
-        binding = FixedPublicEventBindingSpec(
-            event="card.drawn", variant="controller_card_draw", body=ordinal_draw["body"],
-            template_id="fixed-counter-controller-card-draw-trigger-v1",
-            mechanic="trigger-event-normalized-card-draw",
-            condition={"all": [
-                {"field": "player", "op": "eq", "value": "$source.controller"},
-                {"field": "draw_ordinal", "op": "eq", "value": ordinal},
-            ]},
-        )
-        return public_binding_from_spec(binding, binding_type=FixedCounterTriggerBinding,
-                                        event_type=FixedCounterTriggerEvent)
+        material_line, re.IGNORECASE,
+    )) is not None:
+        return _ordinal_draw_binding({"third": 3, "fourth": 4}[ordinal_draw["ordinal"].casefold()], ordinal_draw["body"])
     if material_line.casefold().startswith("whenever you draw your fifth card "):
         from _quorune_rules_native import controller_fifth_draw_body
-        from .public_event_binding_spec import FixedPublicEventBindingSpec
-
         if fifth_draw := controller_fifth_draw_body(material_line):
-            binding = FixedPublicEventBindingSpec(
-                event="card.drawn", variant="controller_card_draw", body=fifth_draw,
-                template_id="fixed-counter-controller-card-draw-trigger-v1", mechanic="trigger-event-normalized-card-draw",
-                condition={"all": [
-                    {"field": "player", "op": "eq", "value": "$source.controller"},
-                    {"field": "draw_ordinal", "op": "eq", "value": 5},
-                ]},
-            )
-            return public_binding_from_spec(binding, binding_type=FixedCounterTriggerBinding,
-                                            event_type=FixedCounterTriggerEvent)
-    result = _zone_change_trigger_binding(
-        material_line,
-        card_name=card_name,
-    ) or public_binding_from_spec(aggregated_public_zone_event_binding_spec(material_line, card_name=card_name) or qualified_public_zone_event_binding_spec(material_line, card_name=card_name),
-                                 binding_type=FixedCounterTriggerBinding, event_type=FixedCounterTriggerEvent)
+            return _ordinal_draw_binding(5, fifth_draw)
+    result = _zone_change_trigger_binding(material_line, card_name=card_name) or _public_binding(
+        aggregated_public_zone_event_binding_spec(material_line, card_name=card_name)
+        or qualified_public_zone_event_binding_spec(material_line, card_name=card_name)
+    )
     normalized = normalized_source_event_line(material_line, source_name=card_name) if not result and not _source_normalized and card_name else None
     return result or (fixed_counter_trigger_binding(normalized, card_name=card_name, _source_normalized=True) if normalized is not None else None)
 
@@ -1162,9 +842,12 @@ def _nested_operations(value: Any) -> set[str]:
     return result
 
 
-def _event_runtime_coverage(binding: FixedCounterTriggerBinding, *, current_ability: bool, effect_mechanics=(), result_template_id=None) -> tuple[str, ...]:
+def _event_runtime_coverage(
+    binding: FixedCounterTriggerBinding, *, current_ability: bool, effect_mechanics=(), result_template_id=None,
+) -> tuple[str, ...]:
     from .trigger_runtime_coverage import trigger_runtime_coverage
-    return trigger_runtime_coverage(binding, current_ability=current_ability, effect_mechanics=effect_mechanics, result_template_id=result_template_id,
+    return trigger_runtime_coverage(
+        binding, current_ability=current_ability, effect_mechanics=effect_mechanics, result_template_id=result_template_id,
         qualified_zone_variant=QUALIFIED_ZONE_VARIANT,
         aggregated_zone_variant=AGGREGATED_ZONE_VARIANT,
         ability_word_public_event_variants=_ABILITY_WORD_PUBLIC_EVENT_VARIANTS,
@@ -1176,59 +859,46 @@ def _event_runtime_coverage(binding: FixedCounterTriggerBinding, *, current_abil
 
 
 def _binding_effect_template(binding, body, *, card_name, effect_template):
-    from .room_bindings import door_excess_life_result
-
+    from .room_bindings import EERIE_VARIANT, OWN_DOOR_VARIANT, door_excess_life_result
     if door_life := door_excess_life_result(binding, body):
         return door_life, True
     from .impulse_access_templates import upkeep_exile_type_tokens_trigger_result
     from .named_counter_bounce import optional_creature_or_arcane_source_counter
-
     from ..rules.paid_entrant_grant import compile_reward
     if reward := compile_reward(binding, body):
         return reward, True
-
     if named_counter := optional_creature_or_arcane_source_counter(binding, body):
         return named_counter, True
-
     if exile_tokens := upkeep_exile_type_tokens_trigger_result(binding, body):
         return exile_tokens, True
     from .entrant_x_reflexive import entrant_x_binding_result
-    from ..rules.first_own_turn_life_loss import VARIANT, first_own_turn_loss_results
-
-    if binding.variant == VARIANT:
-        return (FIRST_OWN_TURN_LIFE_LOSS_TEMPLATE, first_own_turn_loss_results(), None,
-                ("cr-122-counters", "cr-121-drawing-a-card")), True
-    from ..rules.artifact_graveyard_departure import VARIANT, departure_artifact_return_result
-
-    if binding.variant == VARIANT:
+    from ..rules.first_own_turn_life_loss import VARIANT as FIRST_OWN_TURN_VARIANT, first_own_turn_loss_results
+    if binding.variant == FIRST_OWN_TURN_VARIANT:
+        return (FIRST_OWN_TURN_LIFE_LOSS_TEMPLATE, first_own_turn_loss_results(), None, ("cr-122-counters", "cr-121-drawing-a-card")), True
+    from ..rules.artifact_graveyard_departure import VARIANT as ARTIFACT_DEPARTURE_VARIANT, departure_artifact_return_result
+    if binding.variant == ARTIFACT_DEPARTURE_VARIANT:
         return departure_artifact_return_result(), True
     from ..rules.chosen_counter_placement import cast_chosen_counter_result
-
     if chosen_counter := cast_chosen_counter_result(binding, body):
         return chosen_counter, True
-    compiled, current = entrant_x_binding_result(binding, body) or trigger_result_templates.bound_trigger_effect_template(binding, body, card_name=card_name,
-        effect_template=effect_template, source_counter_variants=_NONCOUNTER_PUBLIC_EVENT_VARIANTS)
+    compiled, current = entrant_x_binding_result(binding, body) or trigger_result_templates.bound_trigger_effect_template(
+        binding, body, card_name=card_name, effect_template=effect_template,
+        source_counter_variants=_NONCOUNTER_PUBLIC_EVENT_VARIANTS,
+    )
     from .cycle_or_discard_bindings import CYCLE_OR_DISCARD_CAPABILITY
     from ..continuous_conditions import FixedPublicStateConditionKind
-
-    older_source = getattr(binding.public_state_condition, "kind", None) is (
-        FixedPublicStateConditionKind.SOURCE_ENTERED_BEFORE_THIS_TURN
-    )
+    older_source = getattr(binding.public_state_condition, "kind", None) is FixedPublicStateConditionKind.SOURCE_ENTERED_BEFORE_THIS_TURN
     if CYCLE_OR_DISCARD_CAPABILITY in binding.public_capabilities or older_source:
         from .source_self_effect_templates import pin_source_result_incarnation
         compiled = pin_source_result_incarnation(compiled)
-    from .room_bindings import EERIE_VARIANT, OWN_DOOR_VARIANT
     return compiled, current or binding.variant in {EERIE_VARIANT, OWN_DOOR_VARIANT}
 
 
 def _counter_binding_accepts_result(binding, body_mechanics, *, effects, target_schema):
     from ..rules.entrant_x_reflexive import ENTRANT_X_MECHANIC, ENTRANT_X_VARIANT, entrant_x_node_capabilities
-
     if binding.variant == ENTRANT_X_VARIANT:
-        return (ENTRANT_X_MECHANIC in body_mechanics
-                and bool(entrant_x_node_capabilities(effects=effects, target_schema=target_schema)))
+        return ENTRANT_X_MECHANIC in body_mechanics and bool(entrant_x_node_capabilities(effects=effects, target_schema=target_schema))
     from .committed_nonland_mill import source_enters_attacks_rad_result
-
     rad_result = source_enters_attacks_rad_result(binding, binding.body)
     if rad_result is not None and tuple(effects) == rad_result[1] and target_schema is None:
         return True
@@ -1253,14 +923,70 @@ def _admitted_counter_trigger_result(binding, body, *, card_name, effect_templat
     )
     if optional_public is None:
         return None
-    nested_counter_operations = _COUNTER_PLACEMENT_OPERATIONS.intersection(
-        _nested_operations(effects)
-    )
-    if template is None or not nested_counter_operations or not _counter_binding_accepts_result(
+    if template is None or not _COUNTER_PLACEMENT_OPERATIONS.intersection(_nested_operations(effects)) or not _counter_binding_accepts_result(
         binding, body_mechanics, effects=effects, target_schema=target_schema,
     ):
         return None
     return effects, target_schema, body_mechanics, requires_current_ability, optional_public
+
+
+def _lower_trigger_node(
+    *,
+    node_id: str,
+    line: str,
+    span: SourceSpan,
+    binding: FixedCounterTriggerBinding,
+    template_id: str,
+    effects: tuple[Mapping[str, Any], ...],
+    target_schema: Mapping[str, Any] | None,
+    mechanics: tuple[str, ...],
+    explicit_capabilities: tuple[str, ...],
+    runtime_coverage: tuple[str, ...],
+    trusted_mechanics: frozenset[str],
+    capability_registry: CapabilityRegistry | None,
+    capability_profile: str,
+    residuals: list[OracleResidual],
+    reason: str,
+) -> OracleNode:
+    gate = dependency_gate(
+        mechanics=mechanics,
+        effects=effects,
+        target_schema=target_schema,
+        trusted_mechanics=trusted_mechanics,
+        capability_registry=capability_registry,
+        capability_profile=capability_profile,
+        explicit_capabilities=(
+            *explicit_capabilities,
+            *crime_fact_dependencies(binding.public_state_condition.to_dict() if binding.public_state_condition is not None else None),
+            *public_trigger_condition_capabilities(binding.public_state_condition, binding=binding),
+        ),
+    )
+    residual_ids = (
+        (append_residual(residuals, kind="dependency_contract", text=line, span=span, reason=reason, blockers=gate.blockers),)
+        if gate.blockers else ()
+    )
+    closure = gate.closure
+    return OracleNode(
+        node_id=node_id,
+        kind="triggered_ability",
+        text=line,
+        span=span,
+        active_zone=binding.active_zone,
+        event=binding.event.value,
+        event_condition=binding.event_condition,
+        lowerable=True,
+        exact=not residual_ids,
+        template_id=template_id,
+        effects=effects,
+        target_schema=target_schema,
+        runtime_coverage=runtime_coverage,
+        mechanics=mechanics,
+        residual_ids=residual_ids,
+        capability_dependencies=gate.capabilities,
+        capability_closure=closure.reachable if closure is not None else (),
+        capability_profile=closure.profile if closure is not None else None,
+        capability_fingerprint=closure.fingerprint if closure is not None else None,
+    )
 
 
 def fixed_counter_event_trigger_node(
@@ -1285,10 +1011,8 @@ def fixed_counter_event_trigger_node(
     """Lower one exact fixed counter effect over a normalized event."""
     from ..rules.upkeep_player_loss_counter import CAPABILITY as UPKEEP_LOSS_CAPABILITY
 
-
     if binding is None:
         from .experience_results import experience_cast_trigger_node
-
         experience = experience_cast_trigger_node(
             node_id=node_id, line=line, material_line=material_line, span=span,
             capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
@@ -1300,15 +1024,9 @@ def fixed_counter_event_trigger_node(
         return None
     from .fixed_effect_payment_templates import is_optional_resolution_payment
     optional_match = None if is_optional_resolution_payment(binding.body) else re.fullmatch(
-        r"you may (?P<body>(?!pay\b).+)",
-        binding.body,
-        re.IGNORECASE,
+        r"you may (?P<body>(?!pay\b).+)", binding.body, re.IGNORECASE,
     )
-    body = (
-        optional_match.group("body")
-        if optional_match is not None
-        else binding.body
-    )
+    body = optional_match.group("body") if optional_match is not None else binding.body
     admitted = _admitted_counter_trigger_result(
         binding, body, card_name=card_name, effect_template=effect_template, optional=optional_match is not None,
     )
@@ -1316,108 +1034,44 @@ def fixed_counter_event_trigger_node(
         return None
     effects, target_schema, body_mechanics, requires_current_ability, optional_public = admitted
     if optional_match is not None:
-        if (
-            len(effects) != 1
-            or effects[0].get("op") not in _COUNTER_PLACEMENT_OPERATIONS
-        ):
+        if len(effects) != 1 or effects[0].get("op") not in _COUNTER_PLACEMENT_OPERATIONS:
             return None
-        effects = (
-            {
-                "op": OPTIONAL_COUNTER_PLACEMENT_OPERATION,
-                "player": "$controller",
-                "effect": effects[0],
-            },
-        )
+        effects = ({"op": OPTIONAL_COUNTER_PLACEMENT_OPERATION, "player": "$controller", "effect": effects[0]},)
         trigger_mechanic = OPTIONAL_FIXED_COUNTER_EVENT_TRIGGER_MECHANIC
-        template_id = (
-            f"{binding.template_id.removesuffix('-v1')}-optional-v1"
-        )
+        template_id = f"{binding.template_id.removesuffix('-v1')}-optional-v1"
     else:
         trigger_mechanic = FIXED_COUNTER_EVENT_TRIGGER_MECHANIC
         template_id = binding.template_id
-    mechanics = (
-        "cr-603-handling-triggered-abilities",
-        trigger_mechanic,
-        *binding.event_mechanics,
-        *body_mechanics,
-    )
+    mechanics = ("cr-603-handling-triggered-abilities", trigger_mechanic, *binding.event_mechanics, *body_mechanics)
     reward_capabilities = ()
     if effects and "end_step_reward_counter_threshold" in effects[-1]:
         from ..rules.resolution_condition_shapes import resolution_condition_node_capabilities
-
         reward_capabilities = resolution_condition_node_capabilities(
             effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
         )
     from ..rules.rottenmouth_viper import BLIGHT_PUNISHER_DEPENDENCIES, uses_blight_punisher
-    blight_punisher_caps = (
-        BLIGHT_PUNISHER_DEPENDENCIES if any(uses_blight_punisher(e) for e in effects) else ()
+    blight_punisher_caps = BLIGHT_PUNISHER_DEPENDENCIES if any(uses_blight_punisher(e) for e in effects) else ()
+    explicit_capabilities = (
+        *optional_public,
+        *reward_capabilities,
+        *blight_punisher_caps,
+        *(('counter.producer.fixed_public_source_event',) if 'fixed-public-event-source-counter' in body_mechanics else ()),
+        *(('counter.producer.fixed_public_target_event',) if 'fixed-public-event-target-counter' in body_mechanics else ()),
+        *binding.explicit_capabilities,
     )
-    gate = dependency_gate(
-        mechanics=mechanics,
-        effects=effects,
-        target_schema=target_schema,
-        trusted_mechanics=trusted_mechanics,
-        capability_registry=capability_registry,
-        capability_profile=capability_profile,
-        explicit_capabilities=(
-            *optional_public,
-            *reward_capabilities,
-            *blight_punisher_caps,
-            *(('counter.producer.fixed_public_source_event',)
-              if 'fixed-public-event-source-counter' in body_mechanics else ()),
-            *(('counter.producer.fixed_public_target_event',)
-              if 'fixed-public-event-target-counter' in body_mechanics else ()),
-            *binding.explicit_capabilities,
-            *crime_fact_dependencies(binding.public_state_condition.to_dict() if binding.public_state_condition is not None else None),
-            *public_trigger_condition_capabilities(binding.public_state_condition, binding=binding),
-        ),
+    # Build node via shared helper; add upkeep loss coverage only if present in resolved capabilities.
+    node = _lower_trigger_node(
+        node_id=node_id, line=line, span=span, binding=binding, template_id=template_id,
+        effects=effects, target_schema=target_schema, mechanics=mechanics,
+        explicit_capabilities=explicit_capabilities,
+        runtime_coverage=_event_runtime_coverage(binding, current_ability=requires_current_ability),
+        trusted_mechanics=trusted_mechanics, capability_registry=capability_registry,
+        capability_profile=capability_profile, residuals=residuals,
+        reason="fixed counter event trigger lacks a trusted capability closure",
     )
-    residual_ids = (
-        (
-            append_residual(
-                residuals,
-                kind="dependency_contract",
-                text=line,
-                span=span,
-                reason=(
-                    "fixed counter event trigger lacks a trusted capability "
-                    "closure"
-                ),
-                blockers=gate.blockers,
-            ),
-        )
-        if gate.blockers
-        else ()
-    )
-    closure = gate.closure
-    return OracleNode(
-        node_id=node_id,
-        kind="triggered_ability",
-        text=line,
-        span=span,
-        active_zone=binding.active_zone,
-        event=binding.event.value,
-        event_condition=binding.event_condition,
-        lowerable=True,
-        exact=not residual_ids,
-        template_id=template_id,
-        effects=effects,
-        target_schema=target_schema,
-        runtime_coverage=(
-            *_event_runtime_coverage(binding, current_ability=requires_current_ability),
-            *((SCHEDULED_PLAYER_DEPARTURE_COVERAGE,) if UPKEEP_LOSS_CAPABILITY in gate.capabilities else ()),
-        ),
-        mechanics=mechanics,
-        residual_ids=residual_ids,
-        capability_dependencies=gate.capabilities,
-        capability_closure=(
-            closure.reachable if closure is not None else ()
-        ),
-        capability_profile=(closure.profile if closure is not None else None),
-        capability_fingerprint=(
-            closure.fingerprint if closure is not None else None
-        ),
-    )
+    if UPKEEP_LOSS_CAPABILITY in node.capability_dependencies:
+        return replace(node, runtime_coverage=(*node.runtime_coverage, SCHEDULED_PLAYER_DEPARTURE_COVERAGE))
+    return node
 
 
 def fixed_typed_event_effect_trigger_node(
@@ -1441,7 +1095,6 @@ def fixed_typed_event_effect_trigger_node(
 ) -> OracleNode | None:
     """Compose one closed event binding with one reviewed typed effect body."""
     from .early_typed_event_nodes import early_typed_event_node
-
     early = early_typed_event_node(
         node_id=node_id, line=line, material_line=material_line, span=span, card_name=card_name,
         capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
@@ -1449,17 +1102,10 @@ def fixed_typed_event_effect_trigger_node(
     if early is not None:
         return early
     counter_node = fixed_counter_event_trigger_node(
-        node_id=node_id,
-        line=line,
-        material_line=material_line,
-        span=span,
-        card_name=card_name,
-        trusted_mechanics=trusted_mechanics,
-        capability_registry=capability_registry,
-        capability_profile=capability_profile,
-        residuals=residuals,
-        effect_template=effect_template,
-        binding=binding,
+        node_id=node_id, line=line, material_line=material_line, span=span, card_name=card_name,
+        trusted_mechanics=trusted_mechanics, capability_registry=capability_registry,
+        capability_profile=capability_profile, residuals=residuals,
+        effect_template=effect_template, binding=binding,
     )
     if counter_node is not None:
         return counter_node
@@ -1484,24 +1130,19 @@ def fixed_typed_event_effect_trigger_node(
         compiled, requires_current_ability = allocation, False
     else:
         compiled, requires_current_ability = _binding_effect_template(
-            binding,
-            binding.body,
-            card_name=card_name,
-            effect_template=effect_template,
+            binding, binding.body, card_name=card_name, effect_template=effect_template,
         )
     template, effects, target_schema, body_mechanics = compiled
     from .attack_event_results import refine_equipped_first_combat_binding
     from .event_outcome_templates import refine_combat_damage_outcome_binding
-
     from ..rules.departure_counter_copy import DEPARTURE_MUTAGEN_TEMPLATE
 
-    binding, combat_dealer_ability = refine_combat_damage_outcome_binding(refine_equipped_first_combat_binding(binding, template), template)
+    binding, combat_dealer_ability = refine_combat_damage_outcome_binding(
+        refine_equipped_first_combat_binding(binding, template), template,
+    )
     if (
         template is None
-        or (
-            not effects
-            and FIXED_NONREPEATING_MODAL_MECHANIC not in body_mechanics
-        )
+        or (not effects and FIXED_NONREPEATING_MODAL_MECHANIC not in body_mechanics)
         or (_COUNTER_PLACEMENT_OPERATIONS.intersection(_nested_operations(effects))
             and not trigger_result_templates.accepts_counter_bearing_event_result(
                 binding, template, effects, target_schema, body_mechanics,
@@ -1509,70 +1150,33 @@ def fixed_typed_event_effect_trigger_node(
     ):
         return None
     mechanics = (
-        "cr-603-handling-triggered-abilities",
-        FIXED_TYPED_EVENT_EFFECT_TRIGGER_MECHANIC,
-        *binding.event_mechanics,
-        *body_mechanics,
+        "cr-603-handling-triggered-abilities", FIXED_TYPED_EVENT_EFFECT_TRIGGER_MECHANIC,
+        *binding.event_mechanics, *body_mechanics,
     )
-    gate = dependency_gate(
-        mechanics=mechanics,
-        effects=effects,
-        target_schema=target_schema,
-        trusted_mechanics=trusted_mechanics,
-        capability_registry=capability_registry,
-        capability_profile=capability_profile,
+    runtime_coverage = (
+        *_event_runtime_coverage(
+            binding, effect_mechanics=body_mechanics, result_template_id=template,
+            current_ability=(
+                departure_result is not None or combat_dealer_ability or template == DEPARTURE_MUTAGEN_TEMPLATE
+                or binding.variant == _OPPONENT_CREATURE_NONDECLARATION_TAP_VARIANT
+                or fixed_typed_result_requires_current_ability(binding, template, requires_current_ability)
+            ),
+        ),
+        *((GROUPED_GRAVEYARD_DEPARTURE_COVERAGE,) if departure_result is not None else ()),
+        *((SCHEDULED_PLAYER_DEPARTURE_COVERAGE,) if SCHEDULED_PLAYER_MECHANIC in body_mechanics else ()),
+    )
+    return _lower_trigger_node(
+        node_id=node_id, line=line, span=span, binding=binding, template_id=binding.typed_effect_template_id,
+        effects=effects, target_schema=target_schema, mechanics=mechanics,
         explicit_capabilities=(
             *binding.explicit_capabilities,
             *(departure_result[2] if departure_result is not None else ()),
             *ring_damage_trigger_node_dependencies(effects),
-            *crime_fact_dependencies(binding.public_state_condition.to_dict() if binding.public_state_condition is not None else None),
-            *public_trigger_condition_capabilities(binding.public_state_condition, binding=binding),
         ),
-    )
-    residual_ids = ()
-    if gate.blockers:
-        residual_id = append_residual(residuals,
-            kind="dependency_contract",
-            text=line,
-            span=span,
-            reason="fixed typed event-effect trigger lacks a trusted capability closure",
-            blockers=gate.blockers,
-        )
-        residual_ids = (residual_id,)
-    closure = gate.closure
-    return OracleNode(
-        node_id=node_id,
-        kind="triggered_ability",
-        text=line,
-        span=span,
-        active_zone=binding.active_zone,
-        event=binding.event.value,
-        event_condition=binding.event_condition,
-        lowerable=True,
-        exact=not residual_ids,
-        template_id=binding.typed_effect_template_id,
-        effects=effects,
-        target_schema=target_schema,
-        runtime_coverage=(
-            *_event_runtime_coverage(
-                binding, effect_mechanics=body_mechanics, result_template_id=template,
-                current_ability=(departure_result is not None or combat_dealer_ability or template == DEPARTURE_MUTAGEN_TEMPLATE
-                                 or binding.variant == _OPPONENT_CREATURE_NONDECLARATION_TAP_VARIANT
-                                 or fixed_typed_result_requires_current_ability(binding, template, requires_current_ability)),
-            ),
-            *((GROUPED_GRAVEYARD_DEPARTURE_COVERAGE,) if departure_result is not None else ()),
-            *((SCHEDULED_PLAYER_DEPARTURE_COVERAGE,) if SCHEDULED_PLAYER_MECHANIC in body_mechanics else ()),
-        ),
-        mechanics=mechanics,
-        residual_ids=residual_ids,
-        capability_dependencies=gate.capabilities,
-        capability_closure=(
-            closure.reachable if closure is not None else ()
-        ),
-        capability_profile=(closure.profile if closure is not None else None),
-        capability_fingerprint=(
-            closure.fingerprint if closure is not None else None
-        ),
+        runtime_coverage=runtime_coverage,
+        trusted_mechanics=trusted_mechanics, capability_registry=capability_registry,
+        capability_profile=capability_profile, residuals=residuals,
+        reason="fixed typed event-effect trigger lacks a trusted capability closure",
     )
 
 
