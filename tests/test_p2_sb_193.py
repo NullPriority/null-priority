@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 from quorune.model import CardInstance, GameState, PlayerState, StackItem, TurnHistory
 from quorune.rules.casting.additional_tap_costs import TeamworkDeclaration
-from quorune.semantic_choices.defaults import build_default_semantic_choice_registry
+from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import ObjectChoice, ScalarChoice, SemanticChoiceError
 from quorune.semantic_choices.p2_b5_13_choices import (
     GoNutsChoiceHandler,
@@ -113,7 +113,7 @@ class TestP2Sb193(unittest.TestCase):
             self.assertNotIn("oracle_id", handler)
             self.assertNotIn("oracle_text_hash", handler)
 
-        registry = build_default_semantic_choice_registry()
+        registry = default_semantic_choice_registry()
         for op in (VOW_TO_EREBOR_OP, VOW_TO_EREBOR_EQUIP_OP, GO_NUTS_OP):
             self.assertIn(op, registry.operations)
             self.assertIsNotNone(registry.handler_for_operation(op))
