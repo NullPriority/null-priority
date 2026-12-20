@@ -1,0 +1,112 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b7-29-fires-of-invention",
+      "card_name": "Fires of Invention",
+      "face_name": "Fires of Invention",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "You can cast spells only during your turn and you can cast no more than two spells each turn."
+          },
+          "node_index": 0,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "static.cast_restriction",
+          "template_id": "p2-b7-29-fires-of-invention-restriction-v1",
+          "effects": [
+            {
+              "op": "p2_b7_29_fires_of_invention_restriction",
+              "p2_b7_29_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-29",
+            "cr-101-2",
+            "cr-601-2",
+            "cr-604-2",
+            "cr-613-1"
+          ],
+          "capability_deps": [
+            "static.fires_of_invention.cast_only_your_turn_max_two"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via FiresOfInventionRestrictionChoiceHandler: restricts controller to casting spells only during their own turn and no more than two spells each turn."
+        },
+        {
+          "match": {
+            "exact_material": "You may cast spells with mana value less than or equal to the number of lands you control without paying their mana costs."
+          },
+          "node_index": 1,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "static.alternative_cost",
+          "template_id": "p2-b7-29-fires-of-invention-free-cast-v1",
+          "effects": [
+            {
+              "op": "p2_b7_29_fires_of_invention_free_cast",
+              "p2_b7_29_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-29",
+            "cr-118-9",
+            "cr-202-3",
+            "cr-601-2b",
+            "cr-604-2"
+          ],
+          "capability_deps": [
+            "static.fires_of_invention.cast_without_paying_mv_le_lands"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via FiresOfInventionFreeCastChoiceHandler: grants an optional alternative cost to cast spells with mana value less than or equal to the number of lands controlled without paying their mana costs, subject to the turn and two-spell restriction."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b7-29-lucky-clover",
+      "card_name": "Lucky Clover",
+      "face_name": "Lucky Clover",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever you cast an Adventure instant or sorcery spell, copy it. You may choose new targets for the copy."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "cast.adventure_instant_or_sorcery",
+          "template_id": "p2-b7-29-lucky-clover-v1",
+          "effects": [
+            {
+              "op": "p2_b7_29_lucky_clover",
+              "p2_b7_29_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-29",
+            "cr-603-2",
+            "cr-707-10",
+            "cr-707-10c",
+            "cr-715-3"
+          ],
+          "capability_deps": [
+            "trigger.lucky_clover.copy_adventure_spell_new_targets"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via LuckyCloverChoiceHandler: whenever controller casts an Adventure instant or sorcery spell, copies it onto the stack and lets the controller choose new targets for the copy."
+        }
+      ]
+    }
+  ]
+}
