@@ -187,7 +187,7 @@ class TestP2Sb152(unittest.TestCase):
         self.assertEqual(len(bounty_nodes), 1)
         self.assertTrue(all(n.lowerable for n in bounty_nodes))
         self.assertEqual(bounty_nodes[0].template_id, BOUNTY_OF_THE_LUXA_TEMPLATE_ID)
-        self.assertIn(BOUNTY_OF_THE_LUXA_CAPABILITY, bounty_nodes[0].capability_deps)
+        self.assertIn(BOUNTY_OF_THE_LUXA_CAPABILITY, bounty_nodes[0].capability_closure)
 
         floorboards = self.db.lookup(FLOORBOARDS_NAME)
         self.assertEqual(floorboards.oracle_id, FLOORBOARDS_ORACLE_ID)
@@ -196,8 +196,8 @@ class TestP2Sb152(unittest.TestCase):
         self.assertTrue(all(n.lowerable for n in fb_nodes))
         self.assertEqual(fb_nodes[0].template_id, FLOORBOARDS_MADNESS_TEMPLATE_ID)
         self.assertEqual(fb_nodes[1].template_id, FLOORBOARDS_RESOLVE_TEMPLATE_ID)
-        self.assertIn(FLOORBOARDS_MADNESS_CAPABILITY, fb_nodes[0].capability_deps)
-        self.assertIn(FLOORBOARDS_RESOLVE_CAPABILITY, fb_nodes[1].capability_deps)
+        self.assertIn(FLOORBOARDS_MADNESS_CAPABILITY, fb_nodes[0].capability_closure)
+        self.assertIn(FLOORBOARDS_RESOLVE_CAPABILITY, fb_nodes[1].capability_closure)
 
     def test_bounty_of_the_luxa_alternating_flood_draw_and_mana_p2_sb_152(self) -> None:
         engine = self._create_engine()
