@@ -1,0 +1,81 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "scaled-counters-incremental-growth",
+      "card_name": "Incremental Growth",
+      "face_name": "Incremental Growth",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Put a +1/+1 counter on target creature, two +1/+1 counters on another target creature, and three +1/+1 counters on a third target creature."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "scaled-counters-incremental-growth-v1",
+          "effects": [
+            {
+              "op": "scaled_counters_incremental_growth",
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "scaled-counters-and-multi-bounce",
+            "cr-115-1a",
+            "cr-115-3",
+            "cr-122-1a",
+            "cr-608-2b"
+          ],
+          "capability_deps": [
+            "spell.incremental_growth.three_distinct_creatures_scaled_plus_counters"
+          ],
+          "lowerable": true,
+          "reason": "Runtime wired via IncrementalGrowthChoiceHandler: choose three distinct target creatures to receive 1, 2, and 3 +1/+1 counters respectively; remaining legal targets still resolve if some become illegal (CR 608.2b)."
+        }
+      ]
+    },
+    {
+      "handler_id": "multi-bounce-roiling-waters",
+      "card_name": "Roiling Waters",
+      "face_name": "Roiling Waters",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Return up to two target creatures your opponents control to their owners' hands. Target player draws two cards."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "multi-bounce-draw-roiling-waters-v1",
+          "effects": [
+            {
+              "op": "multi_bounce_roiling_waters",
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "scaled-counters-and-multi-bounce",
+            "cr-115-1a",
+            "cr-121-1",
+            "cr-400-7",
+            "cr-608-2b"
+          ],
+          "capability_deps": [
+            "spell.roiling_waters.bounce_up_to_two_opponent_creatures_target_draw_two"
+          ],
+          "lowerable": true,
+          "reason": "Runtime wired via RoilingWatersChoiceHandler and RoilingWatersDrawTargetChoiceHandler: return up to two target creatures opponents control to their owners' hands, and target player draws two cards."
+        }
+      ]
+    }
+  ]
+}
