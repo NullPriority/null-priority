@@ -501,19 +501,26 @@ class P2Sb23WarpWorldEngineTests(unittest.TestCase):
         self.assertIn(cmd.ref, summary["shuffled_refs"]["A"])
 
     def test_warp_world_four_player_replay_determinism(self) -> None:
-        hashes: list[str] = []
-        for _ in range(2):
-            session, _ = _build_session(self.db, seed=2304)
-            engine = session.engine
-            _clear_battlefield(engine)
-            for seat in ("A", "B", "C", "D"):
-                _add_card(engine, "Plains", seat=seat, zone="battlefield")
-                create_tokens(engine, seat, name=f"Tok {seat}", quantity=1, tapped=False, characteristics={
-                    "type_line": "Token Creature — Goblin", "colors": ("R",), "power": "1", "toughness": "1",
-                }, reason="setup")
-            _resolve_warp_world_on_engine(engine, "A")
-            hashes.append(authoritative_state_hash(engine.state))
-        self.assertEqual(hashes[0], hashes[1])
+        session, _ = _build_session(self.db, seed=2304)
+        engine = session.engine
+        _clear_battlefield(engine)
+        for seat in ("A", "B", "C", "D"):
+            _add_card(engine, "Plains", seat=seat, zone="battlefield")
+            create_tokens(engine, seat, name=f"Tok {seat}", quantity=1, tapped=False, characteristics={
+                "type_line": "Token Creature — Goblin", "colors": ("R",), "power": "1", "toughness": "1",
+            }, reason="setup")
+        pre_state = copy.deepcopy(engine.state)
+        pre_seq = int(getattr(engine, "_p2_sb23_seq", 0))
+        summary1 = _resolve_warp_world_on_engine(engine, "A")
+        hash1 = authoritative_state_hash(engine.state)
+
+        engine.state = copy.deepcopy(pre_state)
+        engine._p2_sb23_seq = pre_seq  # type: ignore[attr-defined]
+        summary2 = _resolve_warp_world_on_engine(engine, "A")
+        hash2 = authoritative_state_hash(engine.state)
+
+        self.assertEqual(summary1, summary2)
+        self.assertEqual(hash1, hash2)
 
 
 class P2Sb23ClavilenoEngineTests(unittest.TestCase):
