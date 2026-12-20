@@ -1,0 +1,85 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b6-27-elrond-lord-of-rivendell",
+      "card_name": "Elrond, Lord of Rivendell",
+      "face_name": "Elrond, Lord of Rivendell",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever Elrond or another creature you control enters, scry 1. If this is the second time this ability has resolved this turn, the Ring tempts you."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "permanent.entered",
+          "template_id": "p2-b6-27-elrond-lord-of-rivendell-v1",
+          "effects": [
+            {
+              "op": "p2_b6_27_elrond_lord_of_rivendell",
+              "p2_b6_27_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-27",
+            "cr-400-7",
+            "cr-603-2",
+            "cr-603-2i",
+            "cr-701-18",
+            "cr-701-54"
+          ],
+          "capability_deps": [
+            "triggered.elrond_lord_of_rivendell.creature_enters_scry_1_second_ring_tempts"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ElrondScryChoiceHandler, ElrondRingBearerChoiceHandler, and ElrondLordOfRivendellIntent: whenever Elrond or another creature you control enters, scries 1 (top or bottom); tracks per-source per-turn resolution count and on the second resolution this turn, the Ring tempts the controller (advances temptation count and chooses a Ring-bearer if the controller controls a creature)."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b6-27-fear-fire-foes",
+      "card_name": "Fear, Fire, Foes!",
+      "face_name": "Fear, Fire, Foes!",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Damage can't be prevented this turn. Fear, Fire, Foes! deals X damage to target creature and 1 damage to each other creature with the same controller."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b6-27-fear-fire-foes-v1",
+          "effects": [
+            {
+              "op": "p2_b6_27_fear_fire_foes",
+              "p2_b6_27_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-27",
+            "cr-107-3",
+            "cr-115-1",
+            "cr-120-3",
+            "cr-608-2b",
+            "cr-615-12"
+          ],
+          "capability_deps": [
+            "spell.fear_fire_foes.cant_prevent_damage_x_and_1_same_controller"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via FearFireFoesChoiceHandler and FearFireFoesIntent: marks damage as unpreventable for the turn, deals X damage to the targeted creature, and deals 1 damage to each other creature controlled by that creature's controller."
+        }
+      ]
+    }
+  ]
+}
