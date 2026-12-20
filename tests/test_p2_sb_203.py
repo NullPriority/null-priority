@@ -103,6 +103,10 @@ def _add_card(
         ann.setdefault("type_line", type_line)
     if mana_value:
         ann.setdefault("mana_value", mana_value)
+    if power is not None:
+        ann.setdefault("power", power)
+    if toughness is not None:
+        ann.setdefault("toughness", toughness)
     card = CardInstance(
         object_id=object_id,
         ref=ref,
@@ -114,12 +118,6 @@ def _add_card(
         owner=owner,
         controller=ctrl,
     )
-    if type_line:
-        card.type_line = type_line
-    if power is not None:
-        card.power = power
-    if toughness is not None:
-        card.toughness = toughness
     state.cards[object_id] = card
     zone_list = state.players[owner].zones.setdefault(zone, [])
     if object_id not in zone_list:

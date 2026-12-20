@@ -557,7 +557,10 @@ def _creature_effective_power(host_or_query: Any, card: Any) -> int:
                 except Exception:
                     pass
     base = 0
+    ann = getattr(card, "annotations", None) or {}
     raw_p = getattr(card, "power", None)
+    if raw_p is None and isinstance(ann, Mapping):
+        raw_p = ann.get("power")
     if isinstance(raw_p, int) and not isinstance(raw_p, bool):
         base = raw_p
     elif isinstance(raw_p, str) and raw_p.strip().lstrip("-").isdigit():
@@ -572,7 +575,6 @@ def _creature_effective_power(host_or_query: Any, card: Any) -> int:
     counters = getattr(card, "counters", None) or {}
     plus = int(counters.get("+1/+1", 0) or 0) if isinstance(counters, Mapping) else 0
     minus = int(counters.get("-1/-1", 0) or 0) if isinstance(counters, Mapping) else 0
-    ann = getattr(card, "annotations", None) or {}
     mod = int(ann.get("power_mod", 0) or 0) if isinstance(ann, Mapping) else 0
     return base + plus - minus + mod
 
