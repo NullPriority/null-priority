@@ -10,6 +10,7 @@ from ..mana_value_limit import ManaValueLimitSpec
 from ..mana_spent_amounts import MANA_COLOR_AMOUNT_CAPABILITY, resolve_spent_mana_color_amount
 from ..replacement.immutable import FrozenMap, thaw_value
 from .library_selection import LibrarySelectionObjectIdentity
+from .option_pairs_common import fingerprinted_cast_option_pairs
 
 
 OPERATION = "search_library_for_qualified_cast"
@@ -210,8 +211,6 @@ def bind_spent_colors_library_cast(host, item, effect):
 
 
 def _option_pairs(host, item, actor, effect):
-    from .casting.face_queries import offered_cast_methods
-    from .casting.proposal import build_cast_offer
     from .library_search_rules import library_search_object_ids
 
     original = _library_cast_permission(host, item, actor)
@@ -236,22 +235,11 @@ def _option_pairs(host, item, actor, effect):
         types, _, _ = host._type_parts(values["type_line"])
         if not spec.matches(types, values["colors"], values["mana_value"]):
             raise GameRuleError("The selected library card no longer matches the search")
-    pairs = []
-    for method, face in offered_cast_methods(host, card):
-        if method is not None:
-            continue
-        offered = build_cast_offer(host, actor, card, face_name=face,
-                                   resolving_payment="free", resolving_origin=origin)
-        if offered.offer is None:
-            continue
-        offer = offered.offer.to_dict(include_fingerprint=False)
-        for price in offer["cost_options"]:
-            price = {**price, "face": offer.get("face"), "cast_method": None}
-            fingerprint = discover_options_fingerprint(({"object": card.logical_object_id, "price": price},))
-            public = {**price, "id": f"searched-{origin}:{fingerprint}", "card": card.ref,
-                      "label": f"{offer['label']} — {price.get('label', 'Cast without paying its mana cost')}"}
-            pairs.append((public, price, card))
-    return tuple(pairs)
+    return fingerprinted_cast_option_pairs(
+        host, actor, card, origin=origin, id_prefix=f"searched-{origin}",
+        method_filter=lambda method, _face: method is None,
+        fingerprint_key="object",
+    )
 
 
 def qualified_library_cast_options(host, *, item, actor, effect):

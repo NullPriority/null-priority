@@ -5,12 +5,12 @@ from ..replacement.immutable import thaw_value
 from ..ripple_model import RippleSpec
 from .ripple import RIPPLE_FIELD,RIPPLE_CAST_CONTEXT,ripple_program_dependencies
 from .ripple_resolution_model import RIPPLE_STATE_FIELD,RippleResolutionState
-from .casting.face_queries import current_printed_cast_mana_cost, offered_cast_methods, prospective_cast_card
+from .casting.face_queries import current_printed_cast_mana_cost, prospective_cast_card
+from .option_pairs_common import fingerprinted_cast_option_pairs
 from .revealed_library_cast import (
     ATTACK_POWER_LOOK_EVENT, MANA_VALUE_CAST_CONTEXT, MANA_VALUE_CAST_FIELD,
     uses_attacking_power_library_look, uses_energy_library_look,
 )
-from .casting.proposal import build_cast_offer
 from .resolving_cast_payments import commit_resolving_cast
 
 
@@ -103,23 +103,18 @@ def _option_pairs(host,actor,state):
                 raise GameRuleError("The selected library choice needs the original publicly revealed card")
         elif not state.source.matches_names(tuple(sorted(set(public_revealed_library_rules_names(card, record))))):
             continue
-        for method,face in offered_cast_methods(host,card):
-            if state.casts_once:
-                if method is not None or (not state.energy_look and not _qualifies_mana_value(host, card, record, face, maximum)):
-                    continue
-            elif method not in (None,'fuse'):
-                continue
-            offered=build_cast_offer(host,actor,card,cast_method=method,face_name=face,
-                resolving_payment='free',resolving_origin='library')
-            if offered.offer is None:continue
-            offer=offered.offer.to_dict(include_fingerprint=False)
-            for price in offer['cost_options']:
-                canonical={**price,'face':offer.get('face'),'cast_method':method}
-                fingerprint=discover_options_fingerprint(({'logical_object_id':card.logical_object_id,'price':canonical},))
-                prefix = "revealed-library-cast" if state.casts_once else "ripple"
-                public={**canonical,'id':f'{prefix}:{card.ref}:{fingerprint}','card':card.ref,
-                    'label':f"{card.printed_name} — {price.get('label',offer['label'])}"}
-                pairs.append((public,canonical,card))
+        pairs.extend(fingerprinted_cast_option_pairs(
+            host, actor, card, origin="library",
+            id_prefix="revealed-library-cast" if state.casts_once else "ripple",
+            method_filter=(
+                (lambda method, face, _card=card, _record=record: method is None and (
+                    state.energy_look or _qualifies_mana_value(host, _card, _record, face, maximum)
+                ))
+                if state.casts_once
+                else (lambda method, _face: method in (None, "fuse"))
+            ),
+            include_card_ref_in_id=True, label_from_offer=False,
+        ))
     return tuple(pairs)
 
 

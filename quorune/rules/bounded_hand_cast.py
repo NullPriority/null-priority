@@ -20,10 +20,10 @@ from ..errors import GameRuleError, StateInvariantError
 from ..native_rules import native
 from ..public_quantity_reductions import public_mana_value
 from ..replacement.immutable import FrozenMap, thaw_value
-from .casting.face_queries import offered_cast_methods, prospective_cast_card
+from .casting.face_queries import prospective_cast_card
 from .casting.characteristic_methods import characteristic_cast_view
-from .casting.proposal import build_cast_offer
 from .effect_shape_walkers import nested_effects
+from .option_pairs_common import fingerprinted_cast_option_pairs
 from .resolving_cast_payments import commit_resolving_cast
 
 
@@ -331,25 +331,17 @@ def _option_pairs(host, actor, spec, *, item=None):
             continue
         if card.zone != origin or card.owner != owner:
             raise GameRuleError('The hand free cast contains an invalid owned hand object')
-        for method, face in offered_cast_methods(host, card):
-            if method is not None and (origin != "hand" or method != "fuse" or owner != actor):
-                continue
-            result = build_cast_offer(host, actor, card, cast_method=method, face_name=face,
-                                      resolving_payment='free', resolving_origin=origin)
-            if result.offer is None:
-                continue
-            view, _record = characteristic_cast_view(host, card, host.card_record(card), method)
-            view = prospective_cast_card(host, view, face)
-            if not _permits_proposed_spell(spec, host._effective_card_data(view)):
-                continue
-            offer = result.offer.to_dict(include_fingerprint=False)
-            for price in offer['cost_options']:
-                canonical = {**price, 'face': offer.get('face'), 'cast_method': method}
-                fingerprint = discover_options_fingerprint(({'logical_object_id': card.logical_object_id,
-                                                             'price': canonical},))
-                public = {**canonical, 'id': f'bounded-hand:{card.ref}:{fingerprint}', 'card': card.ref,
-                          'label': f"{card.printed_name} — {price.get('label', offer['label'])}"}
-                pairs.append((public, canonical, card))
+        pairs.extend(fingerprinted_cast_option_pairs(
+            host, actor, card, origin=origin, id_prefix="bounded-hand",
+            method_filter=lambda method, _face: method is None or (origin == "hand" and method == "fuse" and owner == actor),
+            offer_filter=lambda method, face, _card=card: _permits_proposed_spell(
+                spec,
+                host._effective_card_data(prospective_cast_card(
+                    host, characteristic_cast_view(host, _card, host.card_record(_card), method)[0], face,
+                )),
+            ),
+            include_card_ref_in_id=True, label_from_offer=False,
+        ))
     return tuple(pairs)
 
 
