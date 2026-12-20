@@ -41,7 +41,6 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 import hashlib
 import json
-import random
 from typing import Any
 
 from ..combat import (
@@ -52,11 +51,12 @@ from ..combat import (
 )
 from ..combat_constraints import DeclarationRequirement
 from ..errors import GameRuleError
-from ..manifest import (
-    CLOAK_MARKER,
-    MANIFEST_MARKER,
-    library_face_down_annotations,
-    manifest_characteristics,
+from ..manifest import CLOAK_MARKER, MANIFEST_MARKER
+from .p2_manifest import (
+    can_turn_up_manifested,
+    manifest_pile_to_battlefield,
+    project_manifested_for_viewer,
+    turn_up_manifested,
 )
 
 # ---------------------------------------------------------------------------
@@ -1137,98 +1137,16 @@ def jeskai_infiltrator_combat_damage_trigger(
     if not pile:
         return JeskaiManifestResult(True, (), shuffle_seed)
 
-    rng = random.Random(shuffle_seed)
-    rng.shuffle(pile)
-
-    manifested_ids: list[str] = []
-    order = next_entered_order
-    manifest_ann = library_face_down_annotations(cloaked=False)
-    for card in pile:
-        exile.remove(card)
-        card.zone = "battlefield"
-        card.controller = infiltrator.controller
-        card.face_down = True
-        card.summoning_sick = True
-        card.tapped = False
-        card.entered_order = order
-        order += 1
-        card.logical_object_id = _bump_incarnation(card.logical_object_id)
-        card.annotations = {
-            **manifest_ann,
-            "manifest_characteristics": manifest_characteristics(),
-            "manifest_pile_seed_hash": hashlib.sha256(shuffle_seed.encode("utf-8")).hexdigest()[:16],
-        }
-        battlefield.append(card)
-        manifested_ids.append(card.object_id)
-
-    return JeskaiManifestResult(True, tuple(manifested_ids), shuffle_seed)
-
-
-def project_manifested_for_viewer(
-    card: CardSnapshot,
-    *,
-    viewer: str,
-) -> dict[str, Any]:
-    """Project a manifested permanent for ``viewer`` with strict CR 701.40 privacy.
-
-    Rulings 18407 & 18411:
-    - Controller may always look at their own face-down permanents.
-    - Owner is always public information, so if an opponent owns one of the
-      manifested cards (e.g., stolen Jeskai Infiltrator), that owner knows which
-      face-down permanent is theirs.
-    - Opponents who neither control nor own the card see only the face-down
-      2/2 colorless nameless metadata + public ``owner`` + ``entered_order``
-      (never ``name``, ``oracle_id``, ``mana_cost``, ``type_line``, or pile origin).
-    """
-    public = card.public_summary()
-    if viewer == card.controller or (card.face_down and viewer == card.owner):
-        return {
-            **public,
-            "visible_identity": {
-                "name": card.name,
-                "oracle_id": card.oracle_id,
-                "mana_cost": card.mana_cost,
-                "type_line": card.type_line,
-                "can_turn_face_up_as_creature": card.is_creature() or "creature" in card.type_line.casefold(),
-            },
-        }
-    return public
-
-
-def can_turn_up_manifested(
-    card: CardSnapshot,
-    *,
-    actor: str,
-) -> tuple[bool, str]:
-    """Special-action check to turn a manifested card face up (CR 701.40b)."""
-    if card.zone != "battlefield" or not card.face_down:
-        return False, "not_face_down_on_battlefield"
-    if MANIFEST_MARKER not in card.annotations:
-        return False, "not_manifested"
-    if card.controller != actor:
-        return False, "not_controller"
-    front_types = card.type_line.casefold().split("—")[0].split()
-    if "creature" not in front_types:
-        return False, "not_a_creature_card"
-    if not card.mana_cost:
-        return False, "no_mana_cost"
-    return True, "ok_special_action"
-
-
-def turn_up_manifested(
-    card: CardSnapshot,
-    *,
-    actor: str,
-) -> tuple[bool, str]:
-    """Turn a manifested creature face up (preserves tapped state, no ETB trigger)."""
-    ok, reason = can_turn_up_manifested(card, actor=actor)
-    if not ok:
-        return False, reason
-    card.face_down = False
-    card.annotations.pop(MANIFEST_MARKER, None)
-    card.annotations.pop("manifest_characteristics", None)
-    card.annotations.pop("manifest_pile_seed_hash", None)
-    return True, "turned_face_up"
+    manifested_ids = manifest_pile_to_battlefield(
+        pile,
+        controller=infiltrator.controller,
+        next_entered_order=next_entered_order,
+        shuffle_seed=shuffle_seed,
+        bump_incarnation=_bump_incarnation,
+        exile=exile,
+        battlefield=battlefield,
+    )
+    return JeskaiManifestResult(True, manifested_ids, shuffle_seed)
 
 
 # ---------------------------------------------------------------------------
