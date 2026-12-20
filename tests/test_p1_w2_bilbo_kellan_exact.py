@@ -292,12 +292,12 @@ class BilboKellanExactWireTests(unittest.TestCase):
         self.assertIsNotNone(rec)
         rulings = _fetch_rulings(rec.oracle_id)
         self.assertEqual(
-            [
+            sorted([
                 ("2026-06-29", "wotc", "To determine the total cost of a spell, start with the mana cost or alternative cost you're paying, add any cost increases, then apply any cost reductions (such as that of Bilbo, Thief in the Night). The mana value of the spell is determined only by its mana cost, no matter what the total cost to cast the spell was."),
                 ("2026-06-29", "wotc", "You can choose to cast an Adventure instant or sorcery spell from your graveyard as Bilbo's ability resolves. If that Adventure spell resolves, you can exile it using the replacement effect associated with the Adventure, and you can cast the permanent spell later from exile. If that Adventure spell fails to resolve (because it's countered or its targets become illegal), that card is exiled by the replacement effect created by Bilbo's ability; you can't cast the permanent spell later from exile."),
                 ("2026-06-29", "wotc", "The cost reduction applies only to generic mana in the costs of spells you cast from anywhere other than your hand. It can't reduce requirements of a specific color of mana."),
-            ],
-            [(r["published_at"], r["source"], r["comment"]) for r in rulings],
+            ]),
+            sorted((r["published_at"], r["source"], r["comment"]) for r in rulings),
         )
 
         # Verify Bilbo's compiled static cost modifier node is exact and uses the
@@ -384,15 +384,15 @@ class BilboKellanExactWireTests(unittest.TestCase):
         self.assertIsNotNone(rec)
         rulings = _fetch_rulings(rec.oracle_id)
         self.assertEqual(
-            [
+            sorted([
                 ("2024-04-12", "wotc", "Putting a land card onto the battlefield with Kellan’s last ability doesn’t count as playing a land. It can put a land card onto the battlefield even if you’ve already played your land for the turn."),
                 ("2024-04-12", "wotc", "If the permanent spell you cast has {X} in its mana cost, you must choose 0 as the value of X when casting it without paying its mana cost."),
                 ("2024-04-12", "wotc", "A permanent spell is an artifact, battle, creature, enchantment, or planeswalker spell."),
                 ("2024-04-12", "wotc", "If the spell you cast that caused Kellan, the Kid’s last ability to trigger is represented by a split card, the characteristics of the half you didn’t cast are ignored while that spell is on the stack. For example, if you cast the Cease half of Cease // Desist from the Murders at Karlov Manor release, that spell’s mana value is 2 because Cease’s mana cost is {1}{B/G}."),
                 ("2024-04-12", "wotc", "If the spell you cast that caused Kellan, the Kid’s last ability to trigger has {X} in its mana cost, X is the value chosen as that spell was cast for the purpose of determining its mana value."),
                 ("2024-04-12", "wotc", "If you cast a spell “without paying its mana cost,” you can’t choose to cast it for any alternative costs. You can, however, pay additional costs, such as kicker costs. If the spell has any mandatory additional costs, those must be paid to cast the spell."),
-            ],
-            [(r["published_at"], r["source"], r["comment"]) for r in rulings],
+            ]),
+            sorted((r["published_at"], r["source"], r["comment"]) for r in rulings),
         )
 
         kellan = _make_card(

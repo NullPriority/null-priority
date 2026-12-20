@@ -11224,7 +11224,7 @@ test("@browser-lifecycle @T35 a spell exposes X and public cost details, then a 
   await expect(page.getByTestId("meridian-field")).toHaveAttribute("data-field-renderer","webgl");
   await expect(page.getByTestId("meridian-field").locator("canvas")).toHaveAttribute("data-environment", /.+/);
   fixture.showMotionEvents([{id:45,a:"B",c:"stack.cast",pub:true,motion:{v:1,kind:"stack",ref:"S1"}}]);
-  await fixture.publish(null,"active",[spell],[bird,survivor],[second],[],{lib_n:55,gy:[]});
+  await publishOnFreshFrames(page,()=>fixture.publish(null,"active",[spell],[bird,survivor],[second],[],{lib_n:55,gy:[]}));
   const row=page.locator('[data-stack-ref="S1"]').filter({has:page.locator("[data-chosen-x]")}).first();
   await expect(row.locator("[data-chosen-x]")).toHaveText("X = 2");
   await row.getByRole("button",{name:/Inspect Toxic Deluge/}).click();
