@@ -1098,6 +1098,68 @@
     {
       "applicability": {
         "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
+          "Stage B verified inputs for activated.cycling.sacrifice_land_draw"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for activated.cycling.sacrifice_land_draw"
+        ],
+        "summary": "Stage B verified capability activated.cycling.sacrifice_land_draw (p2_sb_183)."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_183.TestP2Sb183.test_edge_of_autumn_ramp_and_land_threshold_p2_sb_183.",
+      "dependency_fail_closed_status": "passed",
+      "id": "activated.cycling.sacrifice_land_draw",
+      "implementation_components": [
+        "quorune.semantic_runtime.p2_b5_03_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_183.TestP2Sb183.test_edge_of_autumn_cycling_sacrifice_and_draw_p2_sb_183.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_edge_of_autumn_cycling_sacrifice_and_draw_p2_sb_183",
+        "test_edge_of_autumn_ramp_and_land_threshold_p2_sb_183"
+      ],
+      "multiplayer_tests": [
+        "test_edge_of_autumn_cycling_sacrifice_and_draw_p2_sb_183"
+      ],
+      "negative_tests": [
+        "test_edge_of_autumn_ramp_and_land_threshold_p2_sb_183"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_edge_of_autumn_cycling_sacrifice_and_draw_p2_sb_183"
+      ],
+      "privacy_tests": [
+        "test_edge_of_autumn_cycling_sacrifice_and_draw_p2_sb_183"
+      ],
+      "replay_tests": [
+        "test_edge_of_autumn_cycling_sacrifice_and_draw_p2_sb_183"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
         ],
         "inputs": [
@@ -1280,6 +1342,68 @@
       ],
       "replay_tests": [
         "test_p2_wire_b26_fly_etb2_ebony_fly_rulings"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
+          "Stage B verified inputs for activated.doorman.tap_grant_unblockable_by_power_2_or_less_and_walls"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for activated.doorman.tap_grant_unblockable_by_power_2_or_less_and_walls"
+        ],
+        "summary": "Stage B verified capability activated.doorman.tap_grant_unblockable_by_power_2_or_less_and_walls (p2_sb_207)."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_207.TestP2Sb207.test_doorman_fizzle_when_target_gone_p2_sb_207.",
+      "dependency_fail_closed_status": "passed",
+      "id": "activated.doorman.tap_grant_unblockable_by_power_2_or_less_and_walls",
+      "implementation_components": [
+        "quorune.semantic_runtime.p2_b5_27_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_207.TestP2Sb207.test_doorman_blocking_restriction_p2_sb_207.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_doorman_blocking_restriction_p2_sb_207",
+        "test_doorman_fizzle_when_target_gone_p2_sb_207"
+      ],
+      "multiplayer_tests": [
+        "test_doorman_blocking_restriction_p2_sb_207"
+      ],
+      "negative_tests": [
+        "test_doorman_fizzle_when_target_gone_p2_sb_207"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_doorman_blocking_restriction_p2_sb_207"
+      ],
+      "privacy_tests": [
+        "test_doorman_blocking_restriction_p2_sb_207"
+      ],
+      "replay_tests": [
+        "test_doorman_blocking_restriction_p2_sb_207"
       ],
       "required_evidence": [
         "positive",
@@ -2538,6 +2662,69 @@
         "test_p2_wire_sa_50_preserves_already_exact_nodes",
         "test_p2_wire_sa_50_generated_programs_contract",
         "test_p2_wire_sa_50_rulings_tasigur"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
+          "Stage B verified inputs for activated.mister_immortal.return_from_graveyard_or_exile_tapped"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for activated.mister_immortal.return_from_graveyard_or_exile_tapped"
+        ],
+        "summary": "Stage B verified capability activated.mister_immortal.return_from_graveyard_or_exile_tapped (p2_sb_209)."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_209.TestP2Sb209.test_mister_immortal_return_from_exile_tapped_p2_sb_209.",
+      "dependency_fail_closed_status": "passed",
+      "id": "activated.mister_immortal.return_from_graveyard_or_exile_tapped",
+      "implementation_components": [
+        "quorune.semantic_runtime.p2_b5_29_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_209.TestP2Sb209.test_mister_immortal_fizzles_on_zone_mismatch_p2_sb_209.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_mister_immortal_fizzles_on_zone_mismatch_p2_sb_209",
+        "test_mister_immortal_return_from_exile_tapped_p2_sb_209",
+        "test_mister_immortal_return_from_graveyard_tapped_p2_sb_209"
+      ],
+      "multiplayer_tests": [
+        "test_mister_immortal_fizzles_on_zone_mismatch_p2_sb_209"
+      ],
+      "negative_tests": [
+        "test_mister_immortal_return_from_exile_tapped_p2_sb_209"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_mister_immortal_fizzles_on_zone_mismatch_p2_sb_209"
+      ],
+      "privacy_tests": [
+        "test_mister_immortal_fizzles_on_zone_mismatch_p2_sb_209"
+      ],
+      "replay_tests": [
+        "test_mister_immortal_fizzles_on_zone_mismatch_p2_sb_209"
       ],
       "required_evidence": [
         "positive",
@@ -8603,6 +8790,68 @@
       "replay_tests": [
         "test_p2_wire_sa_02_all_cards_exact_with_caps",
         "test_p2_wire_sa_02_ruling_captain_kirk_and_scott"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
+          "Stage B verified inputs for activation.jessica_jones.tap_stun_impulse_exile_power"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for activation.jessica_jones.tap_stun_impulse_exile_power"
+        ],
+        "summary": "Stage B verified capability activation.jessica_jones.tap_stun_impulse_exile_power (p2_sb_201)."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_201.TestP2Sb201.test_jessica_jones_stun_counter_untap_and_zero_power_p2_sb_201.",
+      "dependency_fail_closed_status": "passed",
+      "id": "activation.jessica_jones.tap_stun_impulse_exile_power",
+      "implementation_components": [
+        "quorune.semantic_runtime.p2_b5_21_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_201.TestP2Sb201.test_jessica_jones_cost_stun_impulse_and_lki_p2_sb_201.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_jessica_jones_cost_stun_impulse_and_lki_p2_sb_201",
+        "test_jessica_jones_stun_counter_untap_and_zero_power_p2_sb_201"
+      ],
+      "multiplayer_tests": [
+        "test_jessica_jones_cost_stun_impulse_and_lki_p2_sb_201"
+      ],
+      "negative_tests": [
+        "test_jessica_jones_stun_counter_untap_and_zero_power_p2_sb_201"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_jessica_jones_cost_stun_impulse_and_lki_p2_sb_201"
+      ],
+      "privacy_tests": [
+        "test_jessica_jones_cost_stun_impulse_and_lki_p2_sb_201"
+      ],
+      "replay_tests": [
+        "test_jessica_jones_cost_stun_impulse_and_lki_p2_sb_201"
       ],
       "required_evidence": [
         "positive",
@@ -25358,6 +25607,68 @@
     {
       "applicability": {
         "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
+          "Stage B verified inputs for cast.teamwork.tap_creatures_total_power_2"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for cast.teamwork.tap_creatures_total_power_2"
+        ],
+        "summary": "Stage B verified capability cast.teamwork.tap_creatures_total_power_2 (p2_sb_198)."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_198.TestP2Sb198.test_we_say_thee_nay_teamwork_insufficient_power_raises_p2_sb_198.",
+      "dependency_fail_closed_status": "passed",
+      "id": "cast.teamwork.tap_creatures_total_power_2",
+      "implementation_components": [
+        "quorune.semantic_runtime.p2_b5_18_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_198.TestP2Sb198.test_we_say_thee_nay_teamwork_declaration_and_tax_p2_sb_198.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_we_say_thee_nay_teamwork_declaration_and_tax_p2_sb_198",
+        "test_we_say_thee_nay_teamwork_insufficient_power_raises_p2_sb_198"
+      ],
+      "multiplayer_tests": [
+        "test_we_say_thee_nay_teamwork_declaration_and_tax_p2_sb_198"
+      ],
+      "negative_tests": [
+        "test_we_say_thee_nay_teamwork_insufficient_power_raises_p2_sb_198"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_we_say_thee_nay_teamwork_declaration_and_tax_p2_sb_198"
+      ],
+      "privacy_tests": [
+        "test_we_say_thee_nay_teamwork_declaration_and_tax_p2_sb_198"
+      ],
+      "replay_tests": [
+        "test_we_say_thee_nay_teamwork_declaration_and_tax_p2_sb_198"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "future turns",
           "unrepresented scope combinations",
           "failed and reversed casts",
@@ -36183,6 +36494,68 @@
         "negative",
         "interaction",
         "multiplayer",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
+          "Stage B verified inputs for casting.cost.terrific_team_up_mv4_reduction"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for casting.cost.terrific_team_up_mv4_reduction"
+        ],
+        "summary": "Stage B verified capability casting.cost.terrific_team_up_mv4_reduction (p2_sb_203)."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_203.TestP2Sb203.test_terrific_team_up_two_attackers_pump_bite_and_eot_p2_sb_203.",
+      "dependency_fail_closed_status": "passed",
+      "id": "casting.cost.terrific_team_up_mv4_reduction",
+      "implementation_components": [
+        "quorune.semantic_runtime.p2_b5_23_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_203.TestP2Sb203.test_terrific_team_up_cost_reduction_p2_sb_203.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_terrific_team_up_cost_reduction_p2_sb_203",
+        "test_terrific_team_up_two_attackers_pump_bite_and_eot_p2_sb_203"
+      ],
+      "multiplayer_tests": [
+        "test_terrific_team_up_cost_reduction_p2_sb_203"
+      ],
+      "negative_tests": [
+        "test_terrific_team_up_two_attackers_pump_bite_and_eot_p2_sb_203"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_terrific_team_up_cost_reduction_p2_sb_203"
+      ],
+      "privacy_tests": [
+        "test_terrific_team_up_cost_reduction_p2_sb_203"
+      ],
+      "replay_tests": [
+        "test_terrific_team_up_cost_reduction_p2_sb_203"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
         "replay"
       ],
       "status": "trusted",
@@ -48514,6 +48887,69 @@
       ],
       "status": "trusted",
       "supported_profiles": [
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
+          "Stage B verified inputs for casting.teamwork.tap_creatures_total_power"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for casting.teamwork.tap_creatures_total_power"
+        ],
+        "summary": "Stage B verified capability casting.teamwork.tap_creatures_total_power (p2_sb_195)."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_195.TestP2Sb195.test_cruel_alliance_with_teamwork_upgrade_p2_sb_195.",
+      "dependency_fail_closed_status": "passed",
+      "id": "casting.teamwork.tap_creatures_total_power",
+      "implementation_components": [
+        "quorune.semantic_runtime.p2_b5_15_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_195.TestP2Sb195.test_cruel_alliance_teamwork_validation_errors_p2_sb_195.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_cruel_alliance_teamwork_validation_errors_p2_sb_195",
+        "test_cruel_alliance_with_teamwork_upgrade_p2_sb_195",
+        "test_cruel_alliance_without_teamwork_mv_cap_p2_sb_195"
+      ],
+      "multiplayer_tests": [
+        "test_cruel_alliance_teamwork_validation_errors_p2_sb_195"
+      ],
+      "negative_tests": [
+        "test_cruel_alliance_with_teamwork_upgrade_p2_sb_195"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_cruel_alliance_teamwork_validation_errors_p2_sb_195"
+      ],
+      "privacy_tests": [
+        "test_cruel_alliance_teamwork_validation_errors_p2_sb_195"
+      ],
+      "replay_tests": [
+        "test_cruel_alliance_teamwork_validation_errors_p2_sb_195"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
         "commander_review"
       ],
       "version": 1
@@ -71842,6 +72278,510 @@
       ],
       "replay_tests": [
         "test_paid_cross_controller_grant_draws_per_live_counter_kind_and_replays"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "static grants",
+          "multiple quoted abilities",
+          "implicit outer-card references",
+          "longer or absent duration",
+          "hidden-zone or unrepresented public recipient predicates"
+        ],
+        "inputs": [
+          "one direct creature target or one closed public battlefield query",
+          "one exact quoted activated or triggered ability",
+          "current recipient incarnations",
+          "optional fixed signed power/toughness modifier coupled to one quoted child on one direct creature"
+        ],
+        "outputs": [
+          "locked layer-six ability fragment",
+          "recipient-source activation",
+          "cleanup expiry",
+          "coupled layers-six and-seven components share one timestamp"
+        ],
+        "summary": "Grant one independently compiled quoted activated, fixed-output mana or triggered ability to one revalidated creature or a closed public battlefield set until end of turn through the canonical continuous ability bundle owner. Canonical Persist and Undying grants retain the recipient departure counters, permanent graveyard event, locked trigger controller and owner return; one fixed end-of-turn spell grant uses the existing temporary quoted-ability owner."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "No optional dependency; the carrier requires independently trusted child and direct-target owners.",
+      "dependency_fail_closed_status": "not_applicable",
+      "id": "continuous.ability.temporary_quoted_grant",
+      "implementation_components": [
+        "quorune.compiler.temporary_quoted_ability_nodes.temporary_quoted_ability_nodes",
+        "quorune.rules.temporary_ability_grant.temporary_quoted_grant_node_capabilities",
+        "quorune.effect_runtime.temporary_ability_bundle.apply_temporary_ability_bundle",
+        "quorune.compiler.resolution_characteristic_program_closure.is_closed_resolution_characteristic_program",
+        "quorune.trigger_discovery._event_programs_for_source",
+        "quorune.compiler.granted_keyword_event_nodes._keyword_inner_node"
+      ],
+      "implementation_mutation_rationale": "The focused omission mutant removes this compiler carrier and is detected by the exact source-bound compiler witness.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_original_retraction_helix_grants_recipient_activation_authority_and_replay",
+        "test_original_banishing_knack_recipient_blink_and_ability_removal_controls",
+        "test_original_divergent_growth_locks_lands_and_uses_current_recipient_controller",
+        "test_temporary_death_grant_uses_departing_recipient_controller_private_draw_and_replay",
+        "test_original_verdant_rebirth_returns_granted_recipient_after_real_death_and_replays",
+        "test_coupled_stat_quote_actual_cast_shared_timestamp_death_and_replay",
+        "test_actual_undying_evil_returns_a_noncreature_recipient_after_pending_reload"
+      ],
+      "multiplayer_tests": [
+        "test_original_retraction_helix_grants_recipient_activation_authority_and_replay",
+        "test_original_divergent_growth_locks_lands_and_uses_current_recipient_controller",
+        "test_temporary_death_grant_uses_departing_recipient_controller_private_draw_and_replay",
+        "test_coupled_stat_quote_actual_cast_shared_timestamp_death_and_replay",
+        "test_actual_undying_evil_returns_a_noncreature_recipient_after_pending_reload"
+      ],
+      "negative_tests": [
+        "test_temporary_quote_rejects_open_child_and_duration_and_shape",
+        "test_temporary_quoted_compiler_omission_mutant_is_killed",
+        "test_temporary_quote_child_dependency_and_material_sibling_fail_closed",
+        "test_temporary_quoted_query_rejects_open_fields_hidden_zones_and_omission",
+        "test_temporary_trigger_child_omission_mutant_is_killed",
+        "test_temporary_death_grant_uses_departing_recipient_controller_private_draw_and_replay",
+        "test_coupled_stat_quote_rejects_boolean_stats_unknown_fields_and_omission",
+        "test_coupled_stat_quote_actual_cast_shared_timestamp_death_and_replay",
+        "test_parameters_unknown_siblings_and_two_keywords_do_not_gain_support"
+      ],
+      "official_rules": [
+        "113.7",
+        "113.7a",
+        "400.7",
+        "603.10a",
+        "603.6c",
+        "611.2a",
+        "611.2c",
+        "613.1f",
+        "702.79a",
+        "702.93a"
+      ],
+      "positive_tests": [
+        "test_temporary_quoted_activation_retains_independent_child_and_duration",
+        "test_original_retraction_helix_grants_recipient_activation_authority_and_replay",
+        "test_temporary_quoted_set_locks_one_public_query_and_child",
+        "test_original_divergent_growth_locks_lands_and_uses_current_recipient_controller",
+        "test_temporary_quoted_death_trigger_is_a_recipient_child",
+        "test_temporary_death_grant_uses_departing_recipient_controller_private_draw_and_replay",
+        "test_original_verdant_rebirth_returns_granted_recipient_after_real_death_and_replays",
+        "test_fixed_stats_and_quoted_trigger_keep_one_recipient_timestamp",
+        "test_coupled_stat_quote_actual_cast_shared_timestamp_death_and_replay",
+        "test_fixed_temporary_spell_grant_keeps_target_and_duration"
+      ],
+      "privacy_tests": [
+        "test_original_retraction_helix_grants_recipient_activation_authority_and_replay",
+        "test_temporary_death_grant_uses_departing_recipient_controller_private_draw_and_replay",
+        "test_coupled_stat_quote_actual_cast_shared_timestamp_death_and_replay",
+        "test_actual_undying_evil_returns_a_noncreature_recipient_after_pending_reload"
+      ],
+      "replay_tests": [
+        "test_original_retraction_helix_grants_recipient_activation_authority_and_replay",
+        "test_original_banishing_knack_recipient_blink_and_ability_removal_controls",
+        "test_original_divergent_growth_locks_lands_and_uses_current_recipient_controller",
+        "test_temporary_death_grant_uses_departing_recipient_controller_private_draw_and_replay",
+        "test_original_verdant_rebirth_returns_granted_recipient_after_real_death_and_replays",
+        "test_coupled_stat_quote_actual_cast_shared_timestamp_death_and_replay",
+        "test_actual_undying_evil_returns_a_noncreature_recipient_after_pending_reload"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 2
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+        ],
+        "inputs": [
+          "Compiled card program node gated by continuous.ability.transformed_permanents_ward_grant and its trusted dependencies."
+        ],
+        "outputs": [
+          "Exact trusted compilation and runtime execution verified by test_kw_pw_ward_suppression_transformed_and_cast_helpers."
+        ],
+        "summary": "Hub-verified P2 wiring capability continuous.ability.transformed_permanents_ward_grant (KW2_ward_protection_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+      },
+      "blockers": [],
+      "dependencies": [
+        "trigger.keyword.ward.fixed_generic",
+        "continuous.ability.fixed_query_keyword_grant"
+      ],
+      "dependency_fail_closed_rationale": "All dependencies (trigger.keyword.ward.fixed_generic, continuous.ability.fixed_query_keyword_grant) are trusted and Hub-verified fail-closed gates passed in KW2_ward_protection_capabilities.json.",
+      "dependency_fail_closed_status": "passed",
+      "id": "continuous.ability.transformed_permanents_ward_grant",
+      "implementation_components": [
+        "quorune.rules.kw2_ward_grants.is_transformed_permanent",
+        "quorune.rules.kw2_ward_grants.transformed_ward_grant_applies",
+        "quorune.rules.kw2_ward_grants.slabhorn_grant_spec",
+        "quorune.compiler.p2_wire_kw_ward.P2_FACE_HANDLERS"
+      ],
+      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_kw_pw_ward_suppression_transformed_and_cast_helpers) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_kw_pw_ward_suppression_transformed_and_cast_helpers"
+      ],
+      "multiplayer_tests": [
+        "test_kw_pw_ward_suppression_transformed_and_cast_helpers"
+      ],
+      "negative_tests": [
+        "test_kw_pw_ward_suppression_transformed_and_cast_helpers"
+      ],
+      "official_rules": [
+        "611.3a",
+        "613.1f",
+        "702.21a",
+        "712.14"
+      ],
+      "positive_tests": [
+        "test_kw_pw_ward_suppression_transformed_and_cast_helpers"
+      ],
+      "privacy_tests": [
+        "test_kw_pw_ward_suppression_transformed_and_cast_helpers"
+      ],
+      "replay_tests": [
+        "test_kw_pw_ward_suppression_transformed_and_cast_helpers"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "pregrant tap",
+          "empty damage target",
+          "stale damage target",
+          "later incarnations"
+        ],
+        "inputs": [
+          "legal original creature target",
+          "committed tap transition",
+          "zero or one announced creature recipient",
+          "live or last-known source power"
+        ],
+        "outputs": [
+          "ordinary untap",
+          "two temporary keywords",
+          "one separately targeted trigger"
+        ],
+        "summary": "Untap one creature, then grant hexproof, reach and an independently bound self-tap ability until end of turn. Its controller chooses up to one creature for damage from the original source’s current or last-known power."
+      },
+      "blockers": [],
+      "dependencies": [
+        "continuous.ability.temporary_quoted_grant",
+        "permanent.untap.effect",
+        "continuous.resolution.fixed_characteristics_until_end_of_turn",
+        "target.revalidate_resolution",
+        "target.protection.hexproof_permanent",
+        "combat.block.reach"
+      ],
+      "dependency_fail_closed_rationale": "Withholding the closed grant shape leaves the complete untap and grant clause residual.",
+      "dependency_fail_closed_status": "passed",
+      "id": "continuous.ability.untap_and_temporary_tap_damage",
+      "implementation_components": [
+        "quorune.compiler.temporary_quoted_ability_nodes.temporary_quoted_ability_nodes",
+        "quorune.compiler.creature_power_damage_templates.source_tap_optional_power_damage_template",
+        "quorune.rules.untap_tap_damage_grant.validate_untap_tap_damage_child",
+        "quorune.creature_power_damage.resolve_creature_power_damage"
+      ],
+      "implementation_mutation_rationale": "Removing the shape gate restores the material residual on the full quoted instruction.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "tests.test_power_damage_recipients.UntapTapDamageGrantTests.test_actual_tap_uses_current_power_or_the_original_departure_and_checks_the_target",
+        "tests.test_power_damage_recipients.UntapTapDamageGrantTests.test_zero_target_resolves_and_cleanup_removes_the_live_grant_before_a_later_tap",
+        "tests.test_power_damage_recipients.UntapTapDamageGrantTests.test_stun_counter_replaces_the_untap_and_the_same_creature_still_gains_the_bundle"
+      ],
+      "multiplayer_tests": [
+        "tests.test_power_damage_recipients.UntapTapDamageGrantTests.test_actual_tap_uses_current_power_or_the_original_departure_and_checks_the_target"
+      ],
+      "negative_tests": [
+        "tests.test_power_damage_recipients.UntapTapDamageGrantTests.test_untap_and_keyword_order_keep_the_closed_optional_granted_child",
+        "tests.test_power_damage_recipients.UntapTapDamageGrantTests.test_actual_tap_uses_current_power_or_the_original_departure_and_checks_the_target",
+        "tests.test_power_damage_recipients.UntapTapDamageGrantTests.test_zero_target_resolves_and_cleanup_removes_the_live_grant_before_a_later_tap"
+      ],
+      "official_rules": [
+        "107.1b",
+        "113.7a",
+        "120.8",
+        "122.1d",
+        "400.7",
+        "514.2",
+        "603.3d",
+        "608.2b",
+        "608.2h",
+        "611.2c",
+        "702.61a"
+      ],
+      "positive_tests": [
+        "tests.test_power_damage_recipients.UntapTapDamageGrantTests.test_untap_and_keyword_order_keep_the_closed_optional_granted_child",
+        "tests.test_power_damage_recipients.UntapTapDamageGrantTests.test_actual_tap_uses_current_power_or_the_original_departure_and_checks_the_target",
+        "tests.test_power_damage_recipients.UntapTapDamageGrantTests.test_stun_counter_replaces_the_untap_and_the_same_creature_still_gains_the_bundle"
+      ],
+      "privacy_tests": [],
+      "replay_tests": [
+        "tests.test_power_damage_recipients.UntapTapDamageGrantTests.test_actual_tap_uses_current_power_or_the_original_departure_and_checks_the_target",
+        "tests.test_power_damage_recipients.UntapTapDamageGrantTests.test_zero_target_resolves_and_cleanup_removes_the_live_grant_before_a_later_tap",
+        "tests.test_power_damage_recipients.UntapTapDamageGrantTests.test_stun_counter_replaces_the_untap_and_the_same_creature_still_gains_the_bundle"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+        ],
+        "inputs": [
+          "Compiled card program node gated by continuous.ability.your_turn_artifacts_are_foods and its trusted dependencies."
+        ],
+        "outputs": [
+          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_60_gourmand_exact_and_fail_closed, test_p2_wire_sa_60_gourmand_rulings."
+        ],
+        "summary": "Hub-verified P2 wiring capability continuous.ability.your_turn_artifacts_are_foods (P2_wire_sa_60_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+      },
+      "blockers": [],
+      "dependencies": [
+        "permanent.class.fixed_lifecycle",
+        "continuous.ability.fixed_query_keyword_grant"
+      ],
+      "dependency_fail_closed_rationale": "All dependencies (permanent.class.fixed_lifecycle, continuous.ability.fixed_query_keyword_grant) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_60_capabilities.json.",
+      "dependency_fail_closed_status": "passed",
+      "id": "continuous.ability.your_turn_artifacts_are_foods",
+      "implementation_components": [
+        "quorune.rules.p2_sa_60.apply_gourmands_talent_food_layer",
+        "quorune.compiler.p2_wire_sa_60.compile_gourmands_talent_faces"
+      ],
+      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_60_gourmand_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_p2_wire_sa_60_gourmand_rulings"
+      ],
+      "multiplayer_tests": [
+        "test_p2_wire_sa_60_gourmand_rulings"
+      ],
+      "negative_tests": [
+        "test_p2_wire_sa_60_gourmand_exact_and_fail_closed"
+      ],
+      "official_rules": [
+        "205.3g",
+        "604.2",
+        "613.1d",
+        "613.1f",
+        "716.2a"
+      ],
+      "positive_tests": [
+        "test_p2_wire_sa_60_gourmand_rulings"
+      ],
+      "privacy_tests": [
+        "test_p2_wire_sa_60_gourmand_exact_and_fail_closed"
+      ],
+      "replay_tests": [
+        "test_p2_wire_sa_60_gourmand_rulings"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "opponents' creatures and opponents' draws",
+          "cards drawn on previous turns"
+        ],
+        "inputs": [
+          "source on battlefield with active controller",
+          "player.stats['cards_drawn_by_turn'][str(turn_sequence)]"
+        ],
+        "outputs": [
+          "Layer 7c ContinuousEffect modifying power and toughness by (+X, +X) on controlled creatures"
+        ],
+        "summary": "Layer 7c static anthem giving creatures you control +X/+X, where X is the number of cards you've drawn this turn (from authoritative player.stats['cards_drawn_by_turn'])."
+      },
+      "blockers": [],
+      "dependencies": [
+        "continuous.power_toughness.fixed_anthem",
+        "zone.draw.library_to_hand"
+      ],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_20.P2Sb20KnowledgeIsPowerEngineTests.test_knowledge_is_power_ignores_opponent_draws_and_resets_next_turn.",
+      "dependency_fail_closed_status": "passed",
+      "id": "continuous.anthem.cards_drawn_this_turn",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.p2_b2_05",
+        "quorune.semantic_runtime.p2_b2_05_runtime.KnowledgeIsPowerAnthemHandler",
+        "quorune.semantic_runtime.p2_b2_05_runtime.knowledge_is_power_static_quantity",
+        "quorune.semantic_runtime.continuous_registry.default_continuous_effect_component_registry",
+        "quorune.card_programs.runtime._continuous_component_source_context"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_20.P2Sb20KnowledgeIsPowerEngineTests.test_knowledge_is_power_scales_dynamically_with_draws_this_turn.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_knowledge_is_power_counts_prior_draws_and_stops_on_departure_or_control_change"
+      ],
+      "multiplayer_tests": [
+        "test_knowledge_is_power_ignores_opponent_draws_and_resets_next_turn"
+      ],
+      "negative_tests": [
+        "test_knowledge_is_power_ignores_opponent_draws_and_resets_next_turn"
+      ],
+      "official_rules": [
+        "121.1",
+        "604.1",
+        "611.3a",
+        "611.3b",
+        "613.4c"
+      ],
+      "positive_tests": [
+        "test_knowledge_is_power_scales_dynamically_with_draws_this_turn"
+      ],
+      "privacy_tests": [
+        "test_knowledge_is_power_scales_dynamically_with_draws_this_turn"
+      ],
+      "replay_tests": [
+        "test_knowledge_is_power_scales_dynamically_with_draws_this_turn"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "departed and unrelated combatants",
+          "historical blocked status",
+          "other keyword or predicate shapes"
+        ],
+        "inputs": [
+          "current reciprocal Equipment attachment",
+          "live reciprocal block pairs",
+          "two distinct creature subtypes"
+        ],
+        "outputs": [
+          "ordinary first strike for the current equipped creature during a qualifying pair"
+        ],
+        "summary": "Grant first strike to the current equipped creature while it blocks or is blocked by a creature of either fixed subtype."
+      },
+      "blockers": [],
+      "dependencies": [
+        "combat.damage.participation.strike_steps",
+        "combat.declaration.typed_components",
+        "continuous.attached.fixed_characteristics"
+      ],
+      "dependency_fail_closed_rationale": "The registered component requires its own authority and a closed creature-subtype predicate.",
+      "dependency_fail_closed_status": "passed",
+      "id": "continuous.attached.combat_counterpart_first_strike",
+      "implementation_components": [
+        "quorune.compiler.attached_combat_strike.equipped_combat_strike_template",
+        "quorune.semantic_runtime.attached_combat_strike.EquippedCombatStrikeHandler",
+        "quorune.semantic_runtime.attached_combat_strike.equipped_block_counterpart_facts",
+        "quorune.combat.current_block_counterpart_ids"
+      ],
+      "implementation_mutation_rationale": "Omitting the live pair removes first strike before the first damage step.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_actual_both_block_directions_use_current_counterpart_subtype",
+        "test_returned_qualifying_counterpart_no_longer_confers_first_strike"
+      ],
+      "multiplayer_tests": [
+        "test_actual_both_block_directions_use_current_counterpart_subtype"
+      ],
+      "negative_tests": [
+        "test_strict_binding_preserves_typed_dependencies_and_rejects_neighbors",
+        "test_actual_both_block_directions_use_current_counterpart_subtype",
+        "test_returned_qualifying_counterpart_no_longer_confers_first_strike"
+      ],
+      "official_rules": [
+        "301.5a",
+        "506.4",
+        "509.1g",
+        "509.1h",
+        "510.4",
+        "611.3a",
+        "613.1f",
+        "702.7a"
+      ],
+      "positive_tests": [
+        "test_strict_binding_preserves_typed_dependencies_and_rejects_neighbors",
+        "test_actual_both_block_directions_use_current_counterpart_subtype"
+      ],
+      "privacy_tests": [
+        "test_actual_both_block_directions_use_current_counterpart_subtype"
+      ],
+      "replay_tests": [
+        "test_actual_both_block_directions_use_current_counterpart_subtype",
+        "test_returned_qualifying_counterpart_no_longer_confers_first_strike"
       ],
       "required_evidence": [
         "positive",

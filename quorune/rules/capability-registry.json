@@ -294,7 +294,7 @@
       "mechanic_id": "vanishing"
     }
   ],
-  "capability_count": 3901,
+  "capability_count": 3970,
   "effective_date": "2026-11-06",
   "format": "sharded-v1",
   "profiles": [
@@ -302,44 +302,44 @@
     "commander_duel",
     "commander_review"
   ],
-  "registry_version": 1464,
+  "registry_version": 1465,
   "schema_version": 1,
   "shard_count": 5,
   "shards": [
     {
-      "count": 781,
+      "count": 794,
       "first_id": "ability.grant.attack_double_source_counter_power_draw",
-      "last_id": "continuous.ability.temporary_quoted_combat_draw_unblockable",
+      "last_id": "continuous.attached.combat_counterpart_first_strike",
       "path": "capability-registry-shards/shard-00.json",
-      "sha256": "30b8eb93978b213ef41bb8bd3601af1432fb2388b4d5a62c7cae57befd8513da"
+      "sha256": "e1a586bbdf67a2d3a30f402518878a7e3c44b7399e32713ab11ad67e86b9ae68"
     },
     {
-      "count": 780,
-      "first_id": "continuous.ability.temporary_quoted_grant",
-      "last_id": "life.result.target_or_controller_actual_turn_change",
+      "count": 794,
+      "first_id": "continuous.attached.fixed_characteristics",
+      "last_id": "mana.activated.fixed_output",
       "path": "capability-registry-shards/shard-01.json",
-      "sha256": "c5968c8feccffc7b9b0778b3a17ed9c874c0d5a824d7a386e3a35d819f549961"
+      "sha256": "ee50340c51045c75944309937431b239cb2a8dbeb00654f8d3a4c96c98c95315"
     },
     {
-      "count": 780,
-      "first_id": "life.transfer.actual_opponent_loss",
-      "last_id": "spell.zndrsplts_judgment.friend_or_foe_copy_or_bounce",
+      "count": 794,
+      "first_id": "mana.activated.fixed_point_counter",
+      "last_id": "spell.viviens_stampede.grant_keywords_and_melee_eot",
       "path": "capability-registry-shards/shard-02.json",
-      "sha256": "0088510b420c5305382df29c54b73a08fbe42ed853a56e743c4a1b53dbc5f7c9"
+      "sha256": "543845cfecee77b27fa7916d64105b0b75b65abd9c432effa86a67d226844ea4"
     },
     {
-      "count": 780,
-      "first_id": "stack.copy.additional_spell_copy",
-      "last_id": "trigger.etb_or_dies.optional_discard_hand_draw_equal",
+      "count": 794,
+      "first_id": "spell.vote.will_of_the_council_exile_most_votes",
+      "last_id": "trigger.etb_nontoken_copy_two_and_dies_counters_named",
       "path": "capability-registry-shards/shard-03.json",
-      "sha256": "a288f4c1d55881faab3817021432907983e978da39fbdf71f92eaaf44ab93127"
+      "sha256": "e336a24fab36e0243369e2eeff5b30f9abc0c1312ca7e7ad4963f429ae6a3eac"
     },
     {
-      "count": 780,
-      "first_id": "trigger.etb_or_main.grant_undaunted_next_artifact_creature_and_spacecraft",
+      "count": 794,
+      "first_id": "trigger.etb_or_attack.everything_counter_land_and_creature",
       "last_id": "zone.turn_history.permanent_death",
       "path": "capability-registry-shards/shard-04.json",
-      "sha256": "7186f929b04a7f74480843caf02efe2cd64880b6b738d4318d27e4565405d23b"
+      "sha256": "70c845471790b7294f82d04a0fc8e53d1de3aa706c900c8f4a329d6dd4054345"
     }
   ],
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829"
