@@ -135,10 +135,10 @@ class EarthRumbleChoiceHandler:
             ),
             choice=ObjectChoice(
                 field_name="target_land_ref",
-                zone="battlefield",
+                zones=("battlefield",),
                 legal_refs=legal_lands,
-                min_count=1,
-                max_count=1,
+                minimum=1,
+                maximum=1,
             ),
             public_context=FrozenMap(
                 {
