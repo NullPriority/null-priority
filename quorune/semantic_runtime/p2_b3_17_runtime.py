@@ -535,7 +535,7 @@ def execute_summons_of_saruman_intent(
                 targets=(army_card,),
                 layer=Layer.TYPE,
                 sublayer="4",
-                operations=(ContinuousOperation("add_subtype", "Orc"),),
+                operations=(ContinuousOperation("add_types", ("Orc",), field="subtypes"),),
                 duration=ContinuousEffectDuration.ZONE_OBJECT,
             )
     else:
@@ -629,7 +629,13 @@ def execute_summons_of_saruman_cast_choice_intent(
     if _card_mana_value(sink, card) > intent.x_value:
         raise ValueError(f"Selected card {card.ref} has mana value greater than X={intent.x_value}")
 
-    sink.move_card(card.object_id, "stack", reason=f"{intent.reason} (cast without paying mana cost)", log=True)
+    prev_zone = card.zone
+    zone_list = sink.state.players[card.owner].zones.get(prev_zone)
+    if zone_list is not None and card.object_id in zone_list:
+        zone_list.remove(card.object_id)
+    card.zone = "stack"
+    card.controller = intent.actor
+    card.zone_timestamp = sink._next_zone_timestamp()
     stack_ref = sink._next_ref("S")
     stack_item = StackItem(
         stack_id=sink._stable_runtime_id("stack", stack_ref),
