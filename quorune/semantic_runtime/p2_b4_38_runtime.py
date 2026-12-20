@@ -26,7 +26,6 @@ from typing import Any
 from ..characteristic_evaluation import type_parts
 from ..model import StackItem
 from ..rules.p2_common import apnap_order
-from ..zone_transitions import ZoneTransitionOwner
 from .context import SemanticNodeError
 
 # ---------------------------------------------------------------------------
@@ -462,6 +461,8 @@ def _execute_fortunate_few(sink: Any, intent: FortunateFewIntent) -> dict[str, A
     destroyed_refs: list[str] = []
     changed_players: set[str] = set()
     if to_destroy:
+        from ..zone_transitions import ZoneTransitionOwner
+
         changes = [(card.object_id, "graveyard") for card in to_destroy]
         destroyed_refs = [card.ref for card in to_destroy]
         for card in to_destroy:
@@ -600,6 +601,8 @@ def _execute_kindred_charge_delayed_exile(
     exiled_ids: list[str] = []
     exiled_refs: list[str] = []
     if alive:
+        from ..zone_transitions import ZoneTransitionOwner
+
         exiled_ids = [card.object_id for card in alive]
         exiled_refs = [card.ref for card in alive]
         transition = ZoneTransitionOwner(sink)
