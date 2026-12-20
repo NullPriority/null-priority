@@ -306,7 +306,9 @@ def _state_turn_sequence(host_or_query: Any) -> int:
     return 0
 
 
-def _ensure_state_stats_list(state: Any, key: str) -> list[dict[str, Any]]:
+def _ensure_state_stats_list(
+    state: Any, key: str, controller: str = ""
+) -> list[dict[str, Any]]:
     stats = getattr(state, "stats", None)
     if isinstance(stats, dict):
         bucket = stats.get(key)
@@ -314,20 +316,31 @@ def _ensure_state_stats_list(state: Any, key: str) -> list[dict[str, Any]]:
             bucket = []
             stats[key] = bucket
         return bucket
-    annotations = getattr(state, "annotations", None)
-    if annotations is None and hasattr(state, "annotations"):
-        annotations = {}
-        state.annotations = annotations
-    elif isinstance(annotations, Mapping) and not isinstance(annotations, dict) and hasattr(state, "annotations"):
-        annotations = dict(annotations)
-        state.annotations = annotations
-    if isinstance(annotations, dict):
-        bucket = annotations.get(key)
-        if not isinstance(bucket, list):
-            bucket = []
-            annotations[key] = bucket
-        return bucket
+    players = getattr(state, "players", None)
+    if isinstance(players, Mapping) and players:
+        pstate = players.get(controller) if controller else None
+        if pstate is None:
+            pstate = next(iter(players.values()))
+        return _ensure_stats_list(pstate, key)
     return _ensure_stats_list(state, key)
+
+
+def _iter_torrent_grants(state: Any) -> list[Mapping[str, Any]]:
+    grants: list[Mapping[str, Any]] = []
+    stats = getattr(state, "stats", None)
+    if isinstance(stats, Mapping):
+        for g in stats.get(TORRENT_OF_SOULS_ANTHEM_KEY) or ():
+            if isinstance(g, Mapping):
+                grants.append(g)
+    players = getattr(state, "players", None)
+    if isinstance(players, Mapping):
+        for pstate in players.values():
+            pstats = getattr(pstate, "stats", None)
+            if isinstance(pstats, Mapping):
+                for g in pstats.get(TORRENT_OF_SOULS_ANTHEM_KEY) or ():
+                    if isinstance(g, Mapping):
+                        grants.append(g)
+    return grants
 
 
 def _mana_spent_mapping(
@@ -544,17 +557,10 @@ def torrent_of_souls_power_bonus_for_turn(
     state = _resolve_state(host_or_query)
     if state is None or not card_ref:
         return 0
-    stats = getattr(state, "stats", None)
-    if not isinstance(stats, Mapping):
-        stats = getattr(state, "annotations", None)
-    if not isinstance(stats, Mapping):
-        return 0
-    grants = stats.get(TORRENT_OF_SOULS_ANTHEM_KEY) or ()
+    grants = _iter_torrent_grants(state)
     turn = _state_turn_sequence(host_or_query) if turn_sequence is None else turn_sequence
     total = 0
     for grant in grants:
-        if not isinstance(grant, Mapping):
-            continue
         if int(grant.get("turn_sequence", -1)) != turn:
             continue
         if card_ref in (grant.get("affected_refs") or ()):
@@ -571,16 +577,9 @@ def has_torrent_of_souls_haste(
     state = _resolve_state(host_or_query)
     if state is None or not card_ref:
         return False
-    stats = getattr(state, "stats", None)
-    if not isinstance(stats, Mapping):
-        stats = getattr(state, "annotations", None)
-    if not isinstance(stats, Mapping):
-        return False
-    grants = stats.get(TORRENT_OF_SOULS_ANTHEM_KEY) or ()
+    grants = _iter_torrent_grants(state)
     turn = _state_turn_sequence(host_or_query) if turn_sequence is None else turn_sequence
     for grant in grants:
-        if not isinstance(grant, Mapping):
-            continue
         if int(grant.get("turn_sequence", -1)) != turn:
             continue
         if card_ref in (grant.get("affected_refs") or ()) and bool(
@@ -685,7 +684,7 @@ def _execute_blightning(sink: Any, intent: BlightningIntent) -> dict[str, Any]:
             "redirected_to": "",
             "discarded_refs": (),
         }
-        _ensure_state_stats_list(state, BLIGHTNING_STATS_KEY).append(record)
+        _ensure_state_stats_list(state, BLIGHTNING_STATS_KEY, intent.controller).append(record)
         _log_event(
             sink,
             intent.controller,
@@ -726,7 +725,7 @@ def _execute_blightning(sink: Any, intent: BlightningIntent) -> dict[str, Any]:
         "redirected_to": intent.redirected_to,
         "discarded_refs": discarded_refs,
     }
-    _ensure_state_stats_list(state, BLIGHTNING_STATS_KEY).append(record)
+    _ensure_state_stats_list(state, BLIGHTNING_STATS_KEY, intent.controller).append(record)
     _log_event(
         sink,
         intent.controller,
@@ -830,7 +829,7 @@ def _execute_torrent_of_souls(
                     "toughness_bonus": TORRENT_OF_SOULS_TOUGHNESS_BONUS,
                     "grants_haste": True,
                 }
-                _ensure_state_stats_list(state, TORRENT_OF_SOULS_ANTHEM_KEY).append(
+                _ensure_state_stats_list(state, TORRENT_OF_SOULS_ANTHEM_KEY, intent.target_player).append(
                     grant
                 )
 
@@ -850,7 +849,7 @@ def _execute_torrent_of_souls(
         "power_bonus": TORRENT_OF_SOULS_POWER_BONUS if (spent_red and player_target_legal and not all_targets_illegal) else 0,
         "grants_haste": bool(spent_red and player_target_legal and not all_targets_illegal),
     }
-    _ensure_state_stats_list(state, TORRENT_OF_SOULS_STATS_KEY).append(record)
+    _ensure_state_stats_list(state, TORRENT_OF_SOULS_STATS_KEY, intent.controller).append(record)
     _log_event(
         sink,
         intent.controller,
