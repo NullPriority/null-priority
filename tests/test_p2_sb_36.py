@@ -741,11 +741,20 @@ class P2Sb36DinosaursOnASpaceshipEngineTests(unittest.TestCase):
         _clear_priority(engine)
         adjust_time_counters(engine, dino, delta=-1, actor="A", source_ref="time-spell")
         self.assertEqual(dino.counters.get("time", 0), 0)
+        self.assertEqual(len(engine.state.pending_trigger_batches), 1)
+        batched_keys = [
+            item.payload.get("semantic_key")
+            for group in engine.state.pending_trigger_batches[0].groups
+            for item in group.items
+        ]
+        self.assertIn(SUSPEND_CAST_SEMANTIC_KEY, batched_keys)
+        self.assertTrue(any(k and k.startswith(DINOSAURS_ORACLE_ID) for k in batched_keys))
+        self.assertEqual(len(batched_keys), 2)
         _drain_pending_triggers(session)
-        keys = [s.semantic_key for s in engine.state.stack]
-        self.assertIn(SUSPEND_CAST_SEMANTIC_KEY, keys)
-        self.assertTrue(any(s.context.get("counter") == "time" for s in engine.state.stack))
-        self.assertEqual(len(engine.state.stack), 2)
+        # After ordering, auto-pump resolves the top Dinosaur token trigger (3rd token)
+        # while Suspend's cast trigger remains on the stack.
+        self.assertIn(SUSPEND_CAST_SEMANTIC_KEY, [s.semantic_key for s in engine.state.stack])
+        self.assertEqual(len(_dinosaur_tokens(engine, "A")), 3)
 
         # When Dinosaurs on a Spaceship is on the battlefield, other Dinosaurs get +1/+1, vigilance, trample
         # while Dinosaurs on a Spaceship itself remains 7/7.
