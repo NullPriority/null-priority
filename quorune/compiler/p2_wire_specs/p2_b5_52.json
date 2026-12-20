@@ -1,0 +1,112 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b5-52-the-blue-spirit",
+      "card_name": "The Blue Spirit",
+      "face_name": "The Blue Spirit",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "You may cast the first creature spell you cast each turn as though it had flash."
+          },
+          "node_index": 0,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "continuous",
+          "template_id": "p2-b5-52-the-blue-spirit-flash-v1",
+          "effects": [
+            {
+              "op": "p2_b5_52_the_blue_spirit_flash",
+              "p2_b5_52_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-52",
+            "cr-601-3b",
+            "cr-604-2",
+            "cr-702-8"
+          ],
+          "capability_deps": [
+            "static.cast_first_creature_spell_as_though_flash"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via TheBlueSpiritFlashChoiceHandler and TheBlueSpiritFlashIntent: grants flash casting permission for the first creature spell its controller casts each turn."
+        },
+        {
+          "match": {
+            "exact_material": "Whenever a nontoken creature you control enters during combat, draw a card."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "enters_battlefield",
+          "template_id": "p2-b5-52-the-blue-spirit-draw-v1",
+          "effects": [
+            {
+              "op": "p2_b5_52_the_blue_spirit_draw",
+              "p2_b5_52_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-52",
+            "cr-111-6",
+            "cr-121-1",
+            "cr-506-1",
+            "cr-603-2"
+          ],
+          "capability_deps": [
+            "trigger.etb.nontoken_creature_during_combat_draw"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via TheBlueSpiritDrawChoiceHandler and TheBlueSpiritDrawIntent: draws a card whenever a nontoken creature controlled by the same player enters the battlefield during combat."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b5-52-animal-attendant",
+      "card_name": "Animal Attendant",
+      "face_name": "Animal Attendant",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "{T}: Add one mana of any color. If that mana is spent to cast a non-Human creature spell, that creature enters with an additional +1/+1 counter on it."
+          },
+          "node_index": 0,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": "activate",
+          "template_id": "p2-b5-52-animal-attendant-v1",
+          "effects": [
+            {
+              "op": "p2_b5_52_animal_attendant",
+              "p2_b5_52_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-52",
+            "cr-106-1",
+            "cr-122-1a",
+            "cr-400-7",
+            "cr-605-1a",
+            "cr-614-1c"
+          ],
+          "capability_deps": [
+            "activated.mana.any_color_non_human_creature_plus_one_counter"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via AnimalAttendantChoiceHandler, AnimalAttendantSpendChoiceHandler, AnimalAttendantManaIntent, and AnimalAttendantSpendIntent: taps to add one mana of any color and records a CR 400.7 rider granting an additional +1/+1 counter if spent to cast a non-Human creature spell."
+        }
+      ]
+    }
+  ]
+}
