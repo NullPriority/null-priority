@@ -271,12 +271,13 @@ class TestTriarchStalkerP2SB98(unittest.TestCase):
         ctx = SimpleNamespace(actor="A", query=None)
         prep = handler.prepare(bound, ctx)
         self.assertIsNotNone(prep.request)
-        self.assertIsInstance(prep.request.choice_schema, ScalarChoice)
+        self.assertIsInstance(prep.request.choice, ScalarChoice)
 
+        continuation = SimpleNamespace(effect=prep.continuation_effect)
         with self.assertRaises(SemanticChoiceError):
-            handler.complete("A", prep.request, ctx)
+            handler.complete(continuation, {"opponent": "A"}, None)
 
-        completion = handler.complete("B", prep.request, ctx)
+        completion = handler.complete(continuation, {"opponent": "B"}, None)
         sink = _RecordingSink(state)
         for intent in completion.intents:
             execute_p2_b3_38_intent(sink, intent)
@@ -295,7 +296,7 @@ class TestTriarchStalkerP2SB98(unittest.TestCase):
         self.assertEqual(sink.events[-1][0], TRIARCH_STALKER_CHOSEN_EVENT)
 
         # Resolve Targeting Relay again choosing D -> overwrites B ("last chosen player").
-        completion2 = handler.complete("D", prep.request, ctx)
+        completion2 = handler.complete(continuation, {"opponent": "D"}, None)
         for intent in completion2.intents:
             execute_p2_b3_38_intent(sink, intent)
         self.assertEqual(triarch_stalker_last_chosen_player(state, stalker.object_id), "D")
@@ -340,9 +341,9 @@ class TestTriarchStalkerP2SB98(unittest.TestCase):
             ctx,
         )
         self.assertIsNone(prep.request)
-        self.assertIsNotNone(prep.completion)
-        self.assertEqual(len(prep.completion.intents), 1)
-        intent = prep.completion.intents[0]
+        self.assertIsNotNone(prep.auto_continue)
+        self.assertEqual(len(prep.preparation_intents), 1)
+        intent = prep.preparation_intents[0]
         self.assertIsInstance(intent, TriarchStalkerRelayIntent)
         self.assertEqual(intent.chosen_opponent, "B")
 
@@ -397,8 +398,8 @@ class TestAshlingThePilgrimP2SB98(unittest.TestCase):
             )
             prep = handler.prepare(bound, ctx)
             self.assertIsNone(prep.request)
-            self.assertIsNotNone(prep.completion)
-            for intent in prep.completion.intents:
+            self.assertIsNotNone(prep.auto_continue)
+            for intent in prep.preparation_intents:
                 self.assertIsInstance(intent, AshlingThePilgrimIntent)
                 execute_p2_b3_38_intent(sink, intent)
 

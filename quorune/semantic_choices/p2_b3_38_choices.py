@@ -80,16 +80,22 @@ class TriarchStalkerRelayChoiceHandler:
         if len(candidates) <= 1:
             chosen = candidates[0] if candidates else None
             return SemanticChoicePreparation(
-                completion=SemanticChoiceCompletion(
-                    intents=(
-                        TriarchStalkerRelayIntent(
-                            actor=actor,
-                            source_object_id=source_object_id,
-                            source_logical_object_id=source_logical_id,
-                            chosen_opponent=chosen,
-                        ),
+                request=None,
+                continuation_effect=FrozenMap(dict(effect)),
+                preparation_intents=(
+                    TriarchStalkerRelayIntent(
+                        actor=actor,
+                        source_object_id=source_object_id,
+                        source_logical_object_id=source_logical_id,
+                        chosen_opponent=chosen,
                     ),
-                )
+                ),
+                auto_continue=AutoContinue(
+                    reason=(
+                        f"{TRIARCH_STALKER_NAME} — Targeting Relay: "
+                        + (f"only opponent is {chosen}." if chosen else "no active opponent.")
+                    ),
+                ),
             )
 
         continuation = FrozenMap(
@@ -104,35 +110,45 @@ class TriarchStalkerRelayChoiceHandler:
         return SemanticChoicePreparation(
             request=SemanticChoiceRequest(
                 prompt=f"{TRIARCH_STALKER_NAME} — Targeting Relay: choose an opponent.",
-                choice_schema=ScalarChoice(values=candidates, minimum=1, maximum=1),
-                continuation=continuation,
-                metadata=FrozenMap(
+                choice=ScalarChoice(
+                    field_name="opponent",
+                    legal_values=candidates,
+                    value_type="string",
+                    nonempty=True,
+                ),
+                public_context=FrozenMap(
                     {
                         "card_name": TRIARCH_STALKER_NAME,
                         "opponent_candidates": candidates,
                     }
                 ),
-            )
+            ),
+            continuation_effect=continuation,
         )
 
-    def complete(self, answer: Any, request: SemanticChoiceRequest, context: Any) -> SemanticChoiceCompletion:
-        continuation = request.continuation
-        actor = continuation.get("_actor") or getattr(context, "actor", None)
-        candidates = tuple(continuation.get("_opponent_candidates") or ())
-        if isinstance(answer, (tuple, list)):
-            if len(answer) != 1:
-                raise SemanticChoiceError("Triarch Stalker Targeting Relay requires exactly one opponent")
-            chosen = answer[0]
+    def complete(
+        self,
+        continuation: Any,
+        response: Mapping[str, Any],
+        query: Any = None,
+    ) -> SemanticChoiceCompletion:
+        effect = getattr(continuation, "effect", continuation)
+        actor = effect.get("_actor")
+        if type(actor) is not str or not actor:
+            raise SemanticChoiceError("Triarch Stalker Targeting Relay continuation requires a valid actor")
+        candidates = tuple(effect.get("_opponent_candidates") or ())
+        if isinstance(response, Mapping):
+            chosen = response.get("opponent")
         else:
-            chosen = answer
+            chosen = response
         if not isinstance(chosen, str) or chosen not in candidates:
             raise SemanticChoiceError(f"Invalid opponent choice {chosen!r} for Triarch Stalker Targeting Relay")
         return SemanticChoiceCompletion(
             intents=(
                 TriarchStalkerRelayIntent(
-                    actor=str(actor),
-                    source_object_id=continuation.get("_source_object_id"),
-                    source_logical_object_id=continuation.get("_source_logical_object_id"),
+                    actor=actor,
+                    source_object_id=effect.get("_source_object_id"),
+                    source_logical_object_id=effect.get("_source_logical_object_id"),
                     chosen_opponent=chosen,
                 ),
             ),
@@ -167,31 +183,27 @@ class AshlingThePilgrimChoiceHandler:
         if type(actor) is not str or not actor:
             raise SemanticChoiceError("Ashling the Pilgrim requires a valid actor")
         return SemanticChoicePreparation(
-            completion=SemanticChoiceCompletion(
-                intents=(
-                    AshlingThePilgrimIntent(
-                        actor=actor,
-                        source_object_id=effect.get("_source_object_id"),
-                        source_logical_object_id=effect.get("_source_logical_object_id"),
-                    ),
-                ),
-            )
-        )
-
-    def complete(self, answer: Any, request: SemanticChoiceRequest, context: Any) -> SemanticChoiceCompletion:
-        if not isinstance(answer, AutoContinue):
-            raise SemanticChoiceError("Ashling the Pilgrim does not expect a manual choice")
-        continuation = request.continuation
-        actor = continuation.get("_actor") or getattr(context, "actor", None)
-        return SemanticChoiceCompletion(
-            intents=(
+            request=None,
+            continuation_effect=FrozenMap(dict(effect)),
+            preparation_intents=(
                 AshlingThePilgrimIntent(
-                    actor=str(actor),
-                    source_object_id=continuation.get("_source_object_id"),
-                    source_logical_object_id=continuation.get("_source_logical_object_id"),
+                    actor=actor,
+                    source_object_id=effect.get("_source_object_id"),
+                    source_logical_object_id=effect.get("_source_logical_object_id"),
                 ),
             ),
+            auto_continue=AutoContinue(
+                reason=f"{ASHLING_THE_PILGRIM_NAME}: add +1/+1 counter and check third resolution this turn.",
+            ),
         )
+
+    def complete(
+        self,
+        continuation: Any,
+        response: Mapping[str, Any],
+        query: Any = None,
+    ) -> SemanticChoiceCompletion:
+        raise SemanticChoiceError("Ashling the Pilgrim does not expect a manual choice")
 
 
 P2_B3_38_CHOICE_HANDLERS: tuple[Any, ...] = (
