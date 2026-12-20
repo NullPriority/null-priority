@@ -473,7 +473,10 @@ def execute_mesmerist_skulk_damage_intent(
     # 2. Draw a card (always occurs even if The Master left the battlefield before resolution).
     drawn = 0
     if intent.draw > 0:
-        if hasattr(sink, "_draw_cards"):
+        if hasattr(sink, "draw"):
+            drawn_ids = sink.draw(intent.actor, intent.draw, reason=intent.reason or MESMERIST_NAME)
+            drawn = len(drawn_ids)
+        elif hasattr(sink, "_draw_cards"):
             sink._draw_cards(intent.actor, intent.draw, reason=intent.reason or MESMERIST_NAME)
             drawn = intent.draw
         elif hasattr(sink, "draw_cards"):

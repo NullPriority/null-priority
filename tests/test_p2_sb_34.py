@@ -521,10 +521,8 @@ class P2Sb34MesmeristEngineTests(unittest.TestCase):
             )
         )
 
-        # Ensure p1 has at least 1 card in library.
-        lib_rec = _dummy_card_record("Swamp", oracle_id="test-swamp", type_line="Basic Land — Swamp", power=None, toughness=None)
-        lib_card = _spawn_permanent(engine, record=lib_rec, controller="A", ref="lib-1", zone="library")
-        hand_before = len(engine.state.players["A"].zones["hand"])
+        # Verify drawing uses the real library through engine.draw (CR 121).
+        hand_before = list(engine.state.players["A"].zones["hand"])
 
         item = _push_resolving_stack_item(
             engine,
@@ -544,11 +542,14 @@ class P2Sb34MesmeristEngineTests(unittest.TestCase):
         self.assertEqual(result["counters_added"], 1)
         self.assertEqual(result["drawn"], 1)
         self.assertEqual(mesmerist.counters.get("+1/+1", 0), 1)
-        self.assertEqual(len(engine.state.players["A"].zones["hand"]), hand_before + 1)
-        self.assertEqual(lib_card.zone, "hand")
+        hand_after = list(engine.state.players["A"].zones["hand"])
+        self.assertEqual(len(hand_after), len(hand_before) + 1)
+        new_ids = set(hand_after) - set(hand_before)
+        self.assertEqual(len(new_ids), 1)
+        self.assertEqual(engine.state.cards[next(iter(new_ids))].zone, "hand")
 
         # Also verify drawing still occurs even if The Master left the battlefield before resolution.
-        lib_card2 = _spawn_permanent(engine, record=lib_rec, controller="A", ref="lib-2", zone="library")
+        hand_before2 = list(engine.state.players["A"].zones["hand"])
         mesmerist.zone = "graveyard"
         engine.state.players["A"].zones["battlefield"].remove(mesmerist.object_id)
         engine.state.players["A"].zones["graveyard"].append(mesmerist.object_id)
@@ -568,25 +569,33 @@ class P2Sb34MesmeristEngineTests(unittest.TestCase):
         result2 = execute_mesmerist_skulk_damage_intent(engine, plan2.intents[0])
         self.assertEqual(result2["counters_added"], 0)
         self.assertEqual(result2["drawn"], 1)
-        self.assertEqual(lib_card2.zone, "hand")
+        hand_after2 = list(engine.state.players["A"].zones["hand"])
+        self.assertEqual(len(hand_after2), len(hand_before2) + 1)
+        new_ids2 = set(hand_after2) - set(hand_before2)
+        self.assertEqual(len(new_ids2), 1)
+        self.assertEqual(engine.state.cards[next(iter(new_ids2))].zone, "hand")
 
     def test_replay_determinism_state_hash(self) -> None:
+        engine, mesmerist, small_opp, _, _, _ = self._setup_board()
+        initial_state = copy.deepcopy(engine.state)
         hashes = []
         for _ in range(2):
-            engine, mesmerist, small_opp, _, _, _ = self._setup_board()
+            engine.state = copy.deepcopy(initial_state)
+            mesmerist_cur = engine.state.cards[mesmerist.object_id]
+            small_opp_cur = engine.state.cards[small_opp.object_id]
             item = _push_resolving_stack_item(
                 engine,
                 ref="stk-det-1",
                 controller="A",
-                source_card=mesmerist,
-                targets=(small_opp.ref,),
+                source_card=mesmerist_cur,
+                targets=(small_opp_cur.ref,),
             )
             bound = bind_mesmerist_grant_skulk_and_goad(
                 engine,
                 item,
                 {"op": MESMERIST_ACTIVATE_OP, "p2_b2_19_version": 1},
             )
-            ctx = _make_handler_context(engine, actor="A", item=item, source_card=mesmerist)
+            ctx = _make_handler_context(engine, actor="A", item=item, source_card=mesmerist_cur)
             plan = MesmeristGrantSkulkAndGoadHandler().lower(bound, ctx)
             execute_mesmerist_grant_skulk_and_goad_intent(engine, plan.intents[0])
             hashes.append(authoritative_state_hash(engine.state))
