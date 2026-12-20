@@ -25,6 +25,7 @@ from tests.common import resolve_pinned_card_db
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
 from quorune.continuous_effect_state import expire_end_of_turn_continuous_effects
+from quorune.control_effects import synchronize_control_effects
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
 from quorune.fixed_token_production import FOOD_TOKEN_CHARACTERISTICS
@@ -272,13 +273,13 @@ class P2Sb72CallForAidTests(unittest.TestCase):
 
         # B's creatures are now controlled by A, untapped, have Haste, and cannot be sacrificed.
         for bear in (bear_b1, bear_b2):
-            self.assertEqual(engine.effective_controller(bear), "A")
+            self.assertEqual(bear.controller, "A")
             self.assertFalse(bear.tapped)
             self.assertIn("haste", {k.casefold() for k in engine._combat_keywords(bear)})
             self.assertTrue(sacrifice_is_prohibited(engine.state, bear))
 
         # C's creature is untouched.
-        self.assertEqual(engine.effective_controller(bear_c1), "C")
+        self.assertEqual(bear_c1.controller, "C")
         self.assertTrue(bear_c1.tapped)
         self.assertFalse(sacrifice_is_prohibited(engine.state, bear_c1))
 
@@ -289,8 +290,9 @@ class P2Sb72CallForAidTests(unittest.TestCase):
 
         # At cleanup, control reverts, Haste expires, sacrifice prohibition expires.
         expire_end_of_turn_continuous_effects(engine.state)
+        synchronize_control_effects(engine, reason="temporary control effect ended")
         for bear in (bear_b1, bear_b2):
-            self.assertEqual(engine.effective_controller(bear), "B")
+            self.assertEqual(bear.controller, "B")
             self.assertNotIn("haste", {k.casefold() for k in engine._combat_keywords(bear)})
             self.assertFalse(sacrifice_is_prohibited(engine.state, bear))
 
