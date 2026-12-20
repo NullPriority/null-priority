@@ -1,0 +1,84 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b6-18-faerie-slumber-party",
+      "card_name": "Faerie Slumber Party",
+      "face_name": "Faerie Slumber Party",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Return all creatures to their owners' hands. For each opponent who controlled a creature returned this way, you create two 1/1 blue Faerie creature tokens with flying and \"This token can block only creatures with flying.\""
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b6-18-faerie-slumber-party-v1",
+          "effects": [
+            {
+              "op": "p2_b6_18_faerie_slumber_party",
+              "p2_b6_18_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-18",
+            "cr-111-1",
+            "cr-400-7",
+            "cr-608-2",
+            "cr-701-1"
+          ],
+          "capability_deps": [
+            "spell.faerie_slumber_party.bounce_all_creatures_faerie_tokens"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via FaerieSlumberPartyChoiceHandler and FaerieSlumberPartyIntent: simultaneously returns all battlefield creatures to their owners' hands, tracks distinct opponents who controlled a returned creature, and creates two 1/1 blue Faerie creature tokens with flying and block-only-flying for each such opponent."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b6-18-ill-timed-explosion",
+      "card_name": "Ill-Timed Explosion",
+      "face_name": "Ill-Timed Explosion",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Draw two cards. Then you may discard two cards. When you do, Ill-Timed Explosion deals X damage to each creature, where X is the greatest mana value among cards discarded this way."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b6-18-ill-timed-explosion-v1",
+          "effects": [
+            {
+              "op": "p2_b6_18_ill_timed_explosion",
+              "p2_b6_18_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-18",
+            "cr-121-1",
+            "cr-202-3",
+            "cr-603-12",
+            "cr-608-2",
+            "cr-701-8"
+          ],
+          "capability_deps": [
+            "spell.ill_timed_explosion.draw_two_optional_discard_two_damage_creatures"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via IllTimedExplosionChoiceHandler, IllTimedExplosionDiscardChoiceHandler, IllTimedExplosionDrawIntent, and IllTimedExplosionDiscardIntent: draws two cards, then optionally discards exactly two cards; when two cards are discarded, deals X damage to each creature where X is the greatest mana value among the discarded cards."
+        }
+      ]
+    }
+  ]
+}
