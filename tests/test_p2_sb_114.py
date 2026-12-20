@@ -52,7 +52,7 @@ from quorune.semantic_runtime.p2_b3_54_runtime import (
 )
 
 
-def _make_decks(db: CardDatabase) -> list[DeckDefinition]:
+def _make_decks(db: CardDatabase) -> dict[str, DeckDefinition]:
     entries_a = [
         DeckEntry("Krenko, Mob Boss", 1, "commander"),
         DeckEntry(GOBLIN_ARCHAEOLOGIST_NAME, 1, "mainboard"),
@@ -65,18 +65,18 @@ def _make_decks(db: CardDatabase) -> list[DeckDefinition]:
         DeckEntry("Sol Ring", 1, "mainboard"),
         DeckEntry("Mountain", 98, "mainboard"),
     ]
-    return [
-        DeckDefinition(
+    return {
+        "p1": DeckDefinition(
             name="P2 SB 114 Alice",
             commanders=("Krenko, Mob Boss",),
             entries=tuple(entries_a),
         ),
-        DeckDefinition(
+        "p2": DeckDefinition(
             name="P2 SB 114 Bob",
             commanders=("Krenko, Mob Boss",),
             entries=tuple(entries_b),
         ),
-    ]
+    }
 
 
 def _make_engine(db: CardDatabase, *, seed: int = 114) -> CommanderEngine:
