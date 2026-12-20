@@ -313,7 +313,7 @@ class TestP2SB65StaticContracts(unittest.TestCase):
 class TestTraverseEternityE2E(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.db = resolve_pinned_card_db()
+        cls.db = CardDatabase(resolve_pinned_card_db())
 
     def test_zero_historic_permanents_draws_zero(self) -> None:
         session, _ = _build_session(self.db, seed=6510)
@@ -376,7 +376,7 @@ class TestTraverseEternityE2E(unittest.TestCase):
 class TestTruthOrConsequencesE2E(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.db = resolve_pinned_card_db()
+        cls.db = CardDatabase(resolve_pinned_card_db())
 
     def _run_votes(
         self,
