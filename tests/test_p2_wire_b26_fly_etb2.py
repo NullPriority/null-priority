@@ -277,6 +277,15 @@ def _build_temp_registry(
     drop = set(ALL_NEW_CAP_IDS) if omit_id is None else {omit_id}
     if include_ids:
         drop = {omit_id} if omit_id is not None else set()
+    if drop:
+        changed = True
+        while changed:
+            changed = False
+            for row in caps:
+                cid = row["id"]
+                if cid not in drop and drop.intersection(row.get("dependencies", ())):
+                    drop.add(cid)
+                    changed = True
     caps = [row for row in caps if row["id"] not in drop]
     existing = {row["id"] for row in caps}
     for spec in _NEW_CAP_SPECS:

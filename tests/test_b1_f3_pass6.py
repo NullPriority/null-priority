@@ -307,7 +307,16 @@ class F3Pass6CardsTests(InheritedNativeFixture, unittest.TestCase):
         registered_ir = compile_oracle_card(record, capability_registry=self.registry, capability_profile=PROFILE)
         self.assertEqual("exact", registered_ir.status, registered_ir.material_residuals)
         stripped_raw = read_capability_registry_document(REGISTRY_PATH)
-        stripped_raw["capabilities"] = [row for row in stripped_raw["capabilities"] if row["id"] != LINKED_DRAW_EXILE_PLAY_CAPABILITY]
+        dropped = {LINKED_DRAW_EXILE_PLAY_CAPABILITY}
+        changed = True
+        while changed:
+            changed = False
+            for row in stripped_raw["capabilities"]:
+                cid = row["id"]
+                if cid not in dropped and dropped.intersection(row.get("dependencies", ())):
+                    dropped.add(cid)
+                    changed = True
+        stripped_raw["capabilities"] = [row for row in stripped_raw["capabilities"] if row["id"] not in dropped]
         stripped_reg = CapabilityRegistry(stripped_raw)
         stripped_reg.mark_evidence_verified(self.registry.evidence_fingerprint)
         default_ir = compile_oracle_card(record, capability_registry=stripped_reg, capability_profile=PROFILE)

@@ -102,10 +102,13 @@ _WIRED_CAP_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
 def _registry_with_fragment_caps(*, cap_status: str = "trusted") -> CapabilityRegistry:
     raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
     caps = list(raw["capabilities"])
-    existing_ids = {entry["id"] for entry in caps}
+    by_id = {entry["id"]: idx for idx, entry in enumerate(caps)}
     for card_name, cap_id, deps in _WIRED_CAP_SPECS:
-        if cap_id in existing_ids:
+        if cap_id in by_id:
+            idx = by_id[cap_id]
+            caps[idx] = {**caps[idx], "status": cap_status}
             continue
+        by_id[cap_id] = len(caps)
         caps.append(
             {
                 "id": cap_id,
@@ -146,6 +149,23 @@ def _registry_with_fragment_caps(*, cap_status: str = "trusted") -> CapabilityRe
             }
         )
     raw["capabilities"] = caps
+    registry = CapabilityRegistry(raw, _owns_document=True)
+    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
+    return registry
+
+
+def _registry_without_cap(missing_cap_id: str) -> CapabilityRegistry:
+    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
+    dropped = {missing_cap_id}
+    changed = True
+    while changed:
+        changed = False
+        for row in raw["capabilities"]:
+            cid = row["id"]
+            if cid not in dropped and dropped.intersection(row.get("dependencies", ())):
+                dropped.add(cid)
+                changed = True
+    raw["capabilities"] = [row for row in raw["capabilities"] if row["id"] not in dropped]
     registry = CapabilityRegistry(raw, _owns_document=True)
     registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
     return registry
@@ -258,7 +278,7 @@ class P2WireB48CompilerTests(unittest.TestCase):
                 record = self.db.lookup(card_name)
                 ir_missing = compile_oracle_card(
                     record,
-                    capability_registry=self.default_reg,
+                    capability_registry=_registry_without_cap(cap_id),
                     capability_profile="commander_review",
                 )
                 self.assertNotEqual(ir_missing.status, "exact")

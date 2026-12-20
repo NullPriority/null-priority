@@ -155,8 +155,12 @@ class OffBattlefieldSelfCreatureTests(unittest.TestCase):
         deck = self.make_deck(SOURCE)
 
         def setup(semantics):
-            return initial_commander_state(self.db, {"A": deck, "B": self.deck},
-                                           config=self.config, semantics=semantics)
+            return initial_commander_state(
+                self.db,
+                {"A": deck, "B": self.deck},
+                config=replace(self.config, profile="auto"),
+                semantics=semantics,
+            )
 
         self.assertEqual(setup(registered).commander_oracle_ids["A"], [source.oracle_id])
         with self.assertRaisesRegex(ValueError, "lacks supported eligibility"):

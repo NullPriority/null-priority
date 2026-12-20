@@ -134,12 +134,19 @@ class Batch3Wave5Tests(InheritedNativeFixture, unittest.TestCase):
         )
         self.assertIsNone(rejected)
 
-        # Butterbur guard: irregular/unlisted singular nouns must NOT silently append 's'.
-        self.assertIsNone(fixed_public_state_condition("you don't control an Elf", source_name="Test"))
-        self.assertIsNone(fixed_public_state_condition("you don't control a Wolf", source_name="Test"))
+        # Butterbur guard: Food singular artifact subtype compiles; unlisted/invalid nouns fail closed.
+        elf = fixed_public_state_condition("you don't control an Elf", source_name="Test")
+        self.assertIsNotNone(elf)
+        self.assertEqual(("elf",), elf.quantity.query.subtypes_all)
+        wolf = fixed_public_state_condition("you don't control a Wolf", source_name="Test")
+        self.assertIsNotNone(wolf)
+        self.assertEqual(("wolf",), wolf.quantity.query.subtypes_all)
+        self.assertIsNone(fixed_public_state_condition("you don't control a Foobar", source_name="Test"))
+        self.assertIsNone(fixed_public_state_condition("you don't control a creature with flying", source_name="Test"))
         food = fixed_public_state_condition("you don't control a Food", source_name="Test")
         self.assertIsNotNone(food)
         self.assertEqual(FixedPublicStateConditionKind.QUERY_COUNT_AT_MOST, food.kind)
+        self.assertEqual(("food",), food.quantity.query.subtypes_all)
 
         # Bretagard Stronghold guard: mismatched keyword/amount/target count returns empty caps.
         _, bret_ir, _ = self._assert_exact_closed_bound("Bretagard Stronghold")

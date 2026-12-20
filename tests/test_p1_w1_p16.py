@@ -158,11 +158,32 @@ class P1_6SliceTests(InheritedNativeFixture, unittest.TestCase):
         ))
 
     def test_phyrexian_tyranny_remains_deferred_until_native_rust_update(self):
+        from quorune.rules.capabilities import CapabilityRegistry, read_capability_registry_document
+        from quorune.rules import player_draw_mana_tax as tyranny_rules
+
         record = self.pinned_db.lookup("Phyrexian Tyranny", fuzzy=False)
         ir = compile_oracle_card(
             record, capability_registry=self.registry, capability_profile="commander_review",
         )
-        self.assertNotEqual("exact", ir.status)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        self.assertEqual((), ir.material_residuals)
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
+        dropped = {tyranny_rules.CAPABILITY}
+        changed = True
+        while changed:
+            changed = False
+            for row in raw["capabilities"]:
+                cid = row["id"]
+                if cid not in dropped and dropped.intersection(row.get("dependencies", ())):
+                    dropped.add(cid)
+                    changed = True
+        raw["capabilities"] = [row for row in raw["capabilities"] if row["id"] not in dropped]
+        stripped = CapabilityRegistry(raw)
+        stripped.mark_evidence_verified(self.registry.evidence_fingerprint)
+        blocked_ir = compile_oracle_card(
+            record, capability_registry=stripped, capability_profile="commander_review",
+        )
+        self.assertNotEqual("exact", blocked_ir.status)
 
     # ------------------------------------------------------------------
     # Cait Sith, Fortune Teller live tests

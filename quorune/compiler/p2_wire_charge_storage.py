@@ -26,8 +26,8 @@ from .p2_wire_helpers import NodeWireSpec, build_face_handler, rewrite_residual_
 ELENA_NAME = "Elena, Turk Recruit"
 ELENA_ETB_CAPABILITY = "trigger.etb.return_non_assassin_historic_graveyard_to_hand"
 ELENA_ETB_DEPENDENCIES = (
-    ELENA_ETB_CAPABILITY,
     "card.return.own_graveyard_to_owner_hand",
+    ELENA_ETB_CAPABILITY,
     "trigger.event.normalized_zone_change",
     "trigger.placement.apnap",
 )

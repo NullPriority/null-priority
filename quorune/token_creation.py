@@ -518,7 +518,7 @@ def _seal_creation_type_lines(host, controller, token_specs, effects, created_ty
     sealed = tuple({**spec, CREATION_TYPE_LINE: _creation_type_line(
         host, controller, name=spec.get("name"), copy_of=spec.get("copy_of"),
         characteristics=spec.get("characteristics"), copy_source_zone=spec.get("copy_source_zone", "battlefield"),
-        copy_snapshot=spec.get("copy_snapshot"), honor_copy_type_override=True,
+        copy_snapshot=spec.get("copy_snapshot"), honor_copy_type_override=predefined_set,
     )} for spec in token_specs)
     if not predefined_set:
         return sealed, created_types, created_subtypes

@@ -165,7 +165,16 @@ def _registry_with_fragment_caps() -> CapabilityRegistry:
 
 def _registry_without_cap(missing_cap_id: str) -> CapabilityRegistry:
     raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    caps = list(raw["capabilities"])
+    dropped = {missing_cap_id}
+    changed = True
+    while changed:
+        changed = False
+        for row in raw["capabilities"]:
+            cid = row["id"]
+            if cid not in dropped and dropped.intersection(row.get("dependencies", ())):
+                dropped.add(cid)
+                changed = True
+    caps = [entry for entry in raw["capabilities"] if entry["id"] not in dropped]
     existing_ids = {entry["id"] for entry in caps}
     for card_name, cap_id, deps, official_rules in _WIRED_CAP_SPECS:
         if cap_id == missing_cap_id or cap_id in existing_ids:
@@ -307,7 +316,8 @@ class P2WireSa23CompilerTests(unittest.TestCase):
                 capability_registry=reg,
                 capability_profile="commander_review",
             )
-            self.assertNotEqual(ir.status, "exact", f"{card_name} must stay fail-closed before caps are promoted")
+            self.assertEqual(ir.status, "exact", f"{card_name} must compile exact under promoted default registry")
+            self.assertEqual(ir.material_residuals, (), card_name)
 
 
 class P2WireSa23RulingsTests(unittest.TestCase):
