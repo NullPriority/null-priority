@@ -1,0 +1,86 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b5-53-bison-whistle",
+      "card_name": "Bison Whistle",
+      "face_name": "Bison Whistle",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "{1}, {T}: Look at the top card of your library. If it's a Bison card, you may put it onto the battlefield. If it's a creature card, you may reveal it and put it into your hand. Otherwise, you may put it into your graveyard."
+          },
+          "node_index": 0,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": "activate",
+          "preserve_fields": [
+            "cost",
+            "event"
+          ],
+          "template_id": "p2-b5-53-bison-whistle-v1",
+          "effects": [
+            {
+              "op": "p2_b5_53_bison_whistle",
+              "p2_b5_53_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-53",
+            "cr-602-1",
+            "cr-608-2",
+            "cr-701-16"
+          ],
+          "capability_deps": [
+            "activated.bison_whistle.look_top_bison_bf_creature_hand_else_gy"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via BisonWhistleChoiceHandler and BisonWhistleIntent: looks at the top card of controller's library (hidden info); Bison cards may go onto the battlefield, creature cards may be revealed and put into hand, otherwise may go into graveyard, or remain on top."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b5-53-chong-and-lily-nomads",
+      "card_name": "Chong and Lily, Nomads",
+      "face_name": "Chong and Lily, Nomads",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever one or more Bards you control attack, choose one —\n• Put a lore counter on each of any number of target Sagas you control.\n• Creatures you control get +1/+0 until end of turn for each lore counter among Sagas you control."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "combat.attackers_declared",
+          "template_id": "p2-b5-53-chong-and-lily-nomads-v1",
+          "effects": [
+            {
+              "op": "p2_b5_53_chong_and_lily_nomads",
+              "p2_b5_53_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-53",
+            "cr-508-3a",
+            "cr-603-2",
+            "cr-700-2",
+            "cr-714-3"
+          ],
+          "capability_deps": [
+            "trigger.attack.bards_modal_saga_lore_or_team_pump"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ChongAndLilyNomadsChoiceHandler, ChongAndLilyNomadsSagaTargetsChoiceHandler, ChongAndLilyNomadsLoreIntent, and ChongAndLilyNomadsPumpIntent: when one or more Bards you control attack, either put a lore counter on each of any number of target Sagas you control, or give creatures you control +1/+0 until end of turn for each lore counter among Sagas you control."
+        }
+      ]
+    }
+  ]
+}
