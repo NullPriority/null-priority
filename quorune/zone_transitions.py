@@ -1513,6 +1513,9 @@ class ZoneTransitionOwner:
             destination=card.zone,
             destination_type_line=plan.destination_type_line,
         )
+        if not defer_control_sync and card.zone == "battlefield" and departure.origin != "battlefield":
+            from .semantic_runtime.p2_b2_12_runtime import apply_displaced_dinosaurs_entry_effect
+            apply_displaced_dinosaurs_entry_effect(self.host, card)
         if not defer_control_sync:
             from .control_effects import synchronize_control_effects
             synchronize_control_effects(self.host, reason="control duration source changed zones")
@@ -2033,7 +2036,12 @@ class ZoneTransitionOwner:
             for addition, recipients in groups.items():
                 component_stamps[addition.source, frozenset(recipients)] = self.next_timestamp()
         from .protection_attachment_exceptions import simultaneous_protection_attachment_entries
+        from .semantic_runtime.p2_b2_12_runtime import (
+            apply_displaced_dinosaurs_entry_effect,
+            capture_displaced_dinosaurs_sources,
+        )
 
+        displaced_sources = capture_displaced_dinosaurs_sources(self.host)
         entrants = (card.object_id for card, departure in snapshots
                     if departure.origin != "battlefield" and prepared[card.object_id].destination == "battlefield")
         with simultaneous_protection_attachment_entries(self.state, entrants):
@@ -2061,6 +2069,12 @@ class ZoneTransitionOwner:
                     _journal_discard_reveals=reveals,
                     **({"unviewed_library_exile": True} if private_top_exile is not None else {}),
                 )
+            if displaced_sources:
+                for card, departure in snapshots:
+                    if departure.origin != "battlefield" and card.zone == "battlefield":
+                        apply_displaced_dinosaurs_entry_effect(
+                            self.host, card, eligible_sources=displaced_sources
+                        )
             if equipment_entry_targets:
                 from .rules.graveyard_attached_return import commit_equipment_entry_attachments
 
