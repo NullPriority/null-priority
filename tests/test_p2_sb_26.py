@@ -193,7 +193,8 @@ def _attach_card(
         entered_battlefield_turn_sequence=max(0, engine.state.turn_sequence - 1) if zone == "battlefield" else None,
     )
     engine.state.cards[object_id] = card
-    engine.state.players[seat].zones[zone].append(object_id)
+    if zone != "stack":
+        engine.state.players[seat].zones[zone].append(object_id)
     return card
 
 
@@ -281,6 +282,7 @@ def _cast_cyber_conversion(engine: CommanderEngine, caster: str, target_ref: str
         semantic_key=prog.key,
         label="Cyber Conversion",
         targets=[target_ref],
+        default_destination="graveyard",
         context={"card": spell_card.ref, "source": spell_card.ref, "controller": caster},
     )
     engine.state.stack.append(item)
@@ -384,7 +386,7 @@ class P2Sb26CultOfSkaroEngineTests(unittest.TestCase):
     def test_cult_of_skaro_jast_drains_each_opponent_four_and_replays_deterministically(self) -> None:
         seed = _find_cult_seed_for_mode(self.db, "Jast")
 
-        def _run() -> str:
+        def _run() -> tuple[str, dict[str, int]]:
             session, _ = _build_session(self.db, seed)
             engine = session.engine
             cult = _add_card(engine, CULT_OF_SKARO_ORACLE_ID, seat="A", zone="battlefield", by_oid=True, ref="cult-a")
@@ -400,11 +402,18 @@ class P2Sb26CultOfSkaroEngineTests(unittest.TestCase):
             self.assertEqual(engine.state.players["A"].life, life_before["A"])
             for opp in ("B", "C", "D"):
                 self.assertEqual(engine.state.players[opp].life, life_before[opp] - 4)
-            return authoritative_state_hash(engine.state)
+            chosen_modes = [
+                ev.details["mode"]
+                for ev in engine.state.events
+                if ev.code == "cult_of_skaro.mode_chosen"
+            ]
+            self.assertEqual(chosen_modes[-1], "Jast")
+            h = authoritative_state_hash(engine.state)
+            self.assertEqual(len(h), 64)
+            self.assertEqual(h, authoritative_state_hash(engine.state))
+            return chosen_modes[-1], {s: engine.state.players[s].life for s in engine.seats}
 
-        h1 = _run()
-        h2 = _run()
-        self.assertEqual(h1, h2)
+        self.assertEqual(_run(), _run())
 
     def test_cult_of_skaro_ignores_other_creatures_attacking(self) -> None:
         session, _ = _build_session(self.db, 2601)
@@ -480,7 +489,10 @@ class P2Sb26CyberConversionEngineTests(unittest.TestCase):
                     for e in engine.state.continuous_effects
                 )
             )
-            return authoritative_state_hash(engine.state)
+            h = authoritative_state_hash(engine.state)
+            self.assertEqual(len(h), 64)
+            self.assertEqual(h, authoritative_state_hash(engine.state))
+            return (eff["name"], eff_up["name"], tuple(eff_up["colors"]), bear.face_down)
 
         self.assertEqual(_run(), _run())
 
@@ -587,12 +599,29 @@ class P2Sb26DayOfTheMoonEngineTests(unittest.TestCase):
 
             # Chapter III: choose Ornithopter -> goads all three chosen names.
             self._trigger_chapter(session, saga, 3, "Ornithopter")
+            self.assertIn("A", active_goading_players(engine, bear_b))
+            self.assertIn("A", active_goading_players(engine, elf_b))
             self.assertIn("A", active_goading_players(engine, thopter_c))
+            # Check logged chapter event before/independently of CR 714.4 final-chapter sacrifice.
+            resolved_events = [
+                ev for ev in engine.state.events if ev.code == "day_of_the_moon.chapter_resolved"
+            ]
+            self.assertEqual(len(resolved_events), 3)
             self.assertEqual(
-                saga.annotations.get(DAY_OF_THE_MOON_NAMES_ANNOTATION),
+                resolved_events[-1].details["all_chosen_names"],
                 ["Grizzly Bears", "Llanowar Elves", "Ornithopter"],
             )
-            return authoritative_state_hash(engine.state)
+            # CR 714.4 sacrifices the Saga after Chapter III resolves, resetting annotations (CR 400.7).
+            self.assertEqual(saga.zone, "graveyard")
+            self.assertFalse(saga.annotations.get(DAY_OF_THE_MOON_NAMES_ANNOTATION))
+            h = authoritative_state_hash(engine.state)
+            self.assertEqual(len(h), 64)
+            self.assertEqual(h, authoritative_state_hash(engine.state))
+            return (
+                tuple(resolved_events[-1].details["all_chosen_names"]),
+                tuple(resolved_events[-1].details["goaded"]),
+                saga.zone,
+            )
 
         self.assertEqual(_run(), _run())
 
