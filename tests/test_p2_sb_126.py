@@ -101,6 +101,8 @@ def _make_card(
         ref=ref,
         oracle_id=oracle_id,
         printed_name=name,
+        owner=controller,
+        controller=controller,
         marked_damage=0,
         annotations={
             "type_line": type_line,
@@ -109,8 +111,6 @@ def _make_card(
         },
         zone=zone,
     )
-    card.controller = controller
-    card.owner = controller
     card.tapped = tapped
     card.counters = dict(counters or {})
     card.phased_out = False
