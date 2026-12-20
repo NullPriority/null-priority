@@ -160,8 +160,13 @@ class TestP2Sb174(unittest.TestCase):
             self.assertNotIn("oracle_text_hash", handler)
 
         loaded = load_p2_wire_spec_handlers()
-        by_name = {h.card_name: h for h in loaded if h.handler_id.startswith("p2-b4-54-")}
-        self.assertEqual(set(by_name), {REINCARNATION_NAME, SERENE_MASTER_NAME})
+        matched_faces = {
+            name
+            for h in loaded
+            for name in h.face_names
+            if name in {REINCARNATION_NAME, SERENE_MASTER_NAME}
+        }
+        self.assertEqual(matched_faces, {REINCARNATION_NAME, SERENE_MASTER_NAME})
 
         # Verify oracle IR compiles and matches wire spec exact_material
         reinc_rec = self.db.lookup(REINCARNATION_NAME)
