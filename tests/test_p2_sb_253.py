@@ -189,8 +189,8 @@ class TestP2Sb253(unittest.TestCase):
 
     def test_wire_spec_exact_material_matches_db_p2_sb_253(self) -> None:
         spec = json.loads(WIRE_SPEC_PATH.read_text(encoding="utf-8"))
-        bots_rec = self.card_db.by_oracle_id[BLOOD_ON_THE_SNOW_ORACLE_ID]
-        bdth_rec = self.card_db.by_oracle_id[BURN_DOWN_THE_HOUSE_ORACLE_ID]
+        bots_rec = self.card_db.by_oracle_id(BLOOD_ON_THE_SNOW_ORACLE_ID)
+        bdth_rec = self.card_db.by_oracle_id(BURN_DOWN_THE_HOUSE_ORACLE_ID)
 
         bots_spec = next(h for h in spec["handlers"] if h["card_name"] == "Blood on the Snow")
         bdth_spec = next(h for h in spec["handlers"] if h["card_name"] == "Burn Down the House")

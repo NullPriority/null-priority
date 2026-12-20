@@ -127,9 +127,12 @@ def _card_record_for(host_or_query: Any, card: Any) -> Any | None:
         return None
     oid = getattr(card, "oracle_id", None)
     if oid and hasattr(card_db, "by_oracle_id"):
-        rec = card_db.by_oracle_id.get(oid)
-        if rec is not None:
-            return rec
+        try:
+            rec = card_db.by_oracle_id(oid)
+            if rec is not None:
+                return rec
+        except Exception:
+            pass
     name = getattr(card, "printed_name", None) or getattr(card, "name", None)
     if name and hasattr(card_db, "lookup"):
         try:
