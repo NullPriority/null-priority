@@ -187,12 +187,16 @@ class P2Sb92AnrakyrTests(unittest.TestCase):
             extras=[("Sol Ring", 1), ("Arcane Signet", 1), ("Dark Ritual", 1)],
         )
         d2 = _make_deck("Opp Deck", "Krenko, Mob Boss", extras=[("Grizzly Bears", 1)])
-        return CommanderEngine.create(
+        engine = CommanderEngine.create(
             self.db,
             {"p1": d1, "p2": d2},
             first_player="p1",
             config=GameConfig(seed=seed),
         )
+        engine.state.active_player = "p1"
+        engine.state.priority_player = "p1"
+        engine.state.players["p1"].turns_begun = 1
+        return engine
 
     def test_anrakyr_cast_artifact_from_hand_and_graveyard_pays_life_p2_sb_92(self) -> None:
         engine = self._create_engine()
@@ -337,12 +341,16 @@ class P2Sb92ChaosMutationTests(unittest.TestCase):
                 ("Arcane Signet", 1),
             ],
         )
-        return CommanderEngine.create(
+        engine = CommanderEngine.create(
             self.db,
             {"p1": d1, "p2": d2},
             first_player="p1",
             config=GameConfig(seed=seed),
         )
+        engine.state.active_player = "p1"
+        engine.state.priority_player = "p1"
+        engine.state.players["p1"].turns_begun = 1
+        return engine
 
     def test_chaos_mutation_exiles_and_polymorphs_different_controllers_p2_sb_92(self) -> None:
         engine = self._create_engine(seed=9203)
