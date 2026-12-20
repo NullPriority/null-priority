@@ -1,0 +1,130 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b3-25-norns-decree",
+      "card_name": "Norn's Decree",
+      "face_name": "Norn's Decree",
+      "expected_node_count": 2,
+      "require_siblings_exact": true,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever one or more creatures an opponent controls deal combat damage to you, that opponent gets a poison counter."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "combat.damage.received",
+          "event_condition": {
+            "all": [
+              {
+                "field": "target_kind",
+                "op": "eq",
+                "value": "player"
+              },
+              {
+                "field": "player",
+                "op": "eq",
+                "value": "$source.controller"
+              }
+            ]
+          },
+          "template_id": "p2-b3-25-norns-decree-combat-damage-poison-v1",
+          "effects": [
+            {
+              "op": "p2_b3_25_norns_decree_combat_damage_poison",
+              "p2_b3_25_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b3-25",
+            "cr-120-2-combat-damage",
+            "cr-122-1a-poison-counter",
+            "cr-603-2c-one-or-more-batch"
+          ],
+          "capability_deps": [
+            "trigger.norns_decree.combat_damage_poison",
+            "trigger.event.normalized_received_damage",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via NornsDecreeCombatDamagePoisonIntent using normalized combat.damage.received events, per-opponent batching, and CounterChange poison commits."
+        },
+        {
+          "match": {
+            "exact_material": "Whenever a player attacks, if one or more players being attacked are poisoned, the attacking player draws a card."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "combat.player_attacked",
+          "template_id": "p2-b3-25-norns-decree-attack-draw-v1",
+          "effects": [
+            {
+              "op": "p2_b3_25_norns_decree_attack_draw",
+              "p2_b3_25_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b3-25",
+            "cr-508-3a-whenever-player-attacks",
+            "cr-603-4-intervening-if",
+            "cr-704-5c-poisoned-player",
+            "cr-121-1-card-draw"
+          ],
+          "capability_deps": [
+            "trigger.norns_decree.attack_poisoned_draw",
+            "trigger.event.direct_player_attack",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via NornsDecreeAttackDrawIntent using combat.player_attacked with intervening-if poisoned check and per-declaration deduplication."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b3-25-noxious-assault",
+      "card_name": "Noxious Assault",
+      "face_name": "Noxious Assault",
+      "expected_node_count": 1,
+      "require_siblings_exact": true,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Creatures you control get +2/+2 until end of turn. Whenever a creature blocks this turn, its controller gets a poison counter."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b3-25-noxious-assault-v1",
+          "effects": [
+            {
+              "op": "p2_b3_25_noxious_assault",
+              "p2_b3_25_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b3-25",
+            "cr-611-2a-until-end-of-turn",
+            "cr-611-2c-locked-affected-objects",
+            "cr-613-4c-layer-7c-pt-modify",
+            "cr-603-7-delayed-triggered-ability",
+            "cr-509-1-creature-blocks",
+            "cr-122-1a-poison-counter"
+          ],
+          "capability_deps": [
+            "spell.noxious_assault.anthem_and_block_poison",
+            "trigger.delayed.until_end_of_turn",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via NoxiousAssaultIntent using Layer 7c +2/+2 until end of turn and a repeating creature.blocks delayed trigger granting a poison counter to each blocker's controller."
+        }
+      ]
+    }
+  ]
+}
