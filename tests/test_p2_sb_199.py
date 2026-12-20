@@ -11,7 +11,7 @@ from pathlib import Path
 from quorune.model import CardInstance, Event, PlayerState, StackItem
 from quorune.rules.activation_costs import FixedTapCostCandidate
 from quorune.rules.casting.additional_tap_costs import TeamworkDeclaration
-from quorune.semantic_choices.defaults import build_default_semantic_choice_registry
+from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import (
     CREATION_INTENT_TYPES,
@@ -142,7 +142,7 @@ def _add_card(
 
 class TestP2Sb199(unittest.TestCase):
     def test_registry_and_wire_spec_p2_sb_199(self) -> None:
-        registry = build_default_semantic_choice_registry()
+        registry = default_semantic_choice_registry()
         for op in P2_B5_19_OPS:
             self.assertIn(op, registry.operations)
             self.assertIsNotNone(registry.handler_for_operation(op))
@@ -284,7 +284,7 @@ class TestP2Sb199(unittest.TestCase):
         )
 
         # Without teamwork: choosing both modes via handler must fail.
-        registry = build_default_semantic_choice_registry()
+        registry = default_semantic_choice_registry()
         handler = registry.handler_for_operation(ATLANTIS_ATTACKS_OP)
         self.assertIsNotNone(handler)
         item = StackItem(
@@ -426,7 +426,7 @@ class TestP2Sb199(unittest.TestCase):
 
         # Verify handler registration op roundtrip.
         self.assertEqual(
-            build_default_semantic_choice_registry().handler_for_operation(AUNT_MAY_OP).operation,
+            default_semantic_choice_registry().handler_for_operation(AUNT_MAY_OP).operation,
             AUNT_MAY_OP,
         )
 
