@@ -168,7 +168,8 @@ def _add_card(
         card.counters = dict(counters)
     state.cards[object_id] = card
     seat = ctrl if zone == "battlefield" else owner
-    state.players[seat].zones[zone].append(object_id)
+    if zone in state.players[seat].zones:
+        state.players[seat].zones[zone].append(object_id)
     return card
 
 
