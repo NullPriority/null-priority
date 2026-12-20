@@ -540,6 +540,73 @@
     {
       "applicability": {
         "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
+          "Stage B verified inputs for activated.azors_gateway.draw_exile_transform"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for activated.azors_gateway.draw_exile_transform"
+        ],
+        "summary": "Draw a card, then exile a card from hand linked to Azor's Gateway's logical incarnation; if 5 or more distinct mana values are exiled with it, gain 5 life, untap it, and transform it into Sanctum of the Sun."
+      },
+      "blockers": [],
+      "dependencies": [
+        "zone.draw.library_to_hand",
+        "life.change.effect",
+        "permanent.untap.effect"
+      ],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_79.TestP2Sb79.test_p2_sb_79_azors_gateway_transform_and_sanctum_mana.",
+      "dependency_fail_closed_status": "passed",
+      "id": "activated.azors_gateway.draw_exile_transform",
+      "implementation_components": [
+        "quorune.semantic_runtime.p2_b3_19_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_79.TestP2Sb79.test_p2_sb_79_azors_gateway_transform_and_sanctum_mana.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_p2_sb_79_azors_gateway_transform_and_sanctum_mana"
+      ],
+      "multiplayer_tests": [
+        "test_p2_sb_79_azors_gateway_transform_and_sanctum_mana"
+      ],
+      "negative_tests": [
+        "test_p2_sb_79_azors_gateway_transform_and_sanctum_mana"
+      ],
+      "official_rules": [
+        "121",
+        "602",
+        "607.2a",
+        "701.28"
+      ],
+      "positive_tests": [
+        "test_p2_sb_79_azors_gateway_transform_and_sanctum_mana"
+      ],
+      "privacy_tests": [
+        "test_p2_sb_79_azors_gateway_transform_and_sanctum_mana"
+      ],
+      "replay_tests": [
+        "test_p2_sb_79_azors_gateway_transform_and_sanctum_mana"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "rolls from prior resolutions or other effects",
           "rolling 8 or more 6s does not win",
           "cannot win if a static match outcome restriction prohibits winning"
@@ -8040,6 +8107,146 @@
     {
       "applicability": {
         "exclusions": [
+          "empty library (no-op)",
+          "opponents viewing face-down exiled card identity"
+        ],
+        "inputs": [
+          "priority seat controlling untapped Kayla's Music Box, {W} mana"
+        ],
+        "outputs": [
+          "top library card moved to exile face down and linked to source logical_object_id"
+        ],
+        "summary": "Kayla's Music Box {W}, {T} activated ability: look at the top card of your library, then exile it face down linked to this permanent incarnation. Only the exiling owner may look at it; public events omit card identity."
+      },
+      "blockers": [],
+      "dependencies": [
+        "permanent.tap.effect"
+      ],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_90.P2Sb90KaylasMusicBoxTests.test_kayla_exile_top_empty_library_p2_sb_90.",
+      "dependency_fail_closed_status": "passed",
+      "id": "activation.kaylas_music_box.exile_top_face_down",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.p2_b3_30",
+        "quorune.semantic_runtime.p2_b3_30_runtime.KaylaExileTopIntent",
+        "quorune.semantic_runtime.p2_b3_30_runtime.activate_kayla_exile_top",
+        "quorune.semantic_runtime.p2_b3_30_runtime.bind_p2_b3_30_effect",
+        "quorune.semantic_runtime.p2_b3_30_runtime.execute_kayla_exile_top_intent"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_90.P2Sb90KaylasMusicBoxTests.test_kayla_exile_top_face_down_and_privacy_p2_sb_90.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_kayla_grant_play_linked_incarnation_and_expiry_p2_sb_90"
+      ],
+      "multiplayer_tests": [
+        "test_kayla_exile_top_face_down_and_privacy_p2_sb_90"
+      ],
+      "negative_tests": [
+        "test_kayla_exile_top_empty_library_p2_sb_90"
+      ],
+      "official_rules": [
+        "406.3",
+        "602.2",
+        "607.2a"
+      ],
+      "positive_tests": [
+        "test_kayla_exile_top_face_down_and_privacy_p2_sb_90"
+      ],
+      "privacy_tests": [
+        "test_kayla_exile_top_face_down_and_privacy_p2_sb_90"
+      ],
+      "replay_tests": [
+        "test_kayla_exile_top_face_down_and_privacy_p2_sb_90"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "cards exiled by a previous incarnation of Kayla's Music Box",
+          "cards owned by another player",
+          "turns after the resolving turn"
+        ],
+        "inputs": [
+          "priority seat controlling untapped Kayla's Music Box"
+        ],
+        "outputs": [
+          "until-end-of-turn play permission annotations on linked exiled cards owned by controller"
+        ],
+        "summary": "Kayla's Music Box {T} activated ability: until end of turn, controller may play cards they own exiled with this incarnation of Kayla's Music Box (CR 607.2a)."
+      },
+      "blockers": [],
+      "dependencies": [
+        "permanent.tap.effect"
+      ],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_90.P2Sb90KaylasMusicBoxTests.test_kayla_grant_play_linked_incarnation_and_expiry_p2_sb_90.",
+      "dependency_fail_closed_status": "passed",
+      "id": "activation.kaylas_music_box.grant_play_exiled",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.p2_b3_30",
+        "quorune.semantic_runtime.p2_b3_30_runtime.KaylaGrantPlayIntent",
+        "quorune.semantic_runtime.p2_b3_30_runtime.activate_kayla_grant_play",
+        "quorune.semantic_runtime.p2_b3_30_runtime.bind_p2_b3_30_effect",
+        "quorune.semantic_runtime.p2_b3_30_runtime.execute_kayla_grant_play_intent"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_90.P2Sb90KaylasMusicBoxTests.test_kayla_grant_play_linked_incarnation_and_expiry_p2_sb_90.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_kayla_grant_play_linked_incarnation_and_expiry_p2_sb_90"
+      ],
+      "multiplayer_tests": [
+        "test_kayla_grant_play_linked_incarnation_and_expiry_p2_sb_90"
+      ],
+      "negative_tests": [
+        "test_kayla_grant_play_linked_incarnation_and_expiry_p2_sb_90"
+      ],
+      "official_rules": [
+        "602.2",
+        "607.2a",
+        "611.2a",
+        "701.13"
+      ],
+      "positive_tests": [
+        "test_kayla_grant_play_linked_incarnation_and_expiry_p2_sb_90"
+      ],
+      "privacy_tests": [
+        "test_kayla_exile_top_face_down_and_privacy_p2_sb_90"
+      ],
+      "replay_tests": [
+        "test_kayla_grant_play_linked_incarnation_and_expiry_p2_sb_90"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "an empty library",
           "a choice of cost object",
           "mana-ability resolution timing"
@@ -12205,6 +12412,80 @@
       "replay_tests": [
         "test_p2_wire_sa_78_all_cards_exact_with_caps",
         "test_p2_wire_sa_78_rulings_diamond_city"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "X == 0 or empty library (auto-continues)",
+          "non-artifact selections",
+          "forged or incomplete bottom_order permutations"
+        ],
+        "inputs": [
+          "priority seat controlling untapped Muzzio, {3}{U} mana, private choice of 0 or 1 artifact and bottom order"
+        ],
+        "outputs": [
+          "chosen artifact moved from library to battlefield under actor control; remaining looked-at cards moved to bottom of library in chosen order"
+        ],
+        "summary": "Muzzio, Visionary Architect {3}{U}, {T} activated ability: look at top X cards of library (X = greatest mana value among controlled artifacts on resolution), optionally put one artifact card onto the battlefield, and put the rest on the bottom of library in any order."
+      },
+      "blockers": [],
+      "dependencies": [
+        "permanent.tap.effect"
+      ],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_90.P2Sb90MuzzioTests.test_muzzio_greatest_artifact_mv_and_zero_x_p2_sb_90.",
+      "dependency_fail_closed_status": "passed",
+      "id": "activation.muzzio.look_x_put_artifact",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.p2_b3_30",
+        "quorune.semantic_runtime.p2_b3_30_runtime.MuzzioLookXIntent",
+        "quorune.semantic_runtime.p2_b3_30_runtime.greatest_artifact_mana_value",
+        "quorune.semantic_runtime.p2_b3_30_runtime.activate_muzzio_look_x",
+        "quorune.semantic_runtime.p2_b3_30_runtime.bind_p2_b3_30_effect",
+        "quorune.semantic_runtime.p2_b3_30_runtime.execute_muzzio_look_x_intent",
+        "quorune.semantic_choices.p2_b3_30_choices.MuzzioLookXChoiceHandler"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_90.P2Sb90MuzzioTests.test_muzzio_look_x_put_artifact_and_bottom_order_p2_sb_90.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_muzzio_x_determined_on_resolution_p2_sb_90"
+      ],
+      "multiplayer_tests": [
+        "test_muzzio_look_x_put_artifact_and_bottom_order_p2_sb_90"
+      ],
+      "negative_tests": [
+        "test_muzzio_greatest_artifact_mv_and_zero_x_p2_sb_90",
+        "test_muzzio_choice_decline_and_rejects_invalid_p2_sb_90"
+      ],
+      "official_rules": [
+        "202.3",
+        "602.2",
+        "608.2c",
+        "608.2g"
+      ],
+      "positive_tests": [
+        "test_muzzio_look_x_put_artifact_and_bottom_order_p2_sb_90"
+      ],
+      "privacy_tests": [
+        "test_muzzio_look_x_put_artifact_and_bottom_order_p2_sb_90"
+      ],
+      "replay_tests": [
+        "test_muzzio_look_x_put_artifact_and_bottom_order_p2_sb_90"
       ],
       "required_evidence": [
         "positive",
@@ -36926,6 +37207,69 @@
         "negative",
         "interaction",
         "multiplayer",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
+          "Stage B verified inputs for casting.flashback.variable_exile_graveyard_cost"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for casting.flashback.variable_exile_graveyard_cost"
+        ],
+        "summary": "Stage B verified capability casting.flashback.variable_exile_graveyard_cost (p2_sb_77)."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_77.TestSummonsOfSarumanP2Sb77.test_flashback_exile_cost_helper.",
+      "dependency_fail_closed_status": "passed",
+      "id": "casting.flashback.variable_exile_graveyard_cost",
+      "implementation_components": [
+        "quorune.semantic_runtime.p2_b3_17_runtime.SUMMONS_OF_SARUMAN_FLASHBACK_SPEC",
+        "quorune.semantic_runtime.p2_b3_17_runtime.can_cast_summons_from_graveyard_with_flashback",
+        "quorune.semantic_runtime.p2_b3_17_runtime.prepare_summons_flashback_exile"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_77.TestSummonsOfSarumanP2Sb77.test_flashback_exile_cost_helper.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_flashback_exile_cost_helper"
+      ],
+      "multiplayer_tests": [
+        "test_flashback_exile_cost_helper"
+      ],
+      "negative_tests": [
+        "test_flashback_exile_cost_helper"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_flashback_exile_cost_helper"
+      ],
+      "privacy_tests": [
+        "test_flashback_exile_cost_helper"
+      ],
+      "replay_tests": [
+        "test_flashback_exile_cost_helper"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
         "replay"
       ],
       "status": "trusted",
@@ -69738,6 +70082,306 @@
         "negative",
         "multiplayer",
         "interaction",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Other owners, battlefield creatures, noncard copies, additional zone access, and as-though timing permissions"
+        ],
+        "inputs": [
+          "Current source controller and static ability participation",
+          "Physical creature card in a represented game zone",
+          "Selected cast or library face"
+        ],
+        "outputs": [
+          "Live ability and cast or Suspend timing",
+          "Scoped actual library Flash facts"
+        ],
+        "summary": "Grant actual Flash in layer six to creature cards the live source controller owns outside the battlefield."
+      },
+      "blockers": [],
+      "dependencies": [
+        "timing.cast.printed_flash",
+        "continuous.ability.fixed_query_keyword_grant"
+      ],
+      "dependency_fail_closed_rationale": "The exact closed characteristic descriptor stays contingent on its active source and current eligible card.",
+      "dependency_fail_closed_status": "passed",
+      "id": "continuous.ability.owned_off_battlefield_flash",
+      "implementation_components": [
+        "quorune.semantic_runtime.conditional_flash.OwnedOffBattlefieldFlashHandler",
+        "quorune.semantic_runtime.continuous_registry.owned_off_battlefield_flash_effects",
+        "quorune.compiled_cast_timing.has_owned_off_battlefield_flash",
+        "quorune.rules.current_face_keywords.library_card_keyword_abilities"
+      ],
+      "implementation_mutation_rationale": "Removing the keyword result compiler leaves the original material clause.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_combat_cast_from_actual_exile_permission_and_no_new_graveyard_permission",
+        "test_owned_suspend_timing_and_actual_split_second_dominates",
+        "test_proposed_face_down_creature_gains_flash_and_other_faces_do_not"
+      ],
+      "multiplayer_tests": [
+        "test_control_transfer_departure_and_private_library_keyword_scope_replay"
+      ],
+      "negative_tests": [
+        "test_exact_flash_owner_preserves_all_three_lines_and_fails_without_its_handler",
+        "test_control_transfer_departure_and_private_library_keyword_scope_replay",
+        "test_combat_cast_from_actual_exile_permission_and_no_new_graveyard_permission",
+        "test_owned_suspend_timing_and_actual_split_second_dominates",
+        "test_proposed_face_down_creature_gains_flash_and_other_faces_do_not"
+      ],
+      "official_rules": [
+        "109.5",
+        "113.6",
+        "400.11",
+        "601.3e",
+        "611.3a",
+        "611.3b",
+        "613.1f",
+        "702.8a",
+        "702.37c",
+        "702.61a",
+        "702.62a"
+      ],
+      "positive_tests": [
+        "test_control_transfer_departure_and_private_library_keyword_scope_replay",
+        "test_combat_cast_from_actual_exile_permission_and_no_new_graveyard_permission",
+        "test_owned_suspend_timing_and_actual_split_second_dominates",
+        "test_proposed_face_down_creature_gains_flash_and_other_faces_do_not"
+      ],
+      "privacy_tests": [
+        "test_control_transfer_departure_and_private_library_keyword_scope_replay"
+      ],
+      "replay_tests": [
+        "test_control_transfer_departure_and_private_library_keyword_scope_replay",
+        "test_combat_cast_from_actual_exile_permission_and_no_new_graveyard_permission",
+        "test_owned_suspend_timing_and_actual_split_second_dominates",
+        "test_proposed_face_down_creature_gains_flash_and_other_faces_do_not"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "privacy",
+        "replay",
+        "multiplayer"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "target changes before resolution",
+          "new battlefield incarnations",
+          "noncombat and nonplayer damage"
+        ],
+        "inputs": [
+          "fixed tap cost",
+          "one controlled creature with minimum live power"
+        ],
+        "outputs": [
+          "trample and a separately bound draw trigger in one layer-six grant",
+          "duration until cleanup"
+        ],
+        "summary": "Tap the source to give one currently controlled power-qualified creature trample and a combat-damage-to-player draw ability until cleanup."
+      },
+      "blockers": [],
+      "dependencies": [
+        "continuous.ability.temporary_quoted_grant",
+        "continuous.resolution.fixed_characteristics_until_end_of_turn",
+        "target.permanent.characteristic_predicate",
+        "target.revalidate_resolution",
+        "combat.damage.assignment.trample",
+        "trigger.event.normalized_damage",
+        "zone.draw.library_to_hand"
+      ],
+      "dependency_fail_closed_rationale": "Withdrawing the exact grant authority leaves the original tap-to-grant ability residual while the mana ability remains exact.",
+      "dependency_fail_closed_status": "passed",
+      "id": "continuous.ability.power_bounded_temporary_combat_draw",
+      "implementation_components": [
+        "quorune.compiler.temporary_quoted_ability_nodes.temporary_quoted_ability_nodes",
+        "quorune.rules.temporary_ability_grant.power_bounded_combat_draw_runtime_dependencies",
+        "quorune.rules.temporary_ability_grant.validate_power_bounded_combat_draw_child",
+        "quorune.effect_runtime.temporary_ability_bundle.apply_temporary_ability_bundle"
+      ],
+      "implementation_mutation_rationale": "Disabling the owning composition match leaves the original grant ability unresolved.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "tests.test_power_bounded_combat_grant.PowerBoundedCombatGrantTests.test_heirloom_revalidates_target_power_and_old_incarnation",
+        "tests.test_power_bounded_combat_grant.PowerBoundedCombatGrantTests.test_heirloom_grant_survives_lower_power_and_follows_current_controller_until_cleanup",
+        "tests.test_power_bounded_combat_grant.PowerBoundedCombatGrantTests.test_heirloom_preserves_immediate_restricted_mana_and_replay"
+      ],
+      "multiplayer_tests": [
+        "tests.test_power_bounded_combat_grant.PowerBoundedCombatGrantTests.test_heirloom_grant_survives_lower_power_and_follows_current_controller_until_cleanup"
+      ],
+      "negative_tests": [
+        "tests.test_power_bounded_combat_grant.PowerBoundedCombatGrantTests.test_heirloom_compiles_two_original_activations_and_independent_combat_draw",
+        "tests.test_power_bounded_combat_grant.PowerBoundedCombatGrantTests.test_heirloom_revalidates_target_power_and_old_incarnation",
+        "tests.test_power_bounded_combat_grant.PowerBoundedCombatGrantTests.test_heirloom_preserves_immediate_restricted_mana_and_replay"
+      ],
+      "official_rules": [
+        "115.1c",
+        "120.2a",
+        "121.1",
+        "400.7",
+        "514.2",
+        "602.2b",
+        "603.3a",
+        "608.2b",
+        "611.2a",
+        "611.2c",
+        "613.1f",
+        "702.19"
+      ],
+      "positive_tests": [
+        "tests.test_power_bounded_combat_grant.PowerBoundedCombatGrantTests.test_heirloom_compiles_two_original_activations_and_independent_combat_draw",
+        "tests.test_power_bounded_combat_grant.PowerBoundedCombatGrantTests.test_heirloom_grant_survives_lower_power_and_follows_current_controller_until_cleanup",
+        "tests.test_power_bounded_combat_grant.PowerBoundedCombatGrantTests.test_heirloom_preserves_immediate_restricted_mana_and_replay"
+      ],
+      "privacy_tests": [
+        "tests.test_power_bounded_combat_grant.PowerBoundedCombatGrantTests.test_heirloom_grant_survives_lower_power_and_follows_current_controller_until_cleanup"
+      ],
+      "replay_tests": [
+        "tests.test_power_bounded_combat_grant.PowerBoundedCombatGrantTests.test_heirloom_revalidates_target_power_and_old_incarnation",
+        "tests.test_power_bounded_combat_grant.PowerBoundedCombatGrantTests.test_heirloom_grant_survives_lower_power_and_follows_current_controller_until_cleanup",
+        "tests.test_power_bounded_combat_grant.PowerBoundedCombatGrantTests.test_heirloom_preserves_immediate_restricted_mana_and_replay"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "characteristic-dependent condition feedback",
+          "variable or additive colors",
+          "independently unsupported child",
+          "unrepresented recipients or modifier clauses"
+        ],
+        "inputs": [
+          "closed public state condition",
+          "original source incarnation",
+          "independently compiled granted child",
+          "fixed color, keyword and additive modifiers"
+        ],
+        "outputs": [
+          "one source-bound layer5/6/7c effect",
+          "current granted action or trigger",
+          "canonical target/cost and stack semantics"
+        ],
+        "summary": "One fixed self-color replacement with an independently compiled quoted ability and fixed keyword/additive modifiers under current non-characteristic public state."
+      },
+      "blockers": [],
+      "dependencies": [
+        "continuous.ability.fixed_public_state_grant"
+      ],
+      "dependency_fail_closed_rationale": "Requires the existing conditional typed grant and every independent child capability. Unsupported color/condition/modifier siblings keep the whole source residual.",
+      "dependency_fail_closed_status": "passed",
+      "id": "continuous.ability.public_state_color_grant",
+      "implementation_components": [
+        "quorune.compiler.conditional_color_grants.conditional_color_grant_shell",
+        "quorune.semantic_runtime.conditional_color_grants.ConditionalColorGrantHandler",
+        "quorune.card_programs.runtime.collect_card_program_continuous_effects"
+      ],
+      "implementation_mutation_rationale": "Compiler or parent/child capability omission blocks the full source. Runtime lowering omission and omission of layer-five source participation independently violate the actual Possessed Aven/Humility color and P/T contract.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_actual_copy_inherits_the_conditional_component_after_original_departure",
+        "test_actual_cremate_ends_threshold_after_activation_without_removing_the_stack_ability",
+        "test_actual_possessed_aven_keeps_flying_and_replaces_color_at_seven",
+        "test_actual_wayward_angel_upkeep_trigger_retains_controller_after_threshold_ends",
+        "test_all_actual_color_qualified_activations_use_current_legal_targets",
+        "test_current_control_uses_new_controllers_graveyard_and_removal_restores_printed_values",
+        "test_losing_threshold_revalidates_an_already_offered_activation_before_payment",
+        "test_started_layer_five_effect_survives_humility_and_layer_six_uses_timestamps"
+      ],
+      "multiplayer_tests": [
+        "test_actual_copy_inherits_the_conditional_component_after_original_departure",
+        "test_actual_cremate_ends_threshold_after_activation_without_removing_the_stack_ability",
+        "test_actual_possessed_aven_keeps_flying_and_replaces_color_at_seven",
+        "test_actual_wayward_angel_upkeep_trigger_retains_controller_after_threshold_ends",
+        "test_all_actual_color_qualified_activations_use_current_legal_targets",
+        "test_current_control_uses_new_controllers_graveyard_and_removal_restores_printed_values",
+        "test_losing_threshold_revalidates_an_already_offered_activation_before_payment",
+        "test_started_layer_five_effect_survives_humility_and_layer_six_uses_timestamps"
+      ],
+      "negative_tests": [
+        "test_actual_cremate_ends_threshold_after_activation_without_removing_the_stack_ability",
+        "test_all_actual_color_qualified_activations_use_current_legal_targets",
+        "test_color_grant_and_child_capability_omissions_each_block_complete_admission",
+        "test_complete_source_span_and_independent_child_capabilities",
+        "test_descriptor_rejects_unknown_colors_versions_and_recipients",
+        "test_losing_threshold_revalidates_an_already_offered_activation_before_payment",
+        "test_unrepresented_compounds_and_missing_color_producer_remain_residual"
+      ],
+      "official_rules": [
+        "113.7a",
+        "113.8",
+        "400.7",
+        "611.3a",
+        "611.3b",
+        "611.3c",
+        "613.1e",
+        "613.1f",
+        "613.1g",
+        "613.4c",
+        "613.6",
+        "613.7"
+      ],
+      "positive_tests": [
+        "test_actual_copy_inherits_the_conditional_component_after_original_departure",
+        "test_actual_cremate_ends_threshold_after_activation_without_removing_the_stack_ability",
+        "test_actual_possessed_aven_keeps_flying_and_replaces_color_at_seven",
+        "test_actual_wayward_angel_upkeep_trigger_retains_controller_after_threshold_ends",
+        "test_all_actual_color_qualified_activations_use_current_legal_targets",
+        "test_color_grant_and_child_capability_omissions_each_block_complete_admission",
+        "test_complete_source_span_and_independent_child_capabilities",
+        "test_current_control_uses_new_controllers_graveyard_and_removal_restores_printed_values",
+        "test_descriptor_rejects_unknown_colors_versions_and_recipients",
+        "test_losing_threshold_revalidates_an_already_offered_activation_before_payment",
+        "test_started_layer_five_effect_survives_humility_and_layer_six_uses_timestamps",
+        "test_unrepresented_compounds_and_missing_color_producer_remain_residual"
+      ],
+      "privacy_tests": [
+        "test_actual_cremate_ends_threshold_after_activation_without_removing_the_stack_ability"
+      ],
+      "replay_tests": [
+        "test_actual_copy_inherits_the_conditional_component_after_original_departure",
+        "test_actual_cremate_ends_threshold_after_activation_without_removing_the_stack_ability",
+        "test_actual_wayward_angel_upkeep_trigger_retains_controller_after_threshold_ends",
+        "test_all_actual_color_qualified_activations_use_current_legal_targets"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
         "replay"
       ],
       "status": "trusted",

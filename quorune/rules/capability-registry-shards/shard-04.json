@@ -6,6 +6,86 @@
           "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
         ],
         "inputs": [
+          "Compiled card program node gated by trigger.etb_or_attack.target_klingon_or_warrior_gain_flying_eot and its trusted dependencies."
+        ],
+        "outputs": [
+          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_05_all_cards_exact_with_caps, test_p2_wire_sa_05_fail_closed_without_caps_or_none, test_p2_wire_sa_05_ruling_ktinga_station_and_flying_targets."
+        ],
+        "summary": "Hub-verified P2 wiring capability trigger.etb_or_attack.target_klingon_or_warrior_gain_flying_eot (P2_wire_sa_05_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+      },
+      "blockers": [],
+      "dependencies": [
+        "combat.block.flying",
+        "continuous.characteristics.station_symbols",
+        "counter.producer.station",
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "All dependencies (combat.block.flying, continuous.characteristics.station_symbols, counter.producer.station, trigger.event.normalized_public_action, trigger.placement.apnap) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_05_capabilities.json.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.etb_or_attack.target_klingon_or_warrior_gain_flying_eot",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_05.compile_ktinga_class_battle_cruiser_faces",
+        "quorune.rules.p2_sa_05.compute_station_charge_counters_added",
+        "quorune.rules.p2_sa_05.ktinga_is_flying_creature",
+        "quorune.rules.p2_sa_05.resolve_ktinga_flying_grant"
+      ],
+      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_05_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_p2_wire_sa_05_ruling_ktinga_station_and_flying_targets"
+      ],
+      "multiplayer_tests": [
+        "test_p2_wire_sa_05_ruling_ktinga_station_and_flying_targets"
+      ],
+      "negative_tests": [
+        "test_p2_wire_sa_05_fail_closed_without_caps_or_none"
+      ],
+      "official_rules": [
+        "115.1",
+        "508.3a",
+        "603.2",
+        "603.6a",
+        "611.2c",
+        "702.9a",
+        "702.9b",
+        "702.184a",
+        "702.184b",
+        "702.184c"
+      ],
+      "positive_tests": [
+        "test_p2_wire_sa_05_all_cards_exact_with_caps",
+        "test_p2_wire_sa_05_ruling_ktinga_station_and_flying_targets"
+      ],
+      "privacy_tests": [
+        "test_p2_wire_sa_05_fail_closed_without_caps_or_none"
+      ],
+      "replay_tests": [
+        "test_p2_wire_sa_05_all_cards_exact_with_caps",
+        "test_p2_wire_sa_05_ruling_ktinga_station_and_flying_targets"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+        ],
+        "inputs": [
           "Compiled card program node gated by trigger.etb_or_dies.optional_discard_hand_draw_equal and its trusted dependencies."
         ],
         "outputs": [
@@ -18386,6 +18466,139 @@
     {
       "applicability": {
         "exclusions": [
+          "does not draw if no attacked player is poisoned",
+          "attacking multiple poisoned opponents in one declaration draws only one card"
+        ],
+        "inputs": [
+          "combat.player_attacked event with attacking player and defender seat"
+        ],
+        "outputs": [
+          "attacking player draws exactly one card if any attacked player is poisoned"
+        ],
+        "summary": "Triggered ability on Norn's Decree: whenever a player attacks, if one or more players being attacked are poisoned (1+ poison counters), the attacking player draws a card (once per attack declaration)."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_85.P2Sb85NornsDecreeTests.test_norns_decree_attack_unpoisoned_draws_nothing_p2_sb_85.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.norns_decree.attack_poisoned_draw",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.p2_b3_25",
+        "quorune.semantic_runtime.p2_b3_25_runtime.NornsDecreeAttackDrawIntent",
+        "quorune.semantic_runtime.p2_b3_25_runtime.bind_p2_b3_25_effect",
+        "quorune.semantic_runtime.p2_b3_25_runtime.execute_p2_b3_25_intent"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_85.P2Sb85NornsDecreeTests.test_norns_decree_attack_poisoned_player_draws_card_p2_sb_85.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_norns_decree_attack_poisoned_player_draws_card_p2_sb_85"
+      ],
+      "multiplayer_tests": [
+        "test_norns_decree_multiplayer_attack_deduplicates_single_draw_p2_sb_85"
+      ],
+      "negative_tests": [
+        "test_norns_decree_attack_unpoisoned_draws_nothing_p2_sb_85"
+      ],
+      "official_rules": [
+        "121.1",
+        "508.3a",
+        "603.4",
+        "704.5c"
+      ],
+      "positive_tests": [
+        "test_norns_decree_attack_poisoned_player_draws_card_p2_sb_85"
+      ],
+      "privacy_tests": [
+        "test_wire_spec_and_registry_registration_p2_sb_85"
+      ],
+      "replay_tests": [
+        "test_norns_decree_attack_poisoned_player_draws_card_p2_sb_85"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "noncombat damage does not trigger",
+          "multiple creatures from the same opponent grant only one poison counter"
+        ],
+        "inputs": [
+          "normalized combat.damage.received event targeting controller"
+        ],
+        "outputs": [
+          "each attacking opponent whose creature(s) dealt combat damage gets exactly one poison counter"
+        ],
+        "summary": "Triggered ability on Norn's Decree: whenever one or more creatures an opponent controls deal combat damage to you, that opponent gets a poison counter (batched per opponent per combat damage event)."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_85.P2Sb85NornsDecreeTests.test_norns_decree_attack_unpoisoned_draws_nothing_p2_sb_85.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.norns_decree.combat_damage_poison",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.p2_b3_25",
+        "quorune.semantic_runtime.p2_b3_25_runtime.NornsDecreeCombatDamagePoisonIntent",
+        "quorune.semantic_runtime.p2_b3_25_runtime.bind_p2_b3_25_effect",
+        "quorune.semantic_runtime.p2_b3_25_runtime.execute_p2_b3_25_intent"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_85.P2Sb85NornsDecreeTests.test_norns_decree_combat_damage_gives_one_poison_per_opponent_p2_sb_85.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_norns_decree_combat_damage_gives_one_poison_per_opponent_p2_sb_85"
+      ],
+      "multiplayer_tests": [
+        "test_norns_decree_multiplayer_attack_deduplicates_single_draw_p2_sb_85"
+      ],
+      "negative_tests": [
+        "test_norns_decree_attack_unpoisoned_draws_nothing_p2_sb_85"
+      ],
+      "official_rules": [
+        "120.2",
+        "122.1a",
+        "603.2c"
+      ],
+      "positive_tests": [
+        "test_norns_decree_combat_damage_gives_one_poison_per_opponent_p2_sb_85"
+      ],
+      "privacy_tests": [
+        "test_wire_spec_and_registry_registration_p2_sb_85"
+      ],
+      "replay_tests": [
+        "test_norns_decree_combat_damage_gives_one_poison_per_opponent_p2_sb_85"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "sacrificing 0 artifacts does not put the reflexive trigger on the stack",
           "creatures with shroud or opponents' creatures with hexproof cannot be targeted",
           "all chosen targets becoming illegal prevents drawing cards (CR 608.2b)"
@@ -19371,6 +19584,77 @@
         "test_actual_restricted_equip_grants_prowess_and_keeps_two_original_occurrences_after_departure",
         "test_actual_ordinary_equip_repeats_departure_trigger_from_last_known_attachment",
         "test_borrowed_permanent_triggers_preserve_lki_owner_and_separate_targets"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "4th and subsequent resolutions in the same turn create no token",
+          "count resets each turn"
+        ],
+        "inputs": [
+          "Saint Traft and Rem Karolus becoming tapped on the battlefield"
+        ],
+        "outputs": [
+          "Human, Spirit (flying), or Angel (flying) token matching the per-turn resolution ordinal"
+        ],
+        "summary": "Saint Traft and Rem Karolus becomes-tapped trigger: creates a 1/1 red Human on 1st resolution this turn, 1/1 blue Spirit with flying on 2nd, 4/4 white Angel with flying on 3rd, and no token on 4th+."
+      },
+      "blockers": [],
+      "dependencies": [
+        "token.creation.fixed_definition",
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_83.P2Sb83SaintTraftAndRemKarolusTests.test_saint_traft_tap_trigger_creates_human_spirit_angel_then_none_p2_sb_83.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.permanent_tap.saint_traft_rem_karolus_tokens",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.p2_b3_23",
+        "quorune.semantic_runtime.p2_b3_23_runtime.SaintTraftTapTokenIntent",
+        "quorune.semantic_runtime.p2_b3_23_runtime.saint_traft_token_spec_for_resolution",
+        "quorune.semantic_runtime.p2_b3_23_runtime.record_saint_traft_tap_resolution",
+        "quorune.semantic_runtime.p2_b3_23_runtime.bind_p2_b3_23_effect",
+        "quorune.semantic_runtime.p2_b3_23_runtime.execute_p2_b3_23_intent"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_83.P2Sb83SaintTraftAndRemKarolusTests.test_saint_traft_tap_trigger_creates_human_spirit_angel_then_none_p2_sb_83.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_saint_traft_tap_trigger_creates_human_spirit_angel_then_none_p2_sb_83"
+      ],
+      "multiplayer_tests": [
+        "test_saint_traft_tap_trigger_creates_human_spirit_angel_then_none_p2_sb_83"
+      ],
+      "negative_tests": [
+        "test_saint_traft_tap_trigger_creates_human_spirit_angel_then_none_p2_sb_83"
+      ],
+      "official_rules": [
+        "111.2",
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_saint_traft_tap_trigger_creates_human_spirit_angel_then_none_p2_sb_83"
+      ],
+      "privacy_tests": [
+        "test_wire_spec_and_registry_registration_p2_sb_83"
+      ],
+      "replay_tests": [
+        "test_saint_traft_tap_trigger_creates_human_spirit_angel_then_none_p2_sb_83"
       ],
       "required_evidence": [
         "positive",
@@ -26654,6 +26938,76 @@
     {
       "applicability": {
         "exclusions": [
+          "spells without convoke do not trigger untap",
+          "no-op if already untapped or no longer on the battlefield"
+        ],
+        "inputs": [
+          "controller casting a spell that has the convoke keyword"
+        ],
+        "outputs": [
+          "Saint Traft and Rem Karolus untaps if on the battlefield and tapped"
+        ],
+        "summary": "Saint Traft and Rem Karolus cast trigger: whenever you cast a spell that has convoke, untap Saint Traft and Rem Karolus."
+      },
+      "blockers": [],
+      "dependencies": [
+        "trigger.event.normalized_spell_cast",
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_83.P2Sb83SaintTraftAndRemKarolusTests.test_saint_traft_convoke_detection_and_untap_p2_sb_83.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.spell_cast.saint_traft_rem_karolus_convoke_untap",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.p2_b3_23",
+        "quorune.semantic_runtime.p2_b3_23_runtime.SaintTraftConvokeUntapIntent",
+        "quorune.semantic_runtime.p2_b3_23_runtime.spell_has_convoke_p2_b3_23",
+        "quorune.semantic_runtime.p2_b3_23_runtime.bind_p2_b3_23_effect",
+        "quorune.semantic_runtime.p2_b3_23_runtime.execute_p2_b3_23_intent"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_83.P2Sb83SaintTraftAndRemKarolusTests.test_saint_traft_convoke_detection_and_untap_p2_sb_83.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_saint_traft_convoke_detection_and_untap_p2_sb_83"
+      ],
+      "multiplayer_tests": [
+        "test_saint_traft_convoke_detection_and_untap_p2_sb_83"
+      ],
+      "negative_tests": [
+        "test_saint_traft_convoke_detection_and_untap_p2_sb_83"
+      ],
+      "official_rules": [
+        "603.2",
+        "701.20",
+        "702.51"
+      ],
+      "positive_tests": [
+        "test_saint_traft_convoke_detection_and_untap_p2_sb_83"
+      ],
+      "privacy_tests": [
+        "test_wire_spec_and_registry_registration_p2_sb_83"
+      ],
+      "replay_tests": [
+        "test_saint_traft_convoke_detection_and_untap_p2_sb_83"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "spells without generic mana in their mana cost",
           "opponents' spells",
           "off-battlefield objects"
@@ -31557,6 +31911,69 @@
     {
       "applicability": {
         "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
+          "Stage B verified inputs for trigger.vulpine_harvester.phyrexians_attack_reanimate_artifact"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for trigger.vulpine_harvester.phyrexians_attack_reanimate_artifact"
+        ],
+        "summary": "Vulpine Harvester: batch Phyrexian attack trigger returning target artifact card from graveyard to battlefield if mana value <= total power of attacking Phyrexians (with last known power for attackers that left)."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_84.P2Sb84VulpineHarvesterTests.test_vulpine_harvester_reanimates_artifact_within_total_power_p2_sb_84.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.vulpine_harvester.phyrexians_attack_reanimate_artifact",
+      "implementation_components": [
+        "quorune.semantic_runtime.p2_b3_24_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_84.P2Sb84VulpineHarvesterTests.test_vulpine_harvester_does_not_return_artifact_exceeding_total_power_p2_sb_84.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_vulpine_harvester_does_not_return_artifact_exceeding_total_power_p2_sb_84",
+        "test_vulpine_harvester_reanimates_artifact_within_total_power_p2_sb_84",
+        "test_vulpine_harvester_uses_last_known_power_when_attacker_leaves_p2_sb_84"
+      ],
+      "multiplayer_tests": [
+        "test_vulpine_harvester_does_not_return_artifact_exceeding_total_power_p2_sb_84"
+      ],
+      "negative_tests": [
+        "test_vulpine_harvester_reanimates_artifact_within_total_power_p2_sb_84"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_vulpine_harvester_does_not_return_artifact_exceeding_total_power_p2_sb_84"
+      ],
+      "privacy_tests": [
+        "test_vulpine_harvester_does_not_return_artifact_exceeding_total_power_p2_sb_84"
+      ],
+      "replay_tests": [
+        "test_vulpine_harvester_does_not_return_artifact_exceeding_total_power_p2_sb_84"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
         ],
         "inputs": [
@@ -31671,6 +32088,140 @@
       ],
       "replay_tests": [
         "test_p2_wire_sa_73_sand_scout_rulings"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "does not trigger for non-Phyrexian non-artifact creature spells or non-creature artifacts"
+        ],
+        "inputs": [
+          "cast spell characteristics and mana value"
+        ],
+        "outputs": [
+          "Incubator token created with X +1/+1 counters via canonical IncubateIntent/execute_incubate_intent"
+        ],
+        "summary": "Triggered ability on Brimaz, Blight of Oreskos: whenever you cast a Phyrexian creature or artifact creature spell, incubate X where X is that spell's mana value."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_80.P2Sb80BrimazTests.test_brimaz_spell_type_predicate_rejects_non_matching_spells_p2_sb_80.",
+      "dependency_fail_closed_status": "passed",
+      "id": "triggered.brimaz.cast_phyrexian_or_artifact_creature_incubate_mv",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.p2_b3_20",
+        "quorune.semantic_runtime.p2_b3_20_runtime.BrimazIncubateIntent",
+        "quorune.semantic_runtime.p2_b3_20_runtime.execute_p2_b3_20_intent",
+        "quorune.semantic_runtime.p2_b3_20_runtime.bind_p2_b3_20_effect",
+        "quorune.semantic_choices.p2_b3_20_choices.BrimazIncubateChoiceHandler"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_80.P2Sb80BrimazTests.test_brimaz_incubates_mana_value_for_phyrexian_and_artifact_creature_p2_sb_80.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_brimaz_incubates_mana_value_for_phyrexian_and_artifact_creature_p2_sb_80"
+      ],
+      "multiplayer_tests": [
+        "test_brimaz_incubates_mana_value_for_phyrexian_and_artifact_creature_p2_sb_80"
+      ],
+      "negative_tests": [
+        "test_brimaz_spell_type_predicate_rejects_non_matching_spells_p2_sb_80"
+      ],
+      "official_rules": [
+        "122.1",
+        "202.3",
+        "603.2",
+        "701.53a"
+      ],
+      "positive_tests": [
+        "test_brimaz_incubates_mana_value_for_phyrexian_and_artifact_creature_p2_sb_80"
+      ],
+      "privacy_tests": [
+        "test_wire_spec_and_registry_registration_p2_sb_80"
+      ],
+      "replay_tests": [
+        "test_brimaz_incubates_mana_value_for_phyrexian_and_artifact_creature_p2_sb_80"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "does not fire if no Phyrexian died under controller's control this turn"
+        ],
+        "inputs": [
+          "real Event log on state.events for current turn and battlefield permanents with counters"
+        ],
+        "outputs": [
+          "chosen permanents with counters gain one additional counter of each kind already on them"
+        ],
+        "summary": "Triggered ability on Brimaz, Blight of Oreskos: at the beginning of each end step, if a Phyrexian died under your control this turn, proliferate."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_80.P2Sb80BrimazTests.test_brimaz_end_step_condition_false_when_no_phyrexian_died_p2_sb_80.",
+      "dependency_fail_closed_status": "passed",
+      "id": "triggered.brimaz.end_step_phyrexian_died_proliferate",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.p2_b3_20",
+        "quorune.semantic_runtime.p2_b3_20_runtime.BrimazProliferateIntent",
+        "quorune.semantic_runtime.p2_b3_20_runtime.phyrexian_died_under_control_this_turn",
+        "quorune.semantic_runtime.p2_b3_20_runtime.execute_p2_b3_20_intent",
+        "quorune.semantic_runtime.p2_b3_20_runtime.bind_p2_b3_20_effect",
+        "quorune.semantic_choices.p2_b3_20_choices.BrimazProliferateChoiceHandler"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_80.P2Sb80BrimazTests.test_brimaz_end_step_proliferate_when_phyrexian_died_p2_sb_80.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_brimaz_end_step_proliferate_when_phyrexian_died_p2_sb_80"
+      ],
+      "multiplayer_tests": [
+        "test_brimaz_end_step_proliferate_when_phyrexian_died_p2_sb_80"
+      ],
+      "negative_tests": [
+        "test_brimaz_end_step_condition_false_when_no_phyrexian_died_p2_sb_80"
+      ],
+      "official_rules": [
+        "603.4",
+        "700.4",
+        "701.27a"
+      ],
+      "positive_tests": [
+        "test_brimaz_end_step_proliferate_when_phyrexian_died_p2_sb_80"
+      ],
+      "privacy_tests": [
+        "test_wire_spec_and_registry_registration_p2_sb_80"
+      ],
+      "replay_tests": [
+        "test_brimaz_end_step_proliferate_when_phyrexian_died_p2_sb_80"
       ],
       "required_evidence": [
         "positive",

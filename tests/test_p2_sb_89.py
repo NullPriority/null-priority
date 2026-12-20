@@ -173,7 +173,7 @@ class TestP2Sb89SpecAndRegistration(unittest.TestCase):
         )
         self.assertEqual(P2_B3_29_CHOICE_HANDLERS, ())
 
-    def test_cap_fragment_has_no_test_modules(self) -> None:
+    def test_cap_fragment_has_no_test_modules_p2_sb_89(self) -> None:
         if _FRAGMENT_PATH.exists():
             data = json.loads(_FRAGMENT_PATH.read_text(encoding="utf-8"))
             self.assertNotIn("test_modules", data)
