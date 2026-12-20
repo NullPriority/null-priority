@@ -441,7 +441,7 @@ def execute_nuka_nuke_grant_intent(sink: Any, intent: NukaNukeGrantRadIntent) ->
     ):
         raise SemanticNodeError("Nuka-Nuke delayed rad trigger requires its current resolving stack item")
     player = sink.state.players.get(intent.watched_player)
-    if player is None or getattr(player, "eliminated", False):
+    if player is None or not getattr(player, "in_game", True):
         return None
     sink.place_player_counters_intent(
         PlacePlayerCountersIntent(
