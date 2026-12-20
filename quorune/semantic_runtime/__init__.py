@@ -443,12 +443,15 @@ def default_semantic_handler_registry() -> SemanticHandlerRegistry:
         FathomFleetCaptainTokenHandler,
     )
     from .p2_b1_18_runtime import P2_B1_18_HANDLERS
+    from .p2_b1_w05_runtime import MotherlodeReflexiveResolveHandler, ShaunLtbExileSynthsHandler
     registry = SemanticHandlerRegistry(
         (
             BrimazBlockTokenHandler(),
             FathomFleetCaptainTokenHandler(),
             BreechesPirateImpulseHandler(),
             *P2_B1_18_HANDLERS,
+            ShaunLtbExileSynthsHandler(),
+            MotherlodeReflexiveResolveHandler(),
             GraveyardRecyclingHandler(),
             LookRandomHandCardHandler(),
             AnnouncedUnblockablePower2Handler(),

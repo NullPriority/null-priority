@@ -450,6 +450,14 @@ def _selection_and_replacement_handlers():
         HavocEaterEtbChoiceHandler,
     )
     from .p2_b1_18_choices import BoltbenderRetargetChoiceHandler
+    from .p2_b1_w05_choices import (
+        AdmiralBrassReanimateChoiceHandler,
+        MotherlodeAttackPayChoiceHandler,
+        MotherlodeEtbEnergyChoiceHandler,
+        MotherlodeReflexiveTargetChoiceHandler,
+        ShaunAttackCopyChoiceHandler,
+        ShaunAttackCopyDestChoiceHandler,
+    )
     return (
         PlayerCounterAllocationHandler(),
         VoyageExileChoiceHandler(),
@@ -505,4 +513,10 @@ def _selection_and_replacement_handlers():
         HavocEaterEtbChoiceHandler(),
         FathomFleetCaptainAttackChoiceHandler(),
         BoltbenderRetargetChoiceHandler(),
+        ShaunAttackCopyChoiceHandler(),
+        ShaunAttackCopyDestChoiceHandler(),
+        MotherlodeEtbEnergyChoiceHandler(),
+        MotherlodeAttackPayChoiceHandler(),
+        MotherlodeReflexiveTargetChoiceHandler(),
+        AdmiralBrassReanimateChoiceHandler(),
     )

@@ -52,10 +52,18 @@ class P2B1W05SpecAndCatalogTests(unittest.TestCase):
         found_names = {name for h in handlers for name in h.face_names}
         self.assertEqual(found_names, set(FAMILY_CARDS))
 
+        promoted = {
+            "Shaun, Father of Synths",
+            "The Motherlode, Excavator",
+            "Admiral Brass, Unsinkable",
+        }
         raw = json.loads(SPEC_PATH.read_text(encoding="utf-8"))
         for handler in raw["handlers"]:
             for node in handler["nodes"]:
-                self.assertFalse(node["lowerable"], f"{handler['card_name']} must stay lowerable=false")
+                if handler["card_name"] in promoted:
+                    self.assertTrue(node["lowerable"], f"{handler['card_name']} Stage B node must be lowerable=true")
+                else:
+                    self.assertFalse(node["lowerable"], f"{handler['card_name']} must stay lowerable=false")
 
     def test_cap_fragment_is_honestly_specified(self) -> None:
         frag = json.loads(CAP_FRAGMENT_PATH.read_text(encoding="utf-8"))
@@ -76,6 +84,9 @@ class P2B1W05SpecAndCatalogTests(unittest.TestCase):
             "combat.goad.",
             "counter.characteristic.",
             "counter.rule.",
+            "token.creation.",
+            "cost.energy.",
+            "zone.reanimate.",
         )
         for handler in spec["handlers"]:
             for node in handler["nodes"]:
@@ -126,7 +137,11 @@ class P2B1W05SpecAndCatalogTests(unittest.TestCase):
                     self.assertTrue(nodes[0].exact)
                     self.assertTrue(nodes[0].lowerable)
                     self.assertFalse(nodes[1].exact)
-                    self.assertFalse(nodes[1].lowerable)
+                    self.assertTrue(nodes[1].lowerable)
+                elif name in {"Shaun, Father of Synths", "The Motherlode, Excavator"}:
+                    for node in nodes:
+                        self.assertFalse(node.exact)
+                        self.assertTrue(node.lowerable)
                 else:
                     for node in nodes:
                         self.assertFalse(node.exact)
