@@ -1,0 +1,113 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b6-19-kaervek-the-punisher",
+      "card_name": "Kaervek, the Punisher",
+      "face_name": "Kaervek, the Punisher",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever you commit a crime, exile up to one target black card from your graveyard and copy it. You may cast the copy. If you do, you lose 2 life."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "crime.committed",
+          "template_id": "p2-b6-19-kaervek-the-punisher-v1",
+          "effects": [
+            {
+              "op": "p2_b6_19_kaervek_the_punisher",
+              "p2_b6_19_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-19",
+            "cr-115-1",
+            "cr-400-7",
+            "cr-603-2",
+            "cr-700-13",
+            "cr-707-10",
+            "cr-707-12"
+          ],
+          "capability_deps": [
+            "trigger.kaervek_the_punisher.crime_exile_copy_black_graveyard_cast_lose_life"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via KaervekThePunisherChoiceHandler, KaervekCastCopyChoiceHandler, and KaervekThePunisherIntent: when the controller commits a crime, exiles up to one target black card from the controller's graveyard, copies it, and lets the controller optionally cast the copy (copies of permanent spells become tokens) and lose 2 life."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b6-19-laughing-jasper-flint",
+      "card_name": "Laughing Jasper Flint",
+      "face_name": "Laughing Jasper Flint",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Creatures you control but don't own are Mercenaries in addition to their other types."
+          },
+          "node_index": 0,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "continuous",
+          "template_id": "p2-b6-19-laughing-jasper-flint-static-v1",
+          "effects": [
+            {
+              "op": "p2_b6_19_laughing_jasper_flint_static",
+              "p2_b6_19_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-19",
+            "cr-205-3m",
+            "cr-613-1d",
+            "cr-700-12"
+          ],
+          "capability_deps": [
+            "static.laughing_jasper_flint.stolen_creatures_are_mercenaries"
+          ],
+          "lowerable": true,
+          "reason": "Stage B static helper grants the Mercenary subtype in addition to other types to creatures the controller controls but does not own (counting them as outlaws under CR 700.12)."
+        },
+        {
+          "match": {
+            "exact_material": "At the beginning of your upkeep, exile the top X cards of target opponent's library, where X is the number of outlaws you control. Until end of turn, you may cast spells from among those cards, and mana of any type can be spent to cast those spells."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "phase.upkeep",
+          "template_id": "p2-b6-19-laughing-jasper-flint-upkeep-v1",
+          "effects": [
+            {
+              "op": "p2_b6_19_laughing_jasper_flint",
+              "p2_b6_19_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-19",
+            "cr-400-7",
+            "cr-603-2",
+            "cr-608-2g",
+            "cr-700-12"
+          ],
+          "capability_deps": [
+            "trigger.laughing_jasper_flint.upkeep_exile_outlaws_cast_any_mana"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via LaughingJasperFlintChoiceHandler and LaughingJasperFlintIntent: at the beginning of upkeep, chooses target opponent, exiles the top X cards of that opponent's library where X is the number of outlaws controlled (including non-owned creatures granted Mercenary), and grants until-end-of-turn permission to cast spells from among them using mana of any type."
+        }
+      ]
+    }
+  ]
+}
