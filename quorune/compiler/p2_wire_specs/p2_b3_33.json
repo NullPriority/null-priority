@@ -1,0 +1,95 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b3-33-cryptek",
+      "card_name": "Cryptek",
+      "face_name": "Cryptek",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "{1}{B}, {T}: Choose another target artifact creature you control. When that creature dies this turn, return it to the battlefield tapped under your control."
+          },
+          "node_index": 0,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": "activate",
+          "preserve_fields": [
+            "cost"
+          ],
+          "template_id": "p2-b3-33-cryptek-activate-v1",
+          "effects": [
+            {
+              "op": "p2_b3_33_cryptek_activate",
+              "p2_b3_33_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-33",
+            "cr-602-activated-abilities",
+            "cr-603-7-delayed-triggered-abilities",
+            "cr-700-4-dies",
+            "cr-608-2b"
+          ],
+          "capability_deps": [
+            "activated.cryptek.delayed_return_artifact_creature",
+            "target.revalidate_resolution",
+            "trigger.delayed.dies_this_turn"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via CryptekTargetChoiceHandler, CryptekRegisterDelayedReturnIntent, and CryptekDelayedReturnIntent: targets another artifact creature you control and registers a once-only end-of-turn delayed trigger that returns it from the graveyard to the battlefield tapped under your control when it dies this turn."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b3-33-epistolary-librarian",
+      "card_name": "Epistolary Librarian",
+      "face_name": "Epistolary Librarian",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Veil of Time \u2014 Whenever this creature attacks, you may cast a spell with mana value X or less from your hand without paying its mana cost, where X is the number of attacking creatures."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.attacks",
+          "event_condition": {
+            "field": "card",
+            "op": "eq",
+            "value": "$source.ref"
+          },
+          "template_id": "p2-b3-33-epistolary-librarian-attack-v1",
+          "effects": [
+            {
+              "op": "p2_b3_33_epistolary_librarian_attack",
+              "p2_b3_33_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-33",
+            "cr-603-2-attacks-trigger",
+            "cr-118-9-without-paying-mana-cost",
+            "cr-608-2g",
+            "cr-508-1"
+          ],
+          "capability_deps": [
+            "trigger.epistolary_librarian.attack_free_cast_from_hand",
+            "casting.resolution.fixed_bounded_hand",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via EpistolaryLibrarianCastChoiceHandler (actor_private, minimum=0, maximum=1) and EpistolaryLibrarianFreeCastIntent reusing _commit_selected_free_cast to optionally cast a nonland spell with mana value <= attacking creature count from hand without paying its mana cost."
+        }
+      ]
+    }
+  ]
+}
