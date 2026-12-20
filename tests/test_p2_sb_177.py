@@ -105,7 +105,7 @@ class TestP2Sb177(unittest.TestCase):
         card = CardInstance(
             object_id=oid,
             ref=ref,
-            oracle_id=oracle_id,
+            oracle_id=oracle_id or self.db.lookup("Isamaru, Hound of Konda").oracle_id,
             printed_name=name,
             marked_damage=0,
             annotations=anns,

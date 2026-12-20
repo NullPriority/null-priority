@@ -307,7 +307,7 @@ def _create_creature_token(
     token = CardInstance(
         object_id=oid,
         ref=ref,
-        oracle_id=None,
+        oracle_id=f"token:{tag}",
         printed_name=name,
         marked_damage=0,
         annotations={
