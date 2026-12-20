@@ -193,7 +193,7 @@ class TestP2Sb154(unittest.TestCase):
 
         registry = default_semantic_choice_registry()
         for op in P2_B4_34_OPS:
-            self.assertIsNotNone(registry.handler_for(op))
+            self.assertIsNotNone(registry.handler_for_operation(op))
         for intent_cls in P2_B4_34_INTENT_TYPES:
             self.assertIn(intent_cls, CREATION_INTENT_TYPES)
 
