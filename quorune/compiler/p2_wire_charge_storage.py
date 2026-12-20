@@ -39,8 +39,8 @@ ELENA_ETB_TEXT = (
 MAGE_RING_NAME = "Mage-Ring Network"
 MAGE_RING_CAPABILITY = "mana.activated.remove_any_storage_counters_colorless"
 MAGE_RING_DEPENDENCIES = (
-    MAGE_RING_CAPABILITY,
     "activation.source_counter_removal.announced_named",
+    MAGE_RING_CAPABILITY,
     "mana.activated.storage_split",
 )
 MAGE_RING_TEMPLATE_ID = "mage-ring-network-storage-colorless-mana-v1"
@@ -52,8 +52,8 @@ MAGE_RING_TEXT = (
 ASHAD_NAME = "Ashad, the Lone Cyberman"
 ASHAD_CASUALTY_CAPABILITY = "static.spell_grant.first_nonlegendary_artifact_casualty_2"
 ASHAD_CASUALTY_DEPENDENCIES = (
-    ASHAD_CASUALTY_CAPABILITY,
     "casting.additional_cost.casualty_fixed",
+    ASHAD_CASUALTY_CAPABILITY,
     "trigger.event.normalized_spell_cast",
     "trigger.placement.apnap",
 )
