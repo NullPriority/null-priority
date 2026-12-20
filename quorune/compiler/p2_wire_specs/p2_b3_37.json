@@ -1,0 +1,112 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b3-37-the-ruinous-powers",
+      "card_name": "The Ruinous Powers",
+      "face_name": "The Ruinous Powers",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "At the beginning of your upkeep, choose an opponent at random. Exile the top card of that player's library. Until end of turn, you may play that card and you may spend mana as though it were mana of any color to cast it. When you cast a spell this way, its owner loses life equal to its mana value."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "step.begin",
+          "preserve_fields": [
+            "event_condition"
+          ],
+          "template_id": "p2-b3-37-the-ruinous-powers-upkeep-v1",
+          "effects": [
+            {
+              "op": "p2_b3_37_the_ruinous_powers_upkeep",
+              "p2_b3_37_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-37",
+            "cr-119-life-loss",
+            "cr-406-exile-play-permission",
+            "cr-603-2-upkeep-trigger",
+            "cr-603-12-reflexive-trigger"
+          ],
+          "capability_deps": [
+            "trigger.upkeep.the_ruinous_powers_random_exile_play"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via TheRuinousPowersUpkeepChoiceHandler and TheRuinousPowersUpkeepIntent: at the beginning of controller's upkeep, chooses an active opponent deterministically at random, exiles the top card of that player's library, grants end-of-turn play permission with any-color mana fixing, and records the reflexive life-loss trigger when cast as a spell."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b3-37-their-number-is-legion",
+      "card_name": "Their Number Is Legion",
+      "face_name": "Their Number Is Legion",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Create X tapped 2/2 black Necron Warrior artifact creature tokens, then you gain life equal to the number of artifacts you control. Exile Their Number Is Legion."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b3-37-their-number-is-legion-resolve-v1",
+          "effects": [
+            {
+              "op": "p2_b3_37_their_number_is_legion_resolve",
+              "p2_b3_37_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-37",
+            "cr-107-3-x-value",
+            "cr-111-2-token-creation",
+            "cr-119-life-gain",
+            "cr-406-exile-self"
+          ],
+          "capability_deps": [
+            "spell.their_number_is_legion.tokens_life_exile"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via TheirNumberIsLegionResolveChoiceHandler and TheirNumberIsLegionResolveIntent: creates X tapped 2/2 black Necron Warrior artifact creature tokens, gains life equal to the number of artifacts the controller controls, and exiles Their Number Is Legion."
+        },
+        {
+          "match": {
+            "exact_material": "You may cast this card from your graveyard."
+          },
+          "node_index": 1,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b3-37-their-number-is-legion-graveyard-permission-v1",
+          "effects": [
+            {
+              "op": "p2_b3_37_their_number_is_legion_graveyard_permission",
+              "p2_b3_37_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-37",
+            "cr-601-3-cast-from-graveyard"
+          ],
+          "capability_deps": [
+            "spell.their_number_is_legion.tokens_life_exile"
+          ],
+          "lowerable": true,
+          "reason": "Stage B static permission marker for casting Their Number Is Legion from its owner's graveyard."
+        }
+      ]
+    }
+  ]
+}
