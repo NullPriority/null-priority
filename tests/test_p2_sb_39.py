@@ -265,7 +265,8 @@ def _push_and_resolve_item(
         context=dict(context or {}),
     )
     engine.state.stack.append(item)
-    engine._issue_priority(controller)
+    if engine.state.pending_decision is None:
+        engine._issue_priority(controller)
     for _ in range(16):
         if engine.state.pending_trigger_batches and (
             engine.state.pending_decision is None or engine.state.pending_decision.kind == "priority"
@@ -273,7 +274,8 @@ def _push_and_resolve_item(
             begin_pending_trigger_batch(engine)
             if engine.state.pending_decision is not None and engine.state.pending_decision.kind != "priority":
                 return
-            engine._issue_priority(engine.state.active_player)
+            if engine.state.pending_decision is None:
+                engine._issue_priority(engine.state.active_player)
         dec = session.state.pending_decision
         if dec is None or dec.kind != "priority":
             return
@@ -303,23 +305,23 @@ def _register_dummy_damage_trigger(engine: CommanderEngine, card: CardInstance, 
     key = f"{card.oracle_id}:sb39-dummy-{event}"
     prog = SemanticProgram(
         key=key,
+        label="SB39 dummy damage trigger",
         oracle_id=card.oracle_id,
         ability_id=f"sb39-dummy-{event}",
-        kind="triggered_ability",
         event=event,
         active_zone="battlefield",
         event_condition={"all": [{"field": "target_kind", "op": "eq", "value": "permanent"}]},
-        effects=({"op": "life", "player": "$controller", "delta": 1},),
+        effects=[{"op": "life", "player": "$controller", "delta": 1}],
         trust_level="trusted",
         requires_arbiter=False,
-        capability_dependencies=(),
+        capability_dependencies=[],
         provenance={
             "source_oracle_hash": "sb39-test",
             "source_rulings_hash": "sb39-test",
             "authored_by": "p2-sb-39",
             "review_status": "approved",
         },
-        tests=("tests.test_p2_sb_39",),
+        tests=["tests.test_p2_sb_39"],
     )
     engine.semantics.put(prog)
     return key
