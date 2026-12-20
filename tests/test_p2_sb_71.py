@@ -196,7 +196,7 @@ class P2Sb71SparkshaperVisionaryEngineTests(unittest.TestCase):
         self.assertEqual(actor, "A")
         self.assertEqual(refs, (jace.ref,))
 
-        eff = engine._effective_characteristics(jace)
+        eff = engine._effective_card_data(jace)
         types, subtypes, _ = engine._effective_type_parts(jace)
         self.assertIn("creature", types)
         self.assertNotIn("planeswalker", types)
