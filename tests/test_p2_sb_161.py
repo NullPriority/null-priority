@@ -165,8 +165,8 @@ class TestP2Sb161(unittest.TestCase):
         discovered_faces: set[str] = set()
         for h in discover_p2_face_handlers():
             discovered_faces.update(h.face_names)
-        self.assertIn(GWAFA_HAZID_NAME.lower(), discovered_faces)
-        self.assertIn(OATH_OF_DRUIDS_NAME.lower(), discovered_faces)
+        self.assertIn(GWAFA_HAZID_NAME, discovered_faces)
+        self.assertIn(OATH_OF_DRUIDS_NAME, discovered_faces)
 
         registry = default_semantic_choice_registry()
         for op in (GWAFA_BRIBE_OP, GWAFA_RESTRICTION_OP, OATH_OF_DRUIDS_OP):
@@ -361,9 +361,9 @@ class TestP2Sb161(unittest.TestCase):
         )
         self.assertIsNotNone(prep1.request)
         comp1 = handler.complete(prep1.continuation_effect, {"target_player": "p2"}, ctx)
-        self.assertIsNotNone(comp1.follow_up_effect)
+        self.assertEqual(len(comp1.prepend_effects), 1)
 
-        prep2 = handler.prepare(comp1.follow_up_effect, ctx)
+        prep2 = handler.prepare(comp1.prepend_effects[0], ctx)
         self.assertIsNotNone(prep2.request)
         comp2 = handler.complete(prep2.continuation_effect, {"decision": "reveal"}, ctx)
         self.assertEqual(len(comp2.intents), 1)

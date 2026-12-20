@@ -495,7 +495,7 @@ class OathOfDruidsChoiceHandler:
                     "_phase": "may_reveal",
                 }
             )
-            return SemanticChoiceCompletion(follow_up_effect=next_effect)
+            return SemanticChoiceCompletion(prepend_effects=(next_effect,))
 
         if phase == "may_reveal":
             target_player = continuation.get("target_player")
