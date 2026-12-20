@@ -281,6 +281,24 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             return item, bind_experiment_twelve_power_counters(host, item, raw_effect)
         if raw_effect.get("op") == PRINTLIFTER_OOZE_OP:
             return item, bind_printlifter_ooze_token(host, item, raw_effect)
+        from .p2_b1_17_runtime import (
+            NUKA_NUKE_ARM_OP,
+            NUKA_NUKE_GRANT_OP,
+            PRE_WAR_ETB_OP,
+            T45_UPKEEP_OP,
+            bind_nuka_nuke_arm,
+            bind_nuka_nuke_grant,
+            bind_pre_war_etb,
+            bind_t45_upkeep,
+        )
+        if raw_effect.get("op") == NUKA_NUKE_ARM_OP:
+            return item, bind_nuka_nuke_arm(host, item, raw_effect)
+        if raw_effect.get("op") == NUKA_NUKE_GRANT_OP:
+            return item, bind_nuka_nuke_grant(host, item, raw_effect)
+        if raw_effect.get("op") == PRE_WAR_ETB_OP:
+            return item, bind_pre_war_etb(host, item, raw_effect)
+        if raw_effect.get("op") == T45_UPKEEP_OP:
+            return item, bind_t45_upkeep(host, item, raw_effect)
         from ..rules.p2_b1_w05 import (
             ADMIRAL_BRASS_OP,
             MOTHERLODE_ATTACK_OP,

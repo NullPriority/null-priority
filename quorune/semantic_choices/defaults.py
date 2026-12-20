@@ -463,8 +463,10 @@ def _selection_and_replacement_handlers():
         SteamboatAttackExileChoiceHandler,
         SteamboatEtbExileChoiceHandler,
     )
+    from .p2_b1_17_choices import T45UpkeepPayAndCounterChoiceHandler
     return (
         SynthAttackExileChoiceHandler(),
+        T45UpkeepPayAndCounterChoiceHandler(),
         PlayerCounterAllocationHandler(),
         VoyageExileChoiceHandler(),
         *AMASS_CHOICE_HANDLERS,
