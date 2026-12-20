@@ -25,6 +25,11 @@ from .p2_common import (
     require_nonneg_int as _require_non_negative_int,
     state_replay_hash,
 )
+from .p2_shield_counters import (
+    _copy_positive_counters as _copy_counters,
+    apply_shield_damage_replacement,
+    apply_shield_destroy_replacement,
+)
 
 
 FAMILY_ID = "p2-b42"
@@ -46,18 +51,6 @@ FAMILY_CARDS = (
 
 
 seating_order_from = apnap_order
-
-
-def _copy_counters(counters: Mapping[str, int] | None) -> dict[str, int]:
-    if not counters:
-        return {}
-    result: dict[str, int] = {}
-    for key, val in counters.items():
-        if type(val) is not int or val < 0:
-            raise ValueError(f"counter count for {key!r} must be a non-negative integer")
-        if val > 0:
-            result[str(key)] = val
-    return result
 
 
 def _has_keyword(obj: Mapping[str, Any], keyword: str) -> bool:
@@ -243,69 +236,6 @@ def evaluate_shield_broker_control(
         "active": False,
         "current_controller": effect.previous_controller,
         "removed_from_combat": removed,
-    }
-
-
-def apply_shield_damage_replacement(
-    counters: Mapping[str, int],
-    damage_amount: int,
-    *,
-    unpreventable: bool = False,
-) -> dict[str, Any]:
-    """Apply shield counter damage replacement (removes exactly 1 counter).
-
-    Per ruling (2022-04-29): if damage is unpreventable, the damage is still
-    dealt and one shield counter is still removed.
-    """
-    _require_non_negative_int(damage_amount, "damage_amount")
-    updated = _copy_counters(counters)
-    shield_count = updated.get("shield", 0)
-    if damage_amount == 0 or shield_count <= 0:
-        return {
-            "counters": updated,
-            "damage_dealt": damage_amount,
-            "damage_prevented": 0,
-            "shield_removed": False,
-        }
-    if shield_count == 1:
-        del updated["shield"]
-    else:
-        updated["shield"] = shield_count - 1
-    if unpreventable:
-        return {
-            "counters": updated,
-            "damage_dealt": damage_amount,
-            "damage_prevented": 0,
-            "shield_removed": True,
-        }
-    return {
-        "counters": updated,
-        "damage_dealt": 0,
-        "damage_prevented": damage_amount,
-        "shield_removed": True,
-    }
-
-
-def apply_shield_destroy_replacement(
-    counters: Mapping[str, int],
-) -> dict[str, Any]:
-    """Apply shield counter destroy replacement (not regeneration)."""
-    updated = _copy_counters(counters)
-    shield_count = updated.get("shield", 0)
-    if shield_count <= 0:
-        return {
-            "counters": updated,
-            "destroyed": True,
-            "shield_removed": False,
-        }
-    if shield_count == 1:
-        del updated["shield"]
-    else:
-        updated["shield"] = shield_count - 1
-    return {
-        "counters": updated,
-        "destroyed": False,
-        "shield_removed": True,
     }
 
 
