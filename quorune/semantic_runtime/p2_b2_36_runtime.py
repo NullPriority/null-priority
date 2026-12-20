@@ -320,23 +320,26 @@ def _eighth_doctor_program_trusted(host: Any, source: Any) -> bool:
     return False
 
 
-def eighth_doctor_static_program(*, trust_level: str = "trusted") -> Any:
+_EIGHTH_DOCTOR_DEFAULT_ORACLE_HASH = (
+    "16306abfbf422533b9d9a8ac6dfaebfec01697a93b669acff15db6e2c4492147"
+)
+_EIGHTH_DOCTOR_DEFAULT_RULINGS_HASH = (
+    "3dd9b19238570c27266b3f91f618709f98bfc684e1e6e45144556184c79425eb"
+)
+
+
+def eighth_doctor_static_program(
+    *,
+    trust_level: str = "trusted",
+    source_oracle_hash: str | None = None,
+    source_rulings_hash: str | None = None,
+) -> Any:
     """Build the SemanticProgram representing The Eighth Doctor's graveyard static ability."""
-    import hashlib
     from ..rules.capabilities import load_default_capability_registry
     from ..semantics import SemanticProgram
 
-    text = (
-        "Once during each of your turns, you may play a historic land or cast a "
-        "historic permanent spell from your graveyard. If you do, it gains "
-        "\"If this permanent would leave the battlefield, exile it instead of "
-        "putting it anywhere else.\""
-    )
-    oracle_hash = hashlib.sha256(text.encode("utf-8")).hexdigest()
-    rulings_hash = hashlib.sha256(
-        b"2023-10-13: Once during each of your turns, you may either play a historic "
-        b"land or cast a historic permanent spell from your graveyard (not both)."
-    ).hexdigest()
+    oracle_hash = source_oracle_hash or _EIGHTH_DOCTOR_DEFAULT_ORACLE_HASH
+    rulings_hash = source_rulings_hash or _EIGHTH_DOCTOR_DEFAULT_RULINGS_HASH
     closure = load_default_capability_registry().closure(
         EIGHTH_DOCTOR_RUNTIME_DEPS, profile="commander_review"
     ).to_dict()
@@ -378,7 +381,23 @@ def ensure_eighth_doctor_program(registry: Any, *, trust_level: str = "trusted")
     """Idempotently register The Eighth Doctor's static SemanticProgram."""
     key = f"{EIGHTH_DOCTOR_ORACLE_ID}:static:front:n2"
     if registry.get(key) is None:
-        registry.put(eighth_doctor_static_program(trust_level=trust_level))
+        sibling_oracle_hash: str | None = None
+        sibling_rulings_hash: str | None = None
+        for sibling in registry.programs_for_oracle(EIGHTH_DOCTOR_ORACLE_ID):
+            prov = getattr(sibling, "provenance", None) or {}
+            if prov.get("source_oracle_hash"):
+                sibling_oracle_hash = str(prov["source_oracle_hash"])
+            if prov.get("source_rulings_hash"):
+                sibling_rulings_hash = str(prov["source_rulings_hash"])
+            if sibling_oracle_hash and sibling_rulings_hash:
+                break
+        registry.put(
+            eighth_doctor_static_program(
+                trust_level=trust_level,
+                source_oracle_hash=sibling_oracle_hash,
+                source_rulings_hash=sibling_rulings_hash,
+            )
+        )
     return key
 
 

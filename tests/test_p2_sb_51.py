@@ -196,7 +196,7 @@ def _attach_card(
     engine._p2_sb51_seq += 1  # type: ignore[attr-defined]
     object_id = f"sb51obj{engine._p2_sb51_seq:08d}"  # type: ignore[attr-defined]
     safe_name = re.sub(r"[^a-z0-9]+", "-", record.name.lower()).strip("-")
-    card_ref = ref or f"{seat}-{safe_name}-{object_id[:8]}"
+    card_ref = ref or f"{seat}-{safe_name}-{object_id}"
     is_public = zone in {"battlefield", "graveyard", "exile", "command", "stack"}
     card = CardInstance(
         initial_identity=IdentitySnapshot.capture(record),
@@ -288,8 +288,8 @@ def _refresh_priority(session: CommanderSession, seat: str) -> None:
 def _cast_from_graveyard(session: CommanderSession, seat: str, card: CardInstance) -> None:
     eng = session.engine
     eng.state.active_player = seat
-    eng.state.phase = "main1"
-    eng.state.step = None
+    eng.state.phase = "precombat_main"
+    eng.state.step = "main"
     _refresh_priority(session, seat)
     res = session.act(f"pilot:{seat}", {"action_id": f"cast:{card.ref}", "pay": "auto"})
     assert res.ok, f"Failed to cast {card.printed_name} from graveyard: {res.summary}"
@@ -523,8 +523,8 @@ class P2Sb51EighthDoctorTests(unittest.TestCase):
         session, _ = _build_session(self.db, seed=5111)
         engine = session.engine
         engine.state.active_player = "A"
-        engine.state.phase = "main1"
-        engine.state.step = None
+        engine.state.phase = "precombat_main"
+        engine.state.step = "main"
         engine.state.players["A"].land_plays_remaining = 2
 
         doctor = _add_card(engine, EIGHTH_DOCTOR_NAME, "A", "battlefield")
@@ -578,8 +578,8 @@ class P2Sb51EighthDoctorTests(unittest.TestCase):
         session, _ = _build_session(self.db, seed=5112)
         engine = session.engine
         engine.state.active_player = "A"
-        engine.state.phase = "main1"
-        engine.state.step = None
+        engine.state.phase = "precombat_main"
+        engine.state.step = "main"
 
         doctor = _add_card(engine, EIGHTH_DOCTOR_NAME, "A", "battlefield")
         sol_ring = _add_card(engine, self.historic_spell, "A", "graveyard")
@@ -657,8 +657,8 @@ class P2Sb51EighthDoctorTests(unittest.TestCase):
         session, _ = _build_session(self.db, seed=5115)
         engine = session.engine
         engine.state.active_player = "A"
-        engine.state.phase = "main1"
-        engine.state.step = None
+        engine.state.phase = "precombat_main"
+        engine.state.step = "main"
         _add_card(engine, EIGHTH_DOCTOR_NAME, "A", "battlefield")
         sol_ring = _add_card(engine, self.historic_spell, "A", "graveyard")
         secret_hand = _add_card(engine, "Plains", "A", "hand")
