@@ -1,0 +1,88 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "creature-damage-parry-soul-parry",
+      "card_name": "Soul Parry",
+      "face_name": "Soul Parry",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Prevent all damage one or two target creatures would deal this turn."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "expected_event": "resolve",
+          "template_id": "creature-damage-parry-soul-parry-v1",
+          "effects": [
+            {
+              "op": "soul_parry_prevent_damage_dealt",
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "creature-damage-parry-and-combat-manifest",
+            "cr-115-1a",
+            "cr-514-2",
+            "cr-608-2b",
+            "cr-615-1",
+            "cr-615-7"
+          ],
+          "capability_deps": [
+            "spell.prevent_damage_dealt_one_or_two_target_creatures"
+          ],
+          "lowerable": true,
+          "reason": "Runtime wired via SoulParryChoiceHandler: chooses 1 or 2 distinct target creatures and prevents all combat and noncombat damage those creatures would deal this turn (CR 615.1, CR 615.7, Ruling 2011-01-01)."
+        }
+      ]
+    },
+    {
+      "handler_id": "combat-manifest-arashin-war-beast",
+      "card_name": "Arashin War Beast",
+      "face_name": "Arashin War Beast",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Whenever this creature deals combat damage to one or more blocking creatures, manifest the top card of your library."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "damage.combat.dealt",
+          "expected_event": "unresolved",
+          "template_id": "combat-damage-blocking-manifest-arashin-war-beast-v1",
+          "effects": [
+            {
+              "op": "arashin_war_beast_combat_manifest",
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "creature-damage-parry-and-combat-manifest",
+            "cr-510-1",
+            "cr-510-2",
+            "cr-603-2",
+            "cr-603-2c",
+            "cr-701-40a",
+            "cr-701-40b",
+            "cr-708-2",
+            "cr-708-2a"
+          ],
+          "capability_deps": [
+            "trigger.combat_damage_blocking_creatures.manifest_top_card"
+          ],
+          "lowerable": true,
+          "reason": "Runtime wired via ArashinWarBeastChoiceHandler: triggers once per combat damage step when Arashin War Beast deals combat damage to one or more blocking creatures, manifesting the top card of its controller's library face down as a 2/2 colorless creature with privacy-safe logging (CR 701.40, CR 708.2, Ruling 2014-11-24 #11)."
+        }
+      ]
+    }
+  ]
+}
