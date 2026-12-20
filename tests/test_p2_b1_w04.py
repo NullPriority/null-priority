@@ -51,8 +51,8 @@ def capability_registry():
 EXPECTED_LAYOUT = {
     "Vault 12: The Necropolis": (
         3,
-        {0: "ordinary-saga-chapter-1-v1"},
-        {1: "p2-b1-w04-vault-12-chapter-2-v1", 2: "p2-b1-w04-vault-12-chapter-3-v1"},
+        {0: "ordinary-saga-chapter-1-v1", 2: "p2-b1-w04-vault-12-chapter-3-v1"},
+        {1: ("p2-b1-w04-vault-12-chapter-2-v1", True)},
     ),
     "Vault 13: Dweller's Journey": (
         3,
@@ -61,13 +61,16 @@ EXPECTED_LAYOUT = {
     ),
     "Watchful Radstag": (
         2,
-        {0: "evolve-creature-enter-counter-v1"},
-        {1: "p2-b1-w04-watchful-radstag-evolve-copy-v1"},
+        {0: "evolve-creature-enter-counter-v1", 1: "p2-b1-w04-watchful-radstag-evolve-copy-v1"},
+        {},
     ),
     "Showdown of the Skalds": (
-        2,
+        3,
         {0: "ordinary-saga-chapter-1-v1"},
-        {1: "p2-b1-w04-showdown-of-the-skalds-ch2-3-v1"},
+        {
+            1: ("p2-b1-w04-showdown-of-the-skalds-ch2-v1", True),
+            2: ("p2-b1-w04-showdown-of-the-skalds-ch3-v1", True),
+        },
     ),
     "Danny Pink": (
         2,
@@ -122,11 +125,15 @@ def test_compile_wire_spec_preserves_exact_siblings_and_fails_closed(
         assert nodes[idx]["template_id"] == tpl
         assert nodes[idx]["residual_ids"] == []
 
-    for idx, tpl in drafted_nodes.items():
+    for idx, spec in drafted_nodes.items():
+        if isinstance(spec, tuple):
+            tpl, expected_lowerable = spec
+        else:
+            tpl, expected_lowerable = spec, False
         target = nodes[idx]
         assert target["template_id"] == tpl
         assert target["exact"] is False
-        assert target["lowerable"] is False
+        assert target["lowerable"] is expected_lowerable
         assert len(target["residual_ids"]) >= 1
 
 

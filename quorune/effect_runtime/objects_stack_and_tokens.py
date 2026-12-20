@@ -412,6 +412,31 @@ def _apply_create_token(
                 raise GameRuleError(str(exc)) from exc
             return apply_copy_recipe(host, effect, actor=actor, reason=reason, bound_reference=reference) if reference else []
         return apply_copy_recipe(host, effect, actor=actor, reason=reason)
+    from ..rad_counter_model import (
+        TOTAL_RAD_COUNTERS_FIELD,
+        total_rad_counters_for_state,
+        validate_vault_12_chapter_2_token_effect,
+    )
+
+    if TOTAL_RAD_COUNTERS_FIELD in effect:
+        try:
+            validate_vault_12_chapter_2_token_effect(effect, actor=controller)
+        except (TypeError, ValueError) as exc:
+            raise GameRuleError(str(exc)) from exc
+        live_count = total_rad_counters_for_state(host.state)
+        if live_count == 0:
+            return ()
+        return host.create_token(
+            controller,
+            name=str(effect["name"]),
+            quantity=live_count,
+            tapped=False,
+            characteristics=dict(effect.get("characteristics") or {}),
+            reason=reason,
+            replacement_selections=tuple(
+                effect.get("_replacement_selections") or ()
+            ),
+        )
     copy_source = effect.get("copy_of")
     token_name = (
         str(effect["name"])

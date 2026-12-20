@@ -495,10 +495,20 @@ class TriggerProcessingOwner:
             if LIFE_GAIN_LOSS_FIELD in trigger.condition:
                 return life_gain_matches(trigger, context)
         if event_kind == "spell.cast":
-            from .event_spell_copy_model import NEXT_CAST_COPY_FIELD, SAME_TURN_CAST_KEYWORD_FIELD
-            from .rules.event_spell_copy import next_cast_copy_matches, same_turn_cast_keyword_matches
+            from .event_spell_copy_model import (
+                NEXT_CAST_COPY_FIELD,
+                SAME_TURN_CAST_COUNTER_FIELD,
+                SAME_TURN_CAST_KEYWORD_FIELD,
+            )
+            from .rules.event_spell_copy import (
+                next_cast_copy_matches,
+                same_turn_cast_counter_matches,
+                same_turn_cast_keyword_matches,
+            )
             from .rules.next_cast_library_access import NEXT_CAST_LIBRARY_ACCESS, next_cast_library_matches
 
+            if SAME_TURN_CAST_COUNTER_FIELD in trigger.condition:
+                return same_turn_cast_counter_matches(trigger, context)
             if SAME_TURN_CAST_KEYWORD_FIELD in trigger.condition:
                 return same_turn_cast_keyword_matches(trigger, context)
             if NEXT_CAST_LIBRARY_ACCESS in trigger.condition:
@@ -666,13 +676,19 @@ class TriggerProcessingOwner:
         if TURN_CREATURE_CAST_DRAW_FIELD in trigger.condition:
             item.context.update(turn_creature_cast_draw_occurrence_context(self.state, trigger, event_context))
         elif trigger.event_kind == "spell.cast":
-            from .event_spell_copy_model import SAME_TURN_CAST_KEYWORD_FIELD
-            from .rules.event_spell_copy import bind_next_cast_copy_occurrence, bind_same_turn_cast_keyword_occurrence
+            from .event_spell_copy_model import SAME_TURN_CAST_COUNTER_FIELD, SAME_TURN_CAST_KEYWORD_FIELD
+            from .rules.event_spell_copy import (
+                bind_next_cast_copy_occurrence,
+                bind_same_turn_cast_counter_occurrence,
+                bind_same_turn_cast_keyword_occurrence,
+            )
             from .rules.next_cast_library_access import NEXT_CAST_LIBRARY_ACCESS, bind_next_cast_library_occurrence
 
             if event_context is None:
                 raise ValueError("Delayed cast result requires its committed spell occurrence")
-            if SAME_TURN_CAST_KEYWORD_FIELD in trigger.condition:
+            if SAME_TURN_CAST_COUNTER_FIELD in trigger.condition:
+                binder = bind_same_turn_cast_counter_occurrence
+            elif SAME_TURN_CAST_KEYWORD_FIELD in trigger.condition:
                 binder = bind_same_turn_cast_keyword_occurrence
             elif NEXT_CAST_LIBRARY_ACCESS in trigger.condition:
                 binder = bind_next_cast_library_occurrence
@@ -1108,12 +1124,15 @@ def replace_pending_trigger_batch(host, index: int, batch: PendingTriggerBatch) 
 
 
 def pin_same_turn_cast_keyword_source_departures(host, departures):
-    from .event_spell_copy_model import SAME_TURN_CAST_KEYWORD_FIELD
+    from .event_spell_copy_model import SAME_TURN_CAST_COUNTER_FIELD, SAME_TURN_CAST_KEYWORD_FIELD
     from .target_source import TARGETING_SOURCE_CONTEXT, TargetingSourceBinding, capture_targeting_source
 
     updates = []
     for trigger in host.state.delayed_triggers:
-        if not trigger.active or SAME_TURN_CAST_KEYWORD_FIELD not in trigger.condition:
+        if not trigger.active or (
+            SAME_TURN_CAST_KEYWORD_FIELD not in trigger.condition
+            and SAME_TURN_CAST_COUNTER_FIELD not in trigger.condition
+        ):
             continue
         source = departures.get((trigger.source_object_id, trigger.source_logical_object_id))
         if source is None:

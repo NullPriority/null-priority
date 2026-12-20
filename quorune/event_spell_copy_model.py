@@ -136,3 +136,40 @@ def same_turn_cast_keyword_target_schema():
 
 def same_turn_cast_keyword_result():
     return {"op": "grant_keyword_until_end_of_turn", "card": "$target.0", "keyword": "Double Strike"}
+
+
+SAME_TURN_CAST_COUNTER_FIELD = "same_turn_spell_cast_counter"
+SAME_TURN_CAST_COUNTER_CAPABILITY = "saga.chapter.multi_delayed_cast_plus1_counter_target"
+SAME_TURN_CAST_COUNTER_MECHANIC = "same-turn-spell-cast-counter"
+SAME_TURN_CAST_COUNTER_REQUIRED = (
+    SAME_TURN_CAST_COUNTER_CAPABILITY,
+    "counter.producer.fixed_effect",
+    "counter.producer.saga_lore",
+    "trigger.event.normalized_spell_cast",
+    "trigger.placement.apnap",
+    "target.revalidate_resolution",
+)
+
+
+def same_turn_cast_counter_effect():
+    return {"op": "delayed_trigger", "controller": "$controller", SAME_TURN_CAST_COUNTER_FIELD: 1}
+
+
+def validate_same_turn_cast_counter_effect(effect, *, actor="$controller"):
+    expected = {**same_turn_cast_counter_effect(), "controller": actor}
+    if (not isinstance(effect, Mapping)
+            or type(effect.get(SAME_TURN_CAST_COUNTER_FIELD)) is not int
+            or (dict(effect) if actor == "$controller" else {
+                key: value for key, value in effect.items() if key != "_runtime_source"
+            }) != expected
+            or actor != "$controller" and "_runtime_source" not in effect):
+        raise ValueError("Same-turn cast counter requires its closed, versioned instruction")
+
+
+def same_turn_cast_counter_target_schema():
+    return {"zones": ["battlefield"], "categories": ["permanent"], "count": 1,
+            "types_any": ["creature"], "controller_relation": "you"}
+
+
+def same_turn_cast_counter_result():
+    return {"op": "place_counters", "card": "$target.0", "counter": "+1/+1", "amount": 1, "source": "$source"}

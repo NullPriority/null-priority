@@ -91,6 +91,18 @@ def _same_turn_noncreature_keyword(body):
     )
 
 
+def _same_turn_cast_counter(body):
+    from ..event_spell_copy_model import SAME_TURN_CAST_COUNTER_MECHANIC, same_turn_cast_counter_effect
+
+    if body.casefold() != (
+        "whenever you cast a spell this turn, put a +1/+1 counter on target creature you control."
+    ):
+        return None
+    return "same-turn-spell-cast-counter-v1", (same_turn_cast_counter_effect(),), None, (
+        SAME_TURN_CAST_COUNTER_MECHANIC,
+    )
+
+
 def _opponent_land_tap_and_front_return_chapter(line, *, card_name, declared_chapters):
     from ..rules.linked_exile_return_shapes import (
         saga_opponent_land_tap_return_capabilities, saga_opponent_land_tap_return_effects,
@@ -209,7 +221,7 @@ def _special_chapter_body(
     if prepared is None and printed_saga and chapter_set_closed and parsed.chapters == (2, 3):
         from .protected_attack_payment_templates import next_turn_attack_payment_template
 
-        prepared = next_turn_attack_payment_template(parsed.body, card_name=card_name)
+        prepared = next_turn_attack_payment_template(parsed.body, card_name=card_name) or _same_turn_cast_counter(parsed.body)
     if prepared is None and printed_saga and chapter_set_closed and parsed.chapters == (4,):
         from ..native_rules import native
         from ..ring_model import RING_MECHANIC

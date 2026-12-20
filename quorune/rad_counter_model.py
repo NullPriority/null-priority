@@ -89,3 +89,57 @@ def is_defending_player_rad_effect(effect: Mapping) -> bool:
         type(amount) is int and amount > 0
         and dict(effect) == defending_player_rad_effect(amount)
     )
+
+
+TOTAL_RAD_COUNTERS_FIELD = "total_rad_counters_version"
+TOTAL_RAD_COUNTERS_VERSION = 1
+TOTAL_RAD_COUNTERS_CAPABILITY = "saga.chapter.tokens_equal_total_player_rad_counters"
+ZOMBIE_MUTANT_TOKEN_NAME = "Zombie Mutant"
+
+
+def total_rad_counters_for_state(state: object) -> int:
+    """Count total rad counters among all players still in the game (CR 107.1b, 729.1)."""
+    players = getattr(state, "players", {})
+    total = 0
+    for player in players.values():
+        if not getattr(player, "in_game", True) or getattr(player, "eliminated", False):
+            continue
+        counters = getattr(player, "counters", None)
+        if isinstance(counters, Mapping):
+            amount = counters.get(RAD_COUNTER, 0)
+            if type(amount) is int and amount > 0:
+                total += amount
+    return total
+
+
+def vault_12_chapter_2_token_effect(*, controller: str = "$controller") -> dict[str, object]:
+    """Return the canonical dynamic create_token effect for Vault 12 chapter II."""
+    return {
+        "op": "create_token",
+        "controller": controller,
+        "quantity": 0,
+        "name": ZOMBIE_MUTANT_TOKEN_NAME,
+        "characteristics": {
+            "type_line": "Token Creature — Zombie Mutant",
+            "colors": ["B"],
+            "power": "2",
+            "toughness": "2",
+            "keywords": [],
+        },
+        TOTAL_RAD_COUNTERS_FIELD: TOTAL_RAD_COUNTERS_VERSION,
+    }
+
+
+def validate_vault_12_chapter_2_token_effect(effect: Mapping, *, actor: str = "$controller") -> None:
+    """Validate the closed versioned Vault 12 chapter II token effect shape."""
+    version = effect.get(TOTAL_RAD_COUNTERS_FIELD)
+    if type(version) is not int or version != TOTAL_RAD_COUNTERS_VERSION:
+        raise ValueError("Unsupported total rad counter token version")
+    material = {
+        key: value
+        for key, value in effect.items()
+        if key not in {"_runtime_source", "_replacement_selections", "reason"}
+    }
+    expected = vault_12_chapter_2_token_effect(controller=actor)
+    if material != expected:
+        raise ValueError("Total rad counter token effect requires the exact Zombie Mutant definition")
