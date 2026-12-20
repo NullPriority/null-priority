@@ -288,8 +288,13 @@ def opponent_library_exile_spend_context(state, seat, card, spend_context, *, se
                   or current_opponent_library_exile_play_permission(state, seat, card))
 
     if permission is None and card.zone == "exile":
+        from .rules.p2_b1_w02 import BREECHES_EXILE_PLAY_INCARNATION_FIELD
+
         temporary = current_temporary_play_permission(state, seat, card)
-        if temporary is not None and COMBAT_DAMAGE_COLOR_CAST_INCARNATION_FIELD in temporary:
+        if temporary is not None and (
+            COMBAT_DAMAGE_COLOR_CAST_INCARNATION_FIELD in temporary
+            or BREECHES_EXILE_PLAY_INCARNATION_FIELD in temporary
+        ):
             return exile_play_mana_spend_context(spend_context, seat, color_only=True)
 
     if permission and permission.get("permanent_only"):

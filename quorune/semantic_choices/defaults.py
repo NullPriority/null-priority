@@ -445,6 +445,10 @@ def _selection_and_replacement_handlers():
         MirkoEndStepReanimateChoiceHandler,
         YaoGuaiEtbDestroyChoiceHandler,
     )
+    from .p2_b1_w02_choices import (
+        FathomFleetCaptainAttackChoiceHandler,
+        HavocEaterEtbChoiceHandler,
+    )
     return (
         PlayerCounterAllocationHandler(),
         VoyageExileChoiceHandler(),
@@ -497,4 +501,6 @@ def _selection_and_replacement_handlers():
         MysteriousStrangerCopyOfferHandler(),
         YaoGuaiEtbDestroyChoiceHandler(),
         MirkoEndStepReanimateChoiceHandler(),
+        HavocEaterEtbChoiceHandler(),
+        FathomFleetCaptainAttackChoiceHandler(),
     )

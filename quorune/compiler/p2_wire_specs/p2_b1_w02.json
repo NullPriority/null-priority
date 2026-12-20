@@ -36,8 +36,8 @@
             "trigger.event.normalized_zone_change",
             "trigger.placement.apnap"
           ],
-          "lowerable": false,
-          "reason": "Havoc Eater requires trusted per-opponent up-to-one goad and total-power +1/+1 counter capability.",
+          "lowerable": true,
+          "reason": "Stage B runtime wired via HavocEaterEtbChoiceHandler and HavocEaterEtbIntent; awaiting trust-prom promotion of combat.goad.havoc_eater_etb_counters.",
           "event_condition": {
             "field": "card",
             "op": "eq",
@@ -197,8 +197,13 @@
             "trigger.event.normalized_public_action",
             "trigger.placement.apnap"
           ],
-          "lowerable": false,
-          "reason": "Breeches, Brazen Plunderer requires trusted Pirate damage-batch impulse exile capability."
+          "lowerable": true,
+          "reason": "Stage B runtime wired via BreechesPirateImpulseHandler and collect_breeches_damage_batch_triggers; awaiting trust-prom promotion of trigger.damage.breeches_pirate_opponent_impulse_exile.",
+          "event_condition": {
+            "field": "breeches_batch",
+            "op": "truthy",
+            "value": true
+          }
         }
       ]
     },
@@ -235,12 +240,21 @@
             "trigger.placement.apnap",
             "combat.block.menace"
           ],
-          "lowerable": false,
-          "reason": "Fathom Fleet Captain requires trusted intervening-if nontoken Pirate attack-payment capability.",
+          "lowerable": true,
+          "reason": "Stage B runtime wired via FathomFleetCaptainAttackChoiceHandler and FathomFleetCaptainTokenHandler; awaiting trust-prom promotion of trigger.attack.fathom_fleet_captain_pay_pirate_token.",
           "event_condition": {
-            "field": "card",
-            "op": "eq",
-            "value": "$source.ref"
+            "all": [
+              {
+                "field": "card",
+                "op": "eq",
+                "value": "$source.ref"
+              },
+              {
+                "field": "controls_another_nontoken_pirate",
+                "op": "truthy",
+                "value": true
+              }
+            ]
           }
         }
       ]
