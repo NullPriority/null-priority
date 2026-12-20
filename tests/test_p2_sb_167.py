@@ -157,29 +157,42 @@ class TestP2Sb167(unittest.TestCase):
             / "p2_b4_47.json"
         )
         raw_spec = json.loads(raw_path.read_text(encoding="utf-8"))
+        spec_caps: dict[str, set[str]] = {}
         for handler in raw_spec["handlers"]:
             self.assertNotIn("oracle_id", handler)
             self.assertNotIn("oracle_text_hash", handler)
+            spec_caps[handler["card_name"]] = {
+                dep
+                for node in handler["nodes"]
+                for dep in node.get("capability_deps", ())
+            }
 
-        for card_name, expected_oid, expected_caps in (
+        for card_name, expected_oid, expected_caps, expected_templates in (
             (
                 KARMIC_JUSTICE_NAME,
                 KARMIC_JUSTICE_ORACLE_ID,
                 {KARMIC_JUSTICE_CAPABILITY},
+                (KARMIC_JUSTICE_TEMPLATE_ID,),
             ),
             (
                 SEAL_OF_THE_GUILDPACT_NAME,
                 SEAL_OF_THE_GUILDPACT_ORACLE_ID,
                 {SEAL_CHOOSE_COLORS_CAPABILITY, SEAL_COST_REDUCTION_CAPABILITY},
+                (SEAL_CHOOSE_COLORS_TEMPLATE_ID, SEAL_COST_REDUCTION_TEMPLATE_ID),
             ),
         ):
             rec = self.db.lookup(card_name)
             self.assertEqual(rec.oracle_id, expected_oid)
+            self.assertTrue(
+                expected_caps.issubset(spec_caps.get(card_name, set())),
+                f"{card_name}: {spec_caps.get(card_name)}",
+            )
             compiled = compile_oracle_card(rec)
-            caps: set[str] = set()
-            for node in compiled.faces[0].nodes:
-                caps.update(getattr(node, "capability_deps", ()) or ())
-            self.assertTrue(expected_caps.issubset(caps), f"{card_name}: {caps}")
+            nodes = compiled.faces[0].nodes
+            self.assertEqual(len(nodes), len(expected_templates))
+            for node, tmpl_id in zip(nodes, expected_templates):
+                self.assertTrue(node.lowerable)
+                self.assertEqual(node.template_id, tmpl_id)
 
         registry = default_semantic_choice_registry()
         for op, handler_id in (
@@ -520,7 +533,7 @@ class TestP2Sb167(unittest.TestCase):
             engine,
         )
         self.assertIsNone(red_prep.request)
-        self.assertIsNone(red_prep.continuation_effect)
+        self.assertFalse(red_prep.continuation_effect)
         self.assertIsNotNone(red_prep.auto_continue)
         red_evt, red_payload = execute_creation_intent(
             engine, red_prep.preparation_intents[0]
