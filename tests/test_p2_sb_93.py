@@ -11,7 +11,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from quorune.carddb import CardDatabase, resolve_pinned_card_db
+from quorune.carddb import CardDatabase
+from tests.common import resolve_pinned_card_db
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
 from quorune.model import CardInstance, StackItem
 from quorune.semantic_choices.defaults import _selection_and_replacement_handlers
