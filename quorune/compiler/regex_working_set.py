@@ -101,6 +101,10 @@ class _SourceRefScope:
 _DEAD_FAIL_ALTS = ("(?!)", "(?:(?!))")
 
 
+_DEAD_FAIL_ALT_CACHE: dict[str, str] = {}
+_DEAD_FAIL_ALT_CACHE_PREV: dict[str, str] = {}
+
+
 def _simplify_dead_fail_alts(pattern: str) -> str:
     """Drop unconditionally-failing `(?!)` / `(?:(?!))` branches from alternations.
 
@@ -108,8 +112,19 @@ def _simplify_dead_fail_alts(pattern: str) -> str:
     etc., while preserving capturing groups, conditionals `(?(id)yes|no)`, character classes,
     escapes, comments, and quantified assertions (e.g. `(?!) ?` / `(?!)?`).
     """
+    global _DEAD_FAIL_ALT_CACHE, _DEAD_FAIL_ALT_CACHE_PREV
     if "(?!)" not in pattern:
         return pattern
+    cached = _DEAD_FAIL_ALT_CACHE.get(pattern)
+    if cached is not None:
+        return cached
+    cached = _DEAD_FAIL_ALT_CACHE_PREV.get(pattern)
+    if cached is not None:
+        if len(_DEAD_FAIL_ALT_CACHE) >= _FAST_GEN_LIMIT:
+            _DEAD_FAIL_ALT_CACHE_PREV = _DEAD_FAIL_ALT_CACHE
+            _DEAD_FAIL_ALT_CACHE = {}
+        _DEAD_FAIL_ALT_CACHE[pattern] = cached
+        return cached
 
     n = len(pattern)
 
@@ -218,9 +233,12 @@ def _simplify_dead_fail_alts(pattern: str) -> str:
         return None, pos, False
 
     simplified, end_pos = _parse_group(0, False)
-    if end_pos < n:
-        return simplified + pattern[end_pos:]
-    return simplified
+    result = simplified + pattern[end_pos:] if end_pos < n else simplified
+    if len(_DEAD_FAIL_ALT_CACHE) >= _FAST_GEN_LIMIT:
+        _DEAD_FAIL_ALT_CACHE_PREV = _DEAD_FAIL_ALT_CACHE
+        _DEAD_FAIL_ALT_CACHE = {}
+    _DEAD_FAIL_ALT_CACHE[pattern] = result
+    return result
 
 
 def _is_safe_raw_sub_cached(pattern: str, needle: str) -> bool:
