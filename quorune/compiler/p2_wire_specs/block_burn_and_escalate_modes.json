@@ -1,0 +1,186 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "block-burn-assembled-alphas",
+      "card_name": "Assembled Alphas",
+      "face_name": "Assembled Alphas",
+      "source": "block_burn_and_escalate_modes",
+      "expected_node_count": 1,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever this creature blocks or becomes blocked by a creature, this creature deals 3 damage to that creature and 3 damage to that creature's controller."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.blocks",
+          "template_id": "block-burn-creature-and-controller-v1",
+          "effects": [
+            {
+              "op": "block_burn_creature_and_controller",
+              "damage": 3
+            }
+          ],
+          "mechanics": [
+            "cr-120-damage",
+            "cr-603-handling-triggered-abilities"
+          ],
+          "capability_deps": [
+            "damage.result.creature_mark",
+            "damage.result.player_life",
+            "trigger.block_pair.damage_creature_and_controller",
+            "trigger.event.block_pair_counterpart",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Assembled Alphas triggers once per creature it blocks or is blocked by, dealing 3 damage to that creature and 3 damage to that creature's controller even if the creature leaves or its damage is prevented.",
+          "node_index": 0
+        }
+      ]
+    },
+    {
+      "handler_id": "escalate-blessed-alliance",
+      "card_name": "Blessed Alliance",
+      "face_name": "Blessed Alliance",
+      "source": "block_burn_and_escalate_modes",
+      "expected_node_count": 5,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Escalate {2}"
+          },
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "escalate-blessed-alliance-cost-v1",
+          "effects": [
+            {
+              "op": "escalate_blessed_alliance_resolve",
+              "role": "escalate_cost",
+              "escalate_cost": "{2}"
+            }
+          ],
+          "mechanics": [
+            "cr-702-120-escalate"
+          ],
+          "capability_deps": [
+            "casting.escalate.fixed_mana",
+            "spell.escalate.life_untap_or_sacrifice_attacker"
+          ],
+          "lowerable": false,
+          "reason": "Blessed Alliance Escalate {2} additional cost per mode chosen beyond the first (CR 702.120).",
+          "node_index": 0
+        },
+        {
+          "match": {
+            "exact_material": "Choose one or more —"
+          },
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "escalate-blessed-alliance-header-v1",
+          "effects": [
+            {
+              "op": "escalate_blessed_alliance_resolve",
+              "role": "modal_header"
+            }
+          ],
+          "mechanics": [
+            "cr-702-120-escalate"
+          ],
+          "capability_deps": [
+            "casting.escalate.fixed_mana",
+            "spell.escalate.life_untap_or_sacrifice_attacker",
+            "target.revalidate_resolution"
+          ],
+          "lowerable": false,
+          "reason": "Blessed Alliance modal header selecting one or more distinct modes at cast time.",
+          "node_index": 1
+        },
+        {
+          "match": {
+            "exact_material": "• Target player gains 4 life."
+          },
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "escalate-blessed-alliance-mode-life-v1",
+          "effects": [
+            {
+              "op": "escalate_blessed_alliance_resolve",
+              "mode": "gain_life",
+              "amount": 4
+            }
+          ],
+          "mechanics": [
+            "cr-702-120-escalate"
+          ],
+          "capability_deps": [
+            "life.change.effect",
+            "spell.escalate.life_untap_or_sacrifice_attacker",
+            "target.revalidate_resolution"
+          ],
+          "lowerable": false,
+          "reason": "Blessed Alliance mode 1: target player gains 4 life.",
+          "node_index": 2
+        },
+        {
+          "match": {
+            "exact_material": "• Untap up to two target creatures."
+          },
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "escalate-blessed-alliance-mode-untap-v1",
+          "effects": [
+            {
+              "op": "escalate_blessed_alliance_resolve",
+              "mode": "untap_creatures",
+              "max_targets": 2
+            }
+          ],
+          "mechanics": [
+            "cr-702-120-escalate",
+            "tap-and-untap"
+          ],
+          "capability_deps": [
+            "permanent.untap.effect",
+            "spell.escalate.life_untap_or_sacrifice_attacker",
+            "target.revalidate_resolution"
+          ],
+          "lowerable": false,
+          "reason": "Blessed Alliance mode 2: untap up to two target creatures without removing attackers from combat.",
+          "node_index": 3
+        },
+        {
+          "match": {
+            "exact_material": "• Target opponent sacrifices an attacking creature of their choice."
+          },
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "escalate-blessed-alliance-mode-sacrifice-v1",
+          "effects": [
+            {
+              "op": "escalate_blessed_alliance_sacrifice",
+              "mode": "sacrifice_attacker"
+            }
+          ],
+          "mechanics": [
+            "cr-702-120-escalate"
+          ],
+          "capability_deps": [
+            "spell.escalate.life_untap_or_sacrifice_attacker",
+            "target.revalidate_resolution"
+          ],
+          "lowerable": false,
+          "reason": "Blessed Alliance mode 3: targeted opponent chooses and sacrifices an attacking creature they control.",
+          "node_index": 4
+        }
+      ]
+    }
+  ]
+}
