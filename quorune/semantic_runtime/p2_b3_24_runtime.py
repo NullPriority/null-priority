@@ -533,7 +533,15 @@ def _execute_expand_the_sphere(
 
     proliferate_count = max(0, EXPAND_THE_SPHERE_MAX_LANDS - len(lands_put_refs))
     annotations = getattr(sink.state, "annotations", None)
-    if isinstance(annotations, dict):
+    if isinstance(annotations, list):
+        annotations.append(
+            {
+                "kind": "p2_b3_24_expand_proliferate_remaining",
+                "actor": intent.actor,
+                "remaining": proliferate_count,
+            }
+        )
+    elif isinstance(annotations, dict):
         pending = annotations.get("p2_b3_24_expand_proliferate_remaining")
         if not isinstance(pending, dict):
             pending = {}
@@ -586,7 +594,18 @@ def bind_p2_b3_24_effect(
         if "_remaining" not in out:
             remaining = 0
             annotations = getattr(getattr(host, "state", None), "annotations", None)
-            if isinstance(annotations, dict):
+            if isinstance(annotations, list):
+                for idx in range(len(annotations) - 1, -1, -1):
+                    entry = annotations[idx]
+                    if (
+                        isinstance(entry, Mapping)
+                        and entry.get("kind") == "p2_b3_24_expand_proliferate_remaining"
+                        and entry.get("actor") == actor
+                    ):
+                        remaining = int(entry.get("remaining", 0))
+                        del annotations[idx]
+                        break
+            elif isinstance(annotations, dict):
                 pending = annotations.get("p2_b3_24_expand_proliferate_remaining")
                 if isinstance(pending, dict) and actor in pending:
                     remaining = int(pending.pop(actor, 0))
