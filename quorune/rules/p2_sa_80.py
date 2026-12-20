@@ -23,6 +23,7 @@ from .p2_common import (
     require_nonneg_int as _non_negative_int,
     state_replay_hash,
 )
+from .p2_sa_col_5_common import WUBRG_COLORS as _VALID_COLORS
 
 FAMILY_ID = "sa-80"
 
@@ -40,7 +41,6 @@ ALREADY_EXACT_CARDS: tuple[str, ...] = ()
 FAMILY_CARDS: tuple[str, ...] = tuple(sorted((*RESIDUAL_CARDS, *ALREADY_EXACT_CARDS)))
 
 _MANA_SYMBOL_RE = re.compile(r"\{([^}]+)\}")
-_VALID_COLORS: frozenset[str] = frozenset({"W", "U", "B", "R", "G"})
 
 
 

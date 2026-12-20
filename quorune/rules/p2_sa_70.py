@@ -25,6 +25,12 @@ from collections.abc import Iterable, Mapping, Sequence
 import random
 from typing import Any
 
+from .p2_common import is_instant_or_sorcery as _is_instant_or_sorcery
+from .p2_sa_col_5_common import (
+    OUTLAW_CREATURE_TYPES,
+    is_outlaw as is_outlaw_card,
+)
+
 # Capability IDs
 CAP_AETHERBORN_MOVE_COUNTERS = "trigger.etb.move_any_plus1_counters_from_other_permanents"
 CAP_ARCANE_BOMBARDMENT = "trigger.cast.first_instant_sorcery_exile_random_copy_cast"
@@ -67,16 +73,6 @@ CATACLYSMIC_PROSPECTING_DEPS = (
     "token.creation.fixed_definition",
     "damage.amount.positive",
 )
-
-OUTLAW_CREATURE_TYPES: frozenset[str] = frozenset(
-    {"Assassin", "Mercenary", "Pirate", "Rogue", "Warlock"}
-)
-
-
-def _is_instant_or_sorcery(card: Mapping[str, Any]) -> bool:
-    types = {str(t).casefold() for t in card.get("types", ())}
-    return "instant" in types or "sorcery" in types
-
 
 # ---------------------------------------------------------------------------
 # 1. Aetherborn Marauder
@@ -244,12 +240,6 @@ def resolve_arcane_bombardment_trigger(
 # ---------------------------------------------------------------------------
 # 3. Back in Town
 # ---------------------------------------------------------------------------
-
-
-def is_outlaw_card(card: Mapping[str, Any]) -> bool:
-    """Return True iff ``card`` has at least one outlaw subtype (CR 700.12)."""
-    subtypes = {str(s) for s in card.get("subtypes", ())}
-    return bool(subtypes & OUTLAW_CREATURE_TYPES)
 
 
 def resolve_back_in_town(

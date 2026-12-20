@@ -25,6 +25,15 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
+from .p2_common import (
+    card_subtypes as _subtypes_lower,
+    card_types as _types_lower,
+)
+from .p2_sa_col_5_common import (
+    OUTLAW_CREATURE_TYPES,
+    is_outlaw as is_outlaw_card,
+)
+
 # Capability IDs
 CAP_FINALE_OF_PROMISE = "spell.cast_graveyard_instant_sorcery_mv_x_exile_copy"
 CAP_FORGERS_FOUNDRY = "artifact.mana_exile_low_mv_spell_and_linked_free_cast"
@@ -65,19 +74,6 @@ HEARTLESS_CONSCRIPTION_DEPS = (
     CAP_HEARTLESS_CONSCRIPTION,
     "trigger.event.normalized_zone_change",
 )
-
-OUTLAW_CREATURE_TYPES: frozenset[str] = frozenset(
-    {"Assassin", "Mercenary", "Pirate", "Rogue", "Warlock"}
-)
-
-
-def _types_lower(card: Mapping[str, Any]) -> set[str]:
-    return {str(t).casefold() for t in card.get("types", ())}
-
-
-def _subtypes_lower(card: Mapping[str, Any]) -> set[str]:
-    return {str(t).casefold() for t in card.get("subtypes", ())}
-
 
 # ---------------------------------------------------------------------------
 # 1. Finale of Promise
@@ -386,12 +382,6 @@ def resolve_gonti_combat_damage_exile(
 # ---------------------------------------------------------------------------
 # 4. Graywater's Fixer
 # ---------------------------------------------------------------------------
-
-
-def is_outlaw_card(card: Mapping[str, Any]) -> bool:
-    """Return True if ``card`` has at least one outlaw creature subtype (CR 700.12)."""
-    subtypes = {str(s) for s in card.get("subtypes", ())}
-    return bool(subtypes & OUTLAW_CREATURE_TYPES)
 
 
 def graywaters_fixer_encore_cost(

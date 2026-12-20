@@ -27,6 +27,8 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
+from .p2_sa_col_5_common import WUBRG_COLORS as VALID_COLORS
+
 # Capability IDs
 CAP_OVERCLOCKED_DOUBLE = "trigger.attack.double_self_power_until_end_of_turn"
 CAP_OVERCLOCKED_EXCESS = "trigger.combat_damage.creature_excess_damage_energy"
@@ -87,8 +89,6 @@ SELECTIVE_OBLITERATION_DEPS = (
     CAP_SELECTIVE_OBLITERATION,
     "permanent.exile.effect",
 )
-
-VALID_COLORS = frozenset({"W", "U", "B", "R", "G"})
 
 
 # ---------------------------------------------------------------------------
