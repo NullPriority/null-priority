@@ -491,21 +491,31 @@ class P2Sb38EcstaticBeautyEngineTests(unittest.TestCase):
         self.assertEqual(engine.state.players["A"].zones["library"], [])
 
     def test_ecstatic_beauty_replay_snapshot_determinism_p2_sb_38(self) -> None:
-        def _run_once() -> str:
-            session, _ = _build_session(self.db, 3803, extra_card_names=("Rift Bolt",))
-            engine = session.engine
-            _clear_library(engine, "A")
-            _add_card(engine, "Plains", "A", "library", ref="A-snap-plains")
-            _add_card(engine, "Rift Bolt", "A", "library", ref="A-snap-rift")
-            spell = _add_card(engine, ECSTATIC_BEAUTY_NAME, "A", "stack", ref="A-snap-ecstatic")
-            sem_key = _find_program_key(engine, ECSTATIC_BEAUTY_ORACLE_ID, ECSTATIC_BEAUTY_OP)
-            _push_spell_item(engine, spell, seat="A", semantic_key=sem_key, cast_origin="hand")
-            _resolve_stack(session)
-            roundtrip = GameState.from_dict(engine.state.to_dict())
-            self.assertEqual(authoritative_state_hash(roundtrip), authoritative_state_hash(engine.state))
-            return authoritative_state_hash(engine.state)
+        session, _ = _build_session(self.db, 3803, extra_card_names=("Rift Bolt",))
+        engine = session.engine
+        _clear_library(engine, "A")
+        plains = _add_card(engine, "Plains", "A", "library", ref="A-snap-plains")
+        rift = _add_card(engine, "Rift Bolt", "A", "library", ref="A-snap-rift")
+        spell = _add_card(engine, ECSTATIC_BEAUTY_NAME, "A", "stack", ref="A-snap-ecstatic")
+        sem_key = _find_program_key(engine, ECSTATIC_BEAUTY_ORACLE_ID, ECSTATIC_BEAUTY_OP)
+        _push_spell_item(engine, spell, seat="A", semantic_key=sem_key, cast_origin="hand")
+        # Clear pending priority symmetrically before snapshot so both runs issue
+        # fresh valid capabilities against the exact same game_id and object_ids.
+        engine.permissions.invalidate_current()
+        engine.state.pending_decision = None
+        snap = copy.deepcopy(engine.state)
 
-        self.assertEqual(_run_once(), _run_once())
+        _resolve_stack(session)
+        h1 = authoritative_state_hash(engine.state)
+        self.assertEqual(authoritative_state_hash(GameState.from_dict(engine.state.to_dict())), h1)
+        self.assertEqual((plains.zone, rift.zone, rift.counters.get("time", 0)), ("exile", "exile", 4))
+
+        engine.state = snap
+        engine.permissions.invalidate_current()
+        engine.state.pending_decision = None
+        _resolve_stack(session)
+        h2 = authoritative_state_hash(engine.state)
+        self.assertEqual(h1, h2)
 
 
 class P2Sb38ImpendingFluxEngineTests(unittest.TestCase):
