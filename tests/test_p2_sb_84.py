@@ -265,10 +265,11 @@ class P2Sb84VulpineHarvesterTests(unittest.TestCase):
         item = StackItem(
             stack_id="st_1",
             ref="s1",
+            kind="triggered_ability",
             label=VULPINE_HARVESTER_NAME,
             controller="A",
             source_object_id=harvester.object_id,
-            targets=(sol_ring.ref,),
+            targets=[sol_ring.ref],
         )
         sink = _FakeSink(engine, self.db)
         bound = bind_p2_b3_24_effect(
@@ -318,10 +319,11 @@ class P2Sb84VulpineHarvesterTests(unittest.TestCase):
         item = StackItem(
             stack_id="st_2",
             ref="s2",
+            kind="triggered_ability",
             label=VULPINE_HARVESTER_NAME,
             controller="A",
             source_object_id=harvester.object_id,
-            targets=(big_artifact.ref,),
+            targets=[big_artifact.ref],
         )
         sink = _FakeSink(engine, self.db)
         bound = bind_p2_b3_24_effect(
@@ -411,6 +413,7 @@ class P2Sb84ExpandTheSphereTests(unittest.TestCase):
         item = StackItem(
             stack_id="st_3",
             ref="s3",
+            kind="spell",
             label=EXPAND_THE_SPHERE_NAME,
             controller="A",
         )
@@ -464,6 +467,7 @@ class P2Sb84ExpandTheSphereTests(unittest.TestCase):
         item = StackItem(
             stack_id="st_4",
             ref="s4",
+            kind="spell",
             label=EXPAND_THE_SPHERE_NAME,
             controller="A",
         )
