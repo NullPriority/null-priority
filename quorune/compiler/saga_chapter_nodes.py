@@ -235,6 +235,11 @@ def _special_chapter_body(
     if prepared is None and printed_saga and chapter_set_closed and parsed.chapters == (1,):
         from ..rules.yojimbo_target import template as mixed_tapped_exile_template
         prepared = mixed_tapped_exile_template(parsed.body)
+    if prepared is None and printed_saga and chapter_set_closed and parsed.chapters in {(1,), (2, 3)}:
+        from ..semantic_runtime.p2_b2_09_runtime import narfi_chapter_template
+        narfi = narfi_chapter_template(parsed.chapters, parsed.body)
+        if narfi is not None:
+            prepared, children, grant_dependencies = narfi
     if prepared is None and printed_saga and chapter_set_closed and parsed.chapters == (2, 3):
         from .protected_attack_payment_templates import next_turn_attack_payment_template
 
