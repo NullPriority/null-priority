@@ -1,0 +1,112 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b7-40-invoke-the-firemind",
+      "card_name": "Invoke the Firemind",
+      "face_name": "Invoke the Firemind",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Choose one —\n• Draw X cards.\n• Invoke the Firemind deals X damage to any target."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b7-40-invoke-the-firemind-v1",
+          "effects": [
+            {
+              "op": "p2_b7_40_invoke_the_firemind",
+              "p2_b7_40_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-40",
+            "cr-107-3a",
+            "cr-120-3",
+            "cr-121-1",
+            "cr-608-2",
+            "cr-700-2"
+          ],
+          "capability_deps": [
+            "spell.invoke_the_firemind.modal_draw_x_or_deal_x_damage_any_target"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via InvokeTheFiremindChoiceHandler: modal sorcery that either draws X cards or deals X damage to any target."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b7-40-savra-queen-of-the-golgari",
+      "card_name": "Savra, Queen of the Golgari",
+      "face_name": "Savra, Queen of the Golgari",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever you sacrifice a black creature, you may pay 2 life. If you do, each other player sacrifices a creature of their choice."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "sacrifice",
+          "template_id": "p2-b7-40-savra-black-sacrifice-v1",
+          "effects": [
+            {
+              "op": "p2_b7_40_savra_black_sacrifice",
+              "p2_b7_40_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-40",
+            "cr-119-4",
+            "cr-603-10a",
+            "cr-608-2",
+            "cr-701-17a"
+          ],
+          "capability_deps": [
+            "trigger.sacrifice.savra_black_creature_pay_2_life_others_sacrifice"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via SavraBlackSacrificeChoiceHandler: whenever controller sacrifices a black creature, controller may pay 2 life; if they do, each other player sacrifices a creature of their choice."
+        },
+        {
+          "match": {
+            "exact_material": "Whenever you sacrifice a green creature, you may gain 2 life."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "sacrifice",
+          "template_id": "p2-b7-40-savra-green-sacrifice-v1",
+          "effects": [
+            {
+              "op": "p2_b7_40_savra_green_sacrifice",
+              "p2_b7_40_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-40",
+            "cr-119-1",
+            "cr-603-10a",
+            "cr-608-2"
+          ],
+          "capability_deps": [
+            "trigger.sacrifice.savra_green_creature_may_gain_2_life"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via SavraGreenSacrificeChoiceHandler: whenever controller sacrifices a green creature, controller may gain 2 life."
+        }
+      ]
+    }
+  ]
+}
