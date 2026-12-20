@@ -1,0 +1,111 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b5-15-cruel-alliance",
+      "card_name": "Cruel Alliance",
+      "face_name": "Cruel Alliance",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Teamwork 2"
+          },
+          "node_index": 0,
+          "kind": "static_ability",
+          "active_zone": "stack",
+          "event": "cast",
+          "template_id": "p2-b5-15-cruel-alliance-teamwork-v1",
+          "effects": [
+            {
+              "op": "p2_b5_15_cruel_alliance_teamwork",
+              "p2_b5_15_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-15",
+            "cr-118-8",
+            "cr-601-2b",
+            "cr-601-2h"
+          ],
+          "capability_deps": [
+            "casting.teamwork.tap_creatures_total_power"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via CruelAllianceTeamworkChoiceHandler and CruelAllianceTeamworkIntent: optional additional cost reusing TeamworkDeclaration to tap distinct untapped creatures controlled by caster with total power 2 or more."
+        },
+        {
+          "match": {
+            "exact_material": "Exile target creature with mana value 3 or less. If this spell was cast using teamwork, instead exile target creature and you gain 3 life."
+          },
+          "node_index": 1,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b5-15-cruel-alliance-v1",
+          "effects": [
+            {
+              "op": "p2_b5_15_cruel_alliance",
+              "p2_b5_15_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-15",
+            "cr-115-1",
+            "cr-119-3",
+            "cr-406-1",
+            "cr-608-2b"
+          ],
+          "capability_deps": [
+            "spell.cruel_alliance.exile_creature_teamwork_upgrade"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via CruelAllianceChoiceHandler and CruelAllianceIntent: exiles target creature with mana value 3 or less, or if cast using teamwork, exiles any target creature and its controller gains 3 life."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b5-15-doomfall",
+      "card_name": "Doomfall",
+      "face_name": "Doomfall",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Choose one \u2014"
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b5-15-doomfall-v1",
+          "effects": [
+            {
+              "op": "p2_b5_15_doomfall",
+              "p2_b5_15_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-15",
+            "cr-406-1",
+            "cr-608-2",
+            "cr-700-2",
+            "cr-701-16"
+          ],
+          "capability_deps": [
+            "spell.doomfall.modal_exile_creature_or_hand_nonland"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via DoomfallChoiceHandler, DoomfallExileCreatureChoiceHandler, and DoomfallExileHandCardChoiceHandler: modal sorcery targeting an opponent; either that opponent exiles a creature they control, or they reveal their hand and the caster chooses a nonland card from it to exile."
+        }
+      ]
+    }
+  ]
+}
