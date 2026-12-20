@@ -74,8 +74,8 @@ def _build_engine(
         decks[seat] = DeckDefinition(
             commanders=("Zurzoth, Chaos Rider",),
             entries=(
-                DeckEntry(name="Zurzoth, Chaos Rider", quantity=1, section="commander"),
-                DeckEntry(name="Mountain", quantity=99, section="mainboard"),
+                DeckEntry(name="Zurzoth, Chaos Rider", quantity=1, board="commander"),
+                DeckEntry(name="Mountain", quantity=99, board="mainboard"),
             ),
         )
     return CommanderEngine.create(
@@ -374,8 +374,8 @@ class TestP2Sb112(unittest.TestCase):
             SimpleNamespace(actor="A", query=None),
         )
         self.assertIsInstance(prep_draw.auto_continue, AutoContinue)
-        self.assertEqual(len(prep_draw.auto_continue.intents), 1)
-        self.assertIsInstance(prep_draw.auto_continue.intents[0], ZurzothDrawDevilIntent)
+        self.assertEqual(len(prep_draw.preparation_intents), 1)
+        self.assertIsInstance(prep_draw.preparation_intents[0], ZurzothDrawDevilIntent)
 
         # Zurzoth devil-attack auto-continues.
         h_atk = registry.handler_for_operation(ZURZOTH_DEVIL_ATTACK_OP)
@@ -391,7 +391,7 @@ class TestP2Sb112(unittest.TestCase):
             SimpleNamespace(actor="A", query=None),
         )
         self.assertIsInstance(prep_atk.auto_continue, AutoContinue)
-        self.assertIsInstance(prep_atk.auto_continue.intents[0], ZurzothDevilAttackIntent)
+        self.assertIsInstance(prep_atk.preparation_intents[0], ZurzothDevilAttackIntent)
 
         # Crooked Scales prompts for opponent creature, own creature, and pay_repeat.
         h_scales = registry.handler_for_operation(CROOKED_SCALES_OP)

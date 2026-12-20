@@ -99,10 +99,9 @@ class ZurzothDrawDevilChoiceHandler:
         )
         return SemanticChoicePreparation(
             request=None,
-            continuation_effect=None,
+            continuation_effect=FrozenMap(dict(effect)),
+            preparation_intents=(intent,),
             auto_continue=AutoContinue(
-                intents=(intent,),
-                prepend_effects=(),
                 reason=f"{ZURZOTH_NAME}: opponent drew first card off-turn",
             ),
         )
@@ -167,10 +166,9 @@ class ZurzothDevilAttackChoiceHandler:
         )
         return SemanticChoicePreparation(
             request=None,
-            continuation_effect=None,
+            continuation_effect=FrozenMap(dict(effect)),
+            preparation_intents=(intent,),
             auto_continue=AutoContinue(
-                intents=(intent,),
-                prepend_effects=(),
                 reason=f"{ZURZOTH_NAME}: Devils attack players",
             ),
         )
@@ -376,10 +374,9 @@ class CrookedScalesFlipChoiceHandler:
         )
         return SemanticChoicePreparation(
             request=None,
-            continuation_effect=None,
+            continuation_effect=FrozenMap(dict(effect)),
+            preparation_intents=(intent,),
             auto_continue=AutoContinue(
-                intents=(intent,),
-                prepend_effects=(),
                 reason=f"{CROOKED_SCALES_NAME}: resolve coin flip",
             ),
         )
