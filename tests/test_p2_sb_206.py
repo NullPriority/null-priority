@@ -77,19 +77,36 @@ class _FakeSink:
 def _make_state(*seats: str, active: str | None = None, turn_sequence: int = 1) -> GameState:
     seat_list = list(seats) if seats else ["p1", "p2", "p3"]
     active_seat = active or seat_list[0]
-    players = {
-        seat: PlayerState(seat=seat, name=seat, in_game=True, life=40)
-        for seat in seat_list
-    }
+    players = {}
+    for seat in seat_list:
+        p = PlayerState(seat=seat, name=seat, in_game=True, life=40)
+        p.zones = {
+            "library": [],
+            "hand": [],
+            "battlefield": [],
+            "graveyard": [],
+            "exile": [],
+            "command": [],
+        }
+        players[seat] = p
     state = GameState(
+        game_id="test-p2-sb-206",
         config=GameConfig(seed=206),
-        turn_order=list(seat_list),
         players=players,
+        cards={},
+        deck_names={seat: f"{seat}-deck" for seat in seat_list},
+        commander_oracle_ids={seat: [] for seat in seat_list},
+        turn_order=list(seat_list),
+        current_turn=None,
+        last_normal_turn_player=None,
         active_player=active_seat,
         priority_player=active_seat,
         phase="main",
         step="precombat_main",
         turn_sequence=turn_sequence,
+        stack=[],
+        events=[],
+        annotations=[],
         turn_history=TurnHistory(schema_version=1),
     )
     return state
