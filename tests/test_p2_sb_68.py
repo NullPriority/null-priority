@@ -31,7 +31,7 @@ from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.destruction import destroy_permanent_refs
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, StackItem
+from quorune.model import CardInstance, GameConfig, IdentitySnapshot, StackItem
 from quorune.projection import ProjectionCursor, StateProjector
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_runtime.creation_execution import CREATION_INTENT_TYPES, execute_creation_intent
@@ -69,32 +69,29 @@ _LLANOWAR_ELVES_OID = "68954295-54e3-4303-a6bc-fc4547a4e3a3"
 _WASTES_OID = "05d24b0c-904a-46b6-b42a-96a4d91a0dd4"
 
 
-def _make_engine(seats: tuple[str, ...] = ("A", "B", "C")) -> CommanderEngine:
+def _make_engine(seats: tuple[str, ...] = ("A", "B", "C", "D")) -> CommanderEngine:
     db = CardDatabase(resolve_pinned_card_db())
-    deck_a = DeckDefinition(
-        name="Deck A",
-        commanders=(DeckEntry(UMBRA_MYSTIC_NAME, 1),),
-        cards=(
+    deck = DeckDefinition(
+        "P2 SB68 Test",
+        [
+            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
+            DeckEntry(UMBRA_MYSTIC_NAME, 1),
             DeckEntry(DESECRATE_REALITY_NAME, 1),
             DeckEntry("Plains", 40),
-            DeckEntry("Wastes", 40),
-            DeckEntry("Grizzly Bears", 6),
-            DeckEntry("Sol Ring", 6),
-            DeckEntry("Murder", 6),
-        ),
+        ],
+        ["Isamaru, Hound of Konda"],
     )
-    deck_b = DeckDefinition(
-        name="Deck B",
-        commanders=(DeckEntry("Grizzly Bears", 1),),
-        cards=(
-            DeckEntry("Plains", 90),
-            DeckEntry("Pacifism", 5),
-            DeckEntry("Llanowar Elves", 4),
-        ),
+    deck_other = DeckDefinition(
+        "P2 SB68 Other",
+        [
+            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
+            DeckEntry("Plains", 40),
+        ],
+        ["Isamaru, Hound of Konda"],
     )
-    decks = {seat: (deck_a if seat == "A" else deck_b) for seat in seats}
-    engine = CommanderEngine(db, GameConfig(seats=seats, starting_life=40), decks)
-    return engine
+    all_seats = ("A", "B", "C", "D")
+    decks = {seat: (deck if seat == "A" else deck_other) for seat in all_seats}
+    return CommanderEngine.create(db, decks, first_player="A", config=GameConfig(seed=6801))
 
 
 def _place_card(
@@ -111,21 +108,27 @@ def _place_card(
     phased_out: bool = False,
     marked_damage: int = 0,
 ) -> CardInstance:
+    rec = engine.card_db.by_oracle_id(oracle_id)
+    is_public = zone in {"battlefield", "graveyard", "exile", "command"}
     card = CardInstance(
+        initial_identity=IdentitySnapshot.capture(rec),
         object_id=object_id,
         ref=ref,
-        oracle_id=oracle_id,
-        printed_name=name,
+        oracle_id=rec.oracle_id,
+        printed_name=rec.name,
         owner=owner,
         controller=controller,
         zone=zone,
         attached_to=attached_to,
         phased_out=phased_out,
         marked_damage=marked_damage,
-        known_to=[],
-        revealed_to=[],
+        known_to=list(engine.seats) if is_public else [owner],
+        revealed_to=list(engine.seats) if is_public else [],
+        entered_battlefield_turn_sequence=max(0, engine.state.turn_sequence - 1) if zone == "battlefield" else 0,
     )
     engine.state.cards[object_id] = card
+    if zone in engine.state.players[owner].zones:
+        engine.state.players[owner].zones[zone].append(object_id)
     return card
 
 
