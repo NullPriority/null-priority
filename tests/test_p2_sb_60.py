@@ -339,7 +339,7 @@ class P2Sb60SierraTests(unittest.TestCase):
 
         food_ref = result["food_tokens_created"][0]
         food_card = next(c for c in engine.state.cards.values() if c.ref == food_ref)
-        self.assertEqual(food_card.printed_name, "Food")
+        self.assertEqual(food_card.printed_name, "Food Token")
         self.assertEqual(food_card.zone, "battlefield")
         self.assertEqual(food_card.controller, "A")
 
