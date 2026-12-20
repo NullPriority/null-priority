@@ -174,8 +174,8 @@ class DragonRevealEdictAndAttackDrainTests(unittest.TestCase):
         registry = SemanticChoiceRegistry(())
         for handler in DRAGON_REVEAL_EDICT_AND_ATTACK_DRAIN_CHOICE_HANDLERS:
             registry.register(handler)
-        self.assertIsNotNone(registry.handler_for(FOUL_TONGUE_INVOCATION_OP))
-        self.assertIsNotNone(registry.handler_for(FOUL_TONGUE_SHRIEK_OP))
+        self.assertIsNotNone(registry.handler_for_operation(FOUL_TONGUE_INVOCATION_OP))
+        self.assertIsNotNone(registry.handler_for_operation(FOUL_TONGUE_SHRIEK_OP))
 
         for record in (_card_record_invocation(), _card_record_shriek()):
             compiled = compile_oracle_card(record)

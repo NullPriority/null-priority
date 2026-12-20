@@ -11,7 +11,7 @@
       "nodes": [
         {
           "match": {
-            "exact_material": "At the beginning of your upkeep, each player discards a card. Each opponent who discarded a card that shares a card type with the card you discarded loses 3 life. (Players reveal the discarded cards simultaneously.)"
+            "startswith": "At the beginning of your upkeep, each player discards a card. Each opponent who discarded a card that shares a card type with the card you discarded loses 3 life."
           },
           "node_index": 0,
           "kind": "triggered_ability",

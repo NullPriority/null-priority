@@ -276,7 +276,7 @@ class NightsnareTests(unittest.TestCase):
         self.assertEqual(rec["discarded_refs"], ["p2_s1"])
 
     def test_decline_routes_to_opponent_choosing_two_cards(self) -> None:
-        state = _make_state(("P1", "P2"))
+        state = _make_state(("P1", "P2", "P3"))
         self._seed_hands(state)
         host = _make_host(state)
         pick_h = NightsnareChooseNonlandChoiceHandler()
@@ -416,7 +416,7 @@ class RegistrationAndSpecTests(unittest.TestCase):
             card = db.lookup_oracle(oracle_id) if hasattr(db, "lookup_oracle") else db.lookup(name)
             self.assertIsNotNone(card)
             compiled = compile_oracle_card(card)
-            self.assertTrue(compiled.nodes)
+            self.assertTrue(compiled.faces[0].nodes)
 
 
 if __name__ == "__main__":

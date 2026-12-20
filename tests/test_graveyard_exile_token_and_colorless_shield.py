@@ -233,8 +233,8 @@ class GraveyardExileTokenAndColorlessShieldTests(unittest.TestCase):
         db_path = resolve_pinned_card_db()
         if db_path.exists():
             db = CardDatabase(db_path)
-            corpseweft = db.by_name("Corpseweft")
-            focus = db.by_name("Lithomancer's Focus")
+            corpseweft = db.lookup("Corpseweft")
+            focus = db.lookup("Lithomancer's Focus")
         else:
             corpseweft = _synthetic_card_record(
                 oracle_id=CORPSEWEFT_ORACLE_ID,

@@ -369,7 +369,7 @@ def execute_ally_forced_attack_intent(sink: Any, intent: AllyForcedAttackIntent)
             ann["forced_attack_reason"] = str(result["reason"])
     records = _ensure_stats_list(state, RECKLESS_COHORT_STATS_KEY)
     records.append(dict(result))
-    _log_event(state, RECKLESS_COHORT_EVENT, **result)
+    _log_event(sink, intent.controller, RECKLESS_COHORT_EVENT, "Reckless Cohort forced attack evaluation", result)
     return result
 
 
@@ -476,7 +476,7 @@ def execute_chandras_fury_intent(sink: Any, intent: ChandrasFuryIntent) -> dict[
                 "capability": intent.capability,
             }
             _ensure_stats_list(state, CHANDRAS_FURY_STATS_KEY).append(dict(result))
-            _log_event(state, CHANDRAS_FURY_EVENT, **result)
+            _log_event(sink, intent.controller, CHANDRAS_FURY_EVENT, "Chandra's Fury resolved", result)
             return result
         pstate = state.players[intent.target_ref]
         if _player_has_target_protection(pstate, intent.controller):
@@ -492,7 +492,7 @@ def execute_chandras_fury_intent(sink: Any, intent: ChandrasFuryIntent) -> dict[
                 "capability": intent.capability,
             }
             _ensure_stats_list(state, CHANDRAS_FURY_STATS_KEY).append(dict(result))
-            _log_event(state, CHANDRAS_FURY_EVENT, **result)
+            _log_event(sink, intent.controller, CHANDRAS_FURY_EVENT, "Chandra's Fury resolved", result)
             return result
         life_before = int(getattr(pstate, "life", 0))
         life_after = life_before - intent.primary_damage
@@ -513,7 +513,7 @@ def execute_chandras_fury_intent(sink: Any, intent: ChandrasFuryIntent) -> dict[
                 "capability": intent.capability,
             }
             _ensure_stats_list(state, CHANDRAS_FURY_STATS_KEY).append(dict(result))
-            _log_event(state, CHANDRAS_FURY_EVENT, **result)
+            _log_event(sink, intent.controller, CHANDRAS_FURY_EVENT, "Chandra's Fury resolved", result)
             return result
         if _permanent_has_target_protection(pw_card, intent.controller):
             result = {
@@ -528,7 +528,7 @@ def execute_chandras_fury_intent(sink: Any, intent: ChandrasFuryIntent) -> dict[
                 "capability": intent.capability,
             }
             _ensure_stats_list(state, CHANDRAS_FURY_STATS_KEY).append(dict(result))
-            _log_event(state, CHANDRAS_FURY_EVENT, **result)
+            _log_event(sink, intent.controller, CHANDRAS_FURY_EVENT, "Chandra's Fury resolved", result)
             return result
         loyalty_before, loyalty_after = _remove_loyalty_from_planeswalker(pw_card, intent.primary_damage)
         affected_controller = _card_controller(pw_card)
@@ -558,7 +558,7 @@ def execute_chandras_fury_intent(sink: Any, intent: ChandrasFuryIntent) -> dict[
         "capability": intent.capability,
     }
     _ensure_stats_list(state, CHANDRAS_FURY_STATS_KEY).append(dict(result))
-    _log_event(state, CHANDRAS_FURY_EVENT, **result)
+    _log_event(sink, intent.controller, CHANDRAS_FURY_EVENT, "Chandra's Fury resolved", result)
     return result
 
 

@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from quorune.carddb import CardDatabase
-from quorune.compiler.oracle_compiler import compile_oracle_card
+from quorune.oracle_ir import compile_oracle_card
 from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry
@@ -122,13 +122,17 @@ def _make_stack_item(ref: str, controller: str, *, kind: str = "triggered_abilit
 
 
 def _cloned_registry_with_fragment() -> CapabilityRegistry:
-    reg = CapabilityRegistry.load_default()
+    from quorune.rules.capabilities import DEFAULT_CAPABILITY_REGISTRY, read_capability_registry_document
+    raw = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
     frag_path = Path(__file__).resolve().parents[1] / "local" / "cap-fragments" / "upkeep_discard_and_cant_block_ping.json"
-    frag = json.loads(frag_path.read_text(encoding="utf-8"))
-    for entry in frag["capabilities"]:
-        if entry["id"] not in reg.capabilities:
-            reg.capabilities[entry["id"]] = entry
-    return reg
+    if frag_path.exists():
+        frag = json.loads(frag_path.read_text(encoding="utf-8"))
+        existing = {c["id"] for c in raw["capabilities"]}
+        for entry in frag["capabilities"]:
+            if entry["id"] not in existing:
+                raw["capabilities"].append(entry)
+                existing.add(entry["id"])
+    return CapabilityRegistry(raw)
 
 
 class UpkeepDiscardAndCantBlockPingTests(unittest.TestCase):
@@ -144,15 +148,15 @@ class UpkeepDiscardAndCantBlockPingTests(unittest.TestCase):
         db = CardDatabase(db_path)
         reg = _cloned_registry_with_fragment()
 
-        dread = db.get(CREEPING_DREAD_NAME)
+        dread = db.lookup(CREEPING_DREAD_NAME)
         self.assertEqual(dread.oracle_id, CREEPING_DREAD_ORACLE_ID)
-        dread_compiled = compile_oracle_card(dread, registry=reg)
-        self.assertTrue(any(CREEPING_DREAD_CAPABILITY in (n.capability_deps or ()) for n in dread_compiled.nodes))
+        dread_compiled = compile_oracle_card(dread, capability_registry=reg)
+        self.assertTrue(any(CREEPING_DREAD_CAPABILITY in (n.capability_dependencies or ()) for n in dread_compiled.faces[0].nodes))
 
-        gambit = db.get(SPARKMAGES_GAMBIT_NAME)
+        gambit = db.lookup(SPARKMAGES_GAMBIT_NAME)
         self.assertEqual(gambit.oracle_id, SPARKMAGES_GAMBIT_ORACLE_ID)
-        gambit_compiled = compile_oracle_card(gambit, registry=reg)
-        self.assertTrue(any(SPARKMAGES_GAMBIT_CAPABILITY in (n.capability_deps or ()) for n in gambit_compiled.nodes))
+        gambit_compiled = compile_oracle_card(gambit, capability_registry=reg)
+        self.assertTrue(any(SPARKMAGES_GAMBIT_CAPABILITY in (n.capability_dependencies or ()) for n in gambit_compiled.faces[0].nodes))
 
     def test_creeping_dread_multiplayer_apnap_simultaneous_discard_and_life_loss(self) -> None:
         state = _make_state(("p1", "p2", "p3"), life=40)
