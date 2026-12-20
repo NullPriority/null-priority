@@ -53,6 +53,10 @@ class FakeCardRecord:
     type_line: str
     power: str | None = None
     toughness: str | None = None
+    mana_cost: str = ""
+    mana_value: int | None = None
+    keywords: tuple[str, ...] = ()
+    colors: tuple[str, ...] = ()
 
 
 class FakeCardDB:
