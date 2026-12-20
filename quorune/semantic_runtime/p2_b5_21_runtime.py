@@ -19,12 +19,13 @@ Cards covered:
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Mapping
+from typing import TYPE_CHECKING, Any, Mapping
 
 from ..characteristic_evaluation import type_parts
-from ..rules.activation_costs import FixedTapCostCandidate
-from ..rules.casting.additional_tap_costs import TeamworkDeclaration
 from .context import SemanticNodeError
+
+if TYPE_CHECKING:
+    from ..rules.casting.additional_tap_costs import TeamworkDeclaration
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -528,6 +529,9 @@ def build_teamwork_declaration(
     threshold: int = HULK_SMASH_TEAMWORK_THRESHOLD,
 ) -> TeamworkDeclaration:
     """Build a ``TeamworkDeclaration`` from battlefield creature refs."""
+    from ..rules.activation_costs import FixedTapCostCandidate
+    from ..rules.casting.additional_tap_costs import TeamworkDeclaration
+
     if declared is False or (declared is None and not creature_refs):
         return TeamworkDeclaration(threshold=threshold, declared=False, identities=())
     identities: list[FixedTapCostCandidate] = []
