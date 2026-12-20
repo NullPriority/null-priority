@@ -111,15 +111,24 @@ def _make_state(active_player: str = "p1", turn_sequence: int = 1) -> GameState:
         }
         p.stats = {}
     state = GameState(
+        game_id="test-p2-sb-200",
         config=GameConfig(seed=200),
         players={"p1": p1, "p2": p2},
+        cards={},
+        deck_names={"p1": "p1-deck", "p2": "p2-deck"},
+        commander_oracle_ids={"p1": [], "p2": []},
         turn_order=["p1", "p2"],
+        current_turn=None,
+        last_normal_turn_player=None,
         active_player=active_player,
+        turn_sequence=turn_sequence,
         phase="main",
         step="main1",
+        stack=[],
+        events=[],
+        annotations=[],
         turn_history=TurnHistory(schema_version=1),
     )
-    state.turn_sequence = turn_sequence
     return state
 
 
