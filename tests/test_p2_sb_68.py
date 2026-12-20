@@ -152,7 +152,7 @@ class _ChoiceQuery:
         self._rows = rows
         self.active_seats = seats
         self.active_seat = active_seat
-        from quorune.selection.apnap import apnap_order
+        from quorune.rules.p2_common import apnap_order
         self.apnap_order = apnap_order(seats, active_seat)
 
     def objects(self, *, zones=(), controller=None, owner=None):
