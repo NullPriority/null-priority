@@ -119,20 +119,19 @@ def _add_card(
     owner: str,
     zone: str,
     name: str,
-    oracle_id: str,
-    type_line: str,
     controller: str | None = None,
 ) -> CardInstance:
+    rec = engine.card_db.lookup(name)
     card = CardInstance(
         object_id=object_id,
         ref=f"ref:{object_id}",
-        oracle_id=oracle_id,
-        printed_name=name,
+        oracle_id=rec.oracle_id,
+        printed_name=rec.name,
         owner=owner,
         controller=controller or owner,
         zone=zone,
         marked_damage=0,
-        annotations={"type_line": type_line},
+        annotations={"type_line": rec.type_line},
     )
     engine.state.cards[object_id] = card
     engine.state.players[owner].zones.setdefault(zone, []).append(object_id)
@@ -179,16 +178,20 @@ class TestP2Sb136(unittest.TestCase):
         db = CardDatabase(resolve_pinned_card_db())
         sem_reg = SemanticRegistry()
         cap_reg = _cloned_registry_with_sb136_trusted()
-        report = register_generated_programs(
+        records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
+        register_generated_programs(
             db,
             sem_reg,
+            records,
+            trust_level="provisional",
             capability_registry=cap_reg,
-            oracle_ids=_TARGET_ORACLE_IDS,
+            capability_profile="commander_review",
         )
-        self.assertTrue(report is not None)
         for oid in _TARGET_ORACLE_IDS:
-            card = db.by_oracle_id(oid)
-            self.assertIsNotNone(card)
+            self.assertTrue(
+                sem_reg.programs_for_oracle(oid),
+                f"No programs registered for {oid}",
+            )
 
         choice_reg = default_semantic_choice_registry()
         for op in P2_B4_16_OPS:
@@ -234,27 +237,21 @@ class TestP2Sb136(unittest.TestCase):
             object_id="9001",
             owner="p1",
             zone="battlefield",
-            name="Test Bear",
-            oracle_id="00000000-0000-0000-0000-000000000001",
-            type_line="Creature — Bear",
+            name="Grizzly Bears",
         )
         c2 = _add_card(
             engine,
             object_id="9002",
             owner="p2",
             zone="battlefield",
-            name="Opponent Elf",
-            oracle_id="00000000-0000-0000-0000-000000000002",
-            type_line="Creature — Elf",
+            name="Llanowar Elves",
         )
         non_creature = _add_card(
             engine,
             object_id="9003",
             owner="p1",
             zone="battlefield",
-            name="Test Relic",
-            oracle_id="00000000-0000-0000-0000-000000000003",
-            type_line="Artifact",
+            name="Sol Ring",
         )
 
         # Deterministic d12 roll sanity check
@@ -328,27 +325,21 @@ class TestP2Sb136(unittest.TestCase):
             object_id="9101",
             owner="p1",
             zone="graveyard",
-            name="Fallen Bear",
-            oracle_id="00000000-0000-0000-0000-000000000011",
-            type_line="Creature — Bear",
+            name="Grizzly Bears",
         )
         milled = _add_card(
             engine,
             object_id="9102",
             owner="p1",
             zone="graveyard",
-            name="Milled Bear",
-            oracle_id="00000000-0000-0000-0000-000000000012",
-            type_line="Creature — Bear",
+            name="Llanowar Elves",
         )
         non_creature = _add_card(
             engine,
             object_id="9103",
             owner="p1",
             zone="graveyard",
-            name="Broken Relic",
-            oracle_id="00000000-0000-0000-0000-000000000013",
-            type_line="Artifact",
+            name="Sol Ring",
         )
         _record_died_this_turn(
             engine,
@@ -408,18 +399,14 @@ class TestP2Sb136(unittest.TestCase):
             object_id="9201",
             owner="p1",
             zone="graveyard",
-            name="Fallen One",
-            oracle_id="00000000-0000-0000-0000-000000000021",
-            type_line="Creature — Knight",
+            name="Grizzly Bears",
         )
         d2 = _add_card(
             engine,
             object_id="9202",
             owner="p1",
             zone="graveyard",
-            name="Fallen Two",
-            oracle_id="00000000-0000-0000-0000-000000000022",
-            type_line="Creature — Angel",
+            name="Llanowar Elves",
         )
         _record_died_this_turn(
             engine, turn_sequence=turn_seq, object_incarnation=d1.object_id
