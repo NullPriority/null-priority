@@ -1,0 +1,111 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b4-25-tromokratis",
+      "card_name": "Tromokratis",
+      "face_name": "Tromokratis",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Tromokratis has hexproof unless it's attacking or blocking."
+          },
+          "node_index": 0,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "continuous",
+          "template_id": "p2-b4-25-tromokratis-conditional-hexproof-v1",
+          "effects": [
+            {
+              "op": "p2_b4_25_tromokratis_conditional_hexproof",
+              "p2_b4_25_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-25",
+            "cr-604-1",
+            "cr-613-1f",
+            "cr-702-11"
+          ],
+          "capability_deps": [
+            "static.tromokratis.hexproof_unless_attacking_or_blocking"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via TromokratisConditionalHexproofChoiceHandler and TromokratisConditionalHexproofIntent: Tromokratis has hexproof while on the battlefield unless it is currently attacking or blocking."
+        },
+        {
+          "match": {
+            "exact_material": "Tromokratis can't be blocked unless all creatures defending player controls block it."
+          },
+          "node_index": 1,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "continuous",
+          "template_id": "p2-b4-25-tromokratis-all-block-restriction-v1",
+          "effects": [
+            {
+              "op": "p2_b4_25_tromokratis_all_block_restriction",
+              "p2_b4_25_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-25",
+            "cr-509-1b",
+            "cr-604-1",
+            "cr-604-2"
+          ],
+          "capability_deps": [
+            "static.tromokratis.cant_be_blocked_unless_all_block"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via TromokratisAllBlockRestrictionChoiceHandler and TromokratisAllBlockRestrictionIntent: Tromokratis can't be blocked unless every creature controlled by the defending player blocks it."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b4-25-open-into-wonder",
+      "card_name": "Open into Wonder",
+      "face_name": "Open into Wonder",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "X target creatures can't be blocked this turn. Until end of turn, those creatures gain \"Whenever this creature deals combat damage to a player, draw a card.\""
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b4-25-open-into-wonder-v1",
+          "effects": [
+            {
+              "op": "p2_b4_25_open_into_wonder",
+              "p2_b4_25_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-25",
+            "cr-107-3a",
+            "cr-509-1b",
+            "cr-603-2",
+            "cr-611-2a",
+            "cr-613-1f"
+          ],
+          "capability_deps": [
+            "spell.open_into_wonder.x_targets_unblockable_combat_draw"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via OpenIntoWonderChoiceHandler and OpenIntoWonderIntent: chooses X target creatures on the battlefield, makes them unblockable this turn, and grants them a combat-damage-to-player draw trigger until end of turn with CR 400.7-aware riders on PlayerState.stats."
+        }
+      ]
+    }
+  ]
+}
