@@ -515,19 +515,18 @@ def targeted_return_to_hand_node_capabilities(
 ) -> tuple[str, ...]:
     """Return capabilities only for the closed direct battlefield grammar."""
 
+    if len(effects) != 1:
+        return ()
     mechanics = _mechanic_set(mechanic_ids)
-    direct_target = (
-        DirectPermanentTargetSpec.from_target_schema(target_schema)
-        if direct_permanent_target_schema_is_closed(target_schema)
-        else None
-    )
+    if not {"return-to-owner-hand", "cr-115-targets"}.issubset(mechanics):
+        return ()
+    try:
+        direct_target = DirectPermanentTargetSpec.from_target_schema(target_schema)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        direct_target = None
     if (
-        not {"return-to-owner-hand", "cr-115-targets"}.issubset(mechanics)
-        or len(effects) != 1
-        or (
-            dict(target_schema or {}) not in _TARGETED_RETURN_TO_HAND_SCHEMAS
-            and direct_target is None
-        )
+        dict(target_schema or {}) not in _TARGETED_RETURN_TO_HAND_SCHEMAS
+        and direct_target is None
     ):
         return ()
     effect = effects[0]

@@ -401,6 +401,67 @@ def _wrap_optional_capabilities(dependencies: Iterable[str]) -> tuple[str, ...]:
     return tuple(sorted({FIXED_OPTIONAL_EFFECT_CAPABILITY, *dependencies}))
 
 
+_OPTIONAL_MANA_PAYMENT_DEPS: tuple[Any, ...] | None = None
+
+
+def _load_optional_mana_payment_deps() -> tuple[Any, ...]:
+    global _OPTIONAL_MANA_PAYMENT_DEPS
+    if _OPTIONAL_MANA_PAYMENT_DEPS is not None:
+        return _OPTIONAL_MANA_PAYMENT_DEPS
+    from .paid_entrant_artifact_copy import (
+        marks_paid_entrant_artifact_copy, paid_entrant_artifact_copy_node_dependencies,
+    )
+    from .life_gain_counted_results import (
+        capped_life_gain_draw_node_capabilities,
+        life_gain_life_draw_node_capabilities,
+        uses_capped_life_gain_draw,
+        uses_life_gain_life_draw,
+    )
+    from .entrant_x_reflexive import entrant_x_node_capabilities, uses_entrant_x_payment
+    from .legend_of_yangchen import (
+        YANGCHEN_CH1_OPERATION,
+        airbend_other_nonland_dependencies,
+        uses_airbend_other_nonland,
+        yangchen_ch1_dependencies,
+    )
+    from .summon_brynhildr import (
+        BRYNHILDR_CH1_OPERATION,
+        BRYNHILDR_HASTE_FIELD,
+        brynhildr_ch1_dependencies,
+        brynhildr_ch23_dependencies,
+    )
+    from .liliana_heretical_healer import (
+        LILIANA_FRONT_BINDING,
+        LILIANA_MINUS_X_SCHEMA_FIELD,
+        liliana_front_dependencies,
+        liliana_minus_x_dependencies,
+    )
+    from .nonmana_activation_copy import marks_activation_copy_payment, nonmana_activation_copy_node_dependencies
+    from ..fixed_effect_payment import MANDATORY_SOURCE_COUNTER_FOLLOWUP_VERSION
+    from ..spell_caster_sacrifice_payment import SPELL_CASTER_SACRIFICE_PAYMENT_VERSION
+    from .attached_copy_payment import VERSION as ATTACHED_COPY_PAYMENT_VERSION
+
+    fixed_payment_versions = (
+        2, 3, 4, 6, 7, 8, 9, 10, 11, SPELL_CASTER_SACRIFICE_PAYMENT_VERSION,
+        MANDATORY_SOURCE_COUNTER_FOLLOWUP_VERSION, ATTACHED_COPY_PAYMENT_VERSION,
+    )
+    _OPTIONAL_MANA_PAYMENT_DEPS = (
+        marks_paid_entrant_artifact_copy, paid_entrant_artifact_copy_node_dependencies,
+        capped_life_gain_draw_node_capabilities, life_gain_life_draw_node_capabilities,
+        uses_capped_life_gain_draw, uses_life_gain_life_draw,
+        entrant_x_node_capabilities, uses_entrant_x_payment,
+        YANGCHEN_CH1_OPERATION, airbend_other_nonland_dependencies,
+        uses_airbend_other_nonland, yangchen_ch1_dependencies,
+        BRYNHILDR_CH1_OPERATION, BRYNHILDR_HASTE_FIELD,
+        brynhildr_ch1_dependencies, brynhildr_ch23_dependencies,
+        LILIANA_FRONT_BINDING, LILIANA_MINUS_X_SCHEMA_FIELD,
+        liliana_front_dependencies, liliana_minus_x_dependencies,
+        marks_activation_copy_payment, nonmana_activation_copy_node_dependencies,
+        fixed_payment_versions,
+    )
+    return _OPTIONAL_MANA_PAYMENT_DEPS
+
+
 def fixed_optional_mana_payment_node_capabilities(
     *,
     effects: Sequence[Mapping[str, Any]],
@@ -408,9 +469,20 @@ def fixed_optional_mana_payment_node_capabilities(
     mechanic_ids: Iterable[str],
 ) -> tuple[str, ...]:
     """Recognize one positive fixed-mana wrapper around one closed effect."""
-    from .paid_entrant_artifact_copy import (
+    (
         marks_paid_entrant_artifact_copy, paid_entrant_artifact_copy_node_dependencies,
-    )
+        capped_life_gain_draw_node_capabilities, life_gain_life_draw_node_capabilities,
+        uses_capped_life_gain_draw, uses_life_gain_life_draw,
+        entrant_x_node_capabilities, uses_entrant_x_payment,
+        YANGCHEN_CH1_OPERATION, airbend_other_nonland_dependencies,
+        uses_airbend_other_nonland, yangchen_ch1_dependencies,
+        BRYNHILDR_CH1_OPERATION, BRYNHILDR_HASTE_FIELD,
+        brynhildr_ch1_dependencies, brynhildr_ch23_dependencies,
+        LILIANA_FRONT_BINDING, LILIANA_MINUS_X_SCHEMA_FIELD,
+        liliana_front_dependencies, liliana_minus_x_dependencies,
+        marks_activation_copy_payment, nonmana_activation_copy_node_dependencies,
+        fixed_payment_versions,
+    ) = _OPTIONAL_MANA_PAYMENT_DEPS if _OPTIONAL_MANA_PAYMENT_DEPS is not None else _load_optional_mana_payment_deps()
 
     if marks_paid_entrant_artifact_copy(effects):
         return paid_entrant_artifact_copy_node_dependencies(effects, target_schema)
@@ -422,14 +494,6 @@ def fixed_optional_mana_payment_node_capabilities(
     if any(effect.get('schema_version') == 13 and effect.get('op') == OPTIONAL_MANA_PAYMENT_OPERATION for effect in effects):
         from .optional_sacrifice_stats import optional_sacrifice_stat_node_capabilities
         return optional_sacrifice_stat_node_capabilities(effects=effects, target_schema=target_schema)
-
-    from .life_gain_counted_results import (
-        capped_life_gain_draw_node_capabilities,
-        life_gain_life_draw_node_capabilities,
-        uses_capped_life_gain_draw,
-        uses_life_gain_life_draw,
-    )
-    from .entrant_x_reflexive import entrant_x_node_capabilities, uses_entrant_x_payment
 
     if any(uses_life_gain_life_draw(effect) for effect in effects):
         return life_gain_life_draw_node_capabilities(effects=effects, target_schema=target_schema)
@@ -453,34 +517,16 @@ def fixed_optional_mana_payment_node_capabilities(
     ):
         if any(effect.get("action") == action for effect in effects):
             return _optional_action_dependencies(effects, target_schema, module_name)
-    from .legend_of_yangchen import (
-        YANGCHEN_CH1_OPERATION,
-        airbend_other_nonland_dependencies,
-        uses_airbend_other_nonland,
-        yangchen_ch1_dependencies,
-    )
     if any(effect.get("op") == YANGCHEN_CH1_OPERATION for effect in effects):
         return yangchen_ch1_dependencies(effects, target_schema)
     if any(uses_airbend_other_nonland(effect) for effect in effects):
         return airbend_other_nonland_dependencies(effects, target_schema)
-    from .summon_brynhildr import (
-        BRYNHILDR_CH1_OPERATION,
-        BRYNHILDR_HASTE_FIELD,
-        brynhildr_ch1_dependencies,
-        brynhildr_ch23_dependencies,
-    )
     if any(effect.get("op") == BRYNHILDR_CH1_OPERATION for effect in effects):
         return brynhildr_ch1_dependencies(effects, target_schema)
     if any(BRYNHILDR_HASTE_FIELD in effect for effect in effects):
         return brynhildr_ch23_dependencies(effects, target_schema)
     if any(effect.get("action") == "etb_discard_draw_nonland_tokens" for effect in effects):
         return _optional_action_dependencies(effects, target_schema, "etb_discard_draw_nonland_tokens")
-    from .liliana_heretical_healer import (
-        LILIANA_FRONT_BINDING,
-        LILIANA_MINUS_X_SCHEMA_FIELD,
-        liliana_front_dependencies,
-        liliana_minus_x_dependencies,
-    )
     if any(effect.get("binding_id") == LILIANA_FRONT_BINDING for effect in effects):
         return liliana_front_dependencies(effects, target_schema)
     if isinstance(target_schema, Mapping) and LILIANA_MINUS_X_SCHEMA_FIELD in target_schema:
@@ -488,19 +534,8 @@ def fixed_optional_mana_payment_node_capabilities(
     if any(effect.get('schema_version') == 5 and effect.get('op') == OPTIONAL_MANA_PAYMENT_OPERATION for effect in effects):
         from .commander_learn_shapes import commander_learn_node_capabilities
         return commander_learn_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids)
-    from .nonmana_activation_copy import marks_activation_copy_payment, nonmana_activation_copy_node_dependencies
-
     if any(marks_activation_copy_payment(effect) for effect in effects):
         return nonmana_activation_copy_node_dependencies(effects, target_schema)
-    from ..fixed_effect_payment import MANDATORY_SOURCE_COUNTER_FOLLOWUP_VERSION
-    from ..spell_caster_sacrifice_payment import SPELL_CASTER_SACRIFICE_PAYMENT_VERSION
-
-    from .attached_copy_payment import VERSION as ATTACHED_COPY_PAYMENT_VERSION
-
-    fixed_payment_versions = (
-        2, 3, 4, 6, 7, 8, 9, 10, 11, SPELL_CASTER_SACRIFICE_PAYMENT_VERSION,
-        MANDATORY_SOURCE_COUNTER_FOLLOWUP_VERSION, ATTACHED_COPY_PAYMENT_VERSION,
-    )
     if any(
         effect.get("schema_version") in fixed_payment_versions
         and effect.get("op") == OPTIONAL_MANA_PAYMENT_OPERATION
