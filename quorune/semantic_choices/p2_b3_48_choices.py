@@ -128,7 +128,8 @@ class MakeAnExampleChoiceHandler:
                     pending.append((opp, refs))
             if not pending:
                 return SemanticChoicePreparation(
-                    request=AutoContinue(reason="no_opponent_creatures"),
+                    request=None,
+                    auto_continue=AutoContinue(reason="no_opponent_creatures"),
                     continuation_effect=FrozenMap(
                         {
                             "op": MAKE_AN_EXAMPLE_OP,
@@ -153,7 +154,8 @@ class MakeAnExampleChoiceHandler:
                 }
             )
             return SemanticChoicePreparation(
-                request=AutoContinue(
+                request=None,
+                auto_continue=AutoContinue(
                     reason="begin_make_an_example_separations",
                     prepend_effects=(continuation,),
                 ),
@@ -410,7 +412,8 @@ class MasterOfCeremoniesChoiceHandler:
             opps = ordered_opponents(query, controller)
             if not opps:
                 return SemanticChoicePreparation(
-                    request=AutoContinue(reason="no_active_opponents"),
+                    request=None,
+                    auto_continue=AutoContinue(reason="no_active_opponents"),
                     continuation_effect=FrozenMap(
                         {
                             "op": MASTER_OF_CEREMONIES_OP,
@@ -433,7 +436,8 @@ class MasterOfCeremoniesChoiceHandler:
                 }
             )
             return SemanticChoicePreparation(
-                request=AutoContinue(
+                request=None,
+                auto_continue=AutoContinue(
                     reason="begin_master_of_ceremonies_choices",
                     prepend_effects=(continuation,),
                 ),

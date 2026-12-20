@@ -212,8 +212,9 @@ class TestP2Sb108(unittest.TestCase):
 
         # Init -> AutoContinue into separate for P2
         prep0 = handler.prepare({"op": MAKE_AN_EXAMPLE_OP, "p2_b3_48_version": 1}, ctx)
-        self.assertIsInstance(prep0.request, AutoContinue)
-        eff1 = prep0.request.prepend_effects[0]
+        self.assertIsNone(prep0.request)
+        self.assertIsInstance(prep0.auto_continue, AutoContinue)
+        eff1 = prep0.auto_continue.prepend_effects[0]
         self.assertEqual(eff1["_phase"], "separate")
         self.assertEqual(eff1["player"], "P2")
 
@@ -287,7 +288,8 @@ class TestP2Sb108(unittest.TestCase):
 
         ctx = SimpleNamespace(actor="P1", query=_Query())
         prep = handler.prepare({"op": MAKE_AN_EXAMPLE_OP, "p2_b3_48_version": 1}, ctx)
-        self.assertIsInstance(prep.request, AutoContinue)
+        self.assertIsNone(prep.request)
+        self.assertIsInstance(prep.auto_continue, AutoContinue)
         comp = handler.complete(
             SimpleNamespace(effect=prep.continuation_effect), {}, ctx.query
         )
@@ -305,8 +307,9 @@ class TestP2Sb108(unittest.TestCase):
 
         ctx = SimpleNamespace(actor="P1", query=_Query())
         prep0 = handler.prepare({"op": MASTER_OF_CEREMONIES_OP, "p2_b3_48_version": 1}, ctx)
-        self.assertIsInstance(prep0.request, AutoContinue)
-        eff_p2 = prep0.request.prepend_effects[0]
+        self.assertIsNone(prep0.request)
+        self.assertIsInstance(prep0.auto_continue, AutoContinue)
+        eff_p2 = prep0.auto_continue.prepend_effects[0]
 
         prep_p2 = handler.prepare(eff_p2, ctx)
         self.assertEqual(prep_p2.request.choice.legal_values, MASTER_OF_CEREMONIES_CHOICES)
