@@ -93,9 +93,11 @@ def _put_permanent(
         owner=owner,
         controller=owner,
         zone="battlefield",
+        known_to=list(engine.seats),
+        revealed_to=[],
     )
     engine.state.cards[oid] = card
-    engine.state.zone_order.setdefault("battlefield", []).append(oid)
+    engine.state.players[owner].zones["battlefield"].append(oid)
     return card
 
 
@@ -111,6 +113,7 @@ def _make_stack_item(
     *,
     controller: str,
     label: str,
+    kind: str = "triggered_ability",
     source: CardInstance | None = None,
     context: dict | None = None,
 ) -> StackItem:
@@ -118,8 +121,10 @@ def _make_stack_item(
     return StackItem(
         ref=ref,
         stack_id=engine._stable_runtime_id("stack", ref),
+        kind=kind,
         controller=controller,
         label=label,
+        visibility=list(engine.seats),
         source_object_id=source.object_id if source is not None else None,
         context=dict(context or {}),
     )
