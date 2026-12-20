@@ -253,6 +253,11 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             return item, bind_yao_guai_etb_destroy(host, item, raw_effect)
         if raw_effect.get("op") == MIRKO_END_STEP_OP:
             return item, bind_mirko_end_step_reanimate(host, item, raw_effect)
+        from .p2_b1_15_runtime import P2_B1_15_OPS, bind_p2_b1_15_effect
+        if raw_effect.get("op") in P2_B1_15_OPS:
+            bound = bind_p2_b1_15_effect(host, item, raw_effect)
+            if bound is not None:
+                return item, bound
     except (TypeError, ValueError, KeyError) as exc:
         raise SemanticNodeError(str(exc)) from exc
     return None

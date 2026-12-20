@@ -1525,6 +1525,19 @@ def _pay_and_publish_activation(
         source_activation_context={**(source_activation_context or {}),ATTACHMENT_INFORMATION_VERSION:1}
     if attachment_controller_context:
         source_activation_context={**(source_activation_context or {}),**attachment_controller_context}
+    if program is not None and source.attached_to:
+        from ...semantic_runtime.p2_b1_15_runtime import PLASMA_CASTER_COIN_OP, PLASMA_CASTER_EQUIPPED_CONTEXT
+        if any(e.get("op") == PLASMA_CASTER_COIN_OP for e in getattr(program, "effects", ())):
+            eq_card = host.state.cards.get(source.attached_to)
+            if eq_card is not None:
+                source_activation_context = {
+                    **(source_activation_context or {}),
+                    PLASMA_CASTER_EQUIPPED_CONTEXT: {
+                        "ref": eq_card.ref,
+                        "object_id": eq_card.object_id,
+                        "logical_object_id": eq_card.logical_object_id,
+                    },
+                }
     if source_owner_context or linked_exile_context or linked_count_context:
         source_activation_context = {
             **(source_activation_context or {}), **source_owner_context, **linked_exile_context, **linked_count_context,

@@ -1,0 +1,268 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b1-15-plasma-caster",
+      "card_name": "Plasma Caster",
+      "face_name": "Plasma Caster",
+      "expected_node_count": 4,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Whenever equipped creature attacks, you get {E}{E}"
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "preserve_fields": [
+            "event",
+            "event_condition",
+            "mechanics"
+          ],
+          "template_id": "p2-b1-15-plasma-caster-equipped-attack-energy-v1",
+          "effects": [
+            {
+              "op": "place_player_counters",
+              "subjects": "controller",
+              "counter": "energy",
+              "amount": 2,
+              "source": "$source"
+            }
+          ],
+          "mechanics": [
+            "cr-107-14-energy-symbol",
+            "cr-603-handling-triggered-abilities",
+            "p2-b1-15"
+          ],
+          "capability_deps": [
+            "trigger.attack.equipped_gain_two_energy",
+            "counter.producer.fixed_player_effect",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via place_player_counters for equipped creature attacks trigger."
+        },
+        {
+          "match": {
+            "exact_material": "Pay {E}{E}: Choose target creature that's blocking equipped creature. Flip a coin. If you win the flip, exile the chosen creature. Otherwise, this Equipment deals 1 damage to it."
+          },
+          "node_index": 2,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "preserve_fields": [
+            "cost",
+            "event",
+            "mechanics"
+          ],
+          "target_schema": {
+            "zones": [
+              "battlefield"
+            ],
+            "categories": [
+              "permanent"
+            ],
+            "types_all": [
+              "creature"
+            ],
+            "combat_state": "blocking_equipped_creature",
+            "count": 1
+          },
+          "template_id": "p2-b1-15-plasma-caster-coin-exile-or-damage-v1",
+          "effects": [
+            {
+              "op": "p2_b1_15_plasma_caster_coin_exile_or_damage",
+              "p2_b1_15_version": 1
+            }
+          ],
+          "mechanics": [
+            "cr-107-14-energy-symbol",
+            "cr-602-2-activated-abilities",
+            "cr-608-2b-illegal-targets",
+            "cr-705-flipping-a-coin",
+            "p2-b1-15"
+          ],
+          "capability_deps": [
+            "activation.energy.plasma_caster_coin_exile_or_damage",
+            "activation.energy.fixed_payment",
+            "permanent.exile.effect",
+            "target.revalidate_resolution"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via PlasmaCasterCoinFlipHandler with activation-time attachment snapshot and CR 608.2b revalidation."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b1-15-rex-cyber-hound",
+      "card_name": "Rex, Cyber-Hound",
+      "face_name": "Rex, Cyber-Hound",
+      "expected_node_count": 3,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Whenever Rex deals combat damage to a player, they mill two cards and you get {E}{E}"
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "preserve_fields": [
+            "event",
+            "event_condition",
+            "mechanics"
+          ],
+          "template_id": "p2-b1-15-rex-combat-damage-mill-energy-v1",
+          "effects": [
+            {
+              "op": "p2_b1_15_rex_combat_damage_mill_energy",
+              "p2_b1_15_version": 1,
+              "mill": 2,
+              "energy": 2
+            }
+          ],
+          "mechanics": [
+            "cr-107-14-energy-symbol",
+            "cr-510-combat-damage-step",
+            "cr-603-handling-triggered-abilities",
+            "cr-701-13-mill",
+            "p2-b1-15"
+          ],
+          "capability_deps": [
+            "trigger.combat_damage.player_mill_two_and_energy_two",
+            "trigger.event.normalized_damage",
+            "trigger.placement.apnap",
+            "counter.producer.fixed_player_effect"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via RexCombatDamageHandler."
+        },
+        {
+          "match": {
+            "exact_material": "Pay {E}{E}: Choose target creature card in a graveyard. Exile it with a brain counter on it. Activate only as a sorcery."
+          },
+          "node_index": 1,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "preserve_fields": [
+            "cost",
+            "event",
+            "mechanics"
+          ],
+          "target_schema": {
+            "zones": [
+              "graveyard"
+            ],
+            "categories": [
+              "card"
+            ],
+            "types_all": [
+              "creature"
+            ],
+            "owner_relation": "any",
+            "count": 1
+          },
+          "template_id": "p2-b1-15-rex-exile-brain-counter-v1",
+          "effects": [
+            {
+              "op": "p2_b1_15_rex_exile_with_brain_counter",
+              "p2_b1_15_version": 1,
+              "counter": "brain"
+            }
+          ],
+          "mechanics": [
+            "cr-107-14-energy-symbol",
+            "cr-122-1-counters",
+            "cr-602-2-activated-abilities",
+            "cr-602-5d-sorcery-speed",
+            "p2-b1-15"
+          ],
+          "capability_deps": [
+            "activation.energy.rex_exile_graveyard_creature_brain_counter",
+            "activation.energy.fixed_payment",
+            "card.exile.public_graveyard",
+            "target.revalidate_resolution"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via RexExileBrainCounterHandler with sorcery-speed enforcement."
+        },
+        {
+          "match": {
+            "exact_material": "Rex has all activated abilities of all cards in exile with brain counters on them."
+          },
+          "node_index": 2,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "continuous",
+          "template_id": "p2-b1-15-rex-brain-exile-activations-v1",
+          "effects": [
+            {
+              "op": "p2_b1_15_rex_brain_exile_activations",
+              "p2_b1_15_version": 1,
+              "counter": "brain"
+            }
+          ],
+          "mechanics": [
+            "cr-201-5b-self-reference",
+            "cr-602-1-activated-abilities",
+            "cr-613-interaction-of-continuous-effects",
+            "p2-b1-15"
+          ],
+          "capability_deps": [
+            "static.grant.exiled_brain_counter_activated_abilities"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via rex_brain_exile_activated_abilities in rules.activation.query."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b1-15-synth-eradicator",
+      "card_name": "Synth Eradicator",
+      "face_name": "Synth Eradicator",
+      "expected_node_count": 3,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Whenever this creature attacks, exile the top card of your library."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "preserve_fields": [
+            "event",
+            "event_condition",
+            "mechanics"
+          ],
+          "template_id": "p2-b1-15-synth-attack-exile-energy-or-play-v1",
+          "effects": [
+            {
+              "op": "p2_b1_15_synth_attack_exile_energy_or_play",
+              "p2_b1_15_version": 1,
+              "energy": 2
+            }
+          ],
+          "mechanics": [
+            "cr-107-14-energy-symbol",
+            "cr-508-1-declare-attackers",
+            "cr-603-handling-triggered-abilities",
+            "cr-608-2c-resolution",
+            "p2-b1-15"
+          ],
+          "capability_deps": [
+            "trigger.attack.synth_exile_top_energy_or_play",
+            "counter.producer.fixed_player_effect",
+            "trigger.placement.apnap",
+            "zone.exile.linked_landfall_play"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via SynthAttackExileChoiceHandler and SynthAttackExileChoiceIntent."
+        }
+      ]
+    }
+  ]
+}
