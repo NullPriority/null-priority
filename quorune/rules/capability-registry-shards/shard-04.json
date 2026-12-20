@@ -6,6 +6,145 @@
           "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
         ],
         "inputs": [
+          "Compiled card program node gated by trigger.etb.return_graveyard_creatures_put_this_turn_to_hand and its trusted dependencies."
+        ],
+        "outputs": [
+          "Exact trusted compilation and runtime execution verified by test_p2_wire_haste_combat_all_cards_compile_exact_and_fail_closed, test_p2_wire_haste_combat_garna_rulings."
+        ],
+        "summary": "Hub-verified P2 wiring capability trigger.etb.return_graveyard_creatures_put_this_turn_to_hand (P2_wire_haste_combat_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+      },
+      "blockers": [],
+      "dependencies": [
+        "trigger.event.normalized_zone_change",
+        "trigger.placement.apnap",
+        "zone.move.current_turn_graveyard_arrivals"
+      ],
+      "dependency_fail_closed_rationale": "All dependencies (trigger.event.normalized_zone_change, trigger.placement.apnap, zone.move.current_turn_graveyard_arrivals) are trusted and Hub-verified fail-closed gates passed in P2_wire_haste_combat_capabilities.json.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.etb.return_graveyard_creatures_put_this_turn_to_hand",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_haste_combat.P2_FACE_HANDLERS",
+        "quorune.rules.p2_haste_combat.garna_grants_haste",
+        "quorune.rules.p2_haste_combat.select_garna_return_cards"
+      ],
+      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_haste_combat_all_cards_compile_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_p2_wire_haste_combat_garna_rulings"
+      ],
+      "multiplayer_tests": [
+        "test_p2_wire_haste_combat_garna_rulings"
+      ],
+      "negative_tests": [
+        "test_p2_wire_haste_combat_all_cards_compile_exact_and_fail_closed"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2h"
+      ],
+      "positive_tests": [
+        "test_p2_wire_haste_combat_garna_rulings"
+      ],
+      "privacy_tests": [
+        "test_p2_wire_haste_combat_all_cards_compile_exact_and_fail_closed"
+      ],
+      "replay_tests": [
+        "test_p2_wire_haste_combat_garna_rulings"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+        ],
+        "inputs": [
+          "Compiled card program node gated by trigger.etb.return_non_assassin_historic_graveyard_to_hand and its trusted dependencies."
+        ],
+        "outputs": [
+          "Exact trusted compilation and runtime execution verified by test_p2_wire_charge_storage_all_five_cards_exact, test_p2_wire_charge_storage_fail_closed_missing_cap_and_none, test_p2_wire_charge_storage_already_exact_nodes_untouched, test_p2_wire_charge_storage_elena_rulings."
+        ],
+        "summary": "Hub-verified P2 wiring capability trigger.etb.return_non_assassin_historic_graveyard_to_hand (P2_wire_charge_storage_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+      },
+      "blockers": [],
+      "dependencies": [
+        "card.return.own_graveyard_to_owner_hand",
+        "trigger.event.normalized_zone_change",
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "All dependencies (card.return.own_graveyard_to_owner_hand, trigger.event.normalized_zone_change, trigger.placement.apnap) are trusted and Hub-verified fail-closed gates passed in P2_wire_charge_storage_capabilities.json.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.etb.return_non_assassin_historic_graveyard_to_hand",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_charge_storage.compile_elena_faces",
+        "quorune.rules.p2_charge_storage.is_historic",
+        "quorune.rules.p2_charge_storage.elena_etb_target_valid",
+        "quorune.rules.p2_charge_storage.elena_cast_counter_gain"
+      ],
+      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_charge_storage_fail_closed_missing_cap_and_none) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_p2_wire_charge_storage_elena_rulings"
+      ],
+      "multiplayer_tests": [
+        "test_p2_wire_charge_storage_elena_rulings"
+      ],
+      "negative_tests": [
+        "test_p2_wire_charge_storage_fail_closed_missing_cap_and_none"
+      ],
+      "official_rules": [
+        "115.1d",
+        "603.2",
+        "603.6a",
+        "700.6"
+      ],
+      "positive_tests": [
+        "test_p2_wire_charge_storage_all_five_cards_exact",
+        "test_p2_wire_charge_storage_already_exact_nodes_untouched",
+        "test_p2_wire_charge_storage_elena_rulings"
+      ],
+      "privacy_tests": [
+        "test_p2_wire_charge_storage_fail_closed_missing_cap_and_none"
+      ],
+      "replay_tests": [
+        "test_p2_wire_charge_storage_all_five_cards_exact",
+        "test_p2_wire_charge_storage_already_exact_nodes_untouched",
+        "test_p2_wire_charge_storage_elena_rulings"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+        ],
+        "inputs": [
           "Compiled card program node gated by trigger.etb.reveal_top_five_land_to_bf_rest_graveyard and its trusted dependencies."
         ],
         "outputs": [

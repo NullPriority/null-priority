@@ -20380,6 +20380,91 @@
     {
       "applicability": {
         "exclusions": [
+          "Does not grant flying if the target creature is illegal on resolution",
+          "Does not retroactively un-block an already-blocked creature",
+          "Does not recheck creature type, controller, or toughness comparison when the delayed destroy trigger resolves"
+        ],
+        "inputs": [
+          "activated {T} ability on Stone Giant with controller, source_ref, and target creature controlled by controller whose toughness is strictly less than Stone Giant's power",
+          "turn_sequence and whether activation occurred during an end step"
+        ],
+        "outputs": [
+          "grants flying until end of turn to the targeted creature",
+          "schedules a delayed triggered ability to destroy that permanent at the beginning of the next end step (next turn's end step if activated during an end step)",
+          "destroys the permanent on resolution respecting indestructible and regeneration shields regardless of its current card types, controller, or toughness"
+        ],
+        "summary": "Stone Giant taps to give target creature you control with toughness less than Stone Giant's power (including itself if pumped so toughness < power) flying until end of turn, and schedules a delayed triggered ability to destroy it at the beginning of the next end step."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Self-contained activated ability and delayed trigger handlers with no cross-capability dependencies.",
+      "dependency_fail_closed_status": "passed",
+      "id": "activation.tap_fling_smaller_ally_flying_destroy_end_step",
+      "implementation_components": [
+        "quorune.semantic_runtime.landfall_player_creature_burn_and_fling_smaller_ally.execute_landfall_player_creature_burn_and_fling_smaller_ally_intent",
+        "quorune.semantic_choices.landfall_player_creature_burn_and_fling_smaller_ally.StoneGiantChoiceHandler",
+        "quorune.semantic_choices.landfall_player_creature_burn_and_fling_smaller_ally.StoneGiantDelayedDestroyChoiceHandler"
+      ],
+      "implementation_mutation_rationale": "Direct intent and choice handler tests cover self-targeting when pumped, flying evasion timing, next-turn delayed trigger when activated during end step, unconditional delayed destroy, and indestructible survival.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_stone_giant_flying_evasion_and_end_step_delayed_destroy_rulings",
+        "test_stone_giant_activated_during_end_step_schedules_next_turn_and_respects_indestructible"
+      ],
+      "multiplayer_tests": [
+        "test_stone_giant_flying_evasion_and_end_step_delayed_destroy_rulings"
+      ],
+      "negative_tests": [
+        "test_stone_giant_illegal_target_fizzles_and_choice_validation"
+      ],
+      "official_rules": [
+        "115.1a",
+        "509.1b",
+        "513.1a",
+        "514.2",
+        "602.2a",
+        "603.7a",
+        "603.7b",
+        "603.7c",
+        "608.2b",
+        "611.2a",
+        "613.1f",
+        "613.4b",
+        "613.4c",
+        "701.7a",
+        "701.7b",
+        "702.9a",
+        "702.12b"
+      ],
+      "positive_tests": [
+        "test_landfall_burn_and_fling_smaller_ally_wire_specs_and_registry",
+        "test_stone_giant_targeting_and_self_target_when_pumped"
+      ],
+      "privacy_tests": [
+        "test_stone_giant_activated_during_end_step_schedules_next_turn_and_respects_indestructible"
+      ],
+      "replay_tests": [
+        "test_stone_giant_activated_during_end_step_schedules_next_turn_and_respects_indestructible"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
         ],
         "inputs": [
@@ -79507,6 +79592,217 @@
         "commander_review"
       ],
       "version": 9
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "chosen players, types, colors, names, and private object identities",
+          "Devotion and its modifiers, party, sticker, history, tapped, face-down, linked-exile, and aggregate-counter quantities",
+          "negative/open arithmetic, nested or more-than-two sums, comparisons, conditional/combat-state and quoted or granted definitions",
+          "ability-addition or ability-removal applicability outside the shared layer-6 ability-presence query"
+        ],
+        "inputs": [
+          "one source-spanned source-possessive power, toughness, or paired definition",
+          "copied typed all-zone definition fragment",
+          "controller, opponent, global, public-graveyard, raw hand-size, or source-counter quantity",
+          "layer-5 object types, subtypes, supertypes, colors, token state, and source exclusion",
+          "complete public negative-supertype predicate through the shared existing ObjectQuerySpec exclusion"
+        ],
+        "outputs": [
+          "controller-correct and multiplayer-correct live quantity",
+          "cycle-safe layer-5 characteristic predicate",
+          "all-zone characteristic-defining layer-7a power and/or toughness setting",
+          "copiable executable fragment",
+          "hidden-identity-free hand count",
+          "noncreature subtype quantity nouns correlate with the existing pinned card-type/subtype vocabulary, preserving zone, controller and printed token restrictions"
+        ],
+        "summary": "Define one or both printed power/toughness fields in all zones from closed layer-5 public quantities. Versioned reductions preserve distinctness, mana-value and colored-symbol meaning, fixed arithmetic, two independent leaf sums and separate paired-field offsets. Bare creature-subtype queries include Kindred objects; explicit Creature card-type predicates remain separate. Closed scalar arithmetic uses unfiltered public hand size and named source counters; singular instant/sorcery graveyard card definitions use the existing all-zone owner. Fixed nonlegendary-creature and nonbasic-land public descriptions preserve absence of a supertype, independently of subtype, token state and Commander designation, through the existing query owner. Closed public characteristic quantities compose the existing flat earlier-layer type/subtype union and count each current object once under the quantity source relation; unresolved branch-local references remain unsupported. A source definition can read its original chosen opponent's exact tapped-land count, one-plus creature count, or numeric hand size. The exact signed life definition sets both base statistics in all zones and preserves the printed defining ability in token copies. An exact definition can use the signed ceiling of half the highest opposing life total for both base statistics in every zone."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "The definition consumes one closed typed quantity through the shared cycle-safe layer-5 characteristic boundary and has no capability dependency.",
+      "dependency_fail_closed_status": "not_applicable",
+      "id": "continuous.characteristics.query_power_toughness_definition",
+      "implementation_components": [
+        "quorune.characteristic_evaluation.evaluate_card_characteristics",
+        "quorune.characteristic_evaluation_host.CharacteristicEvaluationHostMixin",
+        "quorune.characteristic_fragments.QueryPowerToughnessDefinitionSpec",
+        "quorune.compiler.collection_quantity_templates.collection_quantity",
+        "quorune.compiler.collection_quantity_templates.fixed_quantity_arithmetic",
+        "quorune.compiler.noncreature_quantity_subtypes._plural",
+        "quorune.compiler.noncreature_quantity_subtypes.noncreature_quantity_subtype_fields",
+        "quorune.compiler.query_characteristic_templates.query_power_toughness_definition_handler",
+        "quorune.compiler.receiver_union_queries.characteristic_quantity_union",
+        "quorune.compiler.receiver_union_queries.relative_characteristic_quantity_query",
+        "quorune.compiler.shared_characteristic_queries.shared_characteristic_quantity",
+        "quorune.continuous_effects.evaluate_continuous_effects",
+        "quorune.dynamic_characteristics.query_characteristic_count",
+        "quorune.public_quantity_reductions.reduce_public_quantity",
+        "quorune.semantic_runtime.ability_fragments.QueryPowerToughnessDefinitionAbilityFragmentHandler",
+        "quorune.compiler.query_characteristic_templates._linked_opponent_definition_handler"
+      ],
+      "implementation_mutation_rationale": "Focused compiler and runtime mutations remove a defined field, redirect the quantity relation or layer, or expose hidden identity; exact all-zone, controller, copy, layer-ordering, projection, and replay assertions reject each survivor. Fresh native witnesses also kill omission of the shared negative-supertype producer.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_actual_duggan_reads_resolution_hand_count_and_once_usage_survives_untap",
+        "test_actual_magnivore_counts_all_players_sorceries_and_ignores_instants",
+        "test_actual_masumaro_tracks_private_draws_current_controller_and_new_zone",
+        "test_actual_mwonvuli_uses_nested_counter_arithmetic_before_later_modifiers",
+        "test_actual_nonbasic_count_distinguishes_land_types_and_keeps_cda_in_hand_after_real_responses",
+        "test_actual_sharpshooter_reads_current_count_or_its_battlefield_lki",
+        "test_actual_worldwagon_declined_entry_search_keeps_library_and_shuffle_count",
+        "test_actual_worldwagon_entry_and_attack_search_update_live_power_before_damage",
+        "test_original_keldon_warlord_excludes_walls_and_opponents_at_current_layer",
+        "test_overlapping_public_objects_are_counted_once_under_the_shared_controller",
+        "test_query_definition_ability_removal_sibling_withholds_runtime_admission",
+        "test_query_definition_copy_and_control_change_use_current_source",
+        "test_query_definition_counts_layer_five_types_and_orders_in_layer_seven_a",
+        "test_real_disturb_aura_keeps_union_keywords_protection_and_exile_after_departure",
+        "test_real_paid_axe_equip_uses_equipment_controller_after_recipient_control_changes",
+        "test_actual_pallimud_counts_only_the_chosen_players_current_tapped_lands",
+        "test_actual_lost_order_counts_one_plus_the_chosen_creatures_and_leaves_a_live_one_one",
+        "test_actual_entropic_specter_uses_chosen_hand_and_keeps_flying_and_private_damage_discard",
+        "test_actual_borrowed_avatar_uses_controller_for_a_paid_sacrifice_and_owner_after_arrival",
+        "test_actual_encore_copies_reevaluate_life_and_retain_their_separate_attack_plans",
+        "test_actual_opposing_life_and_departure_update_the_original_and_its_damage_stays_unpreventable",
+        "test_actual_control_change_and_destroyed_card_use_different_opponent_rosters"
+      ],
+      "multiplayer_tests": [
+        "test_actual_duggan_reads_resolution_hand_count_and_once_usage_survives_untap",
+        "test_actual_magnivore_counts_all_players_sorceries_and_ignores_instants",
+        "test_actual_masumaro_tracks_private_draws_current_controller_and_new_zone",
+        "test_actual_nonbasic_count_distinguishes_land_types_and_keeps_cda_in_hand_after_real_responses",
+        "test_actual_sharpshooter_reads_current_count_or_its_battlefield_lki",
+        "test_actual_worldwagon_declined_entry_search_keeps_library_and_shuffle_count",
+        "test_actual_worldwagon_entry_and_attack_search_update_live_power_before_damage",
+        "test_original_keldon_warlord_excludes_walls_and_opponents_at_current_layer",
+        "test_query_definition_copy_and_control_change_use_current_source",
+        "test_real_paid_katilda_counts_enchantment_spirit_once_and_current_controller",
+        "test_real_paid_maraxus_counts_dual_types_once_and_rechecks_tap_and_ability_loss",
+        "test_actual_pallimud_counts_only_the_chosen_players_current_tapped_lands",
+        "test_actual_lost_order_counts_one_plus_the_chosen_creatures_and_leaves_a_live_one_one",
+        "test_actual_entropic_specter_uses_chosen_hand_and_keeps_flying_and_private_damage_discard",
+        "test_actual_borrowed_avatar_uses_controller_for_a_paid_sacrifice_and_owner_after_arrival",
+        "test_actual_encore_copies_reevaluate_life_and_retain_their_separate_attack_plans",
+        "test_actual_opposing_life_and_departure_update_the_original_and_its_damage_stays_unpreventable",
+        "test_actual_control_change_and_destroyed_card_use_different_opponent_rosters"
+      ],
+      "negative_tests": [
+        "test_actual_duggan_reads_resolution_hand_count_and_once_usage_survives_untap",
+        "test_actual_nonbasic_count_distinguishes_land_types_and_keeps_cda_in_hand_after_real_responses",
+        "test_actual_sharpshooter_reads_current_count_or_its_battlefield_lki",
+        "test_actual_worldwagon_declined_entry_search_keeps_library_and_shuffle_count",
+        "test_actual_worldwagon_entry_and_attack_search_update_live_power_before_damage",
+        "test_complete_public_phrases_reuse_versioned_supertype_exclusion_and_preserve_boundaries",
+        "test_hand_arithmetic_reads_only_cardinality_and_counter_arithmetic_remains_closed",
+        "test_query_power_toughness_definition_descriptors_fail_closed",
+        "test_query_power_toughness_definition_grammar_keeps_open_families_residual",
+        "test_shared_query_producer_mutation_and_unknown_terms_fail_closed",
+        "test_union_quantities_reject_hidden_nested_unresolved_and_ambiguous_queries",
+        "test_verified_each_owner_withdrawal_blocks_only_dependent_compositions",
+        "test_raw_defined_count_rejects_battlefield_only_scope_and_unowned_fields",
+        "test_actual_pallimud_counts_only_the_chosen_players_current_tapped_lands",
+        "test_actual_lost_order_counts_one_plus_the_chosen_creatures_and_leaves_a_live_one_one",
+        "test_complete_originals_use_one_all_zone_definition_and_keep_their_other_abilities",
+        "test_signed_definition_codec_rejects_offsets_inexact_roles_and_modifier_reuse",
+        "test_original_binds_both_defining_stats_and_the_independent_damage_prohibition",
+        "test_signed_half_ceiling_and_undetermined_opponent_maximum_use_the_typed_definition"
+      ],
+      "official_rules": [
+        "109.2",
+        "109.2a",
+        "205.3m",
+        "604.3",
+        "611.3a",
+        "613.1g",
+        "613.4a",
+        "205.4a",
+        "205.4b",
+        "205.4c",
+        "205.3a",
+        "205.3b",
+        "205.3c",
+        "608.2h"
+      ],
+      "positive_tests": [
+        "test_actual_duggan_reads_resolution_hand_count_and_once_usage_survives_untap",
+        "test_actual_magnivore_counts_all_players_sorceries_and_ignores_instants",
+        "test_actual_masumaro_tracks_private_draws_current_controller_and_new_zone",
+        "test_actual_mwonvuli_uses_nested_counter_arithmetic_before_later_modifiers",
+        "test_actual_nonbasic_count_distinguishes_land_types_and_keeps_cda_in_hand_after_real_responses",
+        "test_actual_sharpshooter_reads_current_count_or_its_battlefield_lki",
+        "test_actual_worldwagon_declined_entry_search_keeps_library_and_shuffle_count",
+        "test_actual_worldwagon_entry_and_attack_search_update_live_power_before_damage",
+        "test_closed_quantity_grammar_preserves_union_domains_and_old_descriptors",
+        "test_complete_public_phrases_reuse_versioned_supertype_exclusion_and_preserve_boundaries",
+        "test_definitions_preserve_complete_nested_public_arithmetic",
+        "test_originals_have_complete_normal_binding_and_exact_capability_minima",
+        "test_query_definitions_apply_in_every_zone_and_preserve_undefined_field",
+        "test_query_power_toughness_definition_grammar_compiles_closed_fragments",
+        "test_shared_characteristic_queries_preserve_union_exclusion_and_late_layer_boundary",
+        "test_complete_originals_preserve_all_zone_definitions_and_independent_specter_discard",
+        "test_actual_pallimud_counts_only_the_chosen_players_current_tapped_lands",
+        "test_actual_lost_order_counts_one_plus_the_chosen_creatures_and_leaves_a_live_one_one",
+        "test_actual_entropic_specter_uses_chosen_hand_and_keeps_flying_and_private_damage_discard",
+        "test_complete_originals_use_one_all_zone_definition_and_keep_their_other_abilities",
+        "test_off_battlefield_life_definition_retains_a_signed_state_value",
+        "test_actual_borrowed_avatar_uses_controller_for_a_paid_sacrifice_and_owner_after_arrival",
+        "test_actual_encore_copies_reevaluate_life_and_retain_their_separate_attack_plans",
+        "test_original_binds_both_defining_stats_and_the_independent_damage_prohibition",
+        "test_signed_half_ceiling_and_undetermined_opponent_maximum_use_the_typed_definition",
+        "test_actual_opposing_life_and_departure_update_the_original_and_its_damage_stays_unpreventable",
+        "test_actual_control_change_and_destroyed_card_use_different_opponent_rosters"
+      ],
+      "privacy_tests": [
+        "test_actual_duggan_reads_resolution_hand_count_and_once_usage_survives_untap",
+        "test_actual_magnivore_counts_all_players_sorceries_and_ignores_instants",
+        "test_actual_masumaro_tracks_private_draws_current_controller_and_new_zone",
+        "test_actual_nonbasic_count_distinguishes_land_types_and_keeps_cda_in_hand_after_real_responses",
+        "test_actual_worldwagon_declined_entry_search_keeps_library_and_shuffle_count",
+        "test_actual_worldwagon_entry_and_attack_search_update_live_power_before_damage",
+        "test_query_definition_hand_count_projects_without_hidden_identity",
+        "test_real_disturb_aura_keeps_union_keywords_protection_and_exile_after_departure",
+        "test_real_paid_axe_equip_uses_equipment_controller_after_recipient_control_changes",
+        "test_actual_entropic_specter_uses_chosen_hand_and_keeps_flying_and_private_damage_discard"
+      ],
+      "replay_tests": [
+        "test_actual_duggan_reads_resolution_hand_count_and_once_usage_survives_untap",
+        "test_actual_magnivore_counts_all_players_sorceries_and_ignores_instants",
+        "test_actual_masumaro_tracks_private_draws_current_controller_and_new_zone",
+        "test_actual_mwonvuli_uses_nested_counter_arithmetic_before_later_modifiers",
+        "test_actual_nonbasic_count_distinguishes_land_types_and_keeps_cda_in_hand_after_real_responses",
+        "test_actual_sharpshooter_reads_current_count_or_its_battlefield_lki",
+        "test_actual_worldwagon_declined_entry_search_keeps_library_and_shuffle_count",
+        "test_actual_worldwagon_entry_and_attack_search_update_live_power_before_damage",
+        "test_original_keldon_warlord_excludes_walls_and_opponents_at_current_layer",
+        "test_query_definition_save_load_and_replay_exactly",
+        "test_real_disturb_aura_keeps_union_keywords_protection_and_exile_after_departure",
+        "test_real_paid_axe_equip_uses_equipment_controller_after_recipient_control_changes",
+        "test_real_paid_katilda_counts_enchantment_spirit_once_and_current_controller",
+        "test_real_paid_maraxus_counts_dual_types_once_and_rechecks_tap_and_ability_loss",
+        "test_actual_pallimud_counts_only_the_chosen_players_current_tapped_lands",
+        "test_actual_lost_order_counts_one_plus_the_chosen_creatures_and_leaves_a_live_one_one",
+        "test_actual_entropic_specter_uses_chosen_hand_and_keeps_flying_and_private_damage_discard",
+        "test_actual_borrowed_avatar_uses_controller_for_a_paid_sacrifice_and_owner_after_arrival",
+        "test_actual_encore_copies_reevaluate_life_and_retain_their_separate_attack_plans",
+        "test_actual_opposing_life_and_departure_update_the_original_and_its_damage_stays_unpreventable",
+        "test_actual_control_change_and_destroyed_card_use_different_opponent_rosters"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 10
     }
   ]
 }

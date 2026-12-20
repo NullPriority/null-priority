@@ -294,7 +294,7 @@
       "mechanic_id": "vanishing"
     }
   ],
-  "capability_count": 4338,
+  "capability_count": 4346,
   "effective_date": "2026-11-06",
   "format": "sharded-v1",
   "profiles": [
@@ -302,44 +302,44 @@
     "commander_duel",
     "commander_review"
   ],
-  "registry_version": 1477,
+  "registry_version": 1478,
   "schema_version": 1,
   "shard_count": 5,
   "shards": [
     {
-      "count": 868,
+      "count": 870,
       "first_id": "ability.grant.attack_double_source_counter_power_draw",
-      "last_id": "continuous.characteristics.query_count_modifier",
+      "last_id": "continuous.characteristics.query_power_toughness_definition",
       "path": "capability-registry-shards/shard-00.json",
-      "sha256": "2052307f81b26382ef8a73e5574d3324ca5204f965d08ac44b0a0b93294166cf"
+      "sha256": "891f44c0402b66ec0afadf0eb7985defe6381b405675296b716906333471f1cb"
     },
     {
-      "count": 868,
-      "first_id": "continuous.characteristics.query_power_toughness_definition",
-      "last_id": "permanent.convert.face_change",
+      "count": 869,
+      "first_id": "continuous.characteristics.self_chosen_creature_type_addition",
+      "last_id": "permanent.designation.monstrous",
       "path": "capability-registry-shards/shard-01.json",
-      "sha256": "2979e223b153ceabee2d724632d2965782aea8597b73e7ffd07e11444f6b4b2a"
+      "sha256": "bebd65002914e2d1df5b694881e371bcc1151bc34630ec9ce540154af4b126bd"
     },
     {
-      "count": 868,
-      "first_id": "permanent.designation.harnessed",
-      "last_id": "spell.traverse_eternity.draw_greatest_historic_mv",
+      "count": 869,
+      "first_id": "permanent.designation.renowned",
+      "last_id": "spell.tragic_lesson.draw_two_bounce_land_or_discard",
       "path": "capability-registry-shards/shard-02.json",
-      "sha256": "7aa6b062bf6296e132732936c32c1eb99a2524dd415e9a3c0a98b08290033ab4"
+      "sha256": "2af4bbcc46fcba2cdac17b92ffcd2945ff38000611d507c1ef66ec3f59fd88b8"
     },
     {
-      "count": 867,
-      "first_id": "spell.tricksters_stratagem.tuck_and_connive",
-      "last_id": "trigger.etb.return_non_assassin_historic_graveyard_to_hand",
+      "count": 869,
+      "first_id": "spell.travel_through_caradhras.councils_dilemma_vote",
+      "last_id": "trigger.etb.reanimate_mv_le_3_then_counters_per_creature",
       "path": "capability-registry-shards/shard-03.json",
-      "sha256": "bc7a2ccc8f1f7d5cf566e0e1807f99585065f44d82a8ff4a4e38ae94ec5a77d5"
+      "sha256": "c372e49e7fb978314051daa047462cb47502e90bd70615b6ad468cd2b12fa8d2"
     },
     {
-      "count": 867,
-      "first_id": "trigger.etb.reveal_top_five_land_to_bf_rest_graveyard",
+      "count": 869,
+      "first_id": "trigger.etb.return_graveyard_creatures_put_this_turn_to_hand",
       "last_id": "zone.turn_history.permanent_death",
       "path": "capability-registry-shards/shard-04.json",
-      "sha256": "a0bbcb734a377b98edfaeb984fde0a59d7beb8dbf27d4dd6cef140d5bf564587"
+      "sha256": "c5a421bf8533698b26b126147268953e55e442ef4be965d820bb3a2eb895945f"
     }
   ],
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829"
