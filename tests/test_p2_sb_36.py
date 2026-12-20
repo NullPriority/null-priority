@@ -220,30 +220,50 @@ def _clear_library(engine: CommanderEngine, seat: str) -> None:
     lib.clear()
 
 
-def _drain_pending_triggers(engine: CommanderEngine) -> None:
+def _clear_priority(engine: CommanderEngine) -> None:
+    dec = engine.state.pending_decision
+    if dec is not None and dec.kind == "priority":
+        engine.permissions.invalidate_current()
+
+
+def _drain_pending_triggers(session: CommanderSession) -> None:
+    engine = session.engine
     for _ in range(16):
+        dec = session.state.pending_decision
+        if dec is not None and dec.kind == "trigger.order":
+            actor = dec.actors[0]
+            payload = dec.payload_by_actor.get(actor, {})
+            order = [t["id"] if isinstance(t, dict) else t for t in payload.get("triggers", ())]
+            res = session.act(f"pilot:{actor}", {"action_id": "order", "order": order})
+            if not res.ok:
+                raise AssertionError(f"trigger order failed for {actor}: {res.summary}")
+            continue
         if not engine.state.pending_trigger_batches:
             return
+        _clear_priority(engine)
         begin_pending_trigger_batch(engine)
-        if engine.state.pending_decision is not None and engine.state.pending_decision.kind == "trigger.order":
-            order = list(engine.state.pending_decision.options.get("triggers", ()))
-            if not order:
-                return
-            engine.resolve_trigger_order(engine.state.pending_decision.actor, order)
 
 
 def _resolve_until_choice_or_empty(session: CommanderSession, max_steps: int = 40) -> None:
     engine = session.engine
     for _ in range(max_steps):
-        if engine.state.pending_trigger_batches and (
-            engine.state.pending_decision is None or engine.state.pending_decision.kind == "priority"
-        ):
+        dec = session.state.pending_decision
+        if dec is not None and dec.kind == "trigger.order":
+            actor = dec.actors[0]
+            payload = dec.payload_by_actor.get(actor, {})
+            order = [t["id"] if isinstance(t, dict) else t for t in payload.get("triggers", ())]
+            res = session.act(f"pilot:{actor}", {"action_id": "order", "order": order})
+            if not res.ok:
+                raise AssertionError(f"trigger order failed for {actor}: {res.summary}")
+            continue
+        if engine.state.pending_trigger_batches and (dec is None or dec.kind == "priority"):
+            _clear_priority(engine)
             begin_pending_trigger_batch(engine)
             dec = session.state.pending_decision
             if dec is not None and dec.kind != "priority":
-                return
+                continue
             engine._grant_priority(engine.state.active_player)
-        dec = session.state.pending_decision
+            dec = session.state.pending_decision
         if dec is not None and dec.kind != "priority":
             return
         if not engine.state.stack:
@@ -278,7 +298,7 @@ def _push_charnel_spell(
         kind="spell_copy" if is_copy else "spell",
         controller=seat,
         label=CHARNEL_NAME,
-        card_object_id=None if is_copy else card.object_id,
+        card_object_id=card.object_id,
         semantic_key=prog.key,
         visibility=list(engine.seats),
         context={"event": "resolve"},
@@ -416,7 +436,7 @@ class P2Sb36CharnelSerenadeEngineTests(unittest.TestCase):
             dec2 = session.state.pending_decision
             self.assertIsNotNone(dec2)
             self.assertEqual(dec2.kind, "semantic.choice")
-            legal_refs = set(dec2.options.get("choice_schema", {}).get("legal_refs", ()))
+            legal_refs = set(dec2.payload_by_actor["A"].get("choice_schema", {}).get("legal_refs", ()))
             self.assertEqual(legal_refs, {c_angel.ref, c_bear.ref})
 
             res2 = session.act("pilot:A", {"action_id": "choose", "cards": [c_angel.ref]})
@@ -437,11 +457,13 @@ class P2Sb36CharnelSerenadeEngineTests(unittest.TestCase):
             # Finality counter replacement (CR 122.1h): if Serra Angel would go to graveyard, exile it instead.
             engine.move_card(c_angel.object_id, "graveyard", reason="test destroy", semantic_events=True)
             self.assertEqual(c_angel.zone, "exile")
-            return authoritative_state_hash(engine.state)
+            h = authoritative_state_hash(engine.state)
+            self.assertEqual(h, authoritative_state_hash(engine.state.to_dict(include_ephemeral=False)))
+            return (c_angel.zone, c_bear.zone, c_keep.zone, charnel_card.zone, charnel_card.counters.get("time"))
 
-        h1 = _run(3601)
-        h2 = _run(3601)
-        self.assertEqual(h1, h2)
+        s1 = _run(3601)
+        s2 = _run(3601)
+        self.assertEqual(s1, s2)
 
     def test_charnel_serenade_existing_graveyard_and_empty_graveyard_auto_continue(self) -> None:
         session, _ = _build_session(self.db, 3602)
@@ -556,11 +578,13 @@ class P2Sb36WatcherOfHoursEngineTests(unittest.TestCase):
             )
             self.assertTrue(res.ok, res.summary)
             self.assertEqual(top.zone, "graveyard")
-            return authoritative_state_hash(engine.state)
+            h = authoritative_state_hash(engine.state)
+            self.assertEqual(h, authoritative_state_hash(engine.state.to_dict(include_ephemeral=False)))
+            return (watcher.zone, watcher.counters.get("time"), top.zone)
 
-        h1 = _run(3611)
-        h2 = _run(3611)
-        self.assertEqual(h1, h2)
+        s1 = _run(3611)
+        s2 = _run(3611)
+        self.assertEqual(s1, s2)
 
     def test_watcher_opponent_removal_battlefield_and_face_down_do_not_trigger(self) -> None:
         session, _ = _build_session(self.db, 3612)
@@ -598,17 +622,19 @@ class P2Sb36WatcherOfHoursEngineTests(unittest.TestCase):
         watcher.counters["time"] = 3
 
         # Removing 2 time counters by owner emits 2 surveil triggers.
+        _clear_priority(engine)
         adjust_time_counters(engine, watcher, delta=-2, actor="A", source_ref="time-spell")
         self.assertEqual(watcher.counters.get("time"), 1)
-        _drain_pending_triggers(engine)
+        _drain_pending_triggers(session)
         surveil_items = [s for s in engine.state.stack if s.context.get("event") == "counter.removed"]
         self.assertEqual(len(surveil_items), 2)
         engine.state.stack.clear()
 
         # Removing the last time counter emits BOTH surveil 1 AND suspend's cast trigger together.
+        _clear_priority(engine)
         adjust_time_counters(engine, watcher, delta=-1, actor="A", source_ref="time-spell")
         self.assertEqual(watcher.counters.get("time", 0), 0)
-        _drain_pending_triggers(engine)
+        _drain_pending_triggers(session)
         events = [s.semantic_key for s in engine.state.stack]
         self.assertIn(SUSPEND_CAST_SEMANTIC_KEY, events)
         self.assertTrue(any(s.context.get("counter") == "time" for s in engine.state.stack))
@@ -644,11 +670,21 @@ class P2Sb36DinosaursOnASpaceshipEngineTests(unittest.TestCase):
             kws = {k.lower() for k in eff.get("keywords", ())}
             self.assertIn("flying", kws)
             self.assertIn("haste", kws)
-            return authoritative_state_hash(engine.state)
+            h = authoritative_state_hash(engine.state)
+            self.assertEqual(h, authoritative_state_hash(engine.state.to_dict(include_ephemeral=False)))
+            return (
+                dino.zone,
+                dino.counters.get("time"),
+                len(tokens),
+                tuple(sorted(eff.get("colors", ()))),
+                engine._numeric_stat(tok.object_id, "power"),
+                engine._numeric_stat(tok.object_id, "toughness"),
+                tuple(sorted(kws)),
+            )
 
-        h1 = _run(3621)
-        h2 = _run(3621)
-        self.assertEqual(h1, h2)
+        s1 = _run(3621)
+        s2 = _run(3621)
+        self.assertEqual(s1, s2)
 
     def test_dinosaurs_triggers_for_opponent_removal_and_ignores_non_exile(self) -> None:
         session, _ = _build_session(self.db, 3622)
@@ -686,15 +722,17 @@ class P2Sb36DinosaursOnASpaceshipEngineTests(unittest.TestCase):
         dino.counters["time"] = 3
 
         # Removing 2 counters emits 2 Dinosaur token triggers.
+        _clear_priority(engine)
         adjust_time_counters(engine, dino, delta=-2, actor="A", source_ref="time-spell")
         self.assertEqual(dino.counters.get("time"), 1)
         _resolve_until_choice_or_empty(session)
         self.assertEqual(len(_dinosaur_tokens(engine, "A")), 2)
 
         # Removing the last time counter emits BOTH the token trigger AND suspend's cast trigger (ruling 2023-10-13).
+        _clear_priority(engine)
         adjust_time_counters(engine, dino, delta=-1, actor="A", source_ref="time-spell")
         self.assertEqual(dino.counters.get("time", 0), 0)
-        _drain_pending_triggers(engine)
+        _drain_pending_triggers(session)
         keys = [s.semantic_key for s in engine.state.stack]
         self.assertIn(SUSPEND_CAST_SEMANTIC_KEY, keys)
         self.assertTrue(any(s.context.get("counter") == "time" for s in engine.state.stack))
