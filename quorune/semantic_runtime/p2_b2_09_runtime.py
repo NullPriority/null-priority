@@ -236,6 +236,8 @@ def bind_hakbal_combat_explore(host: Any, item: Any, raw_effect: Mapping[str, An
         raise ValueError("Hakbal combat explore trigger requires a resolving triggered ability")
     if item.context.get("event") != "step.begin":
         raise ValueError("Hakbal combat explore trigger requires a step.begin occurrence")
+    if "_remaining_subjects" in raw_effect:
+        return dict(raw_effect)
     subjects = _merfolk_subjects_for_controller(host, item.controller)
     return {
         "op": HAKBAL_COMBAT_EXPLORE_OP,
@@ -280,6 +282,8 @@ def bind_narfi_chapter_1_exile(host: Any, item: Any, raw_effect: Mapping[str, An
         raise ValueError("King Narfi chapter I exile requires a resolving triggered ability")
     if item.context.get("event") != "saga.chapter.1":
         raise ValueError("King Narfi chapter I exile requires a saga.chapter.1 occurrence")
+    if "_remaining_owners" in raw_effect:
+        return dict(raw_effect)
     source_oid, source_logical = _source_identity(host, item)
     if not source_logical:
         raise ValueError("King Narfi chapter I exile requires source logical identity")

@@ -240,12 +240,20 @@ def _clear_zone(engine: CommanderEngine, seat: str, zone: str) -> None:
 
 
 def _push_to_library_top(engine: CommanderEngine, seat: str, card: CardInstance) -> None:
-    """Place ``card`` on top of ``seat``'s library (index 0 = top)."""
+    """Place ``card`` on top of ``seat``'s library (index -1 = top in Quorune)."""
     lib = engine.state.players[seat].zones["library"]
     if card.object_id in lib:
         lib.remove(card.object_id)
-    lib.insert(0, card.object_id)
+    lib.append(card.object_id)
     card.zone = "library"
+
+
+def _choose_schema(dec, seat: str) -> dict:
+    payload = dec.payload_by_actor[seat]
+    for action in payload["legal_actions"]:
+        if action.get("id") == "choose" or action.get("action") == "choose":
+            return action["choice_schema"]
+    return payload["legal_actions"][0]["choice_schema"]
 
 
 def _resolve_all_stack(session: CommanderSession, max_steps: int = 40) -> None:
@@ -325,7 +333,7 @@ def _dispatch_explore_event(
     if revealed_ref is not None:
         details["revealed_card"] = revealed_ref
     batch = []
-    engine._dispatch_semantic_event(CREATURE_EXPLORE_EVENT, details, sources=(explorer,), trigger_batch=batch)
+    engine._dispatch_semantic_event(CREATURE_EXPLORE_EVENT, details, trigger_batch=batch)
     if batch:
         enqueue_trigger_batch(engine, batch)
 
@@ -433,7 +441,7 @@ class P2Sb24HakbalEngineTests(unittest.TestCase):
             # Ordering choice must include only the 2 Merfolk, not Grizzly Bears.
             dec = session.state.pending_decision
             self.assertIsNotNone(dec)
-            legal_refs = set(dec.payload_by_actor["A"]["legal_actions"]["choice_schema"]["legal_refs"])
+            legal_refs = set(_choose_schema(dec, "A")["legal_refs"])
             self.assertEqual(legal_refs, {hakbal.ref, atlantis.ref})
             self.assertNotIn(bear.ref, legal_refs)
 
@@ -524,7 +532,7 @@ class P2Sb24HakbalEngineTests(unittest.TestCase):
         hakbal = _add_card(engine, HAKBAL_ORACLE_ID, "A", "battlefield", by_oid=True, ref="hakbal-a")
         _clear_zone(engine, "A", "hand")
         land = _add_card(engine, "Island", "A", "hand", ref="island-secret")
-        before_lands_played = engine.state.players["A"].lands_played_this_turn
+        before_lands_played = engine.state.players["A"].land_plays_remaining
 
         _dispatch_attack(engine, hakbal)
         _resolve_all_stack(session)
@@ -537,7 +545,7 @@ class P2Sb24HakbalEngineTests(unittest.TestCase):
         self.assertTrue(res.ok, res)
         _resolve_all_stack(session)
         self.assertEqual(land.zone, "battlefield")
-        self.assertEqual(engine.state.players["A"].lands_played_this_turn, before_lands_played)
+        self.assertEqual(engine.state.players["A"].land_plays_remaining, before_lands_played)
 
 
 class P2Sb24NicanzilEngineTests(unittest.TestCase):
@@ -551,7 +559,7 @@ class P2Sb24NicanzilEngineTests(unittest.TestCase):
         nicanzil = _add_card(engine, NICANZIL_ORACLE_ID, "A", "battlefield", by_oid=True, ref="nicanzil-a")
         _clear_zone(engine, "A", "hand")
         land = _add_card(engine, "Forest", "A", "hand", ref="forest-secret")
-        before_lands_played = engine.state.players["A"].lands_played_this_turn
+        before_lands_played = engine.state.players["A"].land_plays_remaining
 
         _dispatch_explore_event(engine, nicanzil, result="land_revealed", revealed_ref=land.ref)
         _resolve_all_stack(session)
@@ -566,7 +574,7 @@ class P2Sb24NicanzilEngineTests(unittest.TestCase):
 
         self.assertEqual(land.zone, "battlefield")
         self.assertTrue(land.tapped)
-        self.assertEqual(engine.state.players["A"].lands_played_this_turn, before_lands_played)
+        self.assertEqual(engine.state.players["A"].land_plays_remaining, before_lands_played)
 
         # Decline test (no draw, land stays in hand).
         land2 = _add_card(engine, "Island", "A", "hand", ref="island-hand")
@@ -663,13 +671,19 @@ class P2Sb24HakbalNicanzilInteractionTests(unittest.TestCase):
         _resolve_all_stack(session)
         while session.state.pending_decision is not None and session.state.pending_decision.kind != "priority":
             dec = session.state.pending_decision
-            schema = dec.payload_by_actor["A"]["legal_actions"]["choice_schema"]
-            if schema.get("field") == "cards":
-                self.assertIn(forest.ref, schema["legal_refs"])
-                r = session.act("pilot:A", {"action_id": "choose", "cards": [forest.ref]})
+            if dec.kind == "trigger.order":
+                triggers = dec.payload_by_actor["A"]["triggers"]
+                order = [item["id"] for item in triggers]
+                r = session.act("pilot:A", {"action_id": "order", "order": order})
                 self.assertTrue(r.ok, r)
             else:
-                break
+                schema = _choose_schema(dec, "A")
+                if schema.get("field") == "cards":
+                    self.assertIn(forest.ref, schema["legal_refs"])
+                    r = session.act("pilot:A", {"action_id": "choose", "cards": [forest.ref]})
+                    self.assertTrue(r.ok, r)
+                else:
+                    break
             _resolve_all_stack(session)
 
         self.assertEqual(forest.zone, "battlefield")
@@ -754,7 +768,7 @@ class P2Sb24KingNarfiEngineTests(unittest.TestCase):
         self.assertIsNotNone(dec)
         # Only D's graveyard has an eligible creature/planeswalker.
         self.assertEqual(dec.payload_by_actor["A"]["graveyard_owner"], "D")
-        legal = dec.payload_by_actor["A"]["legal_actions"]["choice_schema"]["legal_refs"]
+        legal = _choose_schema(dec, "A")["legal_refs"]
         self.assertEqual(legal, [bear_d.ref])
         self.assertNotIn(bolt_b.ref, legal)
         self.assertNotIn(land_c.ref, legal)

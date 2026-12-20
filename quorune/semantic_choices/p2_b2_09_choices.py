@@ -49,12 +49,12 @@ from .model import (
 )
 
 
-def _hand_land_candidates(query: Any, player: str) -> dict[str, tuple[str, int]]:
-    rows: dict[str, tuple[str, int]] = {}
+def _hand_land_candidates(query: Any, player: str) -> dict[str, str]:
+    rows: dict[str, str] = {}
     for row in query.objects(zones=("hand",), owner=player):
         types = {str(t).casefold() for t in row.types}
         if "land" in types:
-            rows[row.ref] = (row.logical_object_id, row.zone_change_counter)
+            rows[row.ref] = row.logical_object_id
     return rows
 
 
@@ -81,19 +81,27 @@ def _refresh_subject_types(query: Any, subject: Mapping[str, Any]) -> tuple[str,
     return tuple(sorted({str(t).casefold() for t in subject.get("types", ()) if t}))
 
 
-def _explore_effect_for_subject(actor: str, subject: Mapping[str, Any], types: tuple[str, ...]) -> dict[str, Any]:
+def _explore_effect_for_subject(
+    actor: str,
+    subject: Mapping[str, Any],
+    types: tuple[str, ...],
+    *,
+    include_entry_subject: bool = False,
+) -> dict[str, Any]:
     ref = str(subject["ref"])
-    logical = str(subject["logical_object_id"])
-    return {
+    effect: dict[str, Any] = {
         "op": "explore",
         "player": actor,
         "card": ref,
-        ENTRY_EXPLORE_FIELD: {
+    }
+    if include_entry_subject:
+        logical = str(subject["logical_object_id"])
+        effect[ENTRY_EXPLORE_FIELD] = {
             "reference": ref,
             "logical_object_id": logical,
             "types": list(types),
-        },
-    }
+        }
+    return effect
 
 
 @dataclass(frozen=True, slots=True)
@@ -146,7 +154,9 @@ class HakbalCombatExploreChoiceHandler:
         if len(remaining) == 1:
             subject = remaining[0]
             types = _refresh_subject_types(context.query, subject)
-            explore_effect = _explore_effect_for_subject(player, subject, types)
+            explore_effect = _explore_effect_for_subject(
+                player, subject, types, include_entry_subject=True,
+            )
             delegated = ExploreChoiceHandler().prepare(explore_effect, context)
             merged_cont = FrozenMap({
                 **dict(delegated.continuation_effect),
@@ -311,7 +321,7 @@ class HakbalAttackLandOrDrawChoiceHandler:
         ref = selected[0]
         if type(ref) is not str or ref not in candidates:
             raise SemanticChoiceError(f"Card {ref!r} is not a legal land card in your hand")
-        expected_logical, expected_zcc = candidates[ref]
+        expected_logical = candidates[ref]
         row = query.object(ref, zones=("hand",))
         if (
             row is None
@@ -333,7 +343,6 @@ class HakbalAttackLandOrDrawChoiceHandler:
             new_controller=player,
             tapped_policy="untapped",
             optional_if_missing=False,
-            expected_zone_change_counter=expected_zcc,
         )
         return SemanticChoiceCompletion(intents=(move_intent,))
 
@@ -413,7 +422,7 @@ class NicanzilExploreLandChoiceHandler:
         ref = selected[0]
         if type(ref) is not str or ref not in candidates:
             raise SemanticChoiceError(f"Card {ref!r} is not a legal land card in your hand")
-        expected_logical, expected_zcc = candidates[ref]
+        expected_logical = candidates[ref]
         row = query.object(ref, zones=("hand",))
         if (
             row is None
@@ -433,7 +442,6 @@ class NicanzilExploreLandChoiceHandler:
             new_controller=player,
             tapped_policy="tapped",
             optional_if_missing=False,
-            expected_zone_change_counter=expected_zcc,
         )
         return SemanticChoiceCompletion(intents=(move_intent,))
 
