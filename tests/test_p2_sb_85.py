@@ -311,15 +311,15 @@ class P2Sb85NoxiousAssaultTests(unittest.TestCase):
 
         # Locked set: a creature entering after resolution does NOT get +2/+2.
         late_bear = _put_permanent(engine, "A", "Grizzly Bears")
-        self.assertEqual(engine._public_object_query_result(bear_a).effective_power, 4)
-        self.assertEqual(engine._public_object_query_result(bear_a).effective_toughness, 4)
-        self.assertEqual(engine._public_object_query_result(bear_b).effective_power, 2)
-        self.assertEqual(engine._public_object_query_result(late_bear).effective_power, 2)
+        self.assertEqual(engine._public_object_query_result(bear_a, _maximum_layer=None).effective_power, 4)
+        self.assertEqual(engine._public_object_query_result(bear_a, _maximum_layer=None).effective_toughness, 4)
+        self.assertEqual(engine._public_object_query_result(bear_b, _maximum_layer=None).effective_power, 2)
+        self.assertEqual(engine._public_object_query_result(late_bear, _maximum_layer=None).effective_power, 2)
 
         # Expires at end-of-turn cleanup.
         expire_end_of_turn_continuous_effects(engine.state)
-        self.assertEqual(engine._public_object_query_result(bear_a).effective_power, 2)
-        self.assertEqual(engine._public_object_query_result(bear_a).effective_toughness, 2)
+        self.assertEqual(engine._public_object_query_result(bear_a, _maximum_layer=None).effective_power, 2)
+        self.assertEqual(engine._public_object_query_result(bear_a, _maximum_layer=None).effective_toughness, 2)
 
     def test_noxious_assault_block_triggers_poison_per_blocker_p2_sb_85(self) -> None:
         engine = _make_3p_engine(self.card_db)

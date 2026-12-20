@@ -500,7 +500,7 @@ def _execute_norns_decree_attack_draw(
         importance=1,
         changed_players=[intent.attacking_player],
     )
-    sink._draw_cards(intent.attacking_player, 1, reason=intent.reason)
+    sink.draw(intent.attacking_player, 1, reason=intent.reason, private=True)
     return {"drew": 1, "poisoned_defenders": poisoned_defenders}
 
 
