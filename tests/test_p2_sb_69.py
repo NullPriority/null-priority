@@ -113,23 +113,23 @@ def _is_sb69_program(prog) -> bool:
 
 
 def _build_session(db: CardDatabase, *, seed: int = 69) -> tuple[CommanderSession, CapabilityRegistry]:
+    deck = DeckDefinition(
+        "P2 SB69 Test",
+        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 40)],
+        ["Isamaru, Hound of Konda"],
+    )
+    decks = {"A": deck, "B": deck, "C": deck, "D": deck}
+    default_reg = load_default_capability_registry()
     trusted_reg = _cloned_registry_with_sb69_trusted()
-    decks = {}
-    for seat in ("A", "B", "C", "D"):
-        decks[seat] = DeckDefinition(
-            name=f"SB69-{seat}",
-            commander_name="Goblin Guide",
-            entries=[
-                DeckEntry(name="Mountain", count=99),
-            ],
-        )
 
     sem = SemanticRegistry()
+    records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
     register_generated_programs(
-        sem,
         db,
-        oracle_ids=_TARGET_ORACLE_IDS,
-        capability_registry=trusted_reg,
+        sem,
+        records,
+        trust_level="provisional",
+        capability_registry=default_reg,
         capability_profile="commander_review",
     )
 
@@ -314,7 +314,7 @@ class P2Sb69MetadataAndFragmentTests(unittest.TestCase):
             self.assertEqual(cap["status"], "trusted")
             for rule_id in cap["rules"]:
                 self.assertIn(rule_id, known_rules)
-            self.assertNotIn(cap["id"], default_reg.by_id)
+            self.assertIsNone(default_reg.capability(cap["id"]))
 
 
 class P2Sb69HarshMercyE2ETests(unittest.TestCase):
