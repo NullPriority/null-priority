@@ -213,10 +213,14 @@ class P2Sb88WireAndRegistryTests(unittest.TestCase):
 
         drudge_compiled = compile_oracle_card(drudge_rec)
         provoke_compiled = compile_oracle_card(provoke_rec)
-        self.assertTrue(drudge_compiled.nodes)
-        self.assertTrue(provoke_compiled.nodes)
-        self.assertIn(LABORATORY_DRUDGE_CAPABILITY, drudge_compiled.nodes[0].capability_dependencies)
-        self.assertIn(PROVOKE_THE_TROLLS_CAPABILITY, provoke_compiled.nodes[0].capability_dependencies)
+        self.assertEqual(len(drudge_compiled.faces), 1)
+        self.assertEqual(len(provoke_compiled.faces), 1)
+        d_node = drudge_compiled.faces[0].nodes[0]
+        p_node = provoke_compiled.faces[0].nodes[0]
+        self.assertTrue(d_node.lowerable)
+        self.assertTrue(p_node.lowerable)
+        self.assertIn(LABORATORY_DRUDGE_CAPABILITY, d_node.capability_dependencies)
+        self.assertIn(PROVOKE_THE_TROLLS_CAPABILITY, p_node.capability_dependencies)
 
         if _FRAGMENT_PATH.exists():
             frag = json.loads(_FRAGMENT_PATH.read_text(encoding="utf-8"))
@@ -361,8 +365,8 @@ class P2Sb88ProvokeTheTrollsTests(unittest.TestCase):
 
         # Effective P/T should be (3+5)/4 = 8/4 until end of turn.
         eff_before = engine._public_object_query_result(target_creature)
-        self.assertEqual(eff_before.power, 8)
-        self.assertEqual(eff_before.toughness, 4)
+        self.assertEqual(eff_before.effective_power, 8)
+        self.assertEqual(eff_before.effective_toughness, 4)
 
         # Deepcopy/replay sanity check before cleanup.
         cloned = copy.deepcopy(engine.state)
@@ -371,8 +375,8 @@ class P2Sb88ProvokeTheTrollsTests(unittest.TestCase):
         # Expire end-of-turn effects -> back to 3/4.
         expire_end_of_turn_continuous_effects(engine.state)
         eff_after = engine._public_object_query_result(target_creature)
-        self.assertEqual(eff_after.power, 3)
-        self.assertEqual(eff_after.toughness, 4)
+        self.assertEqual(eff_after.effective_power, 3)
+        self.assertEqual(eff_after.effective_toughness, 4)
 
     def test_player_target_deals_3_without_power_boost_p2_sb_88(self) -> None:
         engine = _make_3p_engine(self.card_db)
@@ -438,8 +442,8 @@ class P2Sb88ProvokeTheTrollsTests(unittest.TestCase):
         self.assertEqual(result["boosted"], ())
         self.assertEqual(target_creature.marked_damage, 0)
         eff = engine._public_object_query_result(target_creature)
-        self.assertEqual(eff.power, 3)
-        self.assertEqual(eff.toughness, 4)
+        self.assertEqual(eff.effective_power, 3)
+        self.assertEqual(eff.effective_toughness, 4)
 
     def test_bind_rejects_missing_target_p2_sb_88(self) -> None:
         engine = _make_3p_engine(self.card_db)
