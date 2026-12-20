@@ -1,0 +1,84 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b6-25-tribune-of-rot",
+      "card_name": "Tribune of Rot",
+      "face_name": "Tribune of Rot",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever this creature attacks, mill two cards. For each creature card milled this way, create a 1/1 green Saproling creature token."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "attacks",
+          "template_id": "p2-b6-25-tribune-of-rot-v1",
+          "effects": [
+            {
+              "op": "p2_b6_25_tribune_of_rot",
+              "p2_b6_25_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-25",
+            "cr-111-1",
+            "cr-603-2",
+            "cr-608-2",
+            "cr-701-13"
+          ],
+          "capability_deps": [
+            "trigger.tribune_of_rot.attack_mill_two_saproling_tokens"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via TribuneOfRotChoiceHandler and TribuneOfRotIntent: on attack trigger, mills two cards from controller's library and creates a 1/1 green Saproling creature token for each creature card milled this way."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b6-25-boros-strike-captain",
+      "card_name": "Boros Strike-Captain",
+      "face_name": "Boros Strike-Captain",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Battalion — Whenever this creature and at least two other creatures attack, exile the top card of your library. During any turn you attacked with three or more creatures, you may play that card."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "attacks",
+          "template_id": "p2-b6-25-boros-strike-captain-v1",
+          "effects": [
+            {
+              "op": "p2_b6_25_boros_strike_captain",
+              "p2_b6_25_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-25",
+            "cr-400-7",
+            "cr-406-3",
+            "cr-508-1",
+            "cr-603-2",
+            "cr-603-4"
+          ],
+          "capability_deps": [
+            "trigger.boros_strike_captain.battalion_exile_play_on_three_attackers"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via BorosStrikeCaptainChoiceHandler and BorosStrikeCaptainIntent: battalion attack trigger exiling the top card of controller's library when this creature and at least two other creatures attack, recording a CR 400.7 linked-exile permission allowing controller to play that card during any turn they attacked with three or more creatures."
+        }
+      ]
+    }
+  ]
+}
