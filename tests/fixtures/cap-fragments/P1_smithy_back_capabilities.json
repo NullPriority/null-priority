@@ -1,0 +1,96 @@
+{
+  "capabilities": [
+    {
+      "applicability": {
+        "exclusions": [
+          "non-artifact non-creature spells",
+          "mana produced by other sources or by a Barracks incarnation that left the battlefield, transformed back, phased out, or changed control before the spell was cast",
+          "opponent spells"
+        ],
+        "inputs": [
+          "activated mana ability output produced by Barracks of the Thousand carrying BarracksGnomeTriggerMana provenance",
+          "committed artifact or creature spell paid using at least one mana unit produced by that Barracks incarnation"
+        ],
+        "outputs": [
+          "one triggered ability placed on the stack above the triggering spell per distinct Barracks incarnation whose mana paid for the spell",
+          "white Gnome Soldier artifact creature token with live */* CDA equal to the number of distinct artifacts and/or creatures you control"
+        ],
+        "summary": "Barracks of the Thousand back-face mana-provenance cast trigger: spending mana produced by Barracks of the Thousand to cast an artifact or creature spell triggers once per distinct Barracks incarnation, resolving before the triggering spell to create a white Gnome Soldier artifact creature token with P/T equal to the number of artifacts and/or creatures you control."
+      },
+      "blockers": [],
+      "dependencies": [
+        "mana.activated.fixed_output",
+        "token.creation.fixed_definition",
+        "trigger.event.normalized_spell_cast",
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "Barracks of the Thousand back-face trigger carries dependency_contract residuals when trigger.barracks.mana_provenance_cast_gnome_token or its mana/token/trigger dependencies are absent or blocked.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.barracks.mana_provenance_cast_gnome_token",
+      "implementation_components": [
+        "quorune.rules.thousand_moons_smithy.compile_barracks_back_face",
+        "quorune.rules.thousand_moons_smithy.execute_barracks_gnome_trigger",
+        "quorune.rules.thousand_moons_smithy.is_barracks_of_the_thousand",
+        "quorune.mana_spend_rules.BarracksGnomeTriggerMana",
+        "quorune.mana_ability_runtime.activated_mana_spending_rule",
+        "quorune.rules.casting.mana_spend_triggers.spent_mana_cast_triggers",
+        "quorune.semantic_runtime.stack_instruction_preparation"
+      ],
+      "implementation_mutation_rationale": "Dedicated end-to-end CommanderSession and unit tests cover all four official Scryfall rulings (2023-11-10), artifact/creature/artifact-creature/non-qualifying spells, same-source deduplication vs multiple Barracks, manual activation and auto-tap, departed/flickered/transformed/control-changed/phased-out sources, opponent-cast rejection, label sanitization, and deterministic replay.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_ruling_4_trigger_resolves_before_cast_spell_and_updates_after_entry",
+        "test_artifact_creature_spell_triggers_only_once",
+        "test_multiple_mana_from_same_barracks_triggers_once_two_barracks_triggers_twice",
+        "test_auto_tap_barracks_triggers_on_artifact_spell"
+      ],
+      "multiplayer_tests": [
+        "test_control_change_and_opponent_cast_do_not_trigger"
+      ],
+      "negative_tests": [
+        "test_non_artifact_non_creature_spell_does_not_trigger",
+        "test_mana_from_other_land_does_not_trigger",
+        "test_departed_flickered_transformed_or_phased_out_barracks_does_not_trigger",
+        "test_unpromoted_registry_gates_back_face_fail_closed"
+      ],
+      "official_rules": [
+        "106.3",
+        "106.6",
+        "111.1",
+        "601.2h",
+        "603.2",
+        "604.3",
+        "605.1a"
+      ],
+      "positive_tests": [
+        "test_compiler_hook_exact_with_promoted_capability_fragment",
+        "test_artifact_spell_with_barracks_mana_triggers_and_creates_gnome_soldier",
+        "test_creature_spell_with_barracks_mana_triggers_and_creates_gnome_soldier",
+        "test_ruling_1_pt_changes_as_artifacts_and_creatures_change",
+        "test_ruling_2_artifact_creature_counts_only_once",
+        "test_ruling_3_gnome_soldier_counts_itself_minimum_1_1"
+      ],
+      "privacy_tests": [
+        "test_public_mana_detail_sanitizes_barracks_provenance_label"
+      ],
+      "replay_tests": [
+        "test_barracks_mana_cast_trigger_replay_deterministic"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    }
+  ]
+}

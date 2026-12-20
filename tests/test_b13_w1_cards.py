@@ -80,7 +80,8 @@ class Batch13Wave1CardTests(unittest.TestCase):
         self.assertEqual(modifier["mana_adjustment"], {"GENERIC": -1})
         self.assertEqual(modifier["multiplier"]["kind"], "object_count")
         self.assertEqual(modifier["multiplier"]["queries"][0]["query"]["subtypes_all"], ["ally"])
-        self.assertEqual(modifier["multiplier"]["queries"][0]["query"]["types_all"], ["creature"])
+        # CR 109.2: "for each Ally you control" counts any permanent with subtype Ally, not only creatures.
+        self.assertEqual(modifier["multiplier"]["queries"][0]["query"]["types_all"], [])
 
         # Fail-closed: non-canonical subtype rejected.
         self.assertIsNone(

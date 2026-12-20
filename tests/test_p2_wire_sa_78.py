@@ -143,6 +143,19 @@ def _registry_without_cap(base: CapabilityRegistry, missing_id: str) -> Capabili
             caps.append(promoted)
         else:
             caps[entry["id"]] = promoted
+    removed = {missing_id}
+    entries_list = caps if isinstance(caps, list) else list(caps.values())
+    changed = True
+    while changed:
+        changed = False
+        for entry in entries_list:
+            if entry["id"] not in removed and removed.intersection(entry.get("dependencies", ())):
+                removed.add(entry["id"])
+                changed = True
+    if isinstance(caps, list):
+        raw["capabilities"] = [entry for entry in caps if entry["id"] not in removed]
+    else:
+        raw["capabilities"] = {k: v for k, v in caps.items() if k not in removed}
     reg = CapabilityRegistry(raw)
     reg.mark_evidence_verified(base.evidence_fingerprint)
     return reg

@@ -92,6 +92,18 @@ _WIRED_CAP_SPECS: tuple[tuple[str, str, tuple[str, ...], tuple[str, ...]], ...] 
 )
 
 
+def _strip_cap_and_dependents(caps: list[dict], cap_id: str) -> list[dict]:
+    removed = {cap_id}
+    changed = True
+    while changed:
+        changed = False
+        for entry in caps:
+            if entry["id"] not in removed and removed.intersection(entry.get("dependencies", ())):
+                removed.add(entry["id"])
+                changed = True
+    return [entry for entry in caps if entry["id"] not in removed]
+
+
 def _registry_with_fragment_caps(*, exclude: str | None = None) -> CapabilityRegistry:
     raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
     caps = list(raw["capabilities"])
@@ -142,6 +154,8 @@ def _registry_with_fragment_caps(*, exclude: str | None = None) -> CapabilityReg
                 "implementation_mutation_rationale": "Verified by fail-closed tests without capability.",
             }
         )
+    if exclude is not None:
+        caps = _strip_cap_and_dependents(caps, exclude)
     raw["capabilities"] = caps
     registry = CapabilityRegistry(raw, _owns_document=True)
     registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
@@ -150,8 +164,11 @@ def _registry_with_fragment_caps(*, exclude: str | None = None) -> CapabilityReg
 
 def _registry_with_untrusted_cap(target_cap_id: str) -> CapabilityRegistry:
     raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    caps = list(raw["capabilities"])
-    existing_ids = {entry["id"] for entry in caps}
+    caps = [dict(entry) for entry in raw["capabilities"]]
+    by_id = {entry["id"]: entry for entry in caps}
+    if target_cap_id in by_id:
+        by_id[target_cap_id]["status"] = "implemented"
+    existing_ids = set(by_id)
     for _card_name, cap_id, deps, official_rules in _WIRED_CAP_SPECS:
         if cap_id in existing_ids:
             continue

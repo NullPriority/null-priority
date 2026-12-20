@@ -98,8 +98,9 @@ _CAP_SPECS = (
 def _registry_with_sa_53_caps(*, exclude: str | None = None) -> CapabilityRegistry:
     payload = read_capability_registry_document(REGISTRY_PATH)
     entries = list(payload["capabilities"])
+    existing_ids = {entry["id"] for entry in entries}
     for cap_id, deps, rules, summary, comp in _CAP_SPECS:
-        if cap_id == exclude:
+        if cap_id == exclude or cap_id in existing_ids:
             continue
         entries.append(
             {
@@ -149,6 +150,16 @@ def _registry_with_sa_53_caps(*, exclude: str | None = None) -> CapabilityRegist
                 "version": 1,
             }
         )
+    if exclude is not None:
+        removed = {exclude}
+        changed = True
+        while changed:
+            changed = False
+            for entry in entries:
+                if entry["id"] not in removed and removed.intersection(entry.get("dependencies", ())):
+                    removed.add(entry["id"])
+                    changed = True
+        entries = [entry for entry in entries if entry["id"] not in removed]
     reg = CapabilityRegistry({**payload, "capabilities": entries})
     default_reg = load_default_capability_registry()
     if default_reg.evidence_fingerprint is not None:

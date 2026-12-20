@@ -59,14 +59,29 @@ from common import resolve_pinned_card_db
 
 ROOT = Path(__file__).resolve().parents[1]
 PINNED_DB = resolve_pinned_card_db()
-FRAGMENT_PATH = ROOT / "scratch" / "P1_smithy_back_capabilities.json"
+FRAGMENT_PATH = ROOT / "tests" / "fixtures" / "cap-fragments" / "P1_smithy_back_capabilities.json"
 SMITHY_NAME = "Thousand Moons Smithy // Barracks of the Thousand"
+
+
+def _strip_cap_and_dependents(raw: dict, cap_id: str) -> dict:
+    removed = {cap_id}
+    changed = True
+    while changed:
+        changed = False
+        for entry in raw["capabilities"]:
+            if entry["id"] not in removed and removed.intersection(entry.get("dependencies", ())):
+                removed.add(entry["id"])
+                changed = True
+    raw["capabilities"] = [entry for entry in raw["capabilities"] if entry["id"] not in removed]
+    return raw
 
 
 def _registry_with_smithy_back_fragment() -> CapabilityRegistry:
     raw_base = read_capability_registry_document(ROOT / "quorune" / "rules" / "capability-registry.json")
     raw_frag = json.loads(FRAGMENT_PATH.read_text(encoding="utf-8"))
-    raw_base["capabilities"] = [*raw_base["capabilities"], *raw_frag["capabilities"]]
+    existing_ids = {entry["id"] for entry in raw_base["capabilities"]}
+    extra = [entry for entry in raw_frag["capabilities"] if entry["id"] not in existing_ids]
+    raw_base["capabilities"] = [*raw_base["capabilities"], *extra]
     reg = CapabilityRegistry(raw_base)
     # Simulate promoted evidence index so compilation checks the full capability closure
     # without modifying capability-registry.json or capability-evidence.json.
@@ -219,9 +234,12 @@ class BarracksBackRulingsTests(InheritedNativeFixture, unittest.TestCase):
 
     def test_unpromoted_registry_gates_back_face_fail_closed(self):
         rec = self.pinned_db.lookup(SMITHY_NAME, fuzzy=False)
+        raw = read_capability_registry_document(ROOT / "quorune" / "rules" / "capability-registry.json")
+        stripped = CapabilityRegistry(_strip_cap_and_dependents(raw, CAPABILITY_BACK), _owns_document=True)
+        stripped.mark_evidence_verified(self.default_registry.evidence_fingerprint)
         ir = compile_oracle_card(
             rec,
-            capability_registry=self.default_registry,
+            capability_registry=stripped,
             capability_profile="commander_duel",
         )
         back = ir.faces[1]

@@ -1,4 +1,5 @@
 import unittest
+from copy import deepcopy
 from unittest.mock import patch
 
 from quorune.planar import PlanarSetup
@@ -42,9 +43,10 @@ class IntegratedPlanar(unittest.TestCase):
             with self.assertRaises(ValueError):
                 prepare(invalid)
         shared = prepare(fixtures.cards(40))
+        pre_open = deepcopy(f.state)
         table = PlanarSetup.open_table(shared, f.state, communal=True)
         self.assertEqual(table, PlanarSetup.open_communal(
-            seats, fixtures.cards(40), plan.die, f.state))
+            seats, fixtures.cards(40), plan.die, pre_open))
         expected = table.deck_for(f.d).deck[0].uid
         f.turn(f.b)
         f.state.planar_table = table.begin_turn(f.state)
