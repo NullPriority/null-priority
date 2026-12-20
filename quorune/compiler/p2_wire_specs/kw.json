@@ -623,6 +623,42 @@
       ]
     },
     {
+      "handler_id": "kw2-msc-sifa-grent",
+      "source": "p2_wire_kw2_msc",
+      "card_name": "Sifa Grent",
+      "face_name": "Sifa Grent",
+      "nodes": [
+        {
+          "match": {
+            "startswith": "+1: Goad up to two target creatures."
+          },
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": "activate",
+          "template_id": "kw2-goad-up-to-two-v1",
+          "effects": [
+            {
+              "op": "goad_up_to",
+              "max_targets": 2
+            }
+          ],
+          "mechanics": [
+            "fixed-goad"
+          ],
+          "capability_deps": [
+            "combat.goad.multi_target_up_to",
+            "combat.goad.fixed_instruction",
+            "target.revalidate_resolution"
+          ],
+          "lowerable": true,
+          "preserve_fields": [
+            "cost"
+          ],
+          "reason": "Sifa Grent +1 loyalty ability goads up to two target creatures"
+        }
+      ]
+    },
+    {
       "handler_id": "kw2-suspend-clockspinning",
       "source": "p2_wire_kw2_suspend",
       "card_name": "Clockspinning",
@@ -1160,6 +1196,431 @@
             "cost"
           ],
           "reason": "Sibylline Soothsayer reveals until nonland MV >= 3 and exiles it with 3 time counters and suspend"
+        }
+      ]
+    },
+    {
+      "handler_id": "kw2-suspend-fury-charm",
+      "source": "p2_wire_kw2_suspend",
+      "card_name": "Fury Charm",
+      "face_name": "Fury Charm",
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Choose one"
+          },
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "kw2-suspend-fury-charm-header-v1",
+          "effects": [
+            {
+              "op": "kw2_modal_choose_one",
+              "modes": 3
+            }
+          ],
+          "mechanics": [
+            "suspend-time-counter-manipulation"
+          ],
+          "capability_deps": [
+            "counter.time.external_suspend_manipulation",
+            "counter.placement.quantity_replacement",
+            "counter.producer.fixed_effect",
+            "zone.change.destination_replacement",
+            "zone.move.fixed_public_set"
+          ],
+          "lowerable": true,
+          "preserve_fields": [
+            "cost"
+          ],
+          "reason": "Fury Charm modal header requires external Suspend time-counter manipulation"
+        },
+        {
+          "match": {
+            "startswith": "• Destroy target artifact."
+          },
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "kw2-suspend-fury-charm-m1-v1",
+          "effects": [
+            {
+              "op": "destroy",
+              "target": "artifact"
+            }
+          ],
+          "mechanics": [
+            "suspend-time-counter-manipulation"
+          ],
+          "capability_deps": [
+            "counter.time.external_suspend_manipulation",
+            "counter.placement.quantity_replacement",
+            "counter.producer.fixed_effect",
+            "zone.change.destination_replacement",
+            "zone.move.fixed_public_set"
+          ],
+          "lowerable": true,
+          "preserve_fields": [
+            "cost"
+          ],
+          "reason": "Fury Charm mode 1"
+        },
+        {
+          "match": {
+            "startswith": "• Target creature gets +1/+1 and gains trample"
+          },
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "kw2-suspend-fury-charm-m2-v1",
+          "effects": [
+            {
+              "op": "pump_and_grant",
+              "power": 1,
+              "toughness": 1,
+              "keyword": "trample"
+            }
+          ],
+          "mechanics": [
+            "suspend-time-counter-manipulation"
+          ],
+          "capability_deps": [
+            "counter.time.external_suspend_manipulation",
+            "counter.placement.quantity_replacement",
+            "counter.producer.fixed_effect",
+            "zone.change.destination_replacement",
+            "zone.move.fixed_public_set"
+          ],
+          "lowerable": true,
+          "preserve_fields": [
+            "cost"
+          ],
+          "reason": "Fury Charm mode 2"
+        },
+        {
+          "match": {
+            "startswith": "• Remove two time counters from target permanent or suspended card."
+          },
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "kw2-suspend-fury-charm-m3-v1",
+          "effects": [
+            {
+              "op": "kw2_suspend_adjust_time_counters",
+              "delta": -2,
+              "target": "permanent_or_suspended"
+            }
+          ],
+          "mechanics": [
+            "suspend-time-counter-manipulation"
+          ],
+          "capability_deps": [
+            "counter.time.external_suspend_manipulation",
+            "counter.placement.quantity_replacement",
+            "counter.producer.fixed_effect",
+            "zone.change.destination_replacement",
+            "zone.move.fixed_public_set"
+          ],
+          "lowerable": true,
+          "preserve_fields": [
+            "cost"
+          ],
+          "reason": "Fury Charm mode 3 removes two time counters"
+        }
+      ]
+    },
+    {
+      "handler_id": "kw2-suspend-dust-of-moments",
+      "source": "p2_wire_kw2_suspend",
+      "card_name": "Dust of Moments",
+      "face_name": "Dust of Moments",
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Choose one"
+          },
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "kw2-suspend-dust-of-moments-header-v1",
+          "effects": [
+            {
+              "op": "kw2_modal_choose_one",
+              "modes": 2
+            }
+          ],
+          "mechanics": [
+            "suspend-time-counter-manipulation"
+          ],
+          "capability_deps": [
+            "counter.time.external_suspend_manipulation",
+            "counter.placement.quantity_replacement",
+            "counter.producer.fixed_effect",
+            "zone.change.destination_replacement",
+            "zone.move.fixed_public_set"
+          ],
+          "lowerable": true,
+          "preserve_fields": [
+            "cost"
+          ],
+          "reason": "Dust of Moments modal header"
+        },
+        {
+          "match": {
+            "startswith": "• Remove two time counters from each permanent and each suspended card."
+          },
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "kw2-suspend-dust-of-moments-m1-v1",
+          "effects": [
+            {
+              "op": "kw2_suspend_adjust_all_time_counters",
+              "delta": -2
+            }
+          ],
+          "mechanics": [
+            "suspend-time-counter-manipulation"
+          ],
+          "capability_deps": [
+            "counter.time.external_suspend_manipulation",
+            "counter.placement.quantity_replacement",
+            "counter.producer.fixed_effect",
+            "zone.change.destination_replacement",
+            "zone.move.fixed_public_set"
+          ],
+          "lowerable": true,
+          "preserve_fields": [
+            "cost"
+          ],
+          "reason": "Dust of Moments mode 1 removes two time counters from each"
+        },
+        {
+          "match": {
+            "startswith": "• Put two time counters on each permanent with a time counter on it and each suspended card."
+          },
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "kw2-suspend-dust-of-moments-m2-v1",
+          "effects": [
+            {
+              "op": "kw2_suspend_adjust_all_time_counters",
+              "delta": 2
+            }
+          ],
+          "mechanics": [
+            "suspend-time-counter-manipulation"
+          ],
+          "capability_deps": [
+            "counter.time.external_suspend_manipulation",
+            "counter.placement.quantity_replacement",
+            "counter.producer.fixed_effect",
+            "zone.change.destination_replacement",
+            "zone.move.fixed_public_set"
+          ],
+          "lowerable": true,
+          "preserve_fields": [
+            "cost"
+          ],
+          "reason": "Dust of Moments mode 2 puts two time counters on each"
+        }
+      ]
+    },
+    {
+      "handler_id": "kw2-suspend-timecrafting",
+      "source": "p2_wire_kw2_suspend",
+      "card_name": "Timecrafting",
+      "face_name": "Timecrafting",
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Choose one"
+          },
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "kw2-suspend-timecrafting-header-v1",
+          "effects": [
+            {
+              "op": "kw2_modal_choose_one",
+              "modes": 2
+            }
+          ],
+          "mechanics": [
+            "suspend-time-counter-manipulation"
+          ],
+          "capability_deps": [
+            "counter.time.external_suspend_manipulation",
+            "counter.placement.quantity_replacement",
+            "counter.producer.fixed_effect",
+            "zone.change.destination_replacement",
+            "zone.move.fixed_public_set"
+          ],
+          "lowerable": true,
+          "preserve_fields": [
+            "cost"
+          ],
+          "reason": "Timecrafting modal header"
+        },
+        {
+          "match": {
+            "startswith": "• Remove X time counters from target permanent or suspended card."
+          },
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "kw2-suspend-timecrafting-m1-v1",
+          "effects": [
+            {
+              "op": "kw2_suspend_adjust_time_counters",
+              "delta": "-X"
+            }
+          ],
+          "mechanics": [
+            "suspend-time-counter-manipulation"
+          ],
+          "capability_deps": [
+            "counter.time.external_suspend_manipulation",
+            "counter.placement.quantity_replacement",
+            "counter.producer.fixed_effect",
+            "zone.change.destination_replacement",
+            "zone.move.fixed_public_set"
+          ],
+          "lowerable": true,
+          "preserve_fields": [
+            "cost"
+          ],
+          "reason": "Timecrafting mode 1 removes X time counters"
+        },
+        {
+          "match": {
+            "startswith": "• Put X time counters on target permanent with a time counter on it or suspended card."
+          },
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "kw2-suspend-timecrafting-m2-v1",
+          "effects": [
+            {
+              "op": "kw2_suspend_adjust_time_counters",
+              "delta": "+X"
+            }
+          ],
+          "mechanics": [
+            "suspend-time-counter-manipulation"
+          ],
+          "capability_deps": [
+            "counter.time.external_suspend_manipulation",
+            "counter.placement.quantity_replacement",
+            "counter.producer.fixed_effect",
+            "zone.change.destination_replacement",
+            "zone.move.fixed_public_set"
+          ],
+          "lowerable": true,
+          "preserve_fields": [
+            "cost"
+          ],
+          "reason": "Timecrafting mode 2 puts X time counters"
+        }
+      ]
+    },
+    {
+      "handler_id": "kw2-suspend-timebender",
+      "source": "p2_wire_kw2_suspend",
+      "card_name": "Timebender",
+      "face_name": "Timebender",
+      "nodes": [
+        {
+          "match": {
+            "startswith": "When this creature is turned face up, choose one"
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "permanent.turned_face_up",
+          "template_id": "kw2-suspend-timebender-header-v1",
+          "effects": [
+            {
+              "op": "kw2_modal_choose_one",
+              "modes": 2
+            }
+          ],
+          "mechanics": [
+            "suspend-time-counter-manipulation"
+          ],
+          "capability_deps": [
+            "counter.time.external_suspend_manipulation",
+            "counter.placement.quantity_replacement",
+            "counter.producer.fixed_effect",
+            "zone.change.destination_replacement",
+            "zone.move.fixed_public_set"
+          ],
+          "lowerable": true,
+          "preserve_fields": [
+            "cost"
+          ],
+          "reason": "Timebender turn-face-up modal trigger"
+        },
+        {
+          "match": {
+            "startswith": "• Remove two time counters from target permanent or suspended card."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "permanent.turned_face_up",
+          "template_id": "kw2-suspend-timebender-m1-v1",
+          "effects": [
+            {
+              "op": "kw2_suspend_adjust_time_counters",
+              "delta": -2
+            }
+          ],
+          "mechanics": [
+            "suspend-time-counter-manipulation"
+          ],
+          "capability_deps": [
+            "counter.time.external_suspend_manipulation",
+            "counter.placement.quantity_replacement",
+            "counter.producer.fixed_effect",
+            "zone.change.destination_replacement",
+            "zone.move.fixed_public_set"
+          ],
+          "lowerable": true,
+          "preserve_fields": [
+            "cost"
+          ],
+          "reason": "Timebender mode 1 removes two time counters"
+        },
+        {
+          "match": {
+            "startswith": "• Put two time counters on target permanent with a time counter on it or suspended card."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "permanent.turned_face_up",
+          "template_id": "kw2-suspend-timebender-m2-v1",
+          "effects": [
+            {
+              "op": "kw2_suspend_adjust_time_counters",
+              "delta": 2
+            }
+          ],
+          "mechanics": [
+            "suspend-time-counter-manipulation"
+          ],
+          "capability_deps": [
+            "counter.time.external_suspend_manipulation",
+            "counter.placement.quantity_replacement",
+            "counter.producer.fixed_effect",
+            "zone.change.destination_replacement",
+            "zone.move.fixed_public_set"
+          ],
+          "lowerable": true,
+          "preserve_fields": [
+            "cost"
+          ],
+          "reason": "Timebender mode 2 puts two time counters"
         }
       ]
     }
