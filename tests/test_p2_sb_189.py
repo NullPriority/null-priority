@@ -27,7 +27,7 @@ from types import SimpleNamespace
 import unittest
 
 from quorune.model import CardInstance, Event, PlayerState, StackItem
-from quorune.semantic_choices.defaults import build_default_semantic_choice_registry
+from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
 from quorune.semantic_runtime.p2_b5_09_runtime import (
@@ -48,7 +48,7 @@ from quorune.semantic_runtime.p2_b5_09_runtime import (
     legal_shields_up_targets,
     support_mission_triggers_for_entry,
 )
-from quorune.semantic_runtime.stack_effect_binding import bind_stack_item_effect
+from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 
 
 def _make_state(*seats: str, turn_sequence: int = 1) -> SimpleNamespace:
@@ -130,7 +130,7 @@ class TestP2Sb189(unittest.TestCase):
             self.assertEqual(len(handler["nodes"]), 1)
             self.assertTrue(handler["nodes"][0]["lowerable"])
 
-        registry = build_default_semantic_choice_registry()
+        registry = default_semantic_choice_registry()
         self.assertIn(SHIELDS_UP_OP, registry.operations)
         self.assertIn(SUPPORT_MISSION_OP, registry.operations)
         h_shields = registry.handler_for_operation(SHIELDS_UP_OP)
@@ -198,7 +198,7 @@ class TestP2Sb189(unittest.TestCase):
         state.cards[source.object_id] = source
         state.cards[bear.object_id] = bear
 
-        registry = build_default_semantic_choice_registry()
+        registry = default_semantic_choice_registry()
         handler = registry.handler_for_operation(SHIELDS_UP_OP)
         effect = {
             "op": SHIELDS_UP_OP,
@@ -253,7 +253,7 @@ class TestP2Sb189(unittest.TestCase):
     def test_shields_up_fizzle_and_no_targets_p2_sb_189(self) -> None:
         state = _make_state("p1", "p2", turn_sequence=1)
         sink = _make_sink(state)
-        registry = build_default_semantic_choice_registry()
+        registry = default_semantic_choice_registry()
         handler = registry.handler_for_operation(SHIELDS_UP_OP)
 
         prep_empty = handler.prepare(
@@ -309,7 +309,7 @@ class TestP2Sb189(unittest.TestCase):
         self.assertEqual(bound["_source_ref"], "ref_su_src")
         self.assertEqual(bound["target_ref"], "ref_bear")
 
-        _item, bound2 = bind_stack_item_effect(host, item, {"op": SHIELDS_UP_OP, "p2_b5_09_version": 1})
+        _item, bound2 = _bind_original_occurrence_result(host, item, {"op": SHIELDS_UP_OP, "p2_b5_09_version": 1})
         self.assertEqual(bound2["target_ref"], "ref_bear")
 
     def test_support_mission_threshold_progression_p2_sb_189(self) -> None:
@@ -331,7 +331,7 @@ class TestP2Sb189(unittest.TestCase):
         self.assertEqual(support_mission_triggers_for_entry(state, opp_creature), ())
         self.assertEqual(support_mission_triggers_for_entry(state, own_artifact), ())
 
-        registry = build_default_semantic_choice_registry()
+        registry = default_semantic_choice_registry()
         handler = registry.handler_for_operation(SUPPORT_MISSION_OP)
 
         expected_plus = [1, 1, 1, 1, 2, 2]
