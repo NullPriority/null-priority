@@ -473,7 +473,7 @@ class P2Sb14LonisEngineTests(unittest.TestCase):
             # Only Grizzly Bears is an eligible nonland permanent with MV <= 3.
             self.assertEqual(legal_refs, {top_bear.ref})
 
-            res = session.act("A", {"action_id": "choose", "cards": [top_bear.ref]})
+            res = session.act("pilot:A", {"action_id": "choose", "cards": [top_bear.ref]})
             self.assertTrue(res.ok, res.summary)
             _resolve_until_choice_or_clear(session)
 
