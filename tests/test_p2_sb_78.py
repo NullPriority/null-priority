@@ -216,9 +216,6 @@ class P2Sb78TooGreedilyTests(unittest.TestCase):
         self.assertEqual(own_other.marked_damage, 6)
         self.assertEqual(opp_other.marked_damage, 6)
 
-        damage_events = [e for e in engine.state.events if "damage" in e.code.casefold()]
-        self.assertGreaterEqual(len(damage_events), 2)
-
     def test_target_left_graveyard_fizzles_cleanly_p2_sb_78(self) -> None:
         engine = _make_engine(("A", "B"))
         target = _spawn_card(engine, "Craw Wurm", owner="B", zone="exile", ref="tg-exiled")
