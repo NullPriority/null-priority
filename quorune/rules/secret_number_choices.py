@@ -81,11 +81,25 @@ def is_secret_number_decision(decision) -> bool:
 
 
 def completion_actor_and_response(decision, controller):
+    from ..semantic_runtime.p2_b2_03_runtime import (
+        extract_vault11_legal_refs,
+        is_vault11_secret_vote_decision,
+        parse_vault11_vote_response,
+    )
+
     if is_secret_number_decision(decision):
         if set(decision.responses) != set(decision.actors):
             raise ValueError("Every seat must commit before secret numbers are revealed")
         return controller, {"number_commitments": tuple(
             (seat, parse_secret_number_response(decision.responses[seat])) for seat in decision.actors
+        )}
+    if is_vault11_secret_vote_decision(decision):
+        if set(decision.responses) != set(decision.actors):
+            raise ValueError("Every seat must vote before secret votes are revealed")
+        legal = extract_vault11_legal_refs(decision)
+        return controller, {"secret_ballots": tuple(
+            (seat, parse_vault11_vote_response(decision.responses[seat], legal_refs=legal))
+            for seat in decision.actors
         )}
     seat = decision.actors[0]
     return seat, decision.responses[seat]

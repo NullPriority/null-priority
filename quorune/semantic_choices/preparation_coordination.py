@@ -112,8 +112,9 @@ def issue_semantic_choice(
         item = next(candidate for candidate in host.state.stack if candidate.ref == continuation.stack_ref)
         scope = search_control_payload(host, item, actor, ("library",))
     from ..rules.secret_number_choices import OPERATION as PRIVATE_NUMBER_OPERATION
+    from ..semantic_runtime.p2_b2_03_runtime import VAULT_11_VOTE_OP
 
-    is_private_number = continuation.effect.get("op") == PRIVATE_NUMBER_OPERATION
+    is_private_number = continuation.effect.get("op") in {PRIVATE_NUMBER_OPERATION, VAULT_11_VOTE_OP}
     if bool(simultaneous_actors) != is_private_number or simultaneous_actors and tuple(allowed_actions) != ("choose",):
         raise SemanticChoiceError("Simultaneous requests require their typed private choice authority")
     from .defaults import default_semantic_choice_registry
