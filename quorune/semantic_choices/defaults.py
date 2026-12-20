@@ -495,6 +495,7 @@ def _selection_and_replacement_handlers():
         BillPottsCopyChoiceHandler,
         ClaraPreGameColorChoiceHandler,
     )
+    from .p2_b2_23_choices import CharnelSerenadeReanimateChoiceHandler
     return (
         Vault112Chapter3ChoiceHandler(),
         Vault11SecretVoteChoiceHandler(),
@@ -583,4 +584,5 @@ def _selection_and_replacement_handlers():
         DayOfTheDoctorCh4ChoiceHandler(),
         BillPottsCopyChoiceHandler(),
         ClaraPreGameColorChoiceHandler(),
+        CharnelSerenadeReanimateChoiceHandler(),
     )
