@@ -271,7 +271,9 @@ def _drive_stack_item(session: CommanderSession, responder) -> list[dict]:
         pkt = StateProjector(engine.card_db, engine.state).packet(principal, ProjectionCursor())
         captured.append({"seat": seat, "decision": pkt["decision"]})
         payload = responder(seat, dec.payload_by_actor.get(seat, {}), pkt["decision"])
-        session.act(principal, payload)
+        res = session.act(principal, payload)
+        if not res.ok:
+            raise AssertionError(f"Choice rejected for {seat}: {res.summary}")
     return captured
 
 
@@ -329,9 +331,7 @@ class P2Sb61TheRaniTests(unittest.TestCase):
         _push_trigger(engine, rani, key, label=THE_RANI_NAME)
 
         def _pick_bears(seat, payload, _dec):
-            actions = payload.get("legal_actions", [])
-            action_id = actions[0]["action_id"]
-            return {"action_id": action_id, "target": bears.ref}
+            return {"action_id": "choose", "target": [bears.ref]}
 
         _drive_stack_item(session, _pick_bears)
 
@@ -419,7 +419,7 @@ class P2Sb61TheRaniTests(unittest.TestCase):
         snap = copy.deepcopy(engine.state)
 
         def _pick(seat, payload, _dec):
-            return {"action_id": payload["legal_actions"][0]["action_id"], "target": bears.ref}
+            return {"action_id": "choose", "target": [bears.ref]}
 
         _push_trigger(engine, rani, key, label=THE_RANI_NAME)
         _drive_stack_item(session, _pick)
@@ -452,20 +452,19 @@ class P2Sb61TheSeventhDoctorTests(unittest.TestCase):
         )
 
         def _respond(seat, payload, dec):
-            action_id = payload["legal_actions"][0]["action_id"]
-            phase = (dec or {}).get("public_context", {}).get("phase")
+            pub = payload.get("public_context") or (dec or {}).get("public_context", {})
+            phase = pub.get("phase")
             if phase == "choose_card":
-                return {"action_id": action_id, "card": divination.ref}
+                return {"action_id": "choose", "card": [divination.ref]}
             if phase == "guess":
-                pub = (dec or {}).get("public_context", {})
                 # Privacy check: defending player must NOT see chosen card ref/name/mv.
                 self.assertEqual(pub.get("artifact_count"), 1)
                 self.assertNotIn("Divination", json.dumps(pub))
                 self.assertNotIn(divination.ref, json.dumps(pub))
-                return {"action_id": action_id, "guess": "not_greater"}
+                return {"action_id": "choose", "guess": "not_greater"}
             if phase == "cast_offer":
-                return {"action_id": action_id, "decision": "cast"}
-            raise AssertionError(f"Unexpected phase {phase!r}")
+                return {"action_id": "choose", "decision": "cast"}
+            raise AssertionError(f"Unexpected phase {phase!r} (payload={payload!r})")
 
         _drive_stack_item(session, _respond)
         self.assertEqual(engine.state.cards[divination.object_id].zone, "stack")
@@ -484,15 +483,15 @@ class P2Sb61TheSeventhDoctorTests(unittest.TestCase):
         )
 
         def _respond(seat, payload, dec):
-            action_id = payload["legal_actions"][0]["action_id"]
-            phase = (dec or {}).get("public_context", {}).get("phase")
+            pub = payload.get("public_context") or (dec or {}).get("public_context", {})
+            phase = pub.get("phase")
             if phase == "choose_card":
-                return {"action_id": action_id, "card": divination.ref}
+                return {"action_id": "choose", "card": [divination.ref]}
             if phase == "guess":
-                return {"action_id": action_id, "guess": "not_greater"}
+                return {"action_id": "choose", "guess": "not_greater"}
             if phase == "cast_offer":
-                return {"action_id": action_id, "decision": "decline"}
-            raise AssertionError(f"Unexpected phase {phase!r}")
+                return {"action_id": "choose", "decision": "decline"}
+            raise AssertionError(f"Unexpected phase {phase!r} (payload={payload!r})")
 
         _drive_stack_item(session, _respond)
         self.assertEqual(engine.state.cards[divination.object_id].zone, "hand")
@@ -511,13 +510,13 @@ class P2Sb61TheSeventhDoctorTests(unittest.TestCase):
         )
 
         def _respond(seat, payload, dec):
-            action_id = payload["legal_actions"][0]["action_id"]
-            phase = (dec or {}).get("public_context", {}).get("phase")
+            pub = payload.get("public_context") or (dec or {}).get("public_context", {})
+            phase = pub.get("phase")
             if phase == "choose_card":
-                return {"action_id": action_id, "card": divination.ref}
+                return {"action_id": "choose", "card": [divination.ref]}
             if phase == "guess":
-                return {"action_id": action_id, "guess": "greater"}
-            raise AssertionError(f"Unexpected phase {phase!r}")
+                return {"action_id": "choose", "guess": "greater"}
+            raise AssertionError(f"Unexpected phase {phase!r} (payload={payload!r})")
 
         _drive_stack_item(session, _respond)
         self.assertEqual(engine.state.cards[divination.object_id].zone, "hand")
@@ -536,13 +535,13 @@ class P2Sb61TheSeventhDoctorTests(unittest.TestCase):
         )
 
         def _respond(seat, payload, dec):
-            action_id = payload["legal_actions"][0]["action_id"]
-            phase = (dec or {}).get("public_context", {}).get("phase")
+            pub = payload.get("public_context") or (dec or {}).get("public_context", {})
+            phase = pub.get("phase")
             if phase == "choose_card":
-                return {"action_id": action_id, "card": plains.ref}
+                return {"action_id": "choose", "card": [plains.ref]}
             if phase == "guess":
-                return {"action_id": action_id, "guess": "greater"}
-            raise AssertionError(f"Unexpected phase {phase!r}")
+                return {"action_id": "choose", "guess": "greater"}
+            raise AssertionError(f"Unexpected phase {phase!r} (payload={payload!r})")
 
         _drive_stack_item(session, _respond)
         self.assertEqual(engine.state.cards[plains.object_id].zone, "hand")
@@ -559,13 +558,13 @@ class P2Sb61TheSeventhDoctorTests(unittest.TestCase):
         snap = copy.deepcopy(engine.state)
 
         def _respond(seat, payload, dec):
-            action_id = payload["legal_actions"][0]["action_id"]
-            phase = (dec or {}).get("public_context", {}).get("phase")
+            pub = payload.get("public_context") or (dec or {}).get("public_context", {})
+            phase = pub.get("phase")
             if phase == "choose_card":
-                return {"action_id": action_id, "card": divination.ref}
+                return {"action_id": "choose", "card": [divination.ref]}
             if phase == "guess":
-                return {"action_id": action_id, "guess": "greater"}
-            raise AssertionError(f"Unexpected phase {phase!r}")
+                return {"action_id": "choose", "guess": "greater"}
+            raise AssertionError(f"Unexpected phase {phase!r} (payload={payload!r})")
 
         _push_trigger(
             engine, doc, key, label=THE_SEVENTH_DOCTOR_NAME, context={"defending_player": "B"}
