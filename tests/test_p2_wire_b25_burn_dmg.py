@@ -56,10 +56,9 @@ from quorune.rules.p2_b25_burn_dmg import (
     theater_upkeep_exile,
     trigger_flameblast_dragon,
 )
+from common import resolve_pinned_card_db
 
-_DB_PATH = Path(
-    r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3"
-)
+_DB_PATH = resolve_pinned_card_db()
 _REGISTRY_PATH = (
     Path(__file__).resolve().parent.parent / "quorune" / "rules" / "capability-registry.json"
 )

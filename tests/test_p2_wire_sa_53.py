@@ -42,11 +42,9 @@ from quorune.rules.p2_sa_53 import (
     rhet_tomb_mystic_grants_cycling,
     rot_hulk_select_targets,
 )
+from common import resolve_pinned_card_db
 
-PINNED_CATALOG = os.environ.get(
-    "QUORUNE_CATALOG_PATH",
-    r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3",
-)
+PINNED_CATALOG = Path(os.environ.get("QUORUNE_CATALOG_PATH") or resolve_pinned_card_db())
 REGISTRY_PATH = Path(__file__).resolve().parents[1] / "quorune" / "rules" / "capability-registry.json"
 
 ALL_SIX_CARDS = (

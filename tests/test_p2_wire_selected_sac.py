@@ -28,10 +28,9 @@ from quorune.rules.p2_selected_sac import (
     should_trigger_turntimber_sower_batch,
 )
 from quorune.zone_trigger_events import ZoneTransitionKind
+from common import resolve_pinned_card_db
 
-_PINNED_DB = Path(
-    r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3"
-)
+_PINNED_DB = resolve_pinned_card_db()
 _DEFAULT_REGISTRY_PATH = (
     Path(__file__).resolve().parent.parent / "quorune" / "rules" / "capability-registry.json"
 )

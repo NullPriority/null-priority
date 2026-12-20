@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 import unittest
 
-from common import keep_all
+from common import keep_all, resolve_pinned_card_db
 from quorune import CommanderEngine, CommanderSession, GameConfig
 from quorune.carddb import CardDatabase
 from quorune.damage import DamageBatchResult, DamageEvent
@@ -47,12 +47,7 @@ from quorune.rules.unbound_flourishing import (
 from quorune.semantic_runtime import default_semantic_interpreter
 from quorune.semantics import SemanticProgram, VALID_EFFECT_OPERATIONS
 
-PINNED_DB = Path(
-    os.environ.get(
-        "QUORUNE_PINNED_CARD_DB",
-        r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3",
-    )
-)
+PINNED_DB = resolve_pinned_card_db()
 
 
 def _install_pinned_db_lookup(engine, db: CardDatabase) -> None:

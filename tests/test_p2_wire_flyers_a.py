@@ -48,11 +48,9 @@ from quorune.rules.p2_flyers_a import (
     resolve_end_step_sacrifices,
     validate_djinn_targets,
 )
+from common import resolve_pinned_card_db
 
-PINNED_DB = os.environ.get(
-    "QUORUNE_PINNED_CARD_DB",
-    r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3",
-)
+PINNED_DB = resolve_pinned_card_db()
 
 PROFILE = "commander_review"
 

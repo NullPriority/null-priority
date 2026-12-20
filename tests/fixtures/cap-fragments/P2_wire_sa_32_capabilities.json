@@ -1,0 +1,172 @@
+{
+  "wave": "P2-wire-sa-32",
+  "worktree": "F:\\NullPriority-development\\worktrees\\sa-32",
+  "branch": "private/sa-32-20261219",
+  "status": "ready-to-wire",
+  "scope": "Stage A sa-32: 6 newest Commander precon cards (7 residual nodes wired; 2 faces already exact and preserved untouched)",
+  "cards": [
+    {"name": "Augusta, Order Returned", "oracle_id": "a80a1f84-ea49-4c8d-912d-c7036b814a6c"},
+    {"name": "Brass Infiniscope", "oracle_id": "f74d8f53-a239-4641-90f1-bf786d57e253"},
+    {"name": "Changing Loyalty", "oracle_id": "cdfa9de4-7d7d-4638-8ac4-793ece6372dd"},
+    {"name": "Dirgur Focusmage // Braingeyser", "oracle_id": "655ee0db-1913-464f-bd06-072c6bf446bd"},
+    {"name": "Eccentric Pestfinder // Turn Stones", "oracle_id": "dfaa02d4-4f3c-4e5d-b9e5-283a45395a53"},
+    {"name": "Elusive Otter // Grove's Bounty", "oracle_id": "54175132-2c44-4749-8dfd-d08dcc63e4b3"}
+  ],
+  "capabilities": [
+    {
+      "id": "trigger.attack.each_player_exile_gy_reflexive_nonland_counters",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["101.4", "122.1a", "603.2", "603.3b", "603.12", "608.2c"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_32.compile_augusta_faces",
+        "quorune.rules.p2_sa_32.resolve_augusta_attack_exile"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_32.P2WireSA32CompilerTests.test_p2_wire_sa_32_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_32.P2WireSA32CompilerTests.test_p2_wire_sa_32_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_32.P2WireSA32CompilerTests.test_p2_wire_sa_32_ruling_augusta_apnap_and_reflexive"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "mana.activated.colorless_two_delayed_next_x_spell_draw_half_x_life",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["107.3a", "107.3m", "119.3", "121.1", "603.7", "603.7c", "605.1a", "605.3b"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "mana.activated.fixed_output",
+        "trigger.event.first_x_cost_spell_cast",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_32.compile_brass_infiniscope_faces",
+        "quorune.rules.p2_sa_32.resolve_brass_infiniscope_activation"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_32.P2WireSA32CompilerTests.test_p2_wire_sa_32_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_32.P2WireSA32CompilerTests.test_p2_wire_sa_32_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_32.P2WireSA32CompilerTests.test_p2_wire_sa_32_ruling_brass_infiniscope_delayed_x"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "casting.additional_cost.replicate_fixed_mana_aura",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["303.4a", "603.2", "702.56a", "702.56b", "707.10", "707.10a"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "casting.additional_cost.replicate_fixed_mana",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_32.compile_changing_loyalty_faces",
+        "quorune.rules.p2_sa_32.resolve_changing_loyalty_replicate"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_32.P2WireSA32CompilerTests.test_p2_wire_sa_32_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_32.P2WireSA32CompilerTests.test_p2_wire_sa_32_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_32.P2WireSA32CompilerTests.test_p2_wire_sa_32_ruling_changing_loyalty_replicate"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.spell_cast.hand_mv5_instant_sorcery_becomes_prepared",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["202.3", "202.3a", "202.3b", "601.2f", "603.2", "603.3b"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "casting.cost.modifier.fixed_query",
+        "trigger.event.normalized_spell_cast",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_32.compile_dirgur_focusmage_faces",
+        "quorune.rules.p2_sa_32.resolve_dirgur_focusmage_prepare_trigger"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_32.P2WireSA32CompilerTests.test_p2_wire_sa_32_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_32.P2WireSA32CompilerTests.test_p2_wire_sa_32_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_32.P2WireSA32CompilerTests.test_p2_wire_sa_32_ruling_dirgur_focusmage_prepare_and_braingeyser"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "spell.draw.target_player_x_cards",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["107.1", "107.3a", "121.1", "608.2c"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_32.compile_braingeyser_faces",
+        "quorune.rules.p2_sa_32.braingeyser_draw_amount"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_32.P2WireSA32CompilerTests.test_p2_wire_sa_32_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_32.P2WireSA32CompilerTests.test_p2_wire_sa_32_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_32.P2WireSA32CompilerTests.test_p2_wire_sa_32_ruling_dirgur_focusmage_prepare_and_braingeyser"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "spell.token.each_opponent_pest_death_gain_life",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["111.1", "111.4", "119.3", "603.2", "608.2c"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "life.gain.fixed_public_scope",
+        "token.creation.fixed_distributed"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_32.compile_turn_stones_faces",
+        "quorune.rules.p2_sa_32.resolve_turn_stones_pest_tokens"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_32.P2WireSA32CompilerTests.test_p2_wire_sa_32_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_32.P2WireSA32CompilerTests.test_p2_wire_sa_32_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_32.P2WireSA32CompilerTests.test_p2_wire_sa_32_ruling_turn_stones_pest_tokens"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "spell.adventure.distribute_x_plus1_counters_controlled",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["107.1b", "107.3a", "122.1a", "601.2d", "608.2b", "608.2c", "608.2h", "715.4"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "casting.lifecycle.adventure"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_32.compile_groves_bounty_faces",
+        "quorune.rules.p2_sa_32.resolve_groves_bounty_distribution"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_32.P2WireSA32CompilerTests.test_p2_wire_sa_32_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_32.P2WireSA32CompilerTests.test_p2_wire_sa_32_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_32.P2WireSA32CompilerTests.test_p2_wire_sa_32_ruling_groves_bounty_distribute_adventure"
+      ],
+      "blockers": []
+    }
+  ],
+  "wiring_hooks": [
+    {
+      "file": "quorune/compiler/p2_wire_sa_32.py",
+      "function": "P2_FACE_HANDLERS",
+      "lines": [
+        "Auto-discovered by quorune.compiler.p2_face_registry.discover_p2_face_handlers()"
+      ]
+    }
+  ],
+  "note": "Hub-and-Spoke Stage A sa-32: no pytest/unittest run in spoke. All 7 residual faces wired with lowerable=False and explicit_capabilities_gate; Eccentric Pestfinder and Elusive Otter faces are already exact and untouched."
+}

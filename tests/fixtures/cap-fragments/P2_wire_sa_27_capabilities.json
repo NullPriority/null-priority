@@ -1,0 +1,150 @@
+{
+  "wave": "sa-27",
+  "worktree": "F:\\NullPriority-development\\worktrees\\sa-27",
+  "branch": "private/sa-27-20261219",
+  "status": "ready-to-wire",
+  "scope": "Stage A sa-27: 6 newest Commander precon cards (5 residual cards wired, Recurring Insight already exact)",
+  "cards": [
+    {"name": "Puppet Master, String Puller", "oracle_id": "376c6257-4a1a-42d4-8931-72068f38727f"},
+    {"name": "Recurring Insight", "oracle_id": "c6815bbb-24a5-4c9f-bf30-6190bc766d05"},
+    {"name": "Rescue, Pepper Potts", "oracle_id": "54917578-9493-499e-b200-51d5cf7978ff"},
+    {"name": "Scarlet Witch, Chaotic Avenger", "oracle_id": "8c72d54e-97a6-408e-ae77-18d3c96b3bd8"},
+    {"name": "Shang-Chi and the Ten Rings", "oracle_id": "5063703b-ddb3-4680-8b16-4cd342dc7d0c"},
+    {"name": "She-Hulk, Wallbreaker", "oracle_id": "c8d74a25-78a9-46ad-ab24-97f6221fd8dd"}
+  ],
+  "capabilities": [
+    {
+      "id": "trigger.combat_damage_opponent.one_or_more_goaded_create_treasure",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["111.10a", "510.1", "510.2", "603.2", "603.2c", "701.38a", "701.38b"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "combat.goad.fixed_instruction",
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_27.compile_puppet_master_faces",
+        "quorune.rules.p2_sa_27.resolve_puppet_master_goaded_damage_trigger"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_27.P2WireSA27CompilerTests.test_p2_wire_sa_27_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_27.P2WireSA27CompilerTests.test_p2_wire_sa_27_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_27.P2WireSA27RulesTests.test_p2_wire_sa_27_ruling_puppet_master_goaded_damage"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.etb.bounce_up_to_one_other_artifact_or_creature_counter_if_artifact",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["122.1a", "603.2", "603.6a", "608.2c"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_27.compile_rescue_pepper_potts_faces",
+        "quorune.rules.p2_sa_27.resolve_rescue_etb_trigger"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_27.P2WireSA27CompilerTests.test_p2_wire_sa_27_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_27.P2WireSA27CompilerTests.test_p2_wire_sa_27_preserves_exact_nodes_and_cards",
+        "tests.test_p2_wire_sa_27.P2WireSA27CompilerTests.test_p2_wire_sa_27_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_27.P2WireSA27RulesTests.test_p2_wire_sa_27_ruling_rescue_etb_bounce"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.combat_damage_player.exile_top_two_face_down_cast_hero_or_noncreature_free",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["118.9", "406.1", "406.3", "510.1", "510.2", "601.2", "603.2", "607.2a"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap",
+        "zone.exile.linked_library_face_down"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_27.compile_scarlet_witch_faces",
+        "quorune.rules.p2_sa_27.resolve_scarlet_witch_combat_damage_trigger"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_27.P2WireSA27CompilerTests.test_p2_wire_sa_27_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_27.P2WireSA27CompilerTests.test_p2_wire_sa_27_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_27.P2WireSA27RulesTests.test_p2_wire_sa_27_ruling_scarlet_witch_face_down_exile"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.draw.put_plus1_counter_on_self",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["121.1", "122.1a", "122.6", "603.2"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_27.compile_shang_chi_faces",
+        "quorune.rules.p2_sa_27.resolve_shang_chi_draw_trigger"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_27.P2WireSA27CompilerTests.test_p2_wire_sa_27_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_27.P2WireSA27CompilerTests.test_p2_wire_sa_27_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_27.P2WireSA27RulesTests.test_p2_wire_sa_27_ruling_shang_chi_counters"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.tenth_plus1_counter.draw_five_gain_five",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["121.1", "122.1a", "122.6", "603.2"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_27.compile_shang_chi_faces",
+        "quorune.rules.p2_sa_27.resolve_shang_chi_tenth_counter_trigger"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_27.P2WireSA27CompilerTests.test_p2_wire_sa_27_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_27.P2WireSA27CompilerTests.test_p2_wire_sa_27_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_27.P2WireSA27RulesTests.test_p2_wire_sa_27_ruling_shang_chi_counters"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.hero_becomes_blocked.plus1_counters_per_blocker",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["122.1a", "509.1", "509.1h", "603.2", "702.19a", "702.19b"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "combat.damage.assignment.trample",
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_27.compile_she_hulk_faces",
+        "quorune.rules.p2_sa_27.resolve_she_hulk_blocked_trigger"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_27.P2WireSA27CompilerTests.test_p2_wire_sa_27_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_27.P2WireSA27CompilerTests.test_p2_wire_sa_27_preserves_exact_nodes_and_cards",
+        "tests.test_p2_wire_sa_27.P2WireSA27CompilerTests.test_p2_wire_sa_27_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_27.P2WireSA27RulesTests.test_p2_wire_sa_27_ruling_she_hulk_hero_blocked"
+      ],
+      "blockers": []
+    }
+  ],
+  "wiring_hooks": [],
+  "note": "5 residual cards are auto-discovered via P2_FACE_HANDLERS in quorune/compiler/p2_wire_sa_27.py. Recurring Insight is already 100% exact in oracle_ir and is intentionally left untouched. Pre-existing exact nodes (attack/goad trigger, Flash, Flying, First strike, Trample, Hero trample grant) are preserved untouched."
+}

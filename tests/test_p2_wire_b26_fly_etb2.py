@@ -63,11 +63,9 @@ from quorune.rules.p2_b26_fly_etb2 import (
     snapshot_guardian_scalelord_backup,
     validate_harper_recruiter_picks,
 )
+from common import resolve_pinned_card_db
 
-PINNED_DB = os.environ.get(
-    "QUORUNE_PINNED_CARD_DB",
-    r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3",
-)
+PINNED_DB = resolve_pinned_card_db()
 
 PROFILE = "commander_review"
 

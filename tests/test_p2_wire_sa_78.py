@@ -26,16 +26,10 @@ from quorune.rules.p2_sa_78 import (
     resolve_diamond_city_move_shield_counter,
     resolve_dogmeat_etb_mill_return,
 )
+from common import resolve_pinned_card_db
 
-PINNED_DB = Path(
-    os.environ.get(
-        "QUORUNE_PINNED_CARD_DB",
-        r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3",
-    )
-)
-FRAGMENT_PATH = Path(
-    r"F:\NullPriority-development\Format-Readiness-20261215\pr615-repair\cap-fragments\P2_wire_sa_78_capabilities.json"
-)
+PINNED_DB = resolve_pinned_card_db()
+FRAGMENT_PATH = (Path(__file__).resolve().parent / "fixtures" / "cap-fragments" / "P2_wire_sa_78_capabilities.json")
 PROFILE = "commander_review"
 
 EXPECTED_WIRED = {

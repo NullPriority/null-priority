@@ -1,0 +1,198 @@
+{
+  "wave": "P2-wire-b28_reanim_gy",
+  "worktree": "F:\\NullPriority-development\\worktrees\\wire-b28_reanim_gy",
+  "branch": "private/wire-b28_reanim_gy-20261219",
+  "status": "ready-to-wire",
+  "scope": "Compiler-wired P2 reanimation & graveyard cards from quorune/rules/p2_b28_reanim_gy.py (Angel of Sanctions is already exact under the existing registry and Diabolic Servitude:n0 is preserved untouched).",
+  "cards": [
+    {"name": "Cauldron of Souls", "oracle_id": "5811d905-cae5-4f92-a78e-abb43f8864a7"},
+    {"name": "Diabolic Servitude", "oracle_id": "e275cbfb-3d25-4189-84f0-3162eadc7d65"},
+    {"name": "Dredge the Mire", "oracle_id": "10e286b0-7245-4c30-a7a9-6d4a9c49b0a7"},
+    {"name": "Epochrasite", "oracle_id": "54e2d2ff-51d2-48a5-ab2e-7d9de8c78b7e"},
+    {"name": "General Leo Cristophe", "oracle_id": "088166b8-5b0b-4ba9-9b0d-358ae523f336"},
+    {"name": "Grave Sifter", "oracle_id": "07a26388-773e-4614-a3de-f133c6694d59"},
+    {"name": "Havengul Lich", "oracle_id": "1fb02bad-0d1f-437f-a269-f51cc19b280f"}
+  ],
+  "capabilities": [
+    {
+      "id": "activation.grant_persist.any_number_target_creatures_eot",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["603.3b", "702.79a"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "counter.producer.persist",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_b28_reanim_gy.activate_cauldron_of_souls",
+        "quorune.rules.p2_b28_reanim_gy.resolve_cauldron_of_souls",
+        "quorune.rules.p2_b28_reanim_gy.count_persist_triggers_on_death",
+        "quorune.rules.p2_b28_reanim_gy.order_persist_triggers_apnap",
+        "quorune.rules.p2_b28_reanim_gy.resolve_persist_trigger",
+        "quorune.compiler.p2_wire_b28_reanim_gy.compile_cauldron_of_souls_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_b28_reanim_gy.P2WireB28ReanimGyTests.test_p2_wire_b28_reanim_gy_all_seven_cards_compile_exact_with_caps",
+        "tests.test_p2_wire_b28_reanim_gy.P2WireB28ReanimGyTests.test_p2_wire_b28_reanim_gy_all_seven_cards_fail_closed_without_cap",
+        "tests.test_p2_wire_b28_reanim_gy.P2WireB28ReanimGyTests.test_p2_wire_b28_reanim_gy_cauldron_and_diabolic_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "enchantment.linked_reanimate_dies_exile_bounce_ltb_exile",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["400.7", "607"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "trigger.event.normalized_zone_change",
+        "trigger.placement.apnap",
+        "zone.change.destination_replacement",
+        "zone.reanimate.fixed_target"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_b28_reanim_gy.resolve_diabolic_servitude_etb",
+        "quorune.rules.p2_b28_reanim_gy.detach_diabolic_servitude_link_on_zone_change",
+        "quorune.rules.p2_b28_reanim_gy.resolve_diabolic_servitude_creature_dies",
+        "quorune.rules.p2_b28_reanim_gy.resolve_diabolic_servitude_ltb",
+        "quorune.compiler.p2_wire_b28_reanim_gy.compile_diabolic_servitude_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_b28_reanim_gy.P2WireB28ReanimGyTests.test_p2_wire_b28_reanim_gy_all_seven_cards_compile_exact_with_caps",
+        "tests.test_p2_wire_b28_reanim_gy.P2WireB28ReanimGyTests.test_p2_wire_b28_reanim_gy_diabolic_n0_and_angel_untouched",
+        "tests.test_p2_wire_b28_reanim_gy.P2WireB28ReanimGyTests.test_p2_wire_b28_reanim_gy_all_seven_cards_fail_closed_without_cap",
+        "tests.test_p2_wire_b28_reanim_gy.P2WireB28ReanimGyTests.test_p2_wire_b28_reanim_gy_cauldron_and_diabolic_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "spell.reanimate.apnap_opponent_graveyard_choice_simultaneous",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["101.4", "800.4a"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "trigger.placement.apnap",
+        "zone.reanimate.each_graveyard_choice"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_b28_reanim_gy.dredge_the_mire_choice_order",
+        "quorune.rules.p2_b28_reanim_gy.resolve_dredge_the_mire",
+        "quorune.rules.p2_b28_reanim_gy.cleanup_dredge_the_mire_on_player_leave",
+        "quorune.compiler.p2_wire_b28_reanim_gy.compile_dredge_the_mire_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_b28_reanim_gy.P2WireB28ReanimGyTests.test_p2_wire_b28_reanim_gy_all_seven_cards_compile_exact_with_caps",
+        "tests.test_p2_wire_b28_reanim_gy.P2WireB28ReanimGyTests.test_p2_wire_b28_reanim_gy_all_seven_cards_fail_closed_without_cap",
+        "tests.test_p2_wire_b28_reanim_gy.P2WireB28ReanimGyTests.test_p2_wire_b28_reanim_gy_dredge_and_grave_sifter_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "permanent.nonhand_entry_counters_and_death_suspend",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["614.1c", "702.62"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "casting.lifecycle.fixed_zone_cast",
+        "counter.placement.quantity_replacement",
+        "stack.exile.resolving_spell_suspend",
+        "trigger.event.normalized_zone_change"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_b28_reanim_gy.epochrasite_entry_plus_one_counters",
+        "quorune.rules.p2_b28_reanim_gy.resolve_epochrasite_death",
+        "quorune.rules.p2_b28_reanim_gy.resolve_epochrasite_upkeep_trigger",
+        "quorune.rules.p2_b28_reanim_gy.resolve_epochrasite_suspend_cast_trigger",
+        "quorune.compiler.p2_wire_b28_reanim_gy.compile_epochrasite_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_b28_reanim_gy.P2WireB28ReanimGyTests.test_p2_wire_b28_reanim_gy_all_seven_cards_compile_exact_with_caps",
+        "tests.test_p2_wire_b28_reanim_gy.P2WireB28ReanimGyTests.test_p2_wire_b28_reanim_gy_all_seven_cards_fail_closed_without_cap",
+        "tests.test_p2_wire_b28_reanim_gy.P2WireB28ReanimGyTests.test_p2_wire_b28_reanim_gy_epochrasite_leo_and_lich_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.etb.reanimate_mv_le_3_then_counters_per_creature",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["202.3e", "608.2b"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "target.revalidate_resolution",
+        "trigger.event.normalized_zone_change",
+        "zone.reanimate.fixed_target"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_b28_reanim_gy.is_legal_general_leo_target",
+        "quorune.rules.p2_b28_reanim_gy.resolve_general_leo_etb",
+        "quorune.compiler.p2_wire_b28_reanim_gy.compile_general_leo_cristophe_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_b28_reanim_gy.P2WireB28ReanimGyTests.test_p2_wire_b28_reanim_gy_all_seven_cards_compile_exact_with_caps",
+        "tests.test_p2_wire_b28_reanim_gy.P2WireB28ReanimGyTests.test_p2_wire_b28_reanim_gy_all_seven_cards_fail_closed_without_cap",
+        "tests.test_p2_wire_b28_reanim_gy.P2WireB28ReanimGyTests.test_p2_wire_b28_reanim_gy_epochrasite_leo_and_lich_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.etb.each_player_creature_type_return_from_graveyard",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["101.4", "205.3m"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "choice.creature_type.own_graveyard_creature_return",
+        "trigger.event.normalized_zone_change",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_b28_reanim_gy.resolve_grave_sifter_etb",
+        "quorune.compiler.p2_wire_b28_reanim_gy.compile_grave_sifter_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_b28_reanim_gy.P2WireB28ReanimGyTests.test_p2_wire_b28_reanim_gy_all_seven_cards_compile_exact_with_caps",
+        "tests.test_p2_wire_b28_reanim_gy.P2WireB28ReanimGyTests.test_p2_wire_b28_reanim_gy_all_seven_cards_fail_closed_without_cap",
+        "tests.test_p2_wire_b28_reanim_gy.P2WireB28ReanimGyTests.test_p2_wire_b28_reanim_gy_dredge_and_grave_sifter_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "activation.graveyard_cast_creature_this_turn_delayed_copy_activated",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["601.3", "603.7"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "casting.permission.resolved_one_owned_graveyard_creature",
+        "casting.permission.source_once_per_turn"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_b28_reanim_gy.activate_havengul_lich",
+        "quorune.rules.p2_b28_reanim_gy.can_cast_via_havengul_lich",
+        "quorune.rules.p2_b28_reanim_gy.cast_via_havengul_lich",
+        "quorune.rules.p2_b28_reanim_gy.resolve_havengul_lich_delayed_trigger",
+        "quorune.compiler.p2_wire_b28_reanim_gy.compile_havengul_lich_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_b28_reanim_gy.P2WireB28ReanimGyTests.test_p2_wire_b28_reanim_gy_all_seven_cards_compile_exact_with_caps",
+        "tests.test_p2_wire_b28_reanim_gy.P2WireB28ReanimGyTests.test_p2_wire_b28_reanim_gy_all_seven_cards_fail_closed_without_cap",
+        "tests.test_p2_wire_b28_reanim_gy.P2WireB28ReanimGyTests.test_p2_wire_b28_reanim_gy_epochrasite_leo_and_lich_rulings"
+      ],
+      "blockers": []
+    }
+  ],
+  "wiring_hooks": [
+    {
+      "file": "quorune/compiler/p2_wire_b28_reanim_gy.py",
+      "function": "P2_FACE_HANDLERS",
+      "lines": [
+        "Auto-discovered by quorune/compiler/p2_face_registry.py; no core file edit required."
+      ]
+    }
+  ],
+  "note": "All 7 wired cards compile to status='exact' with material_residuals=() when the 7 capabilities above are promoted to trusted in quorune/rules/capability-registry.json, and fail closed otherwise. Angel of Sanctions is already exact under the existing registry and Diabolic Servitude:n0 is preserved untouched."
+}

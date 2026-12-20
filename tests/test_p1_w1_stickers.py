@@ -22,6 +22,7 @@ from quorune.rules.stickers import (
     sticker_sheet_spec,
     validate_outside_the_game_sheet,
 )
+from common import resolve_pinned_card_db
 
 P1_5_SHEETS = (
     "Playable Delusionary Hydra",
@@ -46,10 +47,7 @@ EXPECTED_GRANT_SHEETS = {
 
 CARD_DB_PATH = os.environ.get(
     "QUORUNE_PINNED_CARD_DB",
-    os.environ.get(
-        "MTG_CARD_DB",
-        r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3",
-    ),
+    resolve_pinned_card_db(),
 )
 
 

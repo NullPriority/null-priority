@@ -1,0 +1,161 @@
+{
+  "wave": "P2-wire-sa-71",
+  "worktree": "F:\\NullPriority-development\\worktrees\\sa-71",
+  "branch": "private/sa-71-20261219",
+  "status": "ready-to-wire",
+  "scope": "Five non-exact newest Commander precon cards (sa-71) wired via quorune/compiler/p2_wire_sa_71.py auto-discovery, preserving all already-exact nodes untouched. Charred Graverobber is already 100% exact with 0 residuals and is skipped.",
+  "cards": [
+    {"name": "Council's Judgment", "oracle_id": "acf4d685-a718-42f7-9a7a-dee069ae8db2"},
+    {"name": "Crackling Spellslinger", "oracle_id": "ed7ba558-5341-4c7b-a9c5-b382dee88a13"},
+    {"name": "Dead Before Sunrise", "oracle_id": "949a02ad-7530-4b2b-a1e3-0c70324e23d6"},
+    {"name": "Discreet Retreat", "oracle_id": "0158634a-08a3-4eb8-8216-bf85161fd168"},
+    {"name": "Dune Chanter", "oracle_id": "7811b50d-af76-43cd-8753-43cf65fbefa3"}
+  ],
+  "skipped_already_exact_cards": [
+    {"name": "Charred Graverobber", "oracle_id": "960cff3b-678c-404e-a643-ac5e91e6b50c"}
+  ],
+  "capabilities": [
+    {
+      "id": "spell.vote.will_of_the_council_exile_most_votes",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["207.2c", "608.2g", "701.13a"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "zone.move.fixed_public_set"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_71.resolve_councils_judgment_vote",
+        "quorune.compiler.p2_wire_sa_71.compile_councils_judgment_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_71.P2WireSa71Tests.test_p2_wire_sa_71_councils_judgment_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_71.P2WireSa71Tests.test_p2_wire_sa_71_councils_judgment_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.etb.if_cast_next_instant_sorcery_storm",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["603.2", "603.4", "603.6a", "702.40a", "707.10"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "trigger.event.normalized_zone_change",
+        "trigger.placement.apnap",
+        "trigger.keyword.storm",
+        "stack.copy.additional_spell_copy"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_71.resolve_crackling_spellslinger_etb",
+        "quorune.rules.p2_sa_71.resolve_crackling_spellslinger_storm",
+        "quorune.compiler.p2_wire_sa_71.compile_crackling_spellslinger_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_71.P2WireSa71Tests.test_p2_wire_sa_71_crackling_spellslinger_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_71.P2WireSa71Tests.test_p2_wire_sa_71_crackling_spellslinger_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "spell.grant.outlaw_creatures_pump_and_tap_power_damage",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["120.3a", "205.3m", "608.2h", "613.1f", "613.4c", "700.12", "700.12a"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "damage.amount.positive",
+        "continuous.ability.fixed_query_keyword_grant"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_71.OUTLAW_CREATURE_TYPES",
+        "quorune.rules.p2_sa_71.is_outlaw_object",
+        "quorune.rules.p2_sa_71.apply_dead_before_sunrise",
+        "quorune.rules.p2_sa_71.resolve_dead_before_sunrise_ping",
+        "quorune.compiler.p2_wire_sa_71.compile_dead_before_sunrise_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_71.P2WireSa71Tests.test_p2_wire_sa_71_dead_before_sunrise_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_71.P2WireSa71Tests.test_p2_wire_sa_71_dead_before_sunrise_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "continuous.aura.enchanted_land_two_mana_outlaw_only",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["106.6", "106.12", "613.1f", "700.12", "700.12a"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "mana.activated.color_set"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_71.can_spend_discreet_retreat_mana",
+        "quorune.compiler.p2_wire_sa_71.compile_discreet_retreat_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_71.P2WireSa71Tests.test_p2_wire_sa_71_discreet_retreat_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_71.P2WireSa71Tests.test_p2_wire_sa_71_discreet_retreat_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.cast.first_outlaw_spell_draw_lose_life",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["119.3", "121.1", "603.2", "700.12", "700.12a"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_71.resolve_discreet_retreat_trigger",
+        "quorune.compiler.p2_wire_sa_71.compile_discreet_retreat_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_71.P2WireSa71Tests.test_p2_wire_sa_71_discreet_retreat_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_71.P2WireSa71Tests.test_p2_wire_sa_71_discreet_retreat_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "continuous.type.controlled_lands_and_owned_land_cards_are_deserts",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["205.3i", "305.7", "613.1d"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "continuous.ability.fixed_query_keyword_grant"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_71.apply_dune_chanter_desert_layer",
+        "quorune.compiler.p2_wire_sa_71.compile_dune_chanter_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_71.P2WireSa71Tests.test_p2_wire_sa_71_dune_chanter_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_71.P2WireSa71Tests.test_p2_wire_sa_71_dune_chanter_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "activated.tap.mill_two_gain_life_per_land",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["119.3", "602.2", "701.17a"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "activation.library_mill.fixed_cost"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_71.resolve_dune_chanter_mill",
+        "quorune.compiler.p2_wire_sa_71.compile_dune_chanter_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_71.P2WireSa71Tests.test_p2_wire_sa_71_dune_chanter_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_71.P2WireSa71Tests.test_p2_wire_sa_71_dune_chanter_rulings"
+      ],
+      "blockers": []
+    }
+  ]
+}

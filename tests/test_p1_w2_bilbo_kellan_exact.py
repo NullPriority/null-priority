@@ -56,13 +56,9 @@ from quorune.rules.kellan_the_kid import (
     is_castable_permanent_type,
     resolve_kellan_choice,
 )
+from common import resolve_pinned_card_db
 
-PINNED_DB = Path(
-    os.environ.get(
-        "QUORUNE_PINNED_CARD_DB",
-        r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3",
-    )
-)
+PINNED_DB = resolve_pinned_card_db()
 PROFILE = "commander_review"
 METEOR_NAME = "Ultimate Magic: Meteor"
 

@@ -8,7 +8,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from common import ROOT
+from common import ROOT, resolve_pinned_card_db
 from inherited_composition_fixture import InheritedNativeFixture
 import test_next_player_untap_restrictions as native_turns
 from quorune.card_programs.binding import bind_semantic_program_runtime
@@ -27,12 +27,7 @@ from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 REGISTRY_PATH = ROOT / "quorune/rules/capability-registry.json"
-PINNED_DB = Path(
-    os.environ.get(
-        "QUORUNE_PINNED_CARD_DB",
-        r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3",
-    )
-)
+PINNED_DB = resolve_pinned_card_db()
 
 
 class OliviaCrimsonBrideP1Tests(InheritedNativeFixture, unittest.TestCase):

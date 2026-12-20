@@ -1,0 +1,155 @@
+{
+  "wave": "P2-wire-combat-decl",
+  "worktree": "F:\\NullPriority-development\\worktrees\\wire-combat_decl",
+  "branch": "private/wire-combat_decl-20261219",
+  "status": "ready-to-wire",
+  "scope": "Six p2-combat-decl cards wired via quorune/compiler/p2_wire_combat_decl.py auto-discovery",
+  "cards": [
+    {"name": "Goblin Spymaster", "oracle_id": "ec08df88-3c13-4940-a090-0c502b9b12f1"},
+    {"name": "Odric, Master Tactician", "oracle_id": "ade898df-14a5-460b-94f6-1f3f74d3ff95"},
+    {"name": "Sabin, Master Monk", "oracle_id": "7234bbf8-b962-4515-bedf-68d111c6137e"},
+    {"name": "Daxos of Meletis", "oracle_id": "4cf10cb6-b082-4c0d-89e9-43cd39716201"},
+    {"name": "Jeskai Infiltrator", "oracle_id": "39b359c1-48b8-43a7-b972-54764eadd2c7"},
+    {"name": "Locke, Treasure Hunter", "oracle_id": "a800bec4-bacc-43f9-a773-dd795959935b"}
+  ],
+  "capabilities": [
+    {
+      "id": "combat.declaration.opponent_forced_attack_token_end_step",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["508.1d", "603.2", "702.7"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_combat_decl.goblin_spymaster_end_step_trigger",
+        "quorune.rules.p2_combat_decl.goblin_spymaster_attack_requirements",
+        "quorune.rules.p2_combat_decl.validate_forced_attack_declaration",
+        "quorune.compiler.p2_wire_combat_decl.compile_goblin_spymaster_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_combat_decl.P2WireCombatDeclTests.test_p2_wire_combat_decl_goblin_spymaster_exact_and_fail_closed",
+        "tests.test_p2_wire_combat_decl.P2WireCombatDeclTests.test_p2_wire_combat_decl_goblin_spymaster_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "combat.declaration.attacker_chooses_blockers_on_four_attackers",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["508.3a", "509.1", "603.2", "702.7"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "combat.block.capacity",
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_combat_decl.odric_should_trigger",
+        "quorune.rules.p2_combat_decl.activate_odric_block_control",
+        "quorune.rules.p2_combat_decl.validate_odric_block_proposal",
+        "quorune.compiler.p2_wire_combat_decl.compile_odric_master_tactician_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_combat_decl.P2WireCombatDeclTests.test_p2_wire_combat_decl_odric_exact_and_fail_closed",
+        "tests.test_p2_wire_combat_decl.P2WireCombatDeclTests.test_p2_wire_combat_decl_odric_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "casting.alternative_cost.blitz_discard_from_graveyard",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["510.4", "702.4", "702.152a"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "casting.lifecycle.battlefield_blitz_grant",
+        "combat.damage.participation.strike_steps"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_combat_decl.can_cast_sabin",
+        "quorune.rules.p2_combat_decl.cast_sabin_with_blitz",
+        "quorune.rules.p2_combat_decl.resolve_sabin_blitz",
+        "quorune.rules.p2_combat_decl.sabin_blitz_dies_trigger",
+        "quorune.rules.p2_combat_decl.sabin_blitz_end_step_sacrifice",
+        "quorune.rules.p2_combat_decl.make_copy_without_blitz",
+        "quorune.compiler.p2_wire_combat_decl.compile_sabin_master_monk_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_combat_decl.P2WireCombatDeclTests.test_p2_wire_combat_decl_sabin_exact_and_fail_closed",
+        "tests.test_p2_wire_combat_decl.P2WireCombatDeclTests.test_p2_wire_combat_decl_sabin_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "combat.damage.player_exile_lifegain_any_color_cast",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["509.1b", "510.3a", "603.2"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_combat_decl.daxos_combat_damage_trigger",
+        "quorune.rules.p2_combat_decl.can_cast_with_daxos_permission",
+        "quorune.compiler.p2_wire_combat_decl.compile_daxos_of_meletis_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_combat_decl.P2WireCombatDeclTests.test_p2_wire_combat_decl_daxos_exact_and_fail_closed",
+        "tests.test_p2_wire_combat_decl.P2WireCombatDeclTests.test_p2_wire_combat_decl_daxos_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "combat.damage.player_exile_shuffle_manifest_pile",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["509.1b", "701.40a", "701.40b", "704.5d"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "keyword_action.manifest.card",
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_combat_decl.jeskai_infiltrator_combat_damage_trigger",
+        "quorune.rules.p2_combat_decl.project_manifested_for_viewer",
+        "quorune.rules.p2_combat_decl.can_turn_up_manifested",
+        "quorune.rules.p2_combat_decl.turn_up_manifested",
+        "quorune.compiler.p2_wire_combat_decl.compile_jeskai_infiltrator_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_combat_decl.P2WireCombatDeclTests.test_p2_wire_combat_decl_jeskai_exact_and_fail_closed",
+        "tests.test_p2_wire_combat_decl.P2WireCombatDeclTests.test_p2_wire_combat_decl_jeskai_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "combat.attack.mug_mill_treasure_single_graveyard_cast",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["509.1b", "603.2", "701.13"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_combat_decl.locke_mug_attack_trigger",
+        "quorune.rules.p2_combat_decl.cast_with_locke_mug",
+        "quorune.compiler.p2_wire_combat_decl.compile_locke_treasure_hunter_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_combat_decl.P2WireCombatDeclTests.test_p2_wire_combat_decl_locke_exact_and_fail_closed",
+        "tests.test_p2_wire_combat_decl.P2WireCombatDeclTests.test_p2_wire_combat_decl_locke_rulings"
+      ],
+      "blockers": []
+    }
+  ],
+  "wiring_hooks": [],
+  "note": "All six p2-combat-decl cards auto-discover via quorune/compiler/p2_wire_combat_decl.py (P2_FACE_HANDLERS) with zero edits to oracle_ir.py or engine files."
+}

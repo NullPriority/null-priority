@@ -43,13 +43,9 @@ from quorune.rules.possibility_storm import (
     resolve_possibility_storm_trigger,
     shares_possibility_storm_card_type,
 )
+from common import resolve_pinned_card_db
 
-PINNED_DB = Path(
-    os.environ.get(
-        "QUORUNE_PINNED_CARD_DB",
-        r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3",
-    )
-)
+PINNED_DB = resolve_pinned_card_db()
 
 
 def _install_pinned_db_lookup(engine, db: CardDatabase) -> None:

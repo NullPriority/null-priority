@@ -1,0 +1,157 @@
+{
+  "wave": "P2-wire-sa-74",
+  "worktree": "F:\\NullPriority-development\\worktrees\\sa-74",
+  "branch": "private/sa-74-20261219",
+  "status": "ready-to-wire",
+  "scope": "Six newest Commander precon cards (sa-74) wired via quorune/compiler/p2_wire_sa_74.py auto-discovery, preserving all already-exact nodes untouched",
+  "cards": [
+    {"name": "Smirking Spelljacker", "oracle_id": "b23c28ec-dc4d-4072-8fd8-6640a104335a"},
+    {"name": "Vengeful Regrowth", "oracle_id": "c4d05f64-d1bb-4725-81ba-baf737f3066c"},
+    {"name": "Vihaan, Goldwaker", "oracle_id": "0613a0d8-f6bc-41ca-8070-b2506f756fc8"},
+    {"name": "Void Attendant", "oracle_id": "34f3ec68-871f-4b94-b497-04f71aea88c9"},
+    {"name": "We Ride at Dawn", "oracle_id": "5675ac63-b69b-41b9-a7ed-4085a4e431b2"},
+    {"name": "Winding Way", "oracle_id": "4e48e76c-8756-4378-a722-2e2929feb74f"}
+  ],
+  "capabilities": [
+    {
+      "id": "trigger.etb.exile_target_opponent_spell",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["406.5", "603.2", "603.6a", "607.2a"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "trigger.event.normalized_zone_change",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_74.resolve_smirking_spelljacker_etb",
+        "quorune.compiler.p2_wire_sa_74.compile_smirking_spelljacker_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_74.P2WireSa74Tests.test_p2_wire_sa_74_smirking_spelljacker_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_74.P2WireSa74Tests.test_p2_wire_sa_74_smirking_spelljacker_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.attack.if_exiled_with_cast_without_paying_mana_cost",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["107.3b", "118.9", "118.9a", "118.9d", "406.5", "603.2", "603.4", "607.2a", "608.2g"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_74.resolve_smirking_spelljacker_attack",
+        "quorune.compiler.p2_wire_sa_74.compile_smirking_spelljacker_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_74.P2WireSa74Tests.test_p2_wire_sa_74_smirking_spelljacker_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_74.P2WireSa74Tests.test_p2_wire_sa_74_smirking_spelljacker_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "spell.reanimate.up_to_three_lands_tapped_create_plant_warriors",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["111.1", "115.1a", "608.2b", "608.2c"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "zone.reanimate.fixed_target_set",
+        "zone.return.own_graveyard_choice",
+        "token.creation.fixed_definition"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_74.resolve_vengeful_regrowth",
+        "quorune.compiler.p2_wire_sa_74.compile_vengeful_regrowth_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_74.P2WireSa74Tests.test_p2_wire_sa_74_vengeful_regrowth_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_74.P2WireSa74Tests.test_p2_wire_sa_74_vengeful_regrowth_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.combat_begin.optional_animate_treasures_3_3_construct_assassin",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["205.1b", "507.2", "603.2", "613.1d", "613.4b", "613.4c", "700.12"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_74.resolve_vihaan_goldwaker_combat_trigger",
+        "quorune.compiler.p2_wire_sa_74.compile_vihaan_goldwaker_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_74.P2WireSa74Tests.test_p2_wire_sa_74_vihaan_goldwaker_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_74.P2WireSa74Tests.test_p2_wire_sa_74_vihaan_goldwaker_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "activated.process_exiled_opponent_card_create_eldrazi_scion",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["111.1", "118.1", "406.3", "602.2b", "605.1a", "605.3b"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "token.creation.fixed_definition"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_74.resolve_void_attendant_activation",
+        "quorune.compiler.p2_wire_sa_74.compile_void_attendant_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_74.P2WireSa74Tests.test_p2_wire_sa_74_void_attendant_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_74.P2WireSa74Tests.test_p2_wire_sa_74_void_attendant_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.commander_attacks.create_mercenary_token",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["111.1", "508.1m", "602.5d", "603.2", "903.3"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "token.creation.fixed_definition",
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_74.resolve_we_ride_at_dawn_trigger",
+        "quorune.compiler.p2_wire_sa_74.compile_we_ride_at_dawn_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_74.P2WireSa74Tests.test_p2_wire_sa_74_we_ride_at_dawn_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_74.P2WireSa74Tests.test_p2_wire_sa_74_we_ride_at_dawn_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "spell.reveal_top_four_choose_creature_or_land_hand_rest_graveyard",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["608.2c", "701.20a", "701.20b"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "library.action.top.qualified"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_74.resolve_winding_way",
+        "quorune.compiler.p2_wire_sa_74.compile_winding_way_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_74.P2WireSa74Tests.test_p2_wire_sa_74_winding_way_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_74.P2WireSa74Tests.test_p2_wire_sa_74_winding_way_rulings"
+      ],
+      "blockers": []
+    }
+  ]
+}

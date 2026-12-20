@@ -17,8 +17,9 @@ from quorune.rules.event_subscriptions import (
 )
 from quorune.semantics import SemanticRegistry
 from quorune.trigger_discovery import semantic_event_condition_matches
+from common import resolve_pinned_card_db
 
-PINNED_DB = r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3"
+PINNED_DB = resolve_pinned_card_db()
 
 
 class DreadhoundTriggerTests(unittest.TestCase):

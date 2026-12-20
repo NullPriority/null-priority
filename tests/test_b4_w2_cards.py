@@ -16,11 +16,9 @@ from quorune.rules.optional_counter_capability_shapes import (
     optional_fixed_counter_event_trigger_node_capabilities,
 )
 from quorune.scalar_effect_amounts import resolve_scalar_effect_amount
+from common import resolve_pinned_card_db
 
-PINNED_DB = os.environ.get(
-    "QUORUNE_PINNED_CARD_DB",
-    r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3",
-)
+PINNED_DB = resolve_pinned_card_db()
 
 
 class Batch4Wave2CardTests(unittest.TestCase):

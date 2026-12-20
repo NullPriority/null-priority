@@ -12,7 +12,7 @@ import os
 from pathlib import Path
 import unittest
 
-from common import ROOT, make_rules_fixture_session
+from common import ROOT, make_rules_fixture_session, resolve_pinned_card_db
 from quorune.carddb import CardDatabase
 from quorune.continuous_effect_model import (
     ContinuousEffect,
@@ -57,12 +57,7 @@ from quorune.token_creation import create_tokens
 from quorune.zone_transitions import ZoneTransitionOwner
 
 
-CANDIDATE_DB_PATH = Path(
-    os.environ.get(
-        "QUORUNE_PINNED_CARD_DB",
-        r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3",
-    )
-)
+CANDIDATE_DB_PATH = resolve_pinned_card_db()
 
 
 class P2LinkedZoneEtbTests(unittest.TestCase):

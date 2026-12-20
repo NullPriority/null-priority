@@ -48,11 +48,9 @@ from quorune.rules.p2_b28_reanim_gy import (
     resolve_grave_sifter_etb,
     resolve_havengul_lich_delayed_trigger,
 )
+from common import resolve_pinned_card_db
 
-PINNED_DB = os.environ.get(
-    "QUORUNE_PINNED_CARD_DB",
-    r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3",
-)
+PINNED_DB = resolve_pinned_card_db()
 PROFILE = "commander_review"
 
 TARGET_SPECS: tuple[tuple[str, str, int], ...] = (
@@ -97,10 +95,7 @@ _CAP_DEPS: dict[str, tuple[str, ...]] = {
     ),
 }
 
-_FRAGMENT_PATH = Path(
-    r"F:\NullPriority-development\Format-Readiness-20261215\pr615-repair\cap-fragments"
-    r"\P2_wire_b28_reanim_gy_capabilities.json"
-)
+_FRAGMENT_PATH = (Path(__file__).resolve().parent / "fixtures" / "cap-fragments" / "P2_wire_b28_reanim_gy_capabilities.json")
 
 
 def _registry_entry(cap_id: str, deps: tuple[str, ...]) -> dict:

@@ -1,0 +1,196 @@
+{
+  "wave": "sa-31",
+  "worktree": "F:\\NullPriority-development\\worktrees\\sa-31",
+  "branch": "private/sa-31-20261219",
+  "status": "ready-to-wire",
+  "scope": "Stage A sa-31: 6 newest Commander precon cards (Frontline Heroism, Goblin Negotiation, Redcap Gutter-Dweller, Rundvelt Hordemaster, Sazacap's Brew, Armored Skyhunter)",
+  "cards": [
+    {"name": "Frontline Heroism", "oracle_id": "4c340b82-22e1-445a-b236-82471b442031"},
+    {"name": "Goblin Negotiation", "oracle_id": "79824266-bffa-476c-bdd3-976e9d789a42"},
+    {"name": "Redcap Gutter-Dweller", "oracle_id": "ada48353-4c86-44d6-83a5-e7e3c703b948"},
+    {"name": "Rundvelt Hordemaster", "oracle_id": "1e080c7d-102c-4d28-bcb9-62b36d400d13"},
+    {"name": "Sazacap's Brew", "oracle_id": "ac7d1986-8388-4e4c-973e-d90382b12acf"},
+    {"name": "Armored Skyhunter", "oracle_id": "b4dbbf56-d7df-4183-bb48-cfc6b4d0468f"}
+  ],
+  "capabilities": [
+    {
+      "id": "trigger.cast_spell_single_controlled_creature.create_soldier_haste_copy_spell",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["603.2", "702.10", "707.10", "707.10c", "707.10f"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "combat.attack.haste",
+        "stack.copy.cast_event_spell",
+        "stack.copy.permanent_spell.fixed_exception",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_31.compile_frontline_heroism_faces",
+        "quorune.rules.p2_sa_31.frontline_heroism_triggers_for_spell",
+        "quorune.rules.p2_sa_31.resolve_frontline_heroism_trigger"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_31.P2WireSA31CompilerTests.test_p2_wire_sa_31_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_31.P2WireSA31CompilerTests.test_p2_wire_sa_31_preserves_exact_nodes",
+        "tests.test_p2_wire_sa_31.P2WireSA31CompilerTests.test_p2_wire_sa_31_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_31.P2WireSA31RulesTests.test_p2_wire_sa_31_ruling_frontline_heroism_copy"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "spell.x_damage_target_creature.excess_damage_goblin_tokens",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["107.3a", "111.1", "111.2", "120.3", "120.4a"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "damage.combat.excess",
+        "damage.result.creature_mark",
+        "damage.result.deathtouch"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_31.compile_goblin_negotiation_faces",
+        "quorune.rules.p2_sa_31.resolve_goblin_negotiation"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_31.P2WireSA31CompilerTests.test_p2_wire_sa_31_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_31.P2WireSA31CompilerTests.test_p2_wire_sa_31_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_31.P2WireSA31RulesTests.test_p2_wire_sa_31_ruling_goblin_negotiation_excess_damage"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.upkeep.may_sacrifice_other_creature_counter_and_impulse_play",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["406.1", "603.2", "608.2c", "701.17a"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "counter.producer.chosen_kind",
+        "trigger.placement.apnap",
+        "zone.impulse_access.declared_count"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_31.compile_redcap_gutter_dweller_faces",
+        "quorune.rules.p2_sa_31.resolve_redcap_gutter_dweller_upkeep"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_31.P2WireSA31CompilerTests.test_p2_wire_sa_31_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_31.P2WireSA31CompilerTests.test_p2_wire_sa_31_preserves_exact_nodes",
+        "tests.test_p2_wire_sa_31.P2WireSA31CompilerTests.test_p2_wire_sa_31_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_31.P2WireSA31RulesTests.test_p2_wire_sa_31_ruling_redcap_gutter_dweller_upkeep"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.goblin_dies.exile_top_goblin_creature_cast_next_turn",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["205.3m", "406.1", "603.2", "603.10a"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap",
+        "zone.impulse_access.declared_count"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_31.compile_rundvelt_hordemaster_faces",
+        "quorune.rules.p2_sa_31.is_goblin_creature_card",
+        "quorune.rules.p2_sa_31.resolve_rundvelt_hordemaster_deaths"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_31.P2WireSA31CompilerTests.test_p2_wire_sa_31_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_31.P2WireSA31CompilerTests.test_p2_wire_sa_31_preserves_exact_nodes",
+        "tests.test_p2_wire_sa_31.P2WireSA31CompilerTests.test_p2_wire_sa_31_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_31.P2WireSA31RulesTests.test_p2_wire_sa_31_ruling_rundvelt_hordemaster_simultaneous_deaths"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "spell.additional_cost.gift_tapped_fish",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["118.8", "601.2b", "702.174a", "702.174b", "702.174c"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "trigger.event.given_gift"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_31.compile_sazacaps_brew_faces",
+        "quorune.rules.p2_sa_31.resolve_sazacaps_brew"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_31.P2WireSA31CompilerTests.test_p2_wire_sa_31_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_31.P2WireSA31CompilerTests.test_p2_wire_sa_31_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_31.P2WireSA31RulesTests.test_p2_wire_sa_31_ruling_sazacaps_brew_gift"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "spell.additional_cost.discard_card",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["118.8", "601.2b", "601.2h"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "casting.additional_cost.fixed_discard_sacrifice"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_31.compile_sazacaps_brew_faces",
+        "quorune.rules.p2_sa_31.resolve_sazacaps_brew"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_31.P2WireSA31CompilerTests.test_p2_wire_sa_31_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_31.P2WireSA31CompilerTests.test_p2_wire_sa_31_fail_closed_without_caps_or_none"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "spell.draw_two_and_gift_pump_two_zero",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["121.1", "608.2c", "613.4c", "702.174c"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "trigger.event.given_gift"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_31.compile_sazacaps_brew_faces",
+        "quorune.rules.p2_sa_31.resolve_sazacaps_brew"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_31.P2WireSA31CompilerTests.test_p2_wire_sa_31_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_31.P2WireSA31CompilerTests.test_p2_wire_sa_31_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_31.P2WireSA31RulesTests.test_p2_wire_sa_31_ruling_sazacaps_brew_gift"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.attack.look_top_six_aura_or_equipment_bf_attach",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["301.5c", "303.4f", "603.2", "608.2c"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "attachment.action.controlled_aura_or_equipment",
+        "attachment.action.entering_equipment_to_target",
+        "attachment.aura.simple_object",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_31.compile_armored_skyhunter_faces",
+        "quorune.rules.p2_sa_31.is_aura_or_equipment_card",
+        "quorune.rules.p2_sa_31.resolve_armored_skyhunter_attack"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_31.P2WireSA31CompilerTests.test_p2_wire_sa_31_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_31.P2WireSA31CompilerTests.test_p2_wire_sa_31_preserves_exact_nodes",
+        "tests.test_p2_wire_sa_31.P2WireSA31CompilerTests.test_p2_wire_sa_31_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_31.P2WireSA31RulesTests.test_p2_wire_sa_31_ruling_armored_skyhunter_look_six"
+      ],
+      "blockers": []
+    }
+  ],
+  "note": "Stage A sa-31 wires all residual nodes for 6 newest Commander precon cards while preserving every already-exact node untouched (Frontline Heroism front:n1, Redcap Gutter-Dweller front:n1/front:n2, Rundvelt Hordemaster front:n1, Armored Skyhunter front:n1)."
+}

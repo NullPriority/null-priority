@@ -18,11 +18,9 @@ from quorune.rules.named_sacrifice_cost_model import (
     named_creature_sacrifice_predicate,
 )
 from quorune.rules.named_sacrifice_costs import named_sacrifice_payload_dependencies
+from common import resolve_pinned_card_db
 
-PINNED_DB = os.environ.get(
-    "QUORUNE_PINNED_CARD_DB",
-    r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3",
-)
+PINNED_DB = resolve_pinned_card_db()
 
 
 class Batch8Wave5CardTests(unittest.TestCase):

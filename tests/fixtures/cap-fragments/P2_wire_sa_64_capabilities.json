@@ -1,0 +1,192 @@
+{
+  "wave": "P2-wire-sa-64",
+  "worktree": "F:\\NullPriority-development\\worktrees\\sa-64",
+  "branch": "private/sa-64-20261219",
+  "status": "ready-to-wire",
+  "scope": "Five non-exact Stage A sa-64 Commander precon cards wired via quorune/compiler/p2_wire_sa_64.py auto-discovery, preserving all already-exact nodes untouched; Corrupted Crossroads is already exact and intentionally skipped.",
+  "cards": [
+    {"name": "Dark Depths", "oracle_id": "c9b82110-7dfd-4617-9399-9510be449043"},
+    {"name": "Desert Warfare", "oracle_id": "de301ef8-8ba0-423d-9117-a8492a58d01b"},
+    {"name": "Disa the Restless", "oracle_id": "283bfc53-afd3-4d21-b7d5-5baba4232422"},
+    {"name": "Exterminator Magmarch", "oracle_id": "f42c0b5b-7a86-4f79-a5d3-859ec25ed870"},
+    {"name": "Filigree Racer", "oracle_id": "5d93b4a9-0d51-45bd-a0e7-90737d019822"}
+  ],
+  "capabilities": [
+    {
+      "id": "activation.source_counter_removal.dark_depths_ice_counter",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["122.1", "122.1a", "602.2"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "activation.source_counter_removal.fixed"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_64.resolve_dark_depths_remove_ice_counter",
+        "quorune.compiler.p2_wire_sa_64.compile_dark_depths_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_64.P2WireSa64Tests.test_p2_wire_sa_64_dark_depths_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_64.P2WireSa64Tests.test_p2_wire_sa_64_dark_depths_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.state.dark_depths_marit_lage",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["111.1", "205.4d", "603.8", "608.2c", "701.17a", "702.9a", "702.12a"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "token.creation.fixed_definition",
+        "combat.block.flying",
+        "permanent.indestructible.ordinary",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_64.DarkDepthsMaritLageSpec",
+        "quorune.rules.p2_sa_64.dark_depths_should_state_trigger",
+        "quorune.rules.p2_sa_64.resolve_dark_depths_state_trigger",
+        "quorune.compiler.p2_wire_sa_64.compile_dark_depths_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_64.P2WireSa64Tests.test_p2_wire_sa_64_dark_depths_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_64.P2WireSa64Tests.test_p2_wire_sa_64_dark_depths_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.delayed.desert_warfare_return_desert",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["513.1", "603.2", "603.7", "603.7a", "603.7b", "608.2c"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "trigger.event.normalized_zone_change",
+        "trigger.placement.apnap",
+        "zone.return.fixed_event_battlefield"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_64.desert_warfare_watches_event",
+        "quorune.rules.p2_sa_64.resolve_desert_warfare_delayed_return",
+        "quorune.compiler.p2_wire_sa_64.compile_desert_warfare_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_64.P2WireSa64Tests.test_p2_wire_sa_64_desert_warfare_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_64.P2WireSa64Tests.test_p2_wire_sa_64_desert_warfare_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.combat.desert_warfare_sand_warriors",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["111.1", "507.1", "603.4", "608.2c", "702.10a"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "token.creation.fixed_definition",
+        "combat.attack.haste",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_64.SandWarriorTokenSpec",
+        "quorune.rules.p2_sa_64.resolve_desert_warfare_combat_tokens",
+        "quorune.compiler.p2_wire_sa_64.compile_desert_warfare_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_64.P2WireSa64Tests.test_p2_wire_sa_64_desert_warfare_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_64.P2WireSa64Tests.test_p2_wire_sa_64_desert_warfare_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.zone.disa_lhurgoyf_non_battlefield_return",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["603.2", "603.6c", "608.2c"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "trigger.event.normalized_zone_change",
+        "trigger.placement.apnap",
+        "zone.return.fixed_event_battlefield"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_64.disa_should_return_lhurgoyf",
+        "quorune.compiler.p2_wire_sa_64.compile_disa_the_restless_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_64.P2WireSa64Tests.test_p2_wire_sa_64_disa_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_64.P2WireSa64Tests.test_p2_wire_sa_64_disa_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.combat_damage.disa_tarmogoyf_token",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["111.1", "208.1", "208.2", "510.2", "603.2c"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "token.creation.fixed_definition",
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_64.TarmogoyfTokenSpec",
+        "quorune.rules.p2_sa_64.resolve_disa_combat_damage_tokens",
+        "quorune.compiler.p2_wire_sa_64.compile_disa_the_restless_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_64.P2WireSa64Tests.test_p2_wire_sa_64_disa_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_64.P2WireSa64Tests.test_p2_wire_sa_64_disa_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.cast.exterminator_magmarch_copy_spell",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["107.3m", "603.2", "603.4", "608.2c", "700.2g", "707.10", "707.10a", "707.10c", "707.10d", "707.10f"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_64.magmarch_can_trigger",
+        "quorune.rules.p2_sa_64.resolve_magmarch_spell_copy",
+        "quorune.compiler.p2_wire_sa_64.compile_exterminator_magmarch_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_64.P2WireSa64Tests.test_p2_wire_sa_64_magmarch_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_64.P2WireSa64Tests.test_p2_wire_sa_64_magmarch_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.attack.filigree_racer_pay_energy_jump_start",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["107.14", "118.12", "118.12a", "601.2f", "603.2", "603.12", "702.133a"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "activation.energy.fixed_payment",
+        "counter.producer.fixed_player_effect",
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_64.resolve_filigree_racer_attack_jump_start",
+        "quorune.rules.p2_sa_64.jump_start_cast_requirements",
+        "quorune.compiler.p2_wire_sa_64.compile_filigree_racer_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_64.P2WireSa64Tests.test_p2_wire_sa_64_filigree_racer_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_64.P2WireSa64Tests.test_p2_wire_sa_64_filigree_racer_rulings"
+      ],
+      "blockers": []
+    }
+  ],
+  "wiring_hooks": [],
+  "note": "Five non-exact sa-64 Commander precon cards auto-discover via quorune/compiler/p2_wire_sa_64.py (P2_FACE_HANDLERS) with zero edits to oracle_ir.py or engine files. Corrupted Crossroads is already exact and intentionally skipped. All already-exact nodes are preserved untouched."
+}

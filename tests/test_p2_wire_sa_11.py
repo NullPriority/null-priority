@@ -40,16 +40,13 @@ from quorune.rules.p2_sa_11 import (
     resolve_world_at_war_combat_begin_untap,
     vox_triggers_on_event,
 )
+from common import resolve_pinned_card_db
 
-_PINNED_DB = Path(
-    r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3"
-)
+_PINNED_DB = resolve_pinned_card_db()
 _DEFAULT_REGISTRY_PATH = (
     Path(__file__).resolve().parent.parent / "quorune" / "rules" / "capability-registry.json"
 )
-_FRAGMENT_PATH = Path(
-    r"F:\NullPriority-development\Format-Readiness-20261215\pr615-repair\cap-fragments\P2_wire_sa_11_capabilities.json"
-)
+_FRAGMENT_PATH = (Path(__file__).resolve().parent / "fixtures" / "cap-fragments" / "P2_wire_sa_11_capabilities.json")
 
 _WIRED_CAP_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     (

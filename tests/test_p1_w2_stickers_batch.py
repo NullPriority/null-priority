@@ -10,7 +10,7 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 
-from common import ROOT
+from common import ROOT, resolve_pinned_card_db
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.abilities import _parse_activated_line
 from quorune.carddb import CardDatabase
@@ -74,10 +74,7 @@ from scripts.build_test_database import build_fixture_database
 
 CARD_DB_PATH = os.environ.get(
     "QUORUNE_PINNED_CARD_DB",
-    os.environ.get(
-        "MTG_CARD_DB",
-        r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3",
-    ),
+    resolve_pinned_card_db(),
 )
 
 

@@ -40,10 +40,9 @@ from quorune.rules.p2_deathtouch_saboteur import (
     resolve_reaver_combat_damage_trigger,
     resolve_shadow_throw_trigger,
 )
+from common import resolve_pinned_card_db
 
-DB_PATH = Path(
-    r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3"
-)
+DB_PATH = resolve_pinned_card_db()
 REGISTRY_PATH = (
     Path(__file__).resolve().parents[1]
     / "quorune"

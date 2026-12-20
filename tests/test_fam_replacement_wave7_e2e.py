@@ -14,6 +14,7 @@ from common import (
     make_rules_fixture_session,
     make_session,
     prepare_fixture_main_phase,
+    resolve_pinned_card_db,
 )
 from quorune.carddb import CardDatabase
 from quorune.compiler.replacement_shield_nodes import compile_replacement_shield_effect
@@ -43,12 +44,7 @@ from quorune.semantic_runtime.zone_replacement_model import ZoneChangeSubjectSna
 from quorune.zone_trigger_events import ZoneTransitionKind
 
 
-PINNED_DB = Path(
-    os.environ.get(
-        "QUORUNE_PINNED_CARD_DB",
-        r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3",
-    )
-)
+PINNED_DB = resolve_pinned_card_db()
 
 
 def _registry_without(*cap_ids: str) -> CapabilityRegistry:

@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import unittest
 from unittest import mock
 
-from common import keep_all
+from common import keep_all, resolve_pinned_card_db
 from quorune import CommanderEngine, CommanderSession, GameConfig
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -44,12 +44,7 @@ from quorune.rules.kellan_the_kid import (
 from quorune.stack_resolution import complete_stack_resolution
 from quorune.zone_trigger_processing import _committed_entry_context as real_committed_entry_context
 
-PINNED_DB = Path(
-    os.environ.get(
-        "QUORUNE_PINNED_CARD_DB",
-        r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3",
-    )
-)
+PINNED_DB = resolve_pinned_card_db()
 
 
 def _install_pinned_db_lookup(engine: CommanderEngine, db: CardDatabase) -> None:

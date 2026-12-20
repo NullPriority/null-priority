@@ -1,0 +1,144 @@
+{
+  "wave": "P2-wire-sa-70",
+  "worktree": "F:\\NullPriority-development\\worktrees\\sa-70",
+  "branch": "private/sa-70-20261219",
+  "status": "ready-to-wire",
+  "scope": "Six newest Commander precon cards (sa-70) wired via quorune/compiler/p2_wire_sa_70.py auto-discovery, preserving all already-exact nodes untouched",
+  "cards": [
+    {"name": "Aetherborn Marauder", "oracle_id": "ff6427f6-d2b1-4e33-984d-c06bd15d7c2c"},
+    {"name": "Arcane Bombardment", "oracle_id": "1e36a42f-58e2-49bc-8c14-7f75e1d8ef98"},
+    {"name": "Back in Town", "oracle_id": "ce723db6-2a80-42a5-a176-cd322b4e1e27"},
+    {"name": "Bladegriff Prototype", "oracle_id": "9fff90b6-98ef-4f78-b08d-7e46dfc03403"},
+    {"name": "Bloodthirsty Adversary", "oracle_id": "3b943c3e-1f18-4997-b6d0-28ef75aed88e"},
+    {"name": "Cataclysmic Prospecting", "oracle_id": "76dc9452-4e81-4152-bb4d-cdec6db767ed"}
+  ],
+  "capabilities": [
+    {
+      "id": "trigger.etb.move_any_plus1_counters_from_other_permanents",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["122.1a", "122.5", "603.2", "603.6a", "704.5g"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "counter.producer.fixed_permanent_set_effect",
+        "trigger.event.normalized_zone_change",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_70.resolve_aetherborn_marauder_move_counters",
+        "quorune.compiler.p2_wire_sa_70.compile_aetherborn_marauder_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_70.P2WireSa70Tests.test_p2_wire_sa_70_aetherborn_marauder_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_70.P2WireSa70Tests.test_p2_wire_sa_70_aetherborn_marauder_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.cast.first_instant_sorcery_exile_random_copy_cast",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["107.3b", "118.9", "406.5", "603.2", "607.2a", "608.2g", "707.12"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "copy.card.retained_snapshot",
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_70.arcane_bombardment_should_trigger",
+        "quorune.rules.p2_sa_70.resolve_arcane_bombardment_trigger",
+        "quorune.compiler.p2_wire_sa_70.compile_arcane_bombardment_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_70.P2WireSa70Tests.test_p2_wire_sa_70_arcane_bombardment_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_70.P2WireSa70Tests.test_p2_wire_sa_70_arcane_bombardment_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "spell.reanimate.x_target_outlaw_creature_cards",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["107.3a", "115.1a", "205.3m", "608.2c", "700.12", "700.12a"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "zone.reanimate.fixed_target_set",
+        "zone.return.own_graveyard_choice"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_70.OUTLAW_CREATURE_TYPES",
+        "quorune.rules.p2_sa_70.is_outlaw_card",
+        "quorune.rules.p2_sa_70.resolve_back_in_town",
+        "quorune.compiler.p2_wire_sa_70.compile_back_in_town_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_70.P2WireSa70Tests.test_p2_wire_sa_70_back_in_town_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_70.P2WireSa70Tests.test_p2_wire_sa_70_back_in_town_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.combat_damage.destroy_opponent_choice_nonland_permanent",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["115.1d", "510.3a", "603.2", "603.3d", "701.7a", "800.4a"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_70.resolve_bladegriff_prototype_trigger",
+        "quorune.compiler.p2_wire_sa_70.compile_bladegriff_prototype_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_70.P2WireSa70Tests.test_p2_wire_sa_70_bladegriff_prototype_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_70.P2WireSa70Tests.test_p2_wire_sa_70_bladegriff_prototype_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.etb.pay_times_reflexive_counters_exile_copy_cast",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["118.9", "122.1a", "603.6a", "603.12", "707.12"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "counter.producer.fixed_permanent_set_effect",
+        "copy.card.retained_snapshot",
+        "trigger.event.normalized_zone_change",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_70.resolve_bloodthirsty_adversary_etb",
+        "quorune.compiler.p2_wire_sa_70.compile_bloodthirsty_adversary_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_70.P2WireSa70Tests.test_p2_wire_sa_70_bloodthirsty_adversary_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_70.P2WireSa70Tests.test_p2_wire_sa_70_bloodthirsty_adversary_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "spell.damage.x_each_creature_desert_mana_treasure_tokens",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["107.3a", "111.10a", "120.3a", "205.3i", "608.2h"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "token.creation.fixed_definition",
+        "damage.amount.positive"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_70.resolve_cataclysmic_prospecting",
+        "quorune.compiler.p2_wire_sa_70.compile_cataclysmic_prospecting_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_70.P2WireSa70Tests.test_p2_wire_sa_70_cataclysmic_prospecting_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_70.P2WireSa70Tests.test_p2_wire_sa_70_cataclysmic_prospecting_rulings"
+      ],
+      "blockers": []
+    }
+  ]
+}

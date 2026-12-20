@@ -1,0 +1,148 @@
+{
+  "wave": "P2-wire-sa-79",
+  "worktree": "F:\\NullPriority-development\\worktrees\\sa-79",
+  "branch": "private/sa-79-20261219",
+  "status": "ready-to-wire",
+  "scope": "Six newest Commander precon cards (sa-79) wired via quorune/compiler/p2_wire_sa_79.py auto-discovery, preserving all already-exact nodes untouched",
+  "cards": [
+    {"name": "ED-E, Lonesome Eyebot", "oracle_id": "1b1bbad2-13b3-4716-85ef-3956268e23ad"},
+    {"name": "Endurance Bobblehead", "oracle_id": "6a69116b-3d2e-4eac-9d02-902373de3cb7"},
+    {"name": "Expert-Level Safe", "oracle_id": "cf9129a3-25fe-4787-b41c-0b6968ba5aee"},
+    {"name": "Gary Clone", "oracle_id": "d9af0da0-5e10-40c5-afb2-3f44c016b927"},
+    {"name": "Glowing One", "oracle_id": "b30eae2a-bc1c-45a3-93ae-e1c30d26797c"},
+    {"name": "Gunner Conscript", "oracle_id": "f3d3ed94-f32c-4a67-8e2a-765e454a80df"}
+  ],
+  "capabilities": [
+    {
+      "id": "trigger.attack_and_draw.ede_lonesome_eyebot_quest_counters",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["121.1", "122.1a", "508.1a", "508.3a", "602.2", "603.2", "603.4"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "counter.producer.fixed_permanent_set_effect",
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_79.ede_my_love_should_trigger",
+        "quorune.rules.p2_sa_79.resolve_ede_my_love_trigger",
+        "quorune.rules.p2_sa_79.resolve_ede_sacrifice_draw",
+        "quorune.compiler.p2_wire_sa_79.compile_ede_lonesome_eyebot_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_79.P2WireSa79Tests.test_p2_wire_sa_79_ede_lonesome_eyebot_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_79.P2WireSa79Tests.test_p2_wire_sa_79_ede_lonesome_eyebot_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "activated.pump.endurance_bobblehead_up_to_x_indestructible",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["107.3a", "115.1c", "602.2", "602.5d", "608.2b", "608.2h", "611.2a", "613.4c", "702.12a", "702.12b"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "trigger.event.normalized_public_action"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_79.resolve_endurance_bobblehead_activation",
+        "quorune.compiler.p2_wire_sa_79.compile_endurance_bobblehead_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_79.P2WireSa79Tests.test_p2_wire_sa_79_endurance_bobblehead_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_79.P2WireSa79Tests.test_p2_wire_sa_79_endurance_bobblehead_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "linked_exile.secret_choice.expert_level_safe",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["406.3", "406.3a", "406.5", "602.2", "603.2", "607.2a", "701.13a"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "trigger.event.normalized_zone_change",
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_79.SECRET_CHOICES",
+        "quorune.rules.p2_sa_79.resolve_expert_level_safe_etb",
+        "quorune.rules.p2_sa_79.resolve_expert_level_safe_activation",
+        "quorune.compiler.p2_wire_sa_79.compile_expert_level_safe_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_79.P2WireSa79Tests.test_p2_wire_sa_79_expert_level_safe_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_79.P2WireSa79Tests.test_p2_wire_sa_79_expert_level_safe_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.attack.gary_clone_name_pump",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["508.1a", "508.3a", "603.2", "611.2a", "613.4c", "702.157a"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_79.resolve_gary_clone_attack_triggers",
+        "quorune.compiler.p2_wire_sa_79.compile_gary_clone_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_79.P2WireSa79Tests.test_p2_wire_sa_79_gary_clone_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_79.P2WireSa79Tests.test_p2_wire_sa_79_gary_clone_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.rad_and_mill.glowing_one",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["119.3", "122.1a", "510.3a", "603.2", "701.17a", "729.1", "729.1a"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "counter.producer.fixed_permanent_set_effect",
+        "trigger.event.normalized_public_action",
+        "trigger.event.committed_public_nonland_mill",
+        "trigger.placement.apnap",
+        "life.gain.fixed_public_scope"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_79.resolve_glowing_one_combat_damage",
+        "quorune.rules.p2_sa_79.resolve_glowing_one_mill_triggers",
+        "quorune.compiler.p2_wire_sa_79.compile_glowing_one_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_79.P2WireSa79Tests.test_p2_wire_sa_79_glowing_one_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_79.P2WireSa79Tests.test_p2_wire_sa_79_glowing_one_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.dies.gunner_conscript_junk_tokens",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["111.10", "111.10a", "301.5c", "303.4a", "603.2", "603.4", "603.6c", "603.10a"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "trigger.event.normalized_zone_change",
+        "trigger.placement.apnap",
+        "token.creation.fixed_definition"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_79.resolve_gunner_conscript_dies_enchanted",
+        "quorune.rules.p2_sa_79.resolve_gunner_conscript_dies_equipped",
+        "quorune.compiler.p2_wire_sa_79.compile_gunner_conscript_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_79.P2WireSa79Tests.test_p2_wire_sa_79_gunner_conscript_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_79.P2WireSa79Tests.test_p2_wire_sa_79_gunner_conscript_rulings"
+      ],
+      "blockers": []
+    }
+  ]
+}

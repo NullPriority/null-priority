@@ -37,19 +37,16 @@ from quorune.rules.p2_sa_32 import (
     resolve_groves_bounty_distribution,
     resolve_turn_stones_pest_tokens,
 )
+from common import resolve_pinned_card_db
 
-_PINNED_DB = Path(
-    r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3"
-)
+_PINNED_DB = resolve_pinned_card_db()
 _DEFAULT_REGISTRY_PATH = (
     Path(__file__).resolve().parent.parent / "quorune" / "rules" / "capability-registry.json"
 )
 _RULE_INDEX_PATH = (
     Path(__file__).resolve().parent.parent / "rules" / "rule-index.json"
 )
-_FRAGMENT_PATH = Path(
-    r"F:\NullPriority-development\Format-Readiness-20261215\pr615-repair\cap-fragments\P2_wire_sa_32_capabilities.json"
-)
+_FRAGMENT_PATH = (Path(__file__).resolve().parent / "fixtures" / "cap-fragments" / "P2_wire_sa_32_capabilities.json")
 
 _WIRED_CAP_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     (

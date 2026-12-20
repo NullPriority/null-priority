@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from common import ROOT
+from common import ROOT, resolve_pinned_card_db
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -26,7 +26,7 @@ def _candidate_db_path() -> Path | None:
     env = os.environ.get("MTG_CARD_DB")
     if env and Path(env).exists():
         return Path(env)
-    fallback = Path(r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3")
+    fallback = resolve_pinned_card_db()
     return fallback if fallback.exists() else None
 
 

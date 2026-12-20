@@ -1,0 +1,150 @@
+{
+  "wave": "P2-wire-sa-17",
+  "worktree": "F:\\NullPriority-development\\worktrees\\sa-17",
+  "branch": "private/sa-17-20261219",
+  "status": "ready-to-wire",
+  "scope": "Stage A sa-17: 6 Commander precon cards (5 wired residual faces + 1 already-exact card preserved untouched)",
+  "cards": [
+    {"name": "Soothsaying", "oracle_id": "517b702a-2c5c-40d7-825e-6c674019b298", "mode": "wired"},
+    {"name": "Space Beleren", "oracle_id": "cfca44cb-8ca5-4ebb-bd5c-b621eca41944", "mode": "wired"},
+    {"name": "Vesuvan Drifter", "oracle_id": "727ef984-1643-4a09-8283-a665508e85dd", "mode": "wired"},
+    {"name": "Ancient Cornucopia", "oracle_id": "f0950c95-a297-489d-b166-74bba6af5376", "mode": "wired"},
+    {"name": "Grove of the Guardian", "oracle_id": "f746612a-fbed-44ca-b2cc-5928e10cf4bb", "mode": "already_exact"},
+    {"name": "Gruff Triplets", "oracle_id": "32de1b70-f993-4423-b0ef-0762c2b4d1b1", "mode": "wired"}
+  ],
+  "capabilities": [
+    {
+      "id": "activation.announced_x.look_top_x_reorder",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["107.3a", "401.2", "401.4", "602.2", "608.2", "701.16"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "activation.mana_cost.announced_x",
+        "library.order.fixed_target_then_optional_shuffle"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_17.compile_soothsaying_faces",
+        "quorune.rules.p2_sa_17.resolve_soothsaying_look_reorder"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_17.P2WireSA17CompilerTests.test_p2_wire_sa_17_handlers_discovered",
+        "tests.test_p2_wire_sa_17.P2WireSA17CompilerTests.test_p2_wire_sa_17_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_17.P2WireSA17CompilerTests.test_p2_wire_sa_17_preserves_exact_nodes_untouched",
+        "tests.test_p2_wire_sa_17.P2WireSA17CompilerTests.test_p2_wire_sa_17_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_17.P2WireSA17RulingsTests.test_p2_wire_sa_17_ruling_soothsaying_look_reorder"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "planeswalker.space_sculptor.sector_abilities",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["122.1a", "509.1", "509.1b", "606.2", "606.3", "606.4", "701.7", "704.5", "704.7"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "activation.loyalty.committed_usage",
+        "activation.loyalty.positive_counter_cost",
+        "combat.block.bounded_as_though",
+        "counter.placement.mixed_controlled_recipients_plus_one",
+        "permanent.destroy.chosen_type_set"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_17.compile_space_beleren_faces",
+        "quorune.rules.p2_sa_17.SpaceBelerenState",
+        "quorune.rules.p2_sa_17.assign_sectors_sba",
+        "quorune.rules.p2_sa_17.activate_space_beleren_plus_one",
+        "quorune.rules.p2_sa_17.space_beleren_can_block",
+        "quorune.rules.p2_sa_17.resolve_space_beleren_minus_one",
+        "quorune.rules.p2_sa_17.resolve_space_beleren_minus_five"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_17.P2WireSA17CompilerTests.test_p2_wire_sa_17_handlers_discovered",
+        "tests.test_p2_wire_sa_17.P2WireSA17CompilerTests.test_p2_wire_sa_17_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_17.P2WireSA17CompilerTests.test_p2_wire_sa_17_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_17.P2WireSA17RulingsTests.test_p2_wire_sa_17_ruling_space_beleren_sectors"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.combat_begin.reveal_top_copy_until_eot_with_flying",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["107.3a", "507.1", "603.2", "603.7", "701.16", "702.9", "707.2", "707.5", "707.9", "707.9a", "707.9b", "707.9d"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "combat.block.flying",
+        "copy.card.retained_snapshot",
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_17.compile_vesuvan_drifter_faces",
+        "quorune.rules.p2_sa_17.resolve_vesuvan_drifter_combat_trigger",
+        "quorune.rules.p2_sa_17.vesuvan_drifter_can_look_at_top"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_17.P2WireSA17CompilerTests.test_p2_wire_sa_17_handlers_discovered",
+        "tests.test_p2_wire_sa_17.P2WireSA17CompilerTests.test_p2_wire_sa_17_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_17.P2WireSA17CompilerTests.test_p2_wire_sa_17_preserves_exact_nodes_untouched",
+        "tests.test_p2_wire_sa_17.P2WireSA17CompilerTests.test_p2_wire_sa_17_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_17.P2WireSA17RulingsTests.test_p2_wire_sa_17_ruling_vesuvan_drifter_copy_and_peek"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.spell_cast.colored_gain_life_per_color_once_each_turn",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["105.1", "105.2", "119.3", "202.2", "601.2", "603.2", "603.4", "608.2h"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "life.gain.fixed_public_scope",
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_17.compile_ancient_cornucopia_faces",
+        "quorune.rules.p2_sa_17.spell_color_count",
+        "quorune.rules.p2_sa_17.resolve_ancient_cornucopia_cast"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_17.P2WireSA17CompilerTests.test_p2_wire_sa_17_handlers_discovered",
+        "tests.test_p2_wire_sa_17.P2WireSA17CompilerTests.test_p2_wire_sa_17_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_17.P2WireSA17CompilerTests.test_p2_wire_sa_17_preserves_exact_nodes_untouched",
+        "tests.test_p2_wire_sa_17.P2WireSA17CompilerTests.test_p2_wire_sa_17_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_17.P2WireSA17RulingsTests.test_p2_wire_sa_17_ruling_ancient_cornucopia_colors_and_once"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.etb_nontoken_copy_two_and_dies_counters_named",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["111.1", "111.2", "111.3", "111.6", "122.1a", "201.1", "201.2", "603.2", "603.4", "608.2h", "702.19", "707.2"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "counter.placement.mixed_controlled_recipients_plus_one",
+        "token.copy.optional_controlled_set",
+        "token.creation.fixed_definition",
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_17.compile_gruff_triplets_faces",
+        "quorune.rules.p2_sa_17.resolve_gruff_triplets_etb",
+        "quorune.rules.p2_sa_17.resolve_gruff_triplets_dies"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_17.P2WireSA17CompilerTests.test_p2_wire_sa_17_handlers_discovered",
+        "tests.test_p2_wire_sa_17.P2WireSA17CompilerTests.test_p2_wire_sa_17_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_17.P2WireSA17CompilerTests.test_p2_wire_sa_17_preserves_exact_nodes_untouched",
+        "tests.test_p2_wire_sa_17.P2WireSA17CompilerTests.test_p2_wire_sa_17_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_17.P2WireSA17RulingsTests.test_p2_wire_sa_17_ruling_gruff_triplets_etb_and_dies"
+      ],
+      "blockers": []
+    }
+  ],
+  "wiring_hooks": [],
+  "note": "Grove of the Guardian (f746612a-fbed-44ca-b2cc-5928e10cf4bb) is already exact under default capability-registry.json and is intentionally untouched. All 5 remaining cards auto-discover via quorune/compiler/p2_wire_sa_17.py P2_FACE_HANDLERS."
+}

@@ -41,14 +41,10 @@ from quorune.semantic_choices.great_unclean_one import GreatUncleanOneChoiceHand
 from quorune.semantic_choices.indulgent_tormentor import IndulgentTormentorChoiceHandler
 from quorune.semantic_choices.model import SemanticChoiceContinuation, SemanticChoiceError
 from quorune.semantic_choices.spreading_plague import SpreadingPlagueChoiceHandler
+from common import resolve_pinned_card_db
 
 
-PINNED_DB = Path(
-    os.environ.get(
-        "QUORUNE_PINNED_CARD_DB",
-        r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3",
-    )
-)
+PINNED_DB = resolve_pinned_card_db()
 
 
 def _extended_registry(entries: list[tuple[str, list[str], tuple[str, ...], str]]) -> CapabilityRegistry:

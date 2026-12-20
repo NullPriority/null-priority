@@ -10,11 +10,9 @@ from quorune.carddb import CardDatabase
 from quorune.compiler.source_self_effect_templates import normalized_source_event_line
 from quorune.oracle_ir import _source_self_zone_trigger_match, compile_oracle_card, generated_programs
 from quorune.rules.capabilities import load_default_capability_registry
+from common import resolve_pinned_card_db
 
-PINNED_DB = os.environ.get(
-    "QUORUNE_PINNED_CARD_DB",
-    r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3",
-)
+PINNED_DB = resolve_pinned_card_db()
 
 
 class Batch13Wave3CardTests(unittest.TestCase):

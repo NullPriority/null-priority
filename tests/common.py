@@ -21,6 +21,15 @@ from quorune.util import stable_json
 ROOT = Path(__file__).resolve().parents[1]
 DB_PATH = Path(os.environ.get("MTG_CARD_DB", ROOT / "data" / "scryfall-20260728-compact.sqlite3"))
 
+
+def resolve_pinned_card_db() -> Path:
+    """Resolve the pinned card database path from environment or default DB_PATH."""
+    return Path(
+        os.environ.get("QUORUNE_PINNED_CARD_DB")
+        or os.environ.get("MTG_CARD_DB")
+        or DB_PATH
+    )
+
 # Include Node startup and TypeScript loading under the four-worker CI shards.
 NODE_CHOICE_VALIDATION_TIMEOUT_SECONDS = 60
 

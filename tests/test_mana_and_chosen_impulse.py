@@ -3,7 +3,7 @@ from __future__ import annotations
 import unittest
 from pathlib import Path
 
-from common import load_assets, make_session
+from common import load_assets, make_session, resolve_pinned_card_db
 from quorune.carddb import CardDatabase
 from quorune.compiler.discover_templates import _fixed_top_exile_template
 from quorune.model import GameState
@@ -13,7 +13,7 @@ from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.discover_capability_shapes import discover_node_capabilities
 
 
-PINNED_DB = Path(r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3")
+PINNED_DB = resolve_pinned_card_db()
 
 
 class ManaAndChosenImpulseTests(unittest.TestCase):
