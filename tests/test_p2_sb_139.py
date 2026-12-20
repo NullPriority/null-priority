@@ -67,7 +67,7 @@ from quorune.semantic_runtime.p2_b4_19_runtime import (
     legal_basic_land_library_refs,
     roll_wild_endeavor_two_d4,
 )
-from quorune.semantic_runtime.stack_effect_binding import bind_stack_effect
+from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 WIRE_SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b4_19.json"
@@ -373,13 +373,16 @@ class P2Sb139Tests(unittest.TestCase):
             controller="P1",
             source_object_id=nexus.object_id,
             context={"source_ref": nexus.ref, "mana_value": 4, "spell_ref": "s-4"},
+            semantic_key=None,
+            original_occurrence=None,
         )
-        bound = bind_stack_effect(
+        bound_pair = _bind_original_occurrence_result(
             engine,
             item,
             {"op": GEOMETRIC_NEXUS_CHARGE_OP, "p2_b4_19_version": 1, "player": "$controller"},
         )
-        self.assertIsNotNone(bound)
+        self.assertIsNotNone(bound_pair)
+        _scoped_item, bound = bound_pair
         self.assertEqual(bound["_actor"], "P1")
         self.assertEqual(bound["_source_ref"], nexus.ref)
         self.assertEqual(bound["_mana_value"], 4)
