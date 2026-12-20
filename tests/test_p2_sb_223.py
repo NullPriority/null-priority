@@ -91,14 +91,14 @@ def _make_state(
     state = GameState(
         game_id="test_p2_sb_223",
         config=GameConfig(seed=42),
+        players=players,
+        turn_order=list(seats),
         cards=card_map,
         deck_names={seat: f"deck_{seat}" for seat in seats},
         commander_oracle_ids={seat: () for seat in seats},
         current_turn=None,
         last_normal_turn_player=None,
     )
-    state.players = players
-    state.turn_order = list(seats)
     state.active_player = active_player
     state.turn_sequence = turn_sequence
     return state
