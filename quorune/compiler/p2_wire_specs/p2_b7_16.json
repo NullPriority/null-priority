@@ -20,18 +20,6 @@
           "cost": {
             "tap": true
           },
-          "timing": "sorcery",
-          "targets": [
-            {
-              "name": "target_card_ref",
-              "zone": "graveyard",
-              "type_any": [
-                "instant",
-                "sorcery"
-              ],
-              "count": 1
-            }
-          ],
           "template_id": "p2-b7-16-wizards-spellbook-v1",
           "effects": [
             {
@@ -73,17 +61,8 @@
           },
           "node_index": 0,
           "kind": "spell_effect",
-          "targets": [
-            {
-              "name": "target_creature_ref",
-              "zone": "battlefield",
-              "controller": "$controller",
-              "type_any": [
-                "creature"
-              ],
-              "count": 1
-            }
-          ],
+          "active_zone": "stack",
+          "event": "resolve",
           "template_id": "p2-b7-16-oblivions-hunger-v1",
           "effects": [
             {

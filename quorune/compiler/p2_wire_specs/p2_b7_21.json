@@ -15,6 +15,8 @@
           },
           "node_index": 0,
           "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "resolve",
           "template_id": "p2-b7-21-pestilent-haze-v1",
           "effects": [
             {
@@ -52,6 +54,8 @@
           },
           "node_index": 0,
           "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "resolve",
           "template_id": "p2-b7-21-redcap-melee-v1",
           "effects": [
             {
