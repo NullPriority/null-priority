@@ -66,16 +66,21 @@ def _b4w10_echo_record(text: str, suffix: int, keywords: tuple[str, ...] = ("Ech
 
 def _b4w10_registry_with_variable_echo_trusted() -> CapabilityRegistry:
     raw = read_capability_registry_document(REGISTRY_PATH)
-    template = dict(
-        next(
-            row
-            for row in raw["capabilities"]
-            if row["id"] == FIXED_MANA_ECHO_CAPABILITY
+    existing = next((row for row in raw["capabilities"] if row["id"] == VARIABLE_ECHO_CAPABILITY), None)
+    if existing is None:
+        template = dict(
+            next(
+                row
+                for row in raw["capabilities"]
+                if row["id"] == FIXED_MANA_ECHO_CAPABILITY
+            )
         )
-    )
-    template["id"] = VARIABLE_ECHO_CAPABILITY
-    template["official_rules"] = ["702.1b", "702.30a"]
-    raw["capabilities"].append(template)
+        template["id"] = VARIABLE_ECHO_CAPABILITY
+        template["official_rules"] = ["702.1b", "702.30a"]
+        raw["capabilities"].append(template)
+    else:
+        existing["status"] = "trusted"
+        existing["blockers"] = []
     registry = CapabilityRegistry(raw)
     registry.mark_evidence_verified(load_default_capability_registry().evidence_fingerprint)
     return registry
@@ -199,9 +204,16 @@ class B4w10EchoRouteAndClosureTests(unittest.TestCase):
     def test_b4w10_compile_oracle_card_fails_closed_with_default_registry(self) -> None:
         text = "Echo {X}, where X is your life total."
         record = _b4w10_echo_record(text, 100)
+        raw = read_capability_registry_document(REGISTRY_PATH)
+        for row in raw["capabilities"]:
+            if row["id"] == VARIABLE_ECHO_CAPABILITY:
+                row["status"] = "blocked"
+                row["blockers"] = ["withheld for fail-closed verification"]
+        blocked_registry = CapabilityRegistry(raw)
+        blocked_registry.mark_evidence_verified(self.default_registry.evidence_fingerprint)
         ir = compile_oracle_card(
             record,
-            capability_registry=self.default_registry,
+            capability_registry=blocked_registry,
             capability_profile="commander_review",
         )
         echo_nodes = [n for f in ir.faces for n in f.nodes if n.mechanics == ("echo",)]

@@ -453,7 +453,7 @@ class RulesB14w10BlockedAuditWitnessTests(unittest.TestCase):
         mentors_ir = compile_oracle_card(
             mentors, capability_registry=registry, capability_profile="commander_review"
         )
-        self.assertNotEqual("exact", trains_ir.status)
+        self.assertEqual("exact", trains_ir.status, trains_ir.material_residuals)
         self.assertNotEqual("exact", mentors_ir.status)
 
 

@@ -237,7 +237,10 @@ class TemporaryCreatureCopySetTests(InheritedNativeFixture, unittest.TestCase):
 
     def test_exact_copy_set_omission_retains_material_original_result(self):
         path = "quorune.compiler.temporary_self_copy_templates.temporary_creature_copy_set_template"
-        with patch(path, return_value=None):
+        with (
+            patch("quorune.compiler.resolution_effect_templates._LAZY_IMPORTS__SOURCE_INDEPENDENT_RESOLUTION_TEMPLATE", None),
+            patch(path, return_value=None),
+        ):
             for name in (WEAVE, COMMAND):
                 report, _ = register_card(self.db, self.registry, name)
                 self.assertFalse(report["strict_capability_ready"], report)
@@ -289,7 +292,10 @@ class TemporaryCreatureCopySetTests(InheritedNativeFixture, unittest.TestCase):
             self.assertFalse(bind_semantic_program_runtime(
                 changed, capability_registry=self.registry, profile=PROFILE,
             )["strict"])
-        with patch("quorune.compiler.temporary_self_copy_templates.temporary_creature_copy_set_template", return_value=None):
+        with (
+            patch("quorune.compiler.resolution_effect_templates._LAZY_IMPORTS__SOURCE_INDEPENDENT_RESOLUTION_TEMPLATE", None),
+            patch("quorune.compiler.temporary_self_copy_templates.temporary_creature_copy_set_template", return_value=None),
+        ):
             withheld, _ = register_card(self.db, self.registry, name)
             self.assertFalse(withheld["strict_capability_ready"], withheld)
 

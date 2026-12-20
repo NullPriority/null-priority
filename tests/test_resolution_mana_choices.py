@@ -118,7 +118,9 @@ class ResolutionManaChoiceTests(unittest.TestCase):
         ir = compile_oracle_card(changed, capability_registry=self.registry, capability_profile='commander_review')
         self.assertNotEqual('exact', ir.status)
         self.assertTrue(ir.material_residuals)
-        held=('Apex of Power','Boommobile')
+        apex=compile_oracle_card(self.db.lookup('Apex of Power'),capability_registry=self.registry,capability_profile='commander_review')
+        self.assertEqual('exact',apex.status,apex.material_residuals)
+        held=('Boommobile',)
         for name in held:
             ir=compile_oracle_card(self.db.lookup(name),capability_registry=self.registry,capability_profile='commander_review')
             self.assertNotEqual('exact',ir.status,name);self.assertTrue(ir.material_residuals,name)

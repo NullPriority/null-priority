@@ -108,7 +108,14 @@ class RulesB4w6DisguiseXTests(unittest.TestCase):
                 self.assertIsNone(compile_variable_x_disguise(rejected))
 
     def test_disguise_compiler_and_registry_emit_ward_and_closed_descriptor(self):
-        registry_caps = load_default_capability_registry()
+        from quorune.rules.capabilities import CapabilityRegistry, read_capability_registry_document
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
+        for row in raw["capabilities"]:
+            if row["id"] == VARIABLE_X_DISGUISE_CAPABILITY_ID:
+                row["status"] = "blocked"
+                row["blockers"] = ["withheld for variable-X disguise fail-closed check"]
+        registry_caps = CapabilityRegistry(raw)
+        registry_caps.mark_evidence_verified(load_default_capability_registry().evidence_fingerprint)
         residuals = []
         line = "Disguise {X}{X}{U}."
         node = fixed_mana_morph_keyword_node(

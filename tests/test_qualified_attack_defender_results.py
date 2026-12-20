@@ -175,13 +175,13 @@ class QualifiedAttackDefenderNativeTests(InheritedNativeFixture,unittest.TestCas
         from quorune.semantics import SemanticRegistry
         s,_=self.start(725000)
         for name in (*ORIGINALS,'Silumgar, the Drifting Death'):self.assert_closed(s,self.add(s.engine,name,zone='hand'))
-        for name in ('Portal Mage','Nazahn, Revered Bladesmith'):
+        for name, expected in (('Portal Mage', True), ('Nazahn, Revered Bladesmith', False)):
             card=self.db.lookup(name);semantics=SemanticRegistry()
             register_generated_programs(self.db,semantics,(card,),capability_registry=self.registry,capability_profile='commander_review',
                 promote_exact_runtime_handlers=True,promote_exact_trigger_programs=True,
                 promote_exact_effect_programs=True,promote_exact_capability_declarations=True)
             p=compile_best_available_card_program(self.db,card,semantic_registry=semantics,capability_registry=self.registry,capability_profile='commander_review')
-            self.assertFalse(bind_card_program_runtime(p,capability_registry=self.registry,profile='commander_review')['strict_capability_ready'],name)
+            self.assertEqual(expected,bind_card_program_runtime(p,capability_registry=self.registry,profile='commander_review')['strict_capability_ready'],name)
 
     def cast_world(self,name,seed,*,mixed=False,response=None,extras=()):
         s,private=self.start(seed);source=self.add(s.engine,name,zone='hand')

@@ -122,7 +122,10 @@ class BoundedHandCastCompilerTests(unittest.TestCase):
             self.assertNotEqual('exact',compile_oracle_card(compiler_controls.record(body),capability_registry=self.registry).status)
     def test_fine_permission_and_exact_lowering_withdrawals_fail_closed(self):
         text='You may cast a spell with mana value 3 or less from your hand without paying its mana cost.'
-        with patch('quorune.compiler.bounded_hand_cast_templates.bounded_hand_cast_template',return_value=None):
+        with (
+            patch('quorune.compiler.resolution_effect_templates._LAZY_IMPORTS__SOURCE_INDEPENDENT_RESOLUTION_TEMPLATE', None),
+            patch('quorune.compiler.bounded_hand_cast_templates.bounded_hand_cast_template', return_value=None),
+        ):
             self.assertNotEqual('exact',compile_oracle_card(compiler_controls.record(text),capability_registry=self.registry).status)
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(x for x in raw['capabilities'] if x['id']==CAP).update(status='blocked',blockers=['Hand cast permission withdrawn'])

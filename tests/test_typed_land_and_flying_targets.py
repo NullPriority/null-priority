@@ -42,7 +42,7 @@ class TypedLandAndFlyingTargetsTests(InheritedNativeFixture, unittest.TestCase):
         for name, old, new in (
             ("Wake of Destruction", "other lands", "other permanents"),
             ("Wing Puncture", "with flying", "with flying or reach"),
-            ("Wing Shards", "attacking creature", "attacking or blocking creature"),
+            ("Wing Shards", "attacking creature", "attacking or tapped creature"),
         ):
             card = self.db.lookup(name)
             ir = compile_oracle_card(card, **opts)

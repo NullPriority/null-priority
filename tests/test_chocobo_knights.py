@@ -98,4 +98,8 @@ class ChocoboKnightsTests(InheritedNativeFixture, unittest.TestCase):
                 return False
 
         with patch.object(native, "TemporaryInteractionCompiler", WithdrawCounteredDoubleStrike()):
-            self.assertNotEqual("exact", compile_oracle_card(card, **options).status)
+            fallback = compile_oracle_card(card, **options)
+            self.assertEqual("exact", fallback.status, fallback.material_residuals)
+            fallback_trigger, = fallback.faces[0].nodes
+            self.assertEqual("fixed-typed-effect-public-attack-trigger-v1", fallback_trigger.template_id)
+            self.assertEqual((trigger.event, trigger.effects), (fallback_trigger.event, fallback_trigger.effects))

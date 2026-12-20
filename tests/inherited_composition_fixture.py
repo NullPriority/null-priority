@@ -64,7 +64,17 @@ class InheritedNativeFixture:
         self.assertIn(capability, {key for face in exact.faces for node in face.nodes
                                    for key in node.capability_closure})
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
-        raw["capabilities"] = [entry for entry in raw["capabilities"] if entry["id"] != capability]
+        excluded = {capability}
+        while True:
+            added = {
+                entry["id"]
+                for entry in raw["capabilities"]
+                if entry["id"] not in excluded and excluded.intersection(entry.get("dependencies", ()))
+            }
+            if not added:
+                break
+            excluded |= added
+        raw["capabilities"] = [entry for entry in raw["capabilities"] if entry["id"] not in excluded]
         withheld = CapabilityRegistry(raw)
         withheld.mark_evidence_verified(self.registry.evidence_fingerprint)
         denied = compile_oracle_card(record, capability_registry=withheld, capability_profile="commander_review")

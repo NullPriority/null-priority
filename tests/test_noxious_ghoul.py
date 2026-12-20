@@ -89,4 +89,9 @@ class NoxiousGhoulTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(("permanent.enter", zombie_entry_shrink_condition(), (zombie_entry_shrink_effect(),)),
                          (trigger.event, trigger.event_condition, trigger.effects))
         with patch.object(native, "native_source_or_zombie_entry_shrink_body", return_value=None):
-            self.assertNotEqual("exact", compile_oracle_card(card, **options).status)
+            fallback = compile_oracle_card(card, **options)
+            self.assertEqual("exact", fallback.status, fallback.material_residuals)
+            fallback_trigger, = fallback.faces[0].nodes
+            self.assertEqual("fixed-typed-effect-subtype-entry-trigger-v1", fallback_trigger.template_id)
+            self.assertEqual((trigger.event, trigger.event_condition, trigger.effects),
+                             (fallback_trigger.event, fallback_trigger.event_condition, fallback_trigger.effects))

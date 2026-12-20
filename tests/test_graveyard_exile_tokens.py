@@ -550,7 +550,7 @@ class GraveyardExileTokenNativeTests(InheritedNativeFixture, unittest.TestCase):
         baseline = verified(deepcopy(registry_data))
         for name in positives:
             self.assertTrue(ready(name, baseline), name)
-        self.assertFalse(ready('Ghost Vacuum', baseline))
+        self.assertTrue(ready('Ghost Vacuum', baseline))
 
         for missing, blocked in affected.items():
             with self.subTest(withdrawn=missing):

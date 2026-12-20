@@ -55,7 +55,10 @@ class GraveyardCopyCastCompilerTests(unittest.TestCase):
                 effects=node.effects, target_schema={**node.target_schema, "owner_relation": "any"},
             ))
         self.assertNotEqual("exact", compile_body(text.replace("Copy that card.", "Copy that card twice.")).status)
-        with patch("quorune.compiler.graveyard_copy_cast_templates.graveyard_copy_cast_template", return_value=None):
+        with (
+            patch("quorune.compiler.resolution_effect_templates._LAZY_IMPORTS__SOURCE_INDEPENDENT_RESOLUTION_TEMPLATE", None),
+            patch("quorune.compiler.graveyard_copy_cast_templates.graveyard_copy_cast_template", return_value=None),
+        ):
             self.assertNotEqual("exact", compile_body(text).status)
         identity = LibrarySelectionObjectIdentity("copy", "copy@0", "O1")
         old = ExileCastProgress(None, (identity,), "O1", "A", "free")

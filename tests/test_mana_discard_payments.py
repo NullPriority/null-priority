@@ -91,7 +91,9 @@ class ManaDiscardPaymentTests(unittest.TestCase):
             self.assertIsNone(fixed_effect_payment_spec(cost),cost)
 
     def test_other_carriers_keep_independent_unsupported_results_and_siblings(self):
-        for name in ('Conspiracy Theorist',"Dralnu's Pet","Wolf of Devil's Breach"):
+        promoted=compile_oracle_card(self.db.lookup('Conspiracy Theorist'),capability_registry=self.registry,capability_profile='commander_review')
+        self.assertEqual('exact',promoted.status,promoted.material_residuals)
+        for name in ("Dralnu's Pet","Wolf of Devil's Breach"):
             ir=compile_oracle_card(self.db.lookup(name),capability_registry=self.registry,capability_profile='commander_review')
             self.assertNotEqual('exact',ir.status,name);self.assertTrue(ir.material_residuals,name)
 

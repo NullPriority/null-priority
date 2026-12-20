@@ -123,7 +123,17 @@ class FamilyStaticP1KrrikTests(InheritedNativeFixture, unittest.TestCase):
         )
         self.assertEqual("exact", default_ir.status, default_ir.material_residuals)
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
-        raw["capabilities"] = [r for r in raw["capabilities"] if r["id"] != BLACK_PHYREXIAN_LIFE_CAPABILITY]
+        excluded = {BLACK_PHYREXIAN_LIFE_CAPABILITY}
+        while True:
+            added = {
+                r["id"]
+                for r in raw["capabilities"]
+                if r["id"] not in excluded and excluded.intersection(r.get("dependencies", ()))
+            }
+            if not added:
+                break
+            excluded |= added
+        raw["capabilities"] = [r for r in raw["capabilities"] if r["id"] not in excluded]
         stripped_reg = CapabilityRegistry(raw)
         stripped_reg.mark_evidence_verified(self.default_registry.evidence_fingerprint)
         with _with_synth_registry(stripped_reg):
