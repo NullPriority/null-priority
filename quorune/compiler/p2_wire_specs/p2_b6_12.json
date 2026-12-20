@@ -1,0 +1,84 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b6-12-alania-divergent-storm",
+      "card_name": "Alania, Divergent Storm",
+      "face_name": "Alania, Divergent Storm",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever you cast a spell, if it's the first instant spell, the first sorcery spell, or the first Otter spell other than Alania you've cast this turn, you may have target opponent draw a card. If you do, copy that spell. You may choose new targets for the copy."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "spell.cast",
+          "template_id": "p2-b6-12-alania-divergent-storm-v1",
+          "effects": [
+            {
+              "op": "p2_b6_12_alania_divergent_storm",
+              "p2_b6_12_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-12",
+            "cr-201-5",
+            "cr-603-2",
+            "cr-603-4",
+            "cr-603-12",
+            "cr-707-10"
+          ],
+          "capability_deps": [
+            "triggered.alania_divergent_storm.first_instant_sorcery_or_otter_gift_draw_copy"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via AlaniaDivergentStormChoiceHandler, AlaniaNewTargetsChoiceHandler, and AlaniaDivergentStormIntent: tracks the first instant, first sorcery, and first other Otter spell cast each turn; lets the controller optionally have target opponent draw a card to copy that spell on the stack and optionally choose new targets for the copy."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b6-12-black-suns-twilight",
+      "card_name": "Black Sun's Twilight",
+      "face_name": "Black Sun's Twilight",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Up to one target creature gets -X/-X until end of turn. If X is 5 or more, return a creature card with mana value X or less from your graveyard to the battlefield tapped."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b6-12-black-suns-twilight-v1",
+          "effects": [
+            {
+              "op": "p2_b6_12_black_suns_twilight",
+              "p2_b6_12_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-12",
+            "cr-107-3",
+            "cr-115-1",
+            "cr-608-2b",
+            "cr-613-4c"
+          ],
+          "capability_deps": [
+            "spell.black_suns_twilight.minus_x_and_reanimate_tapped"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via BlackSunsTwilightChoiceHandler, BlackSunsTwilightReanimateChoiceHandler, and BlackSunsTwilightIntent: gives up to one target creature -X/-X until end of turn; if X is 5 or more, returns a creature card with mana value X or less from the controller's graveyard to the battlefield tapped."
+        }
+      ]
+    }
+  ]
+}
