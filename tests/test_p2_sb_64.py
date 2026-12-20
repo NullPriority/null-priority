@@ -193,6 +193,47 @@ def _place_permanent(
     return card
 
 
+def _place_spell_on_stack(
+    engine: CommanderEngine,
+    db: CardDatabase,
+    *,
+    oracle_id: str,
+    owner: str,
+    semantic_key: str,
+    label: str,
+) -> StackItem:
+    rec = db.by_oracle_id(oracle_id)
+    assert rec is not None, f"Card not found in DB: {oracle_id!r}"
+    oid = engine._next_ref("OBJ")
+    known_to = list(engine.seats)
+    card = CardInstance(
+        initial_identity=IdentitySnapshot.capture(rec),
+        object_id=oid,
+        ref=oid,
+        oracle_id=rec.oracle_id,
+        printed_name=rec.name,
+        owner=owner,
+        controller=owner,
+        zone="stack",
+        zone_timestamp=engine._next_zone_timestamp(),
+        known_to=known_to,
+        revealed_to=list(known_to),
+    )
+    engine.state.cards[oid] = card
+    sid = engine._next_ref("STK")
+    return StackItem(
+        stack_id=engine._stable_runtime_id("stack", sid),
+        ref=sid,
+        kind="spell",
+        controller=owner,
+        label=label,
+        source_object_id=card.object_id,
+        card_object_id=card.object_id,
+        semantic_key=semantic_key,
+        visibility=list(engine.seats),
+    )
+
+
 def _program_for_op(sem: SemanticRegistry, oracle_id: str, op: str):
     for prog in sem.programs_for_oracle(oracle_id):
         if any(hasattr(e, "get") and e.get("op") == op for e in (prog.effects or ())):
@@ -362,6 +403,7 @@ class TestP2SB64(unittest.TestCase):
         # Simulate War Doctor leaving the battlefield before trigger resolves (ruling 68814)
         engine.state.players["A"].zones["battlefield"].remove(doc.object_id)
         doc.zone = "graveyard"
+        engine.state.players["A"].zones["graveyard"].append(doc.object_id)
         doc.counters.clear()
 
         life_before = engine.state.players["C"].life
@@ -374,15 +416,13 @@ class TestP2SB64(unittest.TestCase):
         # Creature owned by B, stolen/controlled by C -> B shuffles & B chooses!
         bear = _place_permanent(engine, self.db, name="Grizzly Bears", owner="B", controller="C")
         prog = _program_for_op(sem, THIS_IS_HOW_IT_ENDS_ORACLE_ID, THIS_IS_HOW_IT_ENDS_OP)
-        sid = engine._next_ref("STK")
-        item = StackItem(
-            stack_id=sid,
-            ref=sid,
-            kind="spell",
-            controller="A",
-            label=THIS_IS_HOW_IT_ENDS_NAME,
-            card_object_id=None,
+        item = _place_spell_on_stack(
+            engine,
+            self.db,
+            oracle_id=THIS_IS_HOW_IT_ENDS_ORACLE_ID,
+            owner="A",
             semantic_key=prog.key,
+            label=THIS_IS_HOW_IT_ENDS_NAME,
         )
         b_life_before = engine.state.players["B"].life
         c_life_before = engine.state.players["C"].life
@@ -399,15 +439,13 @@ class TestP2SB64(unittest.TestCase):
         # Second creature owned by B but controlled by D (tests "they own")
         second = _place_permanent(engine, self.db, name="Grizzly Bears", owner="B", controller="D")
         prog = _program_for_op(sem, THIS_IS_HOW_IT_ENDS_ORACLE_ID, THIS_IS_HOW_IT_ENDS_OP)
-        sid = engine._next_ref("STK")
-        item = StackItem(
-            stack_id=sid,
-            ref=sid,
-            kind="spell",
-            controller="A",
-            label=THIS_IS_HOW_IT_ENDS_NAME,
-            card_object_id=None,
+        item = _place_spell_on_stack(
+            engine,
+            self.db,
+            oracle_id=THIS_IS_HOW_IT_ENDS_ORACLE_ID,
+            owner="A",
             semantic_key=prog.key,
+            label=THIS_IS_HOW_IT_ENDS_NAME,
         )
         b_life_before = engine.state.players["B"].life
         _resolve_stack_item(
@@ -428,15 +466,13 @@ class TestP2SB64(unittest.TestCase):
         engine = session.engine
         only_creature = _place_permanent(engine, self.db, name="Grizzly Bears", owner="B")
         prog = _program_for_op(sem, THIS_IS_HOW_IT_ENDS_ORACLE_ID, THIS_IS_HOW_IT_ENDS_OP)
-        sid = engine._next_ref("STK")
-        item = StackItem(
-            stack_id=sid,
-            ref=sid,
-            kind="spell",
-            controller="A",
-            label=THIS_IS_HOW_IT_ENDS_NAME,
-            card_object_id=None,
+        item = _place_spell_on_stack(
+            engine,
+            self.db,
+            oracle_id=THIS_IS_HOW_IT_ENDS_ORACLE_ID,
+            owner="A",
             semantic_key=prog.key,
+            label=THIS_IS_HOW_IT_ENDS_NAME,
         )
         b_life_before = engine.state.players["B"].life
         # Ruling 26641: choosing shuffle_another_creature with no other creatures is legal and does nothing.

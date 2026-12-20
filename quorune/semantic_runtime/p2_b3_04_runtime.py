@@ -515,7 +515,7 @@ def execute_war_doctor_attack_damage_intent(
         effect_controller=intent.actor,
     )
     result = resolve_damage_batch(sink, (proposal,))
-    dealt = sum(ev.amount for ev in result.events if ev.was_dealt)
+    dealt = sum(ev.dealt_amount for ev in result.events if ev.was_dealt)
     if dealt > 0 and intent.target_kind == "permanent":
         commit_damage_death_exile(
             sink,
