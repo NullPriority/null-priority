@@ -23,6 +23,7 @@ Note on type-line parsing:
 from __future__ import annotations
 
 import hashlib
+import re
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
@@ -30,20 +31,50 @@ from ..external_entry_state_model import PERMANENT_CARD_TYPES
 from ..util import stable_json_bytes
 
 PERMANENT_TYPES: frozenset[str] = PERMANENT_CARD_TYPES
+STANDARD_CARD_TYPES: frozenset[str] = frozenset(
+    {
+        "artifact",
+        "battle",
+        "creature",
+        "enchantment",
+        "instant",
+        "kindred",
+        "land",
+        "planeswalker",
+        "sorcery",
+    }
+)
+WUBRG_COLORS: tuple[str, ...] = ("W", "U", "B", "R", "G")
+WUBRG_SET: frozenset[str] = frozenset(WUBRG_COLORS)
+MANA_SYMBOL_RE: re.Pattern[str] = re.compile(r"\{([^}]+)\}")
+VARIABLE_MANA_SYMBOLS: frozenset[str] = frozenset({"X", "Y", "Z"})
 
 _TYPE_LINE_SEPARATORS: tuple[str, ...] = ("—", "–", "--", " - ", "-")
 _EXPLICIT_SEQUENCE_TYPES = (list, tuple, set, frozenset)
 _INSTANT_OR_SORCERY: frozenset[str] = frozenset({"instant", "sorcery"})
+_ARTIFACT_OR_ENCHANTMENT: frozenset[str] = frozenset({"artifact", "enchantment"})
 
 __all__ = [
+    "MANA_SYMBOL_RE",
     "PERMANENT_TYPES",
+    "STANDARD_CARD_TYPES",
+    "VARIABLE_MANA_SYMBOLS",
+    "WUBRG_COLORS",
+    "WUBRG_SET",
     "apnap_order",
     "card_subtypes",
     "card_types",
+    "count_wubrg_colors",
+    "extract_mana_symbols",
+    "extract_standard_card_types",
     "has_subtype",
+    "is_artifact_or_enchantment_type_line",
     "is_creature",
     "is_instant_or_sorcery",
     "is_land",
+    "is_permanent_type_line",
+    "mana_value_from_cost",
+    "mana_value_from_symbols",
     "non_empty_str",
     "normalize_tokens",
     "normalize_types",
@@ -259,3 +290,74 @@ def apnap_order(seats: Sequence[str], active_seat: str) -> tuple[str, ...]:
         raise ValueError(f"active_seat {active_seat!r} is not in seats")
     idx = seats.index(active_seat)
     return tuple(seats[idx:]) + tuple(seats[:idx])
+
+
+def count_wubrg_colors(colors: Iterable[str]) -> int:
+    """Count distinct WUBRG colors (0 to 5), ignoring non-string or unknown tokens."""
+    return len(
+        {
+            c.strip().upper()
+            for c in colors
+            if isinstance(c, str) and c.strip().upper() in WUBRG_SET
+        }
+    )
+
+
+def extract_mana_symbols(mana_cost: str | None) -> tuple[str, ...]:
+    """Extract stripped, uppercased brace-delimited mana symbols from ``mana_cost``."""
+    return tuple(token.strip().upper() for token in MANA_SYMBOL_RE.findall(str(mana_cost or "")))
+
+
+def mana_value_from_symbols(
+    symbols: Iterable[str],
+    *,
+    variable_symbols: frozenset[str] = VARIABLE_MANA_SYMBOLS,
+    hybrid_max: bool = True,
+) -> int:
+    """Compute mana value from bare mana symbols (CR 202.3 / 202.3e / 202.3f)."""
+    total = 0
+    for raw in symbols:
+        token = raw.strip().upper()
+        if not token or token in variable_symbols:
+            continue
+        if token.isdigit():
+            total += int(token)
+            continue
+        if hybrid_max and "/" in token:
+            numeric = [int(p) for p in (part.strip() for part in token.split("/")) if p.isdigit()]
+            total += max(numeric) if numeric else 1
+            continue
+        total += 1
+    return total
+
+
+def mana_value_from_cost(
+    mana_cost: str | None,
+    *,
+    variable_symbols: frozenset[str] = VARIABLE_MANA_SYMBOLS,
+    hybrid_max: bool = True,
+) -> int:
+    """Compute mana value from a braced mana cost string, treating ``variable_symbols`` as 0."""
+    if not mana_cost or not mana_cost.strip():
+        return 0
+    return mana_value_from_symbols(
+        extract_mana_symbols(mana_cost),
+        variable_symbols=variable_symbols,
+        hybrid_max=hybrid_max,
+    )
+
+
+def extract_standard_card_types(type_line: str) -> frozenset[str]:
+    """Return only official MTG card types present on ``type_line`` (ignores supertypes/subtypes)."""
+    primary, _ = split_type_line(type_line)
+    return primary & STANDARD_CARD_TYPES
+
+
+def is_permanent_type_line(type_line: str) -> bool:
+    """Return ``True`` if ``type_line`` includes at least one permanent card type."""
+    return bool(primary_types(type_line) & PERMANENT_TYPES)
+
+
+def is_artifact_or_enchantment_type_line(type_line: str) -> bool:
+    """Return ``True`` iff ``type_line`` includes ``artifact`` or ``enchantment``."""
+    return bool(primary_types(type_line) & _ARTIFACT_OR_ENCHANTMENT)

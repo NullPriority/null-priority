@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from .p2_common import non_empty_str as _non_empty_str, state_replay_hash
-from .p2_sa_col_1_common import mana_value_from_cost
+from .p2_common import mana_value_from_cost
 
 FAMILY_ID = "sa-01"
 

@@ -42,7 +42,7 @@ from .p2_common import (
     normalize_tokens as _normalize_tokens,
     split_type_line as _split_type_line,
 )
-from .p2_sa_col_3_common import is_permanent_type_line as _is_permanent_type_line
+from .p2_common import is_permanent_type_line as _is_permanent_type_line
 
 FAMILY_ID = "p2-sa-45"
 SCHEMA_VERSION = 1

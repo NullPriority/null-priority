@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from .p2_common import normalize_tokens
-from .p2_sa_col_4_common import STANDARD_CARD_TYPES as TARMOGOYF_CARD_TYPES
+from .p2_common import STANDARD_CARD_TYPES as TARMOGOYF_CARD_TYPES
 
 # Capability IDs
 CAP_DARK_DEPTHS_REMOVE_COUNTER = "activation.source_counter_removal.dark_depths_ice_counter"

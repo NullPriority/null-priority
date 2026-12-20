@@ -19,7 +19,7 @@ from .p2_common import (
     primary_types,
     split_type_line,
 )
-from .p2_sa_col_4_common import is_permanent_type_line as _is_permanent_type_line
+from .p2_common import is_permanent_type_line as _is_permanent_type_line
 
 GATE_TO_THE_AFTERLIFE_NAME = "Gate to the Afterlife"
 GOD_PHARAOHS_GIFT_NAME = "God-Pharaoh's Gift"

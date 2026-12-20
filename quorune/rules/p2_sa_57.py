@@ -15,7 +15,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from .p2_sa_col_4_common import (
+from .p2_common import (
     STANDARD_CARD_TYPES as CARD_TYPES,
     extract_standard_card_types as extract_card_types,
 )

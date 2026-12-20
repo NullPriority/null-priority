@@ -9,8 +9,6 @@ OUTLAW_CREATURE_TYPES: frozenset[str] = frozenset(
     {"Assassin", "Mercenary", "Pirate", "Rogue", "Warlock"}
 )
 
-WUBRG_COLORS: frozenset[str] = frozenset({"W", "U", "B", "R", "G"})
-
 
 def is_outlaw(obj: Mapping[str, Any]) -> bool:
     """Return True iff ``obj`` has at least one outlaw subtype (CR 700.12).
@@ -24,6 +22,5 @@ def is_outlaw(obj: Mapping[str, Any]) -> bool:
 
 __all__ = [
     "OUTLAW_CREATURE_TYPES",
-    "WUBRG_COLORS",
     "is_outlaw",
 ]

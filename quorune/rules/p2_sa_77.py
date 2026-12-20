@@ -29,7 +29,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
-from .p2_sa_col_5_common import WUBRG_COLORS
+from .p2_common import WUBRG_SET as WUBRG_COLORS
 
 # Capability IDs
 CAP_CAMP_MANA_TRIGGER = "trigger.fortified_land_mana.counter_and_color_match_junk"

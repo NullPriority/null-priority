@@ -16,7 +16,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from .p2_sa_col_4_common import STANDARD_CARD_TYPES as CARD_TYPES
+from .p2_common import STANDARD_CARD_TYPES as CARD_TYPES
 
 VALID_MANA_TYPES: frozenset[str] = frozenset({"W", "U", "B", "R", "G", "C"})
 

@@ -19,14 +19,16 @@ import random
 import re
 from typing import Any
 
-from .p2_common import primary_types as _primary_types_lower
+from .p2_common import (
+    STANDARD_CARD_TYPES as _BASE_CARD_TYPES,
+    mana_value_from_cost as _mana_value_with_x_zero,
+    primary_types as _primary_types_lower,
+)
 from .p2_sa_col_1_common import (
     ASSIMILATE_BASE_ARTIFACT_SUBTYPES as _BASE_ARTIFACT_SUBTYPES,
-    ASSIMILATE_BASE_CARD_TYPES as _BASE_CARD_TYPES,
     ASSIMILATE_BASE_LAND_SUBTYPES as _BASE_LAND_SUBTYPES,
     ASSIMILATE_ENCHANTMENT_SUBTYPES as _ENCHANTMENT_SUBTYPES,
     ASSIMILATE_SUPERTYPES as _SUPERTYPES,
-    mana_value_from_cost as _mana_value_with_x_zero,
 )
 
 ALREADY_EXACT_CARDS: tuple[str, ...] = ("Geordi La Forge, Innovator",)

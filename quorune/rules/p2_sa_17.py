@@ -15,7 +15,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 from .p2_common import is_creature as _is_creature
-from .p2_sa_col_2_common import count_wubrg_colors as spell_color_count
+from .p2_common import count_wubrg_colors as spell_color_count
 
 FAMILY_CARDS: tuple[str, ...] = (
     "Soothsaying",

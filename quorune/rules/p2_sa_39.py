@@ -31,7 +31,7 @@ from .p2_common import (
     card_subtypes as _extract_subtypes,
     primary_types as _extract_primary_types,
 )
-from .p2_sa_col_3_common import is_permanent_type_line, mana_value_from_cost
+from .p2_common import is_permanent_type_line, mana_value_from_cost
 
 # ---------------------------------------------------------------------------
 # Card constants & capabilities
