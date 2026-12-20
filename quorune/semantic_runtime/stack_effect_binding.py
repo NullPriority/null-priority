@@ -253,6 +253,20 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             return item, bind_yao_guai_etb_destroy(host, item, raw_effect)
         if raw_effect.get("op") == MIRKO_END_STEP_OP:
             return item, bind_mirko_end_step_reanimate(host, item, raw_effect)
+        from .p2_b2_01_runtime import (
+            MR_HOUSE_ACTIVATE_OP,
+            MR_HOUSE_TRIGGER_OP,
+            TAGGERDY_BATTALION_OP,
+            bind_mr_house_roll_dice,
+            bind_mr_house_roll_trigger,
+            bind_taggerdy_battalion,
+        )
+        if raw_effect.get("op") == MR_HOUSE_TRIGGER_OP:
+            return item, bind_mr_house_roll_trigger(host, item, raw_effect)
+        if raw_effect.get("op") == MR_HOUSE_ACTIVATE_OP:
+            return item, bind_mr_house_roll_dice(host, item, raw_effect)
+        if raw_effect.get("op") == TAGGERDY_BATTALION_OP:
+            return item, bind_taggerdy_battalion(host, item, raw_effect)
         from ..rules.p2_b1_w02 import (
             BREECHES_IMPULSE_OP,
             FATHOM_CAPTAIN_ATTACK_OP,

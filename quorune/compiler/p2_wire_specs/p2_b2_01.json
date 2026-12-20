@@ -1,0 +1,139 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b2-01-mr-house-president-and-ceo",
+      "card_name": "Mr. House, President and CEO",
+      "face_name": "Mr. House, President and CEO",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever you roll a 4 or higher, create a 3/3 colorless Robot artifact creature token. If you rolled 6 or higher, instead create that token and a Treasure token."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "random.dice.result",
+          "event_condition": {
+            "all": [
+              {
+                "field": "player",
+                "op": "eq",
+                "value": "$source.controller"
+              },
+              {
+                "field": "result",
+                "op": "gte",
+                "value": 4
+              }
+            ]
+          },
+          "template_id": "p2-b2-01-mr-house-roll-trigger-v1",
+          "effects": [
+            {
+              "op": "p2_b2_01_mr_house_roll_trigger",
+              "p2_b2_01_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b2-01",
+            "cr-111-tokens",
+            "cr-603-handling-triggered-abilities",
+            "cr-706-rolling-a-die"
+          ],
+          "capability_deps": [
+            "trigger.die_roll.robot_and_treasure",
+            "token.creation.fixed_definition",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via MrHouseRollTriggerHandler and publish_roll_event numeric die-result dispatch; awaiting trust promotion of trigger.die_roll.robot_and_treasure."
+        },
+        {
+          "match": {
+            "exact_material": "{4}, {T}: Roll a six-sided die plus an additional six-sided die for each mana from Treasures spent to activate this ability."
+          },
+          "node_index": 1,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "preserve_fields": [
+            "cost",
+            "event",
+            "mechanics"
+          ],
+          "template_id": "p2-b2-01-mr-house-roll-dice-v1",
+          "effects": [
+            {
+              "op": "p2_b2_01_mr_house_roll_dice",
+              "p2_b2_01_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b2-01",
+            "cr-602-2-activated-abilities",
+            "cr-706-rolling-a-die"
+          ],
+          "capability_deps": [
+            "activation.roll_d6_plus_treasure_mana",
+            "random.die.controller_extra_ignore_lowest"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via MrHouseRollDiceHandler with commit_activation Treasure mana provenance tracking; awaiting trust promotion of activation.roll_d6_plus_treasure_mana."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b2-01-paladin-elizabeth-taggerdy",
+      "card_name": "Paladin Elizabeth Taggerdy",
+      "face_name": "Paladin Elizabeth Taggerdy",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Battalion — Whenever Paladin Elizabeth Taggerdy and at least two other creatures attack, draw a card, then you may put a creature card with mana value X or less from your hand onto the battlefield tapped and attacking, where X is Paladin Elizabeth Taggerdy's power."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "preserve_fields": [
+            "event",
+            "event_condition",
+            "mechanics"
+          ],
+          "template_id": "p2-b2-01-taggerdy-battalion-v1",
+          "effects": [
+            {
+              "op": "draw",
+              "player": "$controller",
+              "count": 1
+            },
+            {
+              "op": "p2_b2_01_taggerdy_battalion_entry",
+              "p2_b2_01_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b2-01",
+            "cr-508-1-declare-attackers",
+            "cr-508-4-entering-attacking",
+            "cr-603-handling-triggered-abilities",
+            "cr-608-2h-last-known-information"
+          ],
+          "capability_deps": [
+            "trigger.battalion.draw_and_put_creature_attacking",
+            "zone.draw.library_to_hand",
+            "combat.entry.selected_card_attacking",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via draw + TaggerdyBattalionEntryChoiceHandler with LKI power snapshot and attacking_entries combat commit; awaiting trust promotion of trigger.battalion.draw_and_put_creature_attacking."
+        }
+      ]
+    }
+  ]
+}
