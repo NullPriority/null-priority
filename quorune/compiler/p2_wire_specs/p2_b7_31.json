@@ -1,0 +1,94 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b7-31-pack-mastiff",
+      "card_name": "Pack Mastiff",
+      "face_name": "Pack Mastiff",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "{1}{R}: Each creature you control named Pack Mastiff gets +1/+0 until end of turn."
+          },
+          "node_index": 0,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": "activate",
+          "cost": {
+            "mana": "{1}{R}"
+          },
+          "template_id": "p2-b7-31-pack-mastiff-v1",
+          "effects": [
+            {
+              "op": "p2_b7_31_pack_mastiff",
+              "p2_b7_31_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-31",
+            "cr-201-2",
+            "cr-602-1",
+            "cr-602-2",
+            "cr-608-2g",
+            "cr-613-4c"
+          ],
+          "capability_deps": [
+            "activated.pack_mastiff.pump_named_pack_mastiff_plus_1_0"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via PackMastiffChoiceHandler: each creature you control named Pack Mastiff gets +1/+0 until end of turn (auto-continue, stacks across multiple activations)."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b7-31-wakeroot-elemental",
+      "card_name": "Wakeroot Elemental",
+      "face_name": "Wakeroot Elemental",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "{G}{G}{G}{G}{G}: Untap target land you control. It becomes a 5/5 Elemental creature with haste. It's still a land."
+          },
+          "node_index": 0,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": "activate",
+          "cost": {
+            "mana": "{G}{G}{G}{G}{G}"
+          },
+          "template_id": "p2-b7-31-wakeroot-elemental-v1",
+          "effects": [
+            {
+              "op": "p2_b7_31_wakeroot_elemental",
+              "p2_b7_31_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-31",
+            "cr-115-1a",
+            "cr-205-1b",
+            "cr-305-7",
+            "cr-400-7",
+            "cr-602-1",
+            "cr-602-2",
+            "cr-613-4b",
+            "cr-702-10"
+          ],
+          "capability_deps": [
+            "activated.wakeroot_elemental.untap_animate_land_5_5_elemental_haste"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via WakerootElementalChoiceHandler: untap target land you control; it becomes a 5/5 Elemental creature with haste and is still a land for as long as it remains on the battlefield."
+        }
+      ]
+    }
+  ]
+}
