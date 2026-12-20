@@ -161,7 +161,7 @@ def remove_archangel_instance(
 
 COMBAT_CALLIGRAPHER_TOKEN_DEFINITION: dict[str, Any] = {
     "quantity": 1,
-    "name": "Inkling",
+    "name": "Inkling Token",
     "characteristics": {
         "type_line": "Token Creature — Inkling",
         "power": "2",
