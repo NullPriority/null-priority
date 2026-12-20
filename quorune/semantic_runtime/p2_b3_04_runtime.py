@@ -228,7 +228,13 @@ def _war_doctor_time_counters(host: Any, item: Any) -> int:
 
 def _active_war_doctors(host: Any) -> list[Any]:
     """Return all live, unphased The War Doctor permanents in APNAP order."""
-    seats = list(apnap_order(tuple(host.state.turn_order), host.state.active_player))
+    turn_order = tuple(host.state.turn_order)
+    if not turn_order:
+        return []
+    active = host.state.active_player
+    if active not in turn_order:
+        active = turn_order[0]
+    seats = list(apnap_order(turn_order, active))
     result: list[Any] = []
     for seat in seats:
         if seat not in host.state.players:

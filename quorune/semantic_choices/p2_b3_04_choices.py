@@ -71,9 +71,10 @@ def _row_keywords(row: Any) -> set[str]:
 
 
 def _battlefield_rows(query: Any) -> list[Any]:
-    rows = getattr(query, "objects", None)
-    if rows is None:
+    objs_fn = getattr(query, "objects", None)
+    if objs_fn is None:
         return []
+    rows = objs_fn(zones=("battlefield",), include_phased_out=False) if callable(objs_fn) else objs_fn
     result: list[Any] = []
     for row in rows:
         if getattr(row, "zone", None) == "battlefield" and not getattr(row, "phased_out", False):
