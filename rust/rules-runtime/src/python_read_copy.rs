@@ -1,8 +1,121 @@
 use crate::python_recursion::RecursiveCall;
 use pyo3::intern;
 use pyo3::prelude::*;
-use pyo3::types::{PyBool, PyBytes, PyDict, PyFloat, PyInt, PyList, PyString, PyTuple, PyType};
+use pyo3::types::{
+    PyBool, PyBytes, PyDict, PyFloat, PyInt, PyList, PyString, PyTuple, PyType, PyWeakrefReference,
+};
+use std::cell::RefCell;
 use std::collections::HashMap;
+
+const MAX_CACHED_FROZEN_TYPES: usize = 512;
+
+struct FrozenLayoutEntry {
+    weakref: Py<PyWeakrefReference>,
+    version_tag: u32,
+    layout: Py<PyAny>,
+}
+
+struct FrozenLayoutCache {
+    protocol_fn: usize,
+    protocol_code: usize,
+    copy_globals: Option<Py<PyDict>>,
+    dispatch_dict: Option<Py<PyDict>>,
+    dispatch_table: Option<Py<PyDict>>,
+    entries: HashMap<usize, FrozenLayoutEntry>,
+}
+
+impl FrozenLayoutCache {
+    fn new() -> Self {
+        Self {
+            protocol_fn: 0,
+            protocol_code: 0,
+            copy_globals: None,
+            dispatch_dict: None,
+            dispatch_table: None,
+            entries: HashMap::new(),
+        }
+    }
+
+    fn clear_all(&mut self) {
+        self.protocol_fn = 0;
+        self.protocol_code = 0;
+        self.copy_globals = None;
+        self.dispatch_dict = None;
+        self.dispatch_table = None;
+        self.entries.clear();
+    }
+}
+
+thread_local! {
+    static FROZEN_LAYOUT_CACHE: RefCell<FrozenLayoutCache> = RefCell::new(FrozenLayoutCache::new());
+}
+
+#[inline]
+fn type_version_tag(kind: &Bound<'_, PyType>) -> u32 {
+    unsafe { (*(kind.as_ptr() as *const pyo3::ffi::PyTypeObject)).tp_version_tag }
+}
+
+fn validate_frozen_cache_state<'py>(
+    py: Python<'py>,
+    protocol_fn: &Bound<'py, PyAny>,
+) -> Option<(Bound<'py, PyDict>, Bound<'py, PyDict>)> {
+    let tx_mod = py.import(intern!(py, "quorune.transaction_snapshot")).ok()?;
+    let stock_fn = tx_mod
+        .getattr(intern!(py, "_stock_frozen_copy_fields"))
+        .ok()?;
+    if !protocol_fn.is(&stock_fn) {
+        return None;
+    }
+    let fn_code = protocol_fn.getattr(intern!(py, "__code__")).ok()?;
+    let copy_mod = py.import(intern!(py, "copy")).ok()?;
+    let copy_dict = copy_mod.getattr(intern!(py, "__dict__")).ok()?;
+    let copy_globals = copy_dict.cast_exact::<PyDict>().ok()?;
+    let dispatch = copy_globals
+        .get_item(intern!(py, "_deepcopy_dispatch"))
+        .ok()??
+        .cast_into_exact::<PyDict>()
+        .ok()?;
+    let copyreg_mod = py.import(intern!(py, "copyreg")).ok()?;
+    let dispatch_table = copyreg_mod
+        .getattr(intern!(py, "dispatch_table"))
+        .ok()?
+        .cast_into_exact::<PyDict>()
+        .ok()?;
+    let global_dt = copy_globals
+        .get_item(intern!(py, "dispatch_table"))
+        .ok()??;
+    if !global_dt.is(&dispatch_table) {
+        return None;
+    }
+    let fn_ptr = protocol_fn.as_ptr() as usize;
+    let code_ptr = fn_code.as_ptr() as usize;
+    FROZEN_LAYOUT_CACHE.with(|cell| {
+        let mut cache = cell.borrow_mut();
+        let unchanged = cache.protocol_fn == fn_ptr
+            && cache.protocol_code == code_ptr
+            && cache
+                .copy_globals
+                .as_ref()
+                .is_some_and(|g| g.bind(py).is(copy_globals))
+            && cache
+                .dispatch_dict
+                .as_ref()
+                .is_some_and(|d| d.bind(py).is(&dispatch))
+            && cache
+                .dispatch_table
+                .as_ref()
+                .is_some_and(|d| d.bind(py).is(&dispatch_table));
+        if !unchanged {
+            cache.clear_all();
+            cache.protocol_fn = fn_ptr;
+            cache.protocol_code = code_ptr;
+            cache.copy_globals = Some(copy_globals.clone().unbind());
+            cache.dispatch_dict = Some(dispatch.clone().unbind());
+            cache.dispatch_table = Some(dispatch_table.clone().unbind());
+        }
+    });
+    Some((dispatch, dispatch_table))
+}
 
 #[path = "python_transaction_snapshot.rs"]
 pub(crate) mod transaction;
@@ -29,6 +142,7 @@ struct ReadCopy<'py, 'config, const MEMOIZE: bool = true, const JOURNAL: bool = 
     use_python_recursion_limit: bool,
     copy_atomic_tuples: bool,
     frozen_slots: Option<&'config Bound<'py, PyTuple>>,
+    frozen_cache_dispatches: Option<Option<(Bound<'py, PyDict>, Bound<'py, PyDict>)>>,
     frozen_layouts: HashMap<usize, Bound<'py, PyAny>>,
     frozen_sources: Vec<Bound<'py, PyAny>>,
     delegations: usize,
@@ -47,6 +161,7 @@ impl<'py, 'config, const MEMOIZE: bool, const JOURNAL: bool>
             use_python_recursion_limit: deepcopy.is_some(),
             copy_atomic_tuples: false,
             frozen_slots: None,
+            frozen_cache_dispatches: None,
             frozen_layouts: HashMap::new(),
             frozen_sources: Vec::new(),
             delegations: 0,
@@ -91,6 +206,7 @@ impl<'py, 'config, const MEMOIZE: bool, const JOURNAL: bool>
         // A Python copy hook can replace model slots or copyreg readers.
         self.delegations += 1;
         self.frozen_layouts.clear();
+        self.frozen_cache_dispatches = None;
         deepcopy.call1((value, &self.python_memo)).map(Some)
     }
 
@@ -107,10 +223,73 @@ impl<'py, 'config, const MEMOIZE: bool, const JOURNAL: bool>
         }
         let kind = value.get_type();
         let address = kind.as_ptr() as usize;
+        let py = value.py();
         let layout = if let Some(layout) = self.frozen_layouts.get(&address) {
             layout.clone()
         } else {
-            let layout = protocol.get_item(0)?.call1((&kind,))?;
+            let protocol_fn = protocol.get_item(0)?;
+            let dispatches = match &self.frozen_cache_dispatches {
+                Some(state) => state.clone(),
+                None => {
+                    let state = validate_frozen_cache_state(py, &protocol_fn);
+                    self.frozen_cache_dispatches = Some(state.clone());
+                    state
+                }
+            };
+            let version = type_version_tag(&kind);
+            let cached = if let Some((dispatch, dispatch_table)) = &dispatches
+                && version != 0
+                && !dispatch.contains(&kind)?
+                && !dispatch_table.contains(&kind)?
+            {
+                FROZEN_LAYOUT_CACHE.with(|cell| {
+                    let cache = cell.borrow();
+                    let entry = cache.entries.get(&address)?;
+                    if entry.version_tag != version {
+                        return None;
+                    }
+                    let live = unsafe {
+                        pyo3::ffi::PyWeakref_GetObject(entry.weakref.as_ptr())
+                    };
+                    if live != kind.as_ptr() {
+                        return None;
+                    }
+                    Some(entry.layout.bind(py).clone())
+                })
+            } else {
+                None
+            };
+            let layout = if let Some(hit) = cached {
+                hit
+            } else {
+                let computed = protocol_fn.call1((&kind,))?;
+                let cacheable = computed.is_exact_instance_of::<PyBool>()
+                    || computed.is_exact_instance_of::<PyTuple>();
+                if cacheable
+                    && dispatches.is_some()
+                    && version != 0
+                    && let Ok(weakref) = PyWeakrefReference::new(&kind)
+                {
+                    let (dispatch, dispatch_table) = dispatches.as_ref().unwrap();
+                    if !dispatch.contains(&kind)? && !dispatch_table.contains(&kind)? {
+                        FROZEN_LAYOUT_CACHE.with(|cell| {
+                            let mut cache = cell.borrow_mut();
+                            if cache.entries.len() >= MAX_CACHED_FROZEN_TYPES {
+                                cache.entries.clear();
+                            }
+                            cache.entries.insert(
+                                address,
+                                FrozenLayoutEntry {
+                                    weakref: weakref.unbind(),
+                                    version_tag: version,
+                                    layout: computed.clone().unbind(),
+                                },
+                            );
+                        });
+                    }
+                }
+                computed
+            };
             self.frozen_layouts.insert(address, layout.clone());
             layout
         };
