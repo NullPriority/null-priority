@@ -12,7 +12,8 @@ from pathlib import Path
 from types import SimpleNamespace
 import unittest
 
-from quorune.db import CardDatabase, resolve_pinned_card_db
+from quorune.carddb import CardDatabase
+from tests.common import resolve_pinned_card_db
 from quorune.model import CardInstance, Event, PlayerState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.p2_b5_12_choices import (
