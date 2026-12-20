@@ -1,0 +1,83 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b5-59-joraga-invocation",
+      "card_name": "Joraga Invocation",
+      "face_name": "Joraga Invocation",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Each creature you control gets +3/+3 until end of turn and must be blocked this turn if able."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b5-59-joraga-invocation-v1",
+          "effects": [
+            {
+              "op": "p2_b5_59_joraga_invocation",
+              "p2_b5_59_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-59",
+            "cr-509-1c",
+            "cr-611-2c",
+            "cr-613-4c"
+          ],
+          "capability_deps": [
+            "spell.joraga_invocation.team_pump_must_be_blocked"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via JoragaInvocationChoiceHandler and JoragaInvocationIntent: locks in each creature the controller controls as it resolves (CR 611.2c), granting +3/+3 until end of turn (CR 613.4c) and a blocking requirement that it must be blocked this turn if able (CR 509.1c)."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b5-59-fiery-annihilation",
+      "card_name": "Fiery Annihilation",
+      "face_name": "Fiery Annihilation",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Fiery Annihilation deals 5 damage to target creature. Exile up to one target Equipment attached to that creature. If that creature would die this turn, exile it instead."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b5-59-fiery-annihilation-v1",
+          "effects": [
+            {
+              "op": "p2_b5_59_fiery_annihilation",
+              "p2_b5_59_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-59",
+            "cr-120-3e",
+            "cr-400-7",
+            "cr-608-2b",
+            "cr-614-1a",
+            "cr-701-10"
+          ],
+          "capability_deps": [
+            "spell.fiery_annihilation.damage_exile_equipment_death_replacement"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via FieryAnnihilationChoiceHandler, FieryAnnihilationEquipmentChoiceHandler, and FieryAnnihilationIntent: deals 5 damage to target creature, exiles up to one target Equipment attached to that creature, and installs an end-of-turn replacement rider that exiles that creature instead if it would die this turn."
+        }
+      ]
+    }
+  ]
+}
