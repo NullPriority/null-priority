@@ -375,7 +375,7 @@ class P2Sb32CurseOfFenricEngineTests(unittest.TestCase):
         self.assertEqual(subtypes, {"horror"})
         self.assertEqual(eng._numeric_stat(target.object_id, "power"), 6)
         self.assertEqual(eng._numeric_stat(target.object_id, "toughness"), 6)
-        self.assertEqual(eng._combat_keywords(target), ())
+        self.assertEqual(eng._combat_keywords(target), frozenset())
 
     def test_chapter_3_mutant_with_deathtouch_fights_fenric_and_both_die(self) -> None:
         session, _ = _build_session(self.db, seed=103)
@@ -408,8 +408,7 @@ class P2Sb32DayOfTheDoctorEngineTests(unittest.TestCase):
         session, _ = _build_session(self.db, seed=201)
         eng = session.engine
         saga = _add_card(eng, DAY_OF_DOCTOR_ORACLE_ID, "A", "battlefield", by_oid=True, ref="A-dotd")
-        # Clear A's library and push Plains, Plains, Isamaru (top -> bottom: Plains, Plains, Isamaru).
-        eng.state.players["A"].zones["library"].clear()
+        # Push Isamaru, Plains, Plains onto the top of A's library (top -> bottom: Plains, Plains, Isamaru).
         leg = _add_card(eng, "Isamaru, Hound of Konda", "A", "library", ref="A-leg")
         non1 = _add_card(eng, "Plains", "A", "library", ref="A-p1")
         non2 = _add_card(eng, "Plains", "A", "library", ref="A-p2")
