@@ -77,18 +77,25 @@ def _make_engine(seed: int = 24) -> CommanderEngine:
             DeckEntry("Plains", 30, "mainboard"),
             DeckEntry("Mountain", 28, "mainboard"),
             DeckEntry(NIKO_DEFIES_DESTINY_NAME, 1, "mainboard"),
+            DeckEntry(ZAFFAI_NAME, 1, "commander"),
         ),
-        commanders=(DeckEntry(ZAFFAI_NAME, 1, "commander"),),
+        commanders=(ZAFFAI_NAME,),
     )
     deck_b = DeckDefinition(
         name="Deck B",
-        entries=(DeckEntry("Forest", 99, "mainboard"),),
-        commanders=(DeckEntry("Isamaru, Hound of Konda", 1, "commander"),),
+        entries=(
+            DeckEntry("Forest", 99, "mainboard"),
+            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
+        ),
+        commanders=("Isamaru, Hound of Konda",),
     )
     deck_c = DeckDefinition(
         name="Deck C",
-        entries=(DeckEntry("Swamp", 99, "mainboard"),),
-        commanders=(DeckEntry("Isamaru, Hound of Konda", 1, "commander"),),
+        entries=(
+            DeckEntry("Swamp", 99, "mainboard"),
+            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
+        ),
+        commanders=("Isamaru, Hound of Konda",),
     )
     return CommanderEngine.create(
         db,
