@@ -1,0 +1,81 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b6-17-druidic-ritual",
+      "card_name": "Druidic Ritual",
+      "face_name": "Druidic Ritual",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "You may mill three cards. Then return up to one creature card and up to one land card from your graveyard to your hand."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b6-17-druidic-ritual-v1",
+          "effects": [
+            {
+              "op": "p2_b6_17_druidic_ritual",
+              "p2_b6_17_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-17",
+            "cr-608-2",
+            "cr-701-13"
+          ],
+          "capability_deps": [
+            "spell.druidic_ritual.optional_mill_three_return_creature_and_land"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via DruidicRitualMillChoiceHandler, DruidicRitualReturnCreatureChoiceHandler, DruidicRitualReturnLandChoiceHandler, DruidicRitualMillIntent, and DruidicRitualReturnIntent: optionally mills three cards, then returns up to one creature card and up to one land card from your graveyard to your hand."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b6-17-faerie-fencing",
+      "card_name": "Faerie Fencing",
+      "face_name": "Faerie Fencing",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Target creature gets -X/-X until end of turn. That creature gets an additional -3/-3 until end of turn if you controlled a Faerie as you cast this spell."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b6-17-faerie-fencing-v1",
+          "effects": [
+            {
+              "op": "p2_b6_17_faerie_fencing",
+              "p2_b6_17_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-17",
+            "cr-107-3",
+            "cr-608-2b",
+            "cr-608-2h",
+            "cr-613-4c"
+          ],
+          "capability_deps": [
+            "spell.faerie_fencing.minus_x_bonus_if_faerie_on_cast"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via FaerieFencingChoiceHandler and FaerieFencingIntent: target creature gets -X/-X until end of turn, and an additional -3/-3 until end of turn if the controller controlled a Faerie as the spell was cast (cast-time snapshot)."
+        }
+      ]
+    }
+  ]
+}
