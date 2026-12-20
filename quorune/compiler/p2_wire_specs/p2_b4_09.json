@@ -1,0 +1,86 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b4-09-ghouls-night-out",
+      "card_name": "Ghouls' Night Out",
+      "face_name": "Ghouls' Night Out",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "For each player, choose a creature card in that player's graveyard. Put those cards onto the battlefield under your control. They're black Zombies in addition to their other colors and types and they gain decayed."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b4-09-ghouls-night-out-resolve-v1",
+          "effects": [
+            {
+              "op": "p2_b4_09_ghouls_night_out",
+              "p2_b4_09_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-09",
+            "cr-101-4",
+            "cr-608-2c",
+            "cr-613-1d",
+            "cr-613-1e",
+            "cr-613-1f",
+            "cr-702-147"
+          ],
+          "capability_deps": [
+            "spell.ghouls_night_out.reanimate_each_player_decayed_zombie"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via GhoulsNightOutChoiceHandler and GhoulsNightOutIntent: for each player in APNAP order, caster chooses a creature card in that player's graveyard (skipping empty graveyards), then puts all chosen cards onto the battlefield simultaneously under the caster's control as black Zombies in addition to their other colors and types with decayed (Layer 4 add_types Zombie for creatures, Layer 5 add_colors B, Layer 6 add_ability decayed plus cant_block declaration rule and decayed annotation)."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b4-09-hour-of-eternity",
+      "card_name": "Hour of Eternity",
+      "face_name": "Hour of Eternity",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Exile X target creature cards from your graveyard. For each card exiled this way, create a token that's a copy of that card, except it's a 4/4 black Zombie."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b4-09-hour-of-eternity-resolve-v1",
+          "effects": [
+            {
+              "op": "p2_b4_09_hour_of_eternity",
+              "p2_b4_09_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-09",
+            "cr-107-3a",
+            "cr-111-1",
+            "cr-608-2c",
+            "cr-707-2",
+            "cr-707-9b"
+          ],
+          "capability_deps": [
+            "spell.hour_of_eternity.exile_graveyard_create_zombie_copies"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via HourOfEternityChoiceHandler and HourOfEternityIntent: exiles X target creature cards from the caster's graveyard via ZoneTransitionOwner.move_card(exiling_controller=...) and for each card actually exiled creates a token copy via create_tokens with copiable overrides (4/4 black Zombie, retaining mana cost/value and printed abilities/supertypes)."
+        }
+      ]
+    }
+  ]
+}
