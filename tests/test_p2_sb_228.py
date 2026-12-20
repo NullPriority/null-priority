@@ -115,20 +115,34 @@ class _FakeSink:
             oracle_id=oracle_id or f"oracle-{ref}",
             printed_name=name,
             marked_damage=0,
-            annotations={},
+            annotations={
+                "type_line": type_line,
+                "power": power,
+                "toughness": toughness,
+                "mana_cost": mana_cost,
+                "mana_value": mana_value,
+            },
             zone=zone,
             owner=owner,
             controller=controller or owner,
         )
-        setattr(card, "type_line", type_line)
-        setattr(card, "printed_power", power)
-        setattr(card, "printed_toughness", toughness)
-        setattr(card, "mana_cost", mana_cost)
-        setattr(card, "mana_value", mana_value)
         self.state.cards[object_id] = card
         zone_owner = owner if zone != "battlefield" else (controller or owner)
         self.state.players[zone_owner].zones.setdefault(zone, []).append(object_id)
         return card
+
+    def _effective_card_data(self, card: CardInstance) -> dict[str, Any]:
+        ann = card.annotations if isinstance(card.annotations, dict) else {}
+        return {
+            "name": card.printed_name,
+            "type_line": ann.get("type_line", ""),
+            "power": ann.get("power"),
+            "toughness": ann.get("toughness"),
+            "mana_cost": ann.get("mana_cost", ""),
+            "mana_value": ann.get("mana_value"),
+            "keywords": list(ann.get("keywords", ())),
+            "colors": list(ann.get("colors", ())),
+        }
 
 
 class TestP2Sb228(unittest.TestCase):
