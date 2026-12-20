@@ -1665,6 +1665,20 @@ def _revalidate_fixed_lifecycle_contract(
                 return
         except ValueError as exc:
             raise CastProposalError(str(exc), reason="stale_granted_escape_contract") from exc
+    from ...semantic_runtime.p2_b1_19_runtime import (
+        LOCKER_ESCAPE_USE_FIELD,
+        validate_locker_escape_option,
+    )
+
+    if LOCKER_ESCAPE_USE_FIELD in selected_option:
+        try:
+            if validate_locker_escape_option(
+                host, proposal.seat, cast_view,
+                selected_option, origin=proposal.origin,
+            ):
+                return
+        except ValueError as exc:
+            raise CastProposalError(str(exc), reason="stale_locker_escape_contract") from exc
     lifecycle_raw = selected_option.get(FIXED_CAST_LIFECYCLE_CONTEXT_FIELD)
     if lifecycle_raw is None:
         return

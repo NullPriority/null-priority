@@ -1,0 +1,316 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b1-19-case-of-the-shifting-visage",
+      "card_name": "Case of the Shifting Visage",
+      "face_name": "Case of the Shifting Visage",
+      "expected_node_count": 3,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "equals": "At the beginning of your upkeep, surveil 1."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "step.begin",
+          "event_condition": {
+            "all": [
+              {
+                "field": "player",
+                "op": "eq",
+                "value": "$source.controller"
+              },
+              {
+                "field": "step",
+                "op": "eq",
+                "value": "upkeep"
+              }
+            ]
+          },
+          "template_id": "p2-b1-19-case-visage-upkeep-surveil-v1",
+          "effects": [
+            {
+              "op": "surveil",
+              "player": "$controller",
+              "count": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b1-19",
+            "library-surveil",
+            "surveil",
+            "cr-603-handling-triggered-abilities",
+            "cr-701-25-surveil"
+          ],
+          "capability_deps": [
+            "library.surveil.fixed_controller",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired directly via existing SurveilChoiceHandler (choice.library.surveil.v1) and library.surveil.fixed_controller."
+        },
+        {
+          "match": {
+            "equals": "To solve — There are fifteen or more cards in your graveyard. (If unsolved, solve at the beginning of your end step.)"
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "step.begin",
+          "event_condition": {
+            "all": [
+              {
+                "field": "player",
+                "op": "eq",
+                "value": "$source.controller"
+              },
+              {
+                "field": "step",
+                "op": "eq",
+                "value": "end"
+              },
+              {
+                "field": "p2_b1_19_case_visage_can_solve",
+                "op": "eq",
+                "value": true
+              }
+            ]
+          },
+          "template_id": "p2-b1-19-case-visage-to-solve-v1",
+          "effects": [
+            {
+              "op": "p2_b1_19_case_visage_solve",
+              "p2_b1_19_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b1-19",
+            "library-surveil",
+            "cr-719-cases",
+            "cr-603-4-intervening-if"
+          ],
+          "capability_deps": [
+            "trigger.case.visage_to_solve_fifteen_graveyard",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via CaseVisageSolveHandler with intervening-if check at both trigger time and resolution time (CR 719.3a, Scryfall 2024-02-02)."
+        },
+        {
+          "match": {
+            "equals": "Solved — Whenever you cast a nonlegendary creature spell, copy that spell. (The copy becomes a token.)"
+          },
+          "node_index": 2,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "spell.cast",
+          "event_condition": {
+            "all": [
+              {
+                "field": "controller",
+                "op": "eq",
+                "value": "$source.controller"
+              },
+              {
+                "field": "types",
+                "op": "contains_any",
+                "value": [
+                  "creature"
+                ]
+              },
+              {
+                "field": "p2_b1_19_case_visage_solved_nonlegendary_cast",
+                "op": "eq",
+                "value": true
+              }
+            ]
+          },
+          "template_id": "p2-b1-19-case-visage-solved-copy-v1",
+          "effects": [
+            {
+              "op": "p2_b1_19_case_visage_copy_spell",
+              "p2_b1_19_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b1-19",
+            "library-surveil",
+            "cr-719-cases",
+            "cr-707-10-copying-spells",
+            "cr-608-3f-spell-copy-becomes-token"
+          ],
+          "capability_deps": [
+            "trigger.case.visage_solved_copy_nonlegendary_creature_spell",
+            "stack.copy.additional_spell_copy",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via CaseVisageCopySpellHandler delegating to canonical _copy_stack_item (CR 707.10, CR 608.3f, CR 719.3b, Scryfall 2024-02-02)."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b1-19-discovery",
+      "card_name": "Discovery",
+      "face_name": "Discovery",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "equals": "Surveil 2, then draw a card."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b1-19-discovery-surveil-draw-v1",
+          "effects": [
+            {
+              "op": "surveil",
+              "player": "$controller",
+              "count": 2
+            },
+            {
+              "op": "draw",
+              "player": "$controller",
+              "count": 1,
+              "private": true
+            }
+          ],
+          "mechanics": [
+            "p2-b1-19",
+            "library-surveil",
+            "surveil",
+            "cr-701-25-surveil",
+            "cr-121-drawing-a-card"
+          ],
+          "capability_deps": [
+            "library.surveil.fixed_controller",
+            "zone.draw.library_to_hand"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired directly via existing SurveilChoiceHandler followed sequentially by canonical draw (Scryfall 2024-01-12)."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b1-19-dispersal",
+      "card_name": "Dispersal",
+      "face_name": "Dispersal",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "equals": "Each opponent returns a nonland permanent they control with the greatest mana value among permanents they control to its owner's hand, then discards a card."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b1-19-dispersal-bounce-discard-v1",
+          "effects": [
+            {
+              "op": "p2_b1_19_dispersal_bounce_and_discard",
+              "p2_b1_19_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b1-19",
+            "library-surveil",
+            "cr-101-4-apnap",
+            "cr-202-3e-x-is-zero",
+            "cr-701-9-discard"
+          ],
+          "capability_deps": [
+            "spell.dispersal.opponents_bounce_greatest_mv_then_discard",
+            "choice.controller.fixed_return_owner_hand"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via DispersalBounceAndDiscardChoiceHandler (APNAP bounce choices then simultaneous bounce, then private APNAP discard choices then simultaneous discard; Scryfall 2018-10-05)."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b1-19-the-grim-captains-locker",
+      "card_name": "The Grim Captain's Locker",
+      "face_name": "The Grim Captain's Locker",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "equals": "{T}: Surveil 1."
+          },
+          "node_index": 0,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": "activate",
+          "preserve_fields": [
+            "cost"
+          ],
+          "template_id": "p2-b1-19-locker-surveil-v1",
+          "effects": [
+            {
+              "op": "surveil",
+              "player": "$controller",
+              "count": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b1-19",
+            "library-surveil",
+            "surveil",
+            "cr-701-25-surveil"
+          ],
+          "capability_deps": [
+            "library.surveil.fixed_controller"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired directly via existing SurveilChoiceHandler (choice.library.surveil.v1) and library.surveil.fixed_controller."
+        },
+        {
+          "match": {
+            "startswith": "{T}: Until end of turn, each creature card in your graveyard gains"
+          },
+          "node_index": 1,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": "activate",
+          "preserve_fields": [
+            "cost"
+          ],
+          "template_id": "p2-b1-19-locker-grant-escape-v1",
+          "effects": [
+            {
+              "op": "p2_b1_19_locker_grant_escape",
+              "p2_b1_19_version": 1,
+              "mana_cost": "{3}{B}",
+              "exile_count": 4
+            }
+          ],
+          "mechanics": [
+            "p2-b1-19",
+            "library-surveil",
+            "cr-611-2c-continuous-effect-set",
+            "cr-702-138-escape"
+          ],
+          "capability_deps": [
+            "activation.locker.grant_graveyard_creatures_escape_eot"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via LockerGrantEscapeHandler snapshotting current graveyard creature incarnations until end of turn with Escape—{3}{B}, Exile four other cards from your graveyard (Scryfall 2023-11-10)."
+        }
+      ]
+    }
+  ]
+}
