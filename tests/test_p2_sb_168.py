@@ -56,13 +56,19 @@ def _make_engine(seed: int = 16801) -> CommanderEngine:
     db = CardDatabase(resolve_pinned_card_db())
     deck = DeckDefinition(
         name="p2_sb_168_test",
-        entries=[DeckEntry("Island", 99, "mainboard")],
-        commanders=[DeckEntry("Lorthos, the Tidemaker", 1, "commander")],
+        entries=[
+            DeckEntry("Lorthos, the Tidemaker", 1, "commander"),
+            DeckEntry("Island", 99, "mainboard"),
+        ],
+        commanders=["Lorthos, the Tidemaker"],
     )
     deck_opp = DeckDefinition(
         name="p2_sb_168_opp",
-        entries=[DeckEntry("Swamp", 99, "mainboard")],
-        commanders=[DeckEntry("Isamaru, Hound of Konda", 1, "commander")],
+        entries=[
+            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
+            DeckEntry("Plains", 99, "mainboard"),
+        ],
+        commanders=["Isamaru, Hound of Konda"],
     )
     return CommanderEngine.create(
         db,
