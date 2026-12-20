@@ -1,0 +1,95 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "combat-damage-draw-warriors-lesson",
+      "card_name": "Warriors' Lesson",
+      "face_name": "Warriors' Lesson",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Until end of turn, up to two target creatures you control each gain \"Whenever this creature deals combat damage to a player, draw a card.\""
+          },
+          "node_index": 0,
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "warriors-lesson-up-to-two-combat-damage-draw-v1",
+          "effects": [
+            {
+              "op": "warriors_lesson_grant_combat_damage_draw",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "up-to-two-targets",
+            "grant-triggered-ability",
+            "combat-damage-to-player-trigger",
+            "draw-card",
+            "cr-115-1a",
+            "cr-121-1-draw",
+            "cr-510-2-combat-damage",
+            "cr-514-2-cleanup-eot",
+            "cr-603-2-triggered-ability",
+            "cr-608-2b-illegal-targets",
+            "cr-611-2c-locked-object-set",
+            "cr-613-1f-ability-grant"
+          ],
+          "capability_deps": [
+            "spell.grant_up_to_two_creatures_combat_damage_draw_eot"
+          ],
+          "lowerable": true,
+          "reason": "Wired via WarriorsLessonChoiceHandler: choose up to two target creatures you control; each legal target gains 'Whenever this creature deals combat damage to a player, draw a card.' until end of turn."
+        }
+      ]
+    },
+    {
+      "handler_id": "upkeep-top-land-into-the-wilds",
+      "card_name": "Into the Wilds",
+      "face_name": "Into the Wilds",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "At the beginning of your upkeep, look at the top card of your library. If it's a land card, you may put it onto the battlefield."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "upkeep_start",
+          "template_id": "into-the-wilds-upkeep-top-land-to-battlefield-v1",
+          "effects": [
+            {
+              "op": "into_the_wilds_upkeep_top_land",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "upkeep-trigger",
+            "look-top-library",
+            "private-hidden-info",
+            "optional-put-land-battlefield",
+            "not-a-land-play",
+            "cr-305-1-land-play",
+            "cr-401-1-library",
+            "cr-503-1-upkeep",
+            "cr-603-2-triggered-ability",
+            "cr-603-3-stack-trigger"
+          ],
+          "capability_deps": [
+            "trigger.upkeep_look_top_may_put_land_onto_battlefield"
+          ],
+          "lowerable": true,
+          "reason": "Wired via IntoTheWildsChoiceHandler: at the beginning of your upkeep, privately look at the top card of your library; if it's a land card, you may put it onto the battlefield (does not count as playing a land; otherwise stays on top)."
+        }
+      ]
+    }
+  ]
+}
