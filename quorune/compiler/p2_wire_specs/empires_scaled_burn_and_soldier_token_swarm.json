@@ -1,0 +1,100 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "empires-scaled-burn-scepter-of-empires",
+      "card_name": "Scepter of Empires",
+      "face_name": "Scepter of Empires",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "{T}: This artifact deals 1 damage to target player or planeswalker. It deals 3 damage instead if you control artifacts named Crown of Empires and Throne of Empires."
+          },
+          "node_index": 0,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": "activate",
+          "preserve_fields": [
+            "cost"
+          ],
+          "template_id": "scepter-of-empires-scaled-burn-v1",
+          "effects": [
+            {
+              "op": "scepter_of_empires_scaled_burn",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "empires-trilogy",
+            "activated-burn",
+            "target-player-or-planeswalker",
+            "named-artifact-control-check",
+            "resolution-time-check",
+            "cr-115-1c",
+            "cr-120-3a",
+            "cr-120-3c",
+            "cr-201-2",
+            "cr-608-2b-illegal-targets",
+            "cr-608-2h"
+          ],
+          "capability_deps": [
+            "activated.scepter_of_empires.scaled_burn_target_player_or_planeswalker"
+          ],
+          "lowerable": true,
+          "reason": "Wired via ScepterOfEmpiresBurnChoiceHandler: deals 1 damage to target player or planeswalker, or 3 damage instead if the controller controls unphased artifacts named Crown of Empires and Throne of Empires when the ability resolves; non-artifact permanents with those names are not counted."
+        }
+      ]
+    },
+    {
+      "handler_id": "empires-soldier-token-swarm-throne-of-empires",
+      "card_name": "Throne of Empires",
+      "face_name": "Throne of Empires",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "{1}, {T}: Create a 1/1 white Soldier creature token. Create five of those tokens instead if you control artifacts named Crown of Empires and Scepter of Empires."
+          },
+          "node_index": 0,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": "activate",
+          "preserve_fields": [
+            "cost"
+          ],
+          "template_id": "throne-of-empires-soldier-token-swarm-v1",
+          "effects": [
+            {
+              "op": "throne_of_empires_soldier_token_swarm",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "empires-trilogy",
+            "soldier-token-creation",
+            "named-artifact-control-check",
+            "resolution-time-check",
+            "cr-111-1",
+            "cr-111-10",
+            "cr-201-2",
+            "cr-602-1",
+            "cr-608-2h",
+            "cr-701-7"
+          ],
+          "capability_deps": [
+            "activated.throne_of_empires.soldier_token_swarm"
+          ],
+          "lowerable": true,
+          "reason": "Wired via ThroneOfEmpiresTokenSwarmChoiceHandler: creates one 1/1 white Soldier creature token, or five of those tokens instead if the controller controls unphased artifacts named Crown of Empires and Scepter of Empires when the ability resolves; non-artifact permanents with those names are not counted."
+        }
+      ]
+    }
+  ]
+}
