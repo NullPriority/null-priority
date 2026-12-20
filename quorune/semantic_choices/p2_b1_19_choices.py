@@ -229,7 +229,7 @@ def _next_discard_step(
                     minimum=1,
                     maximum=1,
                     optional=False,
-                    visibility="private",
+                    visibility="actor_private",
                     owner_relation="actor",
                 ),
                 public_context=FrozenMap({"phase": "discard"}),

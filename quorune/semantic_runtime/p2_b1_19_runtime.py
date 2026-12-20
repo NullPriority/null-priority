@@ -381,6 +381,8 @@ def bind_p2_b1_19_effect(
     if op == DISPERSAL_OP:
         if item.context.get("currently_resolving") is not True:
             raise ValueError("Dispersal requires a resolving spell")
+        if "_remaining_seats" in raw_effect and "phase" in raw_effect:
+            return dict(raw_effect)
         seat_order = _dispersal_opponent_order(host, item.controller)
         return {
             **dict(raw_effect),

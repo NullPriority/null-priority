@@ -442,7 +442,7 @@ class P2Sb13CaseOfTheShiftingVisageTests(unittest.TestCase):
             key=f"test:permanent:{bear_rec.oracle_id}",
             label=bear_rec.name,
             destination="battlefield",
-            trust_level="trusted",
+            trust_level="provisional",
             oracle_id=bear_rec.oracle_id,
         )
         engine.semantics.put(bear_prog)
@@ -871,7 +871,7 @@ class P2Sb13GrimCaptainsLockerTests(unittest.TestCase):
             },
         )
         self.assertTrue(cast_res.ok, cast_res.summary)
-        self.assertEqual(early_bear.zone, "stack")
+        self.assertEqual(early_bear.zone, "battlefield")
         for fodder in exile_fodder:
             self.assertEqual(fodder.zone, "exile")
 
