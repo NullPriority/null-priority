@@ -249,6 +249,36 @@ def _bind_original_occurrence_result(host, item, raw_effect):
         )
         if raw_effect.get("op") == BRIMAZ_BLOCK_OP:
             return item, bind_brimaz_block_token(host, item, raw_effect)
+        from .p2_b2_09_runtime import (
+            HAKBAL_ATTACK_OP,
+            HAKBAL_COMBAT_EXPLORE_OP,
+            NARFI_CH1_EXILE_OP,
+            NARFI_CH1_MILL_OP,
+            NARFI_CH23_OP,
+            NICANZIL_LAND_OP,
+            NICANZIL_NONLAND_OP,
+            bind_hakbal_attack_land_or_draw,
+            bind_hakbal_combat_explore,
+            bind_narfi_chapter_1_exile,
+            bind_narfi_chapter_1_mill,
+            bind_narfi_chapter_23_grant_cast,
+            bind_nicanzil_explore_land,
+            bind_nicanzil_explore_nonland,
+        )
+        if raw_effect.get("op") == HAKBAL_COMBAT_EXPLORE_OP:
+            return item, bind_hakbal_combat_explore(host, item, raw_effect)
+        if raw_effect.get("op") == HAKBAL_ATTACK_OP:
+            return item, bind_hakbal_attack_land_or_draw(host, item, raw_effect)
+        if raw_effect.get("op") == NARFI_CH1_MILL_OP:
+            return item, bind_narfi_chapter_1_mill(host, item, raw_effect)
+        if raw_effect.get("op") == NARFI_CH1_EXILE_OP:
+            return item, bind_narfi_chapter_1_exile(host, item, raw_effect)
+        if raw_effect.get("op") == NARFI_CH23_OP:
+            return item, bind_narfi_chapter_23_grant_cast(host, item, raw_effect)
+        if raw_effect.get("op") == NICANZIL_LAND_OP:
+            return item, bind_nicanzil_explore_land(host, item, raw_effect)
+        if raw_effect.get("op") == NICANZIL_NONLAND_OP:
+            return item, bind_nicanzil_explore_nonland(host, item, raw_effect)
         if raw_effect.get("op") == YAO_GUAI_ETB_OP:
             return item, bind_yao_guai_etb_destroy(host, item, raw_effect)
         if raw_effect.get("op") == MIRKO_END_STEP_OP:
