@@ -348,10 +348,16 @@ def _log_event(
 
         events.append(
             Event(
+                event_id=len(events) + 1,
+                revision=int(getattr(state, "revision", len(events) + 1) or (len(events) + 1)),
+                turn_sequence=_current_turn_sequence(sink),
+                active_player=getattr(state, "active_player", None),
+                phase=str(getattr(state, "phase", "") or "main"),
+                step=str(getattr(state, "step", "") or "main"),
+                actor=actor,
                 code=code,
                 summary=summary,
                 details=dict(details),
-                turn_sequence=_current_turn_sequence(sink),
             )
         )
 

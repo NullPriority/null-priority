@@ -89,10 +89,16 @@ class _TestSink:
     def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
         self.state.events.append(
             Event(
+                event_id=len(self.state.events) + 1,
+                revision=len(self.state.events) + 1,
+                turn_sequence=self.state.turn_sequence,
+                active_player=self.state.turn_order[0] if self.state.turn_order else actor,
+                phase="main",
+                step="main",
+                actor=actor,
                 code=code,
                 summary=summary,
-                details={"actor": actor, **details},
-                turn_sequence=self.state.turn_sequence,
+                details=dict(details),
             )
         )
 
