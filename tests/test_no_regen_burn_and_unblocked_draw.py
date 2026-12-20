@@ -41,6 +41,7 @@ class _FakeCard:
     regeneration_shields: int = 0
     counters: dict[str, int] = field(default_factory=dict)
     attacking: bool = False
+    phased_out: bool = False
     blocked_by: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
@@ -70,6 +71,14 @@ class _FakeState:
     events: list[dict[str, Any]] = field(default_factory=list)
     combat: _FakeCombat = field(default_factory=_FakeCombat)
     turn_sequence: int = 1
+
+    def _effective_card_data(self, card: _FakeCard) -> dict[str, Any]:
+        return {"name": card.name, "type_line": card.type_line}
+
+    def _type_parts(self, type_line: str):
+        from quorune.characteristic_evaluation import type_parts
+
+        return type_parts(type_line)
 
 
 def _make_state() -> _FakeState:
