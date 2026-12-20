@@ -1,0 +1,94 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "damage-redirect-shield-divine-deflection",
+      "card_name": "Divine Deflection",
+      "face_name": "Divine Deflection",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Prevent the next X damage that would be dealt to you and/or permanents you control this turn. If damage is prevented this way, Divine Deflection deals that much damage to any target."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "divine-deflection-prevent-and-deal-v1",
+          "effects": [
+            {
+              "op": "divine_deflection_prevent_and_deal",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "damage-prevention-shield",
+            "prevent-next-x-damage",
+            "deal-prevented-damage-to-target",
+            "non-redirection-source",
+            "cr-115-1a",
+            "cr-120-1",
+            "cr-120-3",
+            "cr-608-2b",
+            "cr-615-1",
+            "cr-615-5",
+            "cr-615-7",
+            "cr-615-12"
+          ],
+          "capability_deps": [
+            "spell.prevent_next_x_damage_deal_prevented_to_any_target"
+          ],
+          "lowerable": true,
+          "reason": "Wired via DivineDeflectionChoiceHandler: creates a turn-scoped prevention shield for the next X damage to you and/or permanents you control; when damage is prevented, Divine Deflection itself deals that much noncombat damage immediately (before SBAs) to the target chosen at cast time without re-checking target legality after resolution."
+        }
+      ]
+    },
+    {
+      "handler_id": "combat-damage-exile-mill-gloom-surgeon",
+      "card_name": "Gloom Surgeon",
+      "face_name": "Gloom Surgeon",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "If combat damage would be dealt to this creature, prevent that damage and exile that many cards from the top of your library."
+          },
+          "node_index": 0,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "continuous",
+          "template_id": "gloom-surgeon-combat-damage-exile-v1",
+          "effects": [
+            {
+              "op": "gloom_surgeon_combat_damage_exile",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "combat-damage-prevention",
+            "library-top-exile",
+            "unpreventable-damage-still-exiles",
+            "shortfall-still-prevents",
+            "cr-510-1",
+            "cr-510-2",
+            "cr-614-1",
+            "cr-615-1",
+            "cr-615-12"
+          ],
+          "capability_deps": [
+            "replacement.combat_damage.prevent_and_exile_top_library"
+          ],
+          "lowerable": true,
+          "reason": "Wired via GloomSurgeonChoiceHandler: replaces combat damage dealt to Gloom Surgeon by preventing it (when preventable) and exiling that many cards from the top of its controller's library; still exiles on unpreventable combat damage and still prevents when the library has fewer cards than the damage amount."
+        }
+      ]
+    }
+  ]
+}
