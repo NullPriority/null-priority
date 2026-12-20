@@ -362,8 +362,10 @@ class TestP2Sb273(unittest.TestCase):
         record_block_event(sink, blocker.ref, leg_att.ref)
         record_block_event(sink, nonleg_blk.ref, nonleg_att.ref)
 
+        # blocker_1 blocked legendary leg_att -> legal.
+        # leg_att was blocked by non-legendary blocker_1 -> NOT legal.
         legal = legal_you_cannot_pass_targets(sink)
-        self.assertEqual(legal, (blocker.ref, leg_att.ref))
+        self.assertEqual(legal, (blocker.ref,))
 
         item = _make_stack_item(
             stack_id="s2",
