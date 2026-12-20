@@ -1,0 +1,92 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "warrior-hand-discard-diplomacy-of-the-wastes",
+      "card_name": "Diplomacy of the Wastes",
+      "face_name": "Diplomacy of the Wastes",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Target opponent reveals their hand. You choose a nonland card from it. That player discards that card. If you control a Warrior, that player loses 2 life."
+          },
+          "node_index": 0,
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "diplomacy-of-the-wastes-hand-discard-warrior-life-loss-v1",
+          "effects": [
+            {
+              "op": "diplomacy_of_the_wastes_hand_discard_warrior_life_loss",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "targeted-hand-reveal",
+            "choose-nonland-discard",
+            "subtype-check-warrior",
+            "life-loss",
+            "cr-115-1a",
+            "cr-119-3-life-loss",
+            "cr-608-2b-illegal-targets",
+            "cr-701-8-discard",
+            "cr-701-16-reveal"
+          ],
+          "capability_deps": [
+            "spell.targeted_opponent_reveal_discard_nonland_warrior_life_loss"
+          ],
+          "lowerable": true,
+          "reason": "Wired via DiplomacyOfTheWastesChoiceHandler: target opponent reveals their hand, controller chooses a nonland card to discard, and if controller controls a Warrior as it resolves that opponent loses 2 life even if no card was discarded."
+        }
+      ]
+    },
+    {
+      "handler_id": "attack-firebreathing-dragonrage",
+      "card_name": "Dragonrage",
+      "face_name": "Dragonrage",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Add {R} for each attacking creature you control. Until end of turn, attacking creatures you control gain \"{R}: This creature gets +1/+0 until end of turn.\""
+          },
+          "node_index": 0,
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "dragonrage-attacking-mana-and-firebreathing-v1",
+          "effects": [
+            {
+              "op": "dragonrage_attacking_mana_and_firebreathing",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "attacking-creature-count",
+            "add-red-mana",
+            "grant-activated-ability",
+            "firebreathing",
+            "cr-106-4-mana-pool",
+            "cr-508-1k-attacking-creatures",
+            "cr-514-2-cleanup-eot",
+            "cr-605-1a-not-mana-ability",
+            "cr-611-2c-locked-object-set",
+            "cr-613-1f-ability-grant"
+          ],
+          "capability_deps": [
+            "spell.add_red_per_attacker_grant_firebreathing"
+          ],
+          "lowerable": true,
+          "reason": "Wired via DragonrageChoiceHandler: non-mana-ability instant that adds {R} for each attacking creature you control as it resolves and grants those exact locked-in creatures '{R}: This creature gets +1/+0 until end of turn.' until end of turn."
+        }
+      ]
+    }
+  ]
+}
