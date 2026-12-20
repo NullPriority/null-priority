@@ -72,13 +72,15 @@ def _make_deck(name: str, commander: str, extras: list[tuple[str, int]] | None =
     return DeckDefinition(name=name, commanders=(commander,), entries=tuple(entries))
 
 
-def _move_named_card(engine: CommanderEngine, seat: str, card_name: str, destination: str, *, from_zone: str = "library"):
+def _move_named_card(engine: CommanderEngine, seat: str, card_name: str, destination: str, *, from_zone: str | None = None):
     player = engine.state.players[seat]
-    for oid in list(player.zones.get(from_zone, ())):
-        card = engine.state.cards[oid]
-        if card.printed_name == card_name:
-            return engine.move_card(oid, destination, controller=seat if destination == "battlefield" else None, reason="test_setup")
-    raise AssertionError(f"Card {card_name!r} not found in {seat}'s {from_zone}")
+    search_zones = (from_zone,) if from_zone is not None else ("library", "hand", "graveyard", "exile", "command")
+    for zone in search_zones:
+        for oid in list(player.zones.get(zone, ())):
+            card = engine.state.cards[oid]
+            if card.printed_name == card_name:
+                return engine.move_card(oid, destination, controller=seat if destination == "battlefield" else None, reason="test_setup")
+    raise AssertionError(f"Card {card_name!r} not found in {seat}'s {search_zones}")
 
 
 def _set_library_top_order(engine: CommanderEngine, seat: str, top_to_bottom_names: list[str]) -> list[str]:
@@ -121,7 +123,7 @@ class _SimpleQuery:
                 continue
             rec = self._engine.card_db.by_oracle_id(card.oracle_id)
             tl = rec.type_line if rec is not None else ""
-            mv = int(getattr(rec, "cmc", 0) or 0) if rec is not None else 0
+            mv = int(getattr(rec, "mana_value", 0) or 0) if rec is not None else 0
             rows.append(
                 SimpleNamespace(
                     ref=card.ref,
@@ -221,7 +223,7 @@ class P2Sb92AnrakyrTests(unittest.TestCase):
         self.assertEqual(choice.minimum, 0)
         self.assertEqual(choice.maximum, 1)
         self.assertTrue(choice.optional)
-        self.assertEqual(set(choice.candidates), {sol_ring.ref, signet.ref})
+        self.assertEqual(set(choice.legal_refs), {sol_ring.ref, signet.ref})
 
         # Complete rejecting an ineligible ref.
         cont = SimpleNamespace(effect=prep.continuation_effect)
@@ -269,8 +271,12 @@ class P2Sb92AnrakyrTests(unittest.TestCase):
         engine = self._create_engine(seed=9202)
         signet = _move_named_card(engine, "p1", "Arcane Signet", "graveyard")
         p1 = engine.state.players["p1"]
+        # Clear any unrelated cards from hand and graveyard so only Arcane Signet (MV 2) is present.
         for oid in list(p1.zones["hand"]):
             engine.move_card(oid, "library", position="bottom", reason="test_setup")
+        for oid in list(p1.zones["graveyard"]):
+            if oid != signet.object_id:
+                engine.move_card(oid, "library", position="bottom", reason="test_setup")
         p1.life = 1  # Less than Arcane Signet MV 2
 
         handler = AnrakyrAttackChoiceHandler()
