@@ -217,9 +217,21 @@ class P2WireSa04CompilerTests(unittest.TestCase):
         self.assertEqual(geordi_ir.material_residuals, ())
 
         ezri = self.db.lookup("Ezri Dax, Newly Joined")
-        ezri_blocked = compile_oracle_card(
+        ezri_exact = compile_oracle_card(
             ezri,
             capability_registry=self.default_reg,
+            capability_profile="commander_review",
+        )
+        self.assertEqual(ezri_exact.status, "exact")
+        self.assertEqual(ezri_exact.material_residuals, ())
+        exact_flash_node = ezri_exact.faces[0].nodes[0]
+        self.assertEqual(exact_flash_node.node_id, "front:n1:flash")
+        self.assertTrue(exact_flash_node.exact)
+        self.assertEqual(exact_flash_node.template_id, "printed-flash-cast-permission-v1")
+
+        ezri_blocked = compile_oracle_card(
+            ezri,
+            capability_registry=_registry_without_cap(EZRI_DAX_CAPABILITY),
             capability_profile="commander_review",
         )
         self.assertNotEqual(ezri_blocked.status, "exact")

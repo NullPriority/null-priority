@@ -6,7 +6,7 @@ Covers newly-implemented rules promoted in scratch/B3w3_promotions.json:
 - CR 702.100b: evolve derived `creature.evolved` event (positive, negative, interaction)
 
 And pins current fail-closed leftovers so promotions never overclaim:
-- CR 702.44c / 702.43a: `counter.producer.modular_sunburst` unregistered -> untrusted closure
+- CR 702.44c / 702.43a: `counter.producer.modular_sunburst` promoted to trusted (and fails closed when stripped/demoted)
 - CR 702.123b: multiple Fabricate instances in one clause remain unlowered
 - CR 702.103a: nonordinary Bestow costs remain outside the closed grammar (while variable-mana Bestow compiles exact)
 """
@@ -36,7 +36,11 @@ from quorune.model import CardInstance
 from quorune.oracle_ir import compile_oracle_card, register_generated_programs
 from quorune.phasing import commit_untap_phasing, phase_out_permanent, plan_untap_phasing
 from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
-from quorune.rules.capabilities import load_default_capability_registry
+from quorune.rules.capabilities import (
+    CapabilityRegistry,
+    load_default_capability_registry,
+    read_capability_registry_document,
+)
 from scripts.build_test_database import build_fixture_database
 
 
@@ -419,15 +423,64 @@ class B3W3LeftoverPinTests(unittest.TestCase):
         cls.temporary.cleanup()
 
     def test_702_44c_modular_sunburst_capability_still_unregistered_and_untrusted(self) -> None:
-        record = self.db.lookup("Arcbound Worker")
-        ir = compile_oracle_card(
-            replace(record, oracle_text="Modular — Sunburst", keywords=("Modular",)),
+        # Promoted to trusted in shard-01.json; keep fail-closed check against stripped/demoted registry.
+        cap_id = "counter.producer.modular_sunburst"
+        entry = self.capabilities.capability(cap_id)
+        self.assertIsNotNone(entry)
+        assert entry is not None
+        self.assertEqual("trusted", entry["status"])
+
+        record = replace(
+            self.db.lookup("Arcbound Worker"),
+            oracle_text="Modular — Sunburst",
+            keywords=("Modular",),
+        )
+        exact_ir = compile_oracle_card(
+            record,
             capability_registry=self.capabilities,
             capability_profile="commander_review",
         )
-        self.assertNotEqual("exact", ir.status)
-        self.assertTrue(ir.material_residuals)
-        self.assertIsNone(self.capabilities.capability("counter.producer.modular_sunburst"))
+        self.assertEqual("exact", exact_ir.status, exact_ir.material_residuals)
+        self.assertEqual((), exact_ir.material_residuals)
+        self.assertTrue(
+            any(cap_id in node.capability_dependencies for node in exact_ir.faces[0].nodes)
+        )
+
+        raw_missing = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
+        caps_missing = list(raw_missing["capabilities"])
+        to_remove = {cap_id}
+        queue = [cap_id]
+        while queue:
+            cur = queue.pop()
+            for row in caps_missing:
+                row_id = row["id"]
+                if row_id not in to_remove and cur in row.get("dependencies", ()):
+                    to_remove.add(row_id)
+                    queue.append(row_id)
+        raw_missing["capabilities"] = [row for row in caps_missing if row["id"] not in to_remove]
+        missing_reg = CapabilityRegistry(raw_missing, _owns_document=True)
+        missing_reg.mark_evidence_verified(self.capabilities.evidence_fingerprint)
+        missing_ir = compile_oracle_card(
+            record,
+            capability_registry=missing_reg,
+            capability_profile="commander_review",
+        )
+        self.assertNotEqual("exact", missing_ir.status)
+        self.assertTrue(missing_ir.material_residuals)
+
+        raw_demoted = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
+        for row in raw_demoted["capabilities"]:
+            if row["id"] == cap_id:
+                row["status"] = "implemented"
+        demoted_reg = CapabilityRegistry(raw_demoted, _owns_document=True)
+        demoted_reg.mark_evidence_verified(self.capabilities.evidence_fingerprint)
+        demoted_ir = compile_oracle_card(
+            record,
+            capability_registry=demoted_reg,
+            capability_profile="commander_review",
+        )
+        self.assertNotEqual("exact", demoted_ir.status)
+        self.assertTrue(demoted_ir.material_residuals)
 
     def test_702_123b_multiple_fabricate_instances_in_one_clause_fail_closed(self) -> None:
         from quorune.compiler.keyword_nodes import fabricate_keyword_node

@@ -105,7 +105,16 @@ class FamP1CemeteryTamperingTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual("exact", default_ir.status, default_ir.material_residuals)
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         hideaway_ids = {HIDEAWAY_NONLAND_CAPABILITY, HIDEAWAY_NUMBERED_CAPABILITY, HIDEAWAY_GRAVEYARD_CAPABILITY}
-        raw["capabilities"] = [c for c in raw["capabilities"] if c["id"] not in hideaway_ids]
+        to_remove = set(hideaway_ids)
+        queue = list(hideaway_ids)
+        while queue:
+            cur = queue.pop()
+            for entry in raw["capabilities"]:
+                entry_id = entry["id"]
+                if entry_id not in to_remove and cur in entry.get("dependencies", ()):
+                    to_remove.add(entry_id)
+                    queue.append(entry_id)
+        raw["capabilities"] = [c for c in raw["capabilities"] if c["id"] not in to_remove]
         stripped = CapabilityRegistry(raw)
         stripped.mark_evidence_verified(self.default_registry.evidence_fingerprint)
         ir = compile_oracle_card(

@@ -551,23 +551,27 @@ class GraveyardExileBranchNativeTests(InheritedNativeFixture, unittest.TestCase)
                 capability_registry=registry, capability_profile=profile)
             return bind_card_program_runtime(program, capability_registry=registry, profile=profile)['strict_capability_ready']
 
-        cling, deathgorge, cremate = 'Cling to Dust', 'Deathgorge Scavenger', 'Cremate'
+        from quorune.semantic_runtime.ghost_vacuum import GHOST_VACUUM_CAPABILITY
+
+        cling, deathgorge, cremate, ghost = (
+            'Cling to Dust', 'Deathgorge Scavenger', 'Cremate', 'Ghost Vacuum',
+        )
         both = {cling, deathgorge}
         withdrawals = {
             GRAVEYARD_EXILE_BRANCH_CAPABILITY: both,
-            'card.exile.public_graveyard': both | {cremate},
-            'target.revalidate_resolution': both | {cremate},
+            'card.exile.public_graveyard': both | {cremate, ghost},
+            'target.revalidate_resolution': both | {cremate, ghost},
             'life.change.effect': both,
             'effect.choice.optional_fixed': {deathgorge},
             'continuous.resolution.fixed_characteristics_until_end_of_turn': {deathgorge},
             'zone.draw.library_to_hand': {cling, cremate},
             'casting.lifecycle.fixed_zone_cast': {cling},
+            GHOST_VACUUM_CAPABILITY: {ghost},
         }
-        controls = (cling, deathgorge, cremate, 'Grizzly Bears')
+        controls = (cling, deathgorge, cremate, ghost, 'Grizzly Bears')
         registry = verified(deepcopy(raw))
         for name in controls:
             self.assertTrue(ready(name, registry), name)
-        self.assertFalse(ready('Ghost Vacuum', registry))
 
         for missing, affected in withdrawals.items():
             with self.subTest(withdrawn=missing):
