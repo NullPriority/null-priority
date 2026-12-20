@@ -4646,6 +4646,9 @@ class CommanderEngine(
         from .rules.chosen_attack_turn import chosen_attack_turn_prohibits
         if chosen_attack_turn_prohibits(self.state, card, active):
             return f"{card.ref} was not chosen to attack this turn"
+        from .semantic_runtime.p2_b2_14_runtime import last_night_together_attack_prohibits
+        if last_night_together_attack_prohibits(self.state, card):
+            return f"{card.ref} was not chosen by Last Night Together to attack during this combat phase"
         if card.tapped:
             return f"{card.ref} is tapped"
         if haste.summoning_sickness_prohibits_declaration(self, card):

@@ -721,11 +721,11 @@ class ZoneTransitionOwner:
         effect_face_down: bool,
     ) -> None:
         if type(effect_face_down) is not bool or effect_face_down and (
-            card.zone != "graveyard" or destination != "battlefield" or card.owner != controller
+            card.zone != "graveyard" or destination != "battlefield"
             or card.object_kind != "card" or manifest_entry or cloak_entry or enter_face is not None
             or entry_instruction is not None
         ):
-            raise ValueError("Effect-only face-down entry requires its owner's graveyard card")
+            raise ValueError("Effect-only face-down entry requires a graveyard card")
         validate_face_down_library_entry(card, destination, manifest_entry, cloak_entry)
 
     def _validate_private_move_options(
@@ -1072,7 +1072,9 @@ class ZoneTransitionOwner:
             )
             return card
         replacement = prepare_entry_replacement_for_move(self.host, card, destination, controller=controller,
-            entry_characteristics=entry_characteristics, tapped=tapped, entry_pay_life=entry_pay_life,
+            entry_characteristics=entry_characteristics,
+            tapped=False if effect_face_down and prepared_replacement is None else tapped,
+            entry_pay_life=entry_pay_life,
             transition_kind=transition_kind, replacement_selections=replacement_selections,
             prepared_replacement=prepared_replacement, library_face_down_entry=library_face_down_entry, cloaked=cloak_entry,
             discard_effect_origin=discard_effect_origin)
@@ -1328,7 +1330,9 @@ class ZoneTransitionOwner:
     ) -> None:
         card = plan.card
         self._enter_battlefield(
-            card, controller=controller, tapped=plan.prepared_replacement.entry_tapped,
+            card,
+            controller=controller,
+            tapped=bool(plan.prepared_replacement.entry_tapped or (plan.effect_face_down and tapped)),
             battle_protector=plan.prospective_battle_protector,
         )
         if plan.origin == "stack":

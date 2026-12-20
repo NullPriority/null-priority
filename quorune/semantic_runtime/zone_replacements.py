@@ -1210,7 +1210,7 @@ def capture_zone_change_replacement_snapshot(
         cloaked = has_cloak_mask(card)
         from ..morph import MORPH_FACE_DOWN_ANNOTATION, MORPH_FACE_DOWN_VALUES
         plain = (current is not None and current.zone == "graveyard" and current.object_kind == "card"
-                 and current.owner == controllers.get(key) and not cloaked
+                 and not cloaked
                  and "manifested_card" not in card.annotations and "cloaked_card" not in card.annotations
                  and card.annotations.get(MORPH_FACE_DOWN_ANNOTATION) == MORPH_FACE_DOWN_VALUES)
         if (key not in supplied_ids or current is None or key in prospective
