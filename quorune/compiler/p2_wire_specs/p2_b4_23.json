@@ -1,0 +1,89 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b4-23-spectral-searchlight",
+      "card_name": "Spectral Searchlight",
+      "face_name": "Spectral Searchlight",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "{T}: Choose a player. That player adds one mana of any color they choose."
+          },
+          "node_index": 0,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": null,
+          "cost": {
+            "tap": true
+          },
+          "template_id": "p2-b4-23-spectral-searchlight-v1",
+          "effects": [
+            {
+              "op": "p2_b4_23_spectral_searchlight",
+              "p2_b4_23_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-23",
+            "cr-106-1",
+            "cr-602-2",
+            "cr-605-1a"
+          ],
+          "capability_deps": [
+            "activated.spectral_searchlight.choose_player_add_any_color_mana"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via SpectralSearchlightChoiceHandler and SpectralSearchlightIntent: mana ability (CR 605.1a) where the controller chooses a player and that chosen player chooses a color (W/U/B/R/G) and adds one mana of that color to their mana pool."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b4-23-willowdusk-essence-seer",
+      "card_name": "Willowdusk, Essence Seer",
+      "face_name": "Willowdusk, Essence Seer",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "{1}, {T}: Choose another target creature. Put a number of +1/+1 counters on it equal to the amount of life you gained this turn or the amount of life you lost this turn, whichever is greater. Activate only as a sorcery."
+          },
+          "node_index": 0,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": null,
+          "cost": {
+            "mana": "{1}",
+            "tap": true
+          },
+          "template_id": "p2-b4-23-willowdusk-essence-seer-v1",
+          "effects": [
+            {
+              "op": "p2_b4_23_willowdusk_essence_seer",
+              "p2_b4_23_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-23",
+            "cr-122-1a",
+            "cr-307-5",
+            "cr-602-2",
+            "cr-602-5d"
+          ],
+          "capability_deps": [
+            "activated.willowdusk_essence_seer.sorcery_counters_by_max_life_delta"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via WillowduskChoiceHandler and WillowduskCountersIntent: sorcery-speed activated ability targeting another creature; on resolution puts max(life gained this turn, life lost this turn) +1/+1 counters on it using canonical turn_history events."
+        }
+      ]
+    }
+  ]
+}
