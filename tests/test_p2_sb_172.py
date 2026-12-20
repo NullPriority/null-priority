@@ -45,21 +45,23 @@ def _make_engine() -> CommanderEngine:
     db = CardDatabase(resolve_pinned_card_db())
     deck_a = DeckDefinition(
         name="DeckA",
-        entries=[
-            DeckEntry(name="Forest", qty=33, section="mainboard"),
-            DeckEntry(name="Mountain", qty=33, section="mainboard"),
-            DeckEntry(name="Plains", qty=33, section="mainboard"),
-        ],
-        commanders=[DeckEntry(name=MARATH_NAME, qty=1, section="commander")],
+        entries=(
+            DeckEntry(name=MARATH_NAME, quantity=1, board="commander"),
+            DeckEntry(name="Forest", quantity=33, board="mainboard"),
+            DeckEntry(name="Mountain", quantity=33, board="mainboard"),
+            DeckEntry(name="Plains", quantity=33, board="mainboard"),
+        ),
+        commanders=(MARATH_NAME,),
     )
     deck_b = DeckDefinition(
         name="DeckB",
-        entries=[
-            DeckEntry(name="Forest", qty=33, section="mainboard"),
-            DeckEntry(name="Mountain", qty=33, section="mainboard"),
-            DeckEntry(name="Plains", qty=33, section="mainboard"),
-        ],
-        commanders=[DeckEntry(name=MAYAEL_NAME, qty=1, section="commander")],
+        entries=(
+            DeckEntry(name=MAYAEL_NAME, quantity=1, board="commander"),
+            DeckEntry(name="Forest", quantity=33, board="mainboard"),
+            DeckEntry(name="Mountain", quantity=33, board="mainboard"),
+            DeckEntry(name="Plains", quantity=33, board="mainboard"),
+        ),
+        commanders=(MAYAEL_NAME,),
     )
     return CommanderEngine.create(
         db,
