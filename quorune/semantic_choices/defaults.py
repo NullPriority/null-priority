@@ -772,6 +772,7 @@ def _selection_and_replacement_handlers():
     from .p2_b7_01_choices import P2_B7_01_CHOICE_HANDLERS
     from .p2_b7_02_choices import P2_B7_02_CHOICE_HANDLERS
     from .p2_b7_03_choices import P2_B7_03_CHOICE_HANDLERS
+    from .p2_b7_04_choices import P2_B7_04_CHOICE_HANDLERS
     return (
         Vault112Chapter3ChoiceHandler(),
         Vault11SecretVoteChoiceHandler(),
@@ -1133,4 +1134,5 @@ def _selection_and_replacement_handlers():
         *P2_B7_01_CHOICE_HANDLERS,
         *P2_B7_02_CHOICE_HANDLERS,
         *P2_B7_03_CHOICE_HANDLERS,
+        *P2_B7_04_CHOICE_HANDLERS,
     )
