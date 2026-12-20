@@ -1,0 +1,128 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b2-20-bill-potts",
+      "card_name": "Bill Potts",
+      "face_name": "Bill Potts",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever you cast an instant or sorcery spell that targets only Bill Potts or activate an ability that targets only Bill Potts, copy that spell or ability. You may choose new targets for the copy. This ability triggers only once each turn."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "bill_potts.targets_only",
+          "trigger_limit": {
+            "per_turn": 1
+          },
+          "template_id": "p2-b2-20-bill-potts-copy-spell-or-ability-v1",
+          "effects": [
+            {
+              "op": "p2_b2_20_bill_potts_copy",
+              "p2_b2_20_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b2-20",
+            "cr-603-2i-once-each-turn",
+            "cr-707-10-copying-spells-and-abilities",
+            "cr-115-7d-choosing-new-targets"
+          ],
+          "capability_deps": [
+            "trigger.bill_potts.copy_targeted_spell_or_ability",
+            "trigger.event.normalized_spell_cast",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap",
+            "target.revalidate_resolution"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via bill_potts_cast_trigger_items, bill_potts_activation_trigger_items, and BillPottsCopyChoiceHandler; awaiting trust promotion of trigger.bill_potts.copy_targeted_spell_or_ability."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b2-20-clara-oswald",
+      "card_name": "Clara Oswald",
+      "face_name": "Clara Oswald",
+      "expected_node_count": 3,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Impossible Girl — If Clara Oswald is your commander, choose a color before the game begins. Clara Oswald is the chosen color."
+          },
+          "node_index": 0,
+          "kind": "static_ability",
+          "active_zone": "all",
+          "event": "continuous",
+          "template_id": "p2-b2-20-clara-oswald-pregame-color-v1",
+          "effects": [
+            {
+              "op": "p2_b2_20_clara_pregame_color",
+              "p2_b2_20_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b2-20",
+            "cr-113-6-pregame-ability",
+            "cr-204-3-color-defining",
+            "cr-613-layer-5-color",
+            "cr-903-4-color-identity"
+          ],
+          "capability_deps": [
+            "format.commander.pregame_chosen_color",
+            "continuous.characteristics.fixed_public_state"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via clara_choose_pregame_color, ClaraPreGameColorChoiceHandler, and Layer 5 evaluation hook; awaiting trust promotion of format.commander.pregame_chosen_color."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b2-20-ian-chesterton",
+      "card_name": "Ian Chesterton",
+      "face_name": "Ian Chesterton",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Science Teacher — Each Saga spell you cast has replicate. The replicate cost is equal to its mana cost."
+          },
+          "node_index": 0,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "continuous",
+          "template_id": "p2-b2-20-ian-chesterton-saga-replicate-grant-v1",
+          "effects": [
+            {
+              "op": "p2_b2_20_ian_saga_replicate_grant",
+              "p2_b2_20_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b2-20",
+            "cr-702-56-replicate",
+            "cr-707-10f-permanent-spell-copy-token",
+            "cr-714-saga"
+          ],
+          "capability_deps": [
+            "continuous.grant.saga_spells_replicate_mana_cost",
+            "casting.additional_cost.replicate_fixed_mana",
+            "trigger.event.normalized_spell_cast",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ian_chesterton_granted_replicate_specs hooked into replicate_costs, replicate.py, and selection/storm.py; awaiting trust promotion of continuous.grant.saga_spells_replicate_mana_cost."
+        }
+      ]
+    }
+  ]
+}

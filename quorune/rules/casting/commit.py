@@ -1614,6 +1614,10 @@ def _dispatch_cast_events(
     trigger_batch.extend(
         kellan_nonhand_cast_trigger_items(host, cast_event, spell_item=item)
     )
+    from ...semantic_runtime.p2_b2_20_runtime import bill_potts_cast_trigger_items
+    trigger_batch.extend(
+        bill_potts_cast_trigger_items(host, cast_event, spell_item=item)
+    )
     enqueue_trigger_batch(host, trigger_batch)
 
 

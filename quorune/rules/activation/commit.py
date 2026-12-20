@@ -1178,6 +1178,11 @@ def _dispatch_completed_activation_triggers(host, proposal, item, program, abili
     publish_nonmana_activation_copy_occurrence(
         host, item, source_types=creature_activation.nonmana_source_types if creature_activation else (),
     )
+    from ...semantic_runtime.p2_b2_20_runtime import bill_potts_activation_trigger_items
+
+    bill_potts_triggers = bill_potts_activation_trigger_items(host, item, ability)
+    if bill_potts_triggers:
+        enqueue_trigger_batch(host, bill_potts_triggers)
     from ..unbound_flourishing import (
         COPY_MARKER_FIELD,
         COPY_X_OPERATION,

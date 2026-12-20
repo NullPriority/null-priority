@@ -312,7 +312,7 @@ class StormTargetChoiceOwnerMixin:
                         **copy.deepcopy(bestowed),
                         **({"copy_permanent_characteristics": copy.deepcopy(characteristics),
                             "copy_permanent_name": characteristics.get("name") or template["label"]}
-                           if bestowed else {}),
+                           if bestowed or template.get("copy_permanent_spell") is True else {}),
                         **({"copy_permanent_spell": True} if template.get("copy_permanent_spell") is True else {}),
                         "target_groups": grouped,
                         "target_snapshots": thaw_value(assignment.snapshots),

@@ -463,6 +463,10 @@ def _selection_and_replacement_handlers():
         SteamboatAttackExileChoiceHandler,
         SteamboatEtbExileChoiceHandler,
     )
+    from .p2_b2_20_choices import (
+        BillPottsCopyChoiceHandler,
+        ClaraPreGameColorChoiceHandler,
+    )
     return (
         SynthAttackExileChoiceHandler(),
         PlayerCounterAllocationHandler(),
@@ -527,4 +531,6 @@ def _selection_and_replacement_handlers():
         AdmiralBrassReanimateChoiceHandler(),
         SteamboatEtbExileChoiceHandler(),
         SteamboatAttackExileChoiceHandler(),
+        BillPottsCopyChoiceHandler(),
+        ClaraPreGameColorChoiceHandler(),
     )

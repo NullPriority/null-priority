@@ -24,10 +24,18 @@ def replicate_trigger_items(host, *, spell, card, program):
 
 def _trigger(host, spell, card, program, spec, fact):
     ref = host._next_ref('S')
+    template = spell_copy_template(host, spell, program)
+    if card is not None and not template.get('copy_permanent_spell'):
+        from .rules.casting.spell_text import CAST_TEXT_COPY_CHARACTERISTICS
+        data = host._spell_copy_characteristics(card)
+        types, _, _ = host._type_parts(str(data.get('type_line') or ''))
+        if types and not types.intersection({'instant', 'sorcery'}):
+            template['copy_permanent_spell'] = True
+            template[CAST_TEXT_COPY_CHARACTERISTICS] = data
     return StackItem(stack_id=host._stable_runtime_id('stack', ref), ref=ref, kind='triggered_ability',
         controller=spell.controller, label=spell.label + ' — Replicate', source_object_id=card.object_id,
         semantic_key=REPLICATE_SEMANTIC_KEY, visibility=list(host.seats),
-        context={'copy_count': fact['count'], 'copy_template': spell_copy_template(host, spell, program),
+        context={'copy_count': fact['count'], 'copy_template': template,
             REPLICATE_FIELD: fact, 'replicate_spec': spec.to_dict()})
 
 
