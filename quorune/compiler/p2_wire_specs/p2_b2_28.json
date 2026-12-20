@@ -1,0 +1,160 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b2-28-heaven-sent",
+      "card_name": "Heaven Sent",
+      "face_name": "Heaven Sent",
+      "expected_node_count": 3,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "III — This Saga deals 1 damage to each opponent. Then if an opponent has 0 or less life, draw seven cards. Otherwise, exile this Saga and you may cast it this turn."
+          },
+          "node_index": 2,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "saga.chapter.3",
+          "template_id": "p2-b2-28-heaven-sent-ch3-v1",
+          "effects": [
+            {
+              "op": "p2_b2_28_heaven_sent_ch3",
+              "p2_b2_28_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b2-28",
+            "trigger-event-saga-chapter",
+            "cr-714-sagas",
+            "cr-120-damage",
+            "cr-406-exile"
+          ],
+          "capability_deps": [
+            "saga.heaven_sent.ch3_damage_each_opponent_draw7_or_exile_cast",
+            "counter.producer.saga_lore",
+            "zone.draw.library_to_hand",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Heaven Sent chapter III deals 1 damage to each opponent; if an opponent has 0 or less life, draw seven cards, otherwise exile this Saga and allow casting it this turn."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b2-28-the-caves-of-androzani",
+      "card_name": "The Caves of Androzani",
+      "face_name": "The Caves of Androzani",
+      "expected_node_count": 3,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "II, III — For each non-Saga permanent, choose a counter on it. You may put an additional counter of that kind on that permanent."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "saga.chapter.2",
+          "template_id": "p2-b2-28-caves-of-androzani-ch23-v1",
+          "effects": [
+            {
+              "op": "p2_b2_28_caves_of_androzani_ch23",
+              "p2_b2_28_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b2-28",
+            "trigger-event-saga-chapter",
+            "cr-714-sagas",
+            "cr-122-counters"
+          ],
+          "capability_deps": [
+            "saga.caves_of_androzani.ch23_optional_add_chosen_counter_non_saga_permanents",
+            "counter.producer.saga_lore",
+            "counter.producer.fixed_effect",
+            "counter.placement.quantity_replacement",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "The Caves of Androzani chapters II and III let you choose a counter on each non-Saga permanent and optionally put an additional counter of that kind on it. Chapter III is registered via ensure_caves_of_androzani_chapter_programs."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b2-28-the-eleventh-hour",
+      "card_name": "The Eleventh Hour",
+      "face_name": "The Eleventh Hour",
+      "expected_node_count": 3,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "II — Create a Food token and a 1/1 white Human creature token with \"Doctor spells you cast cost {1} less to cast.\""
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "saga.chapter.2",
+          "template_id": "p2-b2-28-eleventh-hour-ch2-v1",
+          "effects": [
+            {
+              "op": "p2_b2_28_eleventh_hour_ch2",
+              "p2_b2_28_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b2-28",
+            "trigger-event-saga-chapter",
+            "cr-714-sagas",
+            "cr-111-tokens",
+            "cr-601-2f-cost-reduction"
+          ],
+          "capability_deps": [
+            "saga.eleventh_hour.ch2_create_food_and_doctor_cost_reducer_human",
+            "counter.producer.saga_lore",
+            "token.creation.fixed_definition",
+            "casting.cost.modifier.fixed_query",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "The Eleventh Hour chapter II creates a Food token and a 1/1 white Human creature token whose static ability reduces Doctor spells its controller casts by {1}."
+        },
+        {
+          "match": {
+            "exact_material": "III — Create a token that's a copy of target creature, except it's a legendary Alien named Prisoner Zero."
+          },
+          "node_index": 2,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "saga.chapter.3",
+          "template_id": "p2-b2-28-eleventh-hour-ch3-v1",
+          "effects": [
+            {
+              "op": "p2_b2_28_eleventh_hour_ch3",
+              "p2_b2_28_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b2-28",
+            "trigger-event-saga-chapter",
+            "cr-714-sagas",
+            "cr-707-copying-objects",
+            "cr-111-tokens"
+          ],
+          "capability_deps": [
+            "saga.eleventh_hour.ch3_copy_target_creature_as_prisoner_zero",
+            "counter.producer.saga_lore",
+            "token.creation.fixed_definition",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "The Eleventh Hour chapter III creates a token copy of target creature, except it is a legendary Alien named Prisoner Zero."
+        }
+      ]
+    }
+  ]
+}
