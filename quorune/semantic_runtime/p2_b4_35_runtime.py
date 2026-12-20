@@ -154,8 +154,47 @@ def _card_type_line(card: Any) -> str:
     return ""
 
 
+def _resolve_card_db(host_or_query: Any) -> Any | None:
+    for attr in ("card_db", "db"):
+        db = getattr(host_or_query, attr, None)
+        if db is not None:
+            return db
+    host = getattr(host_or_query, "host", None)
+    if host is not None:
+        for attr in ("card_db", "db"):
+            db = getattr(host, attr, None)
+            if db is not None:
+                return db
+    return None
+
+
+def _lookup_card_record(host_or_query: Any, card: Any) -> Any | None:
+    rec = getattr(card, "card_record", None) or getattr(card, "record", None)
+    if rec is not None:
+        return rec
+    db = _resolve_card_db(host_or_query)
+    if db is None:
+        return None
+    oracle_id = str(getattr(card, "oracle_id", "") or "")
+    if oracle_id and hasattr(db, "by_oracle_id"):
+        try:
+            found = db.by_oracle_id(oracle_id)
+            if found is not None:
+                return found
+        except Exception:
+            pass
+    name = str(getattr(card, "printed_name", "") or "")
+    if name and hasattr(db, "lookup"):
+        try:
+            found = db.lookup(name)
+            if found is not None:
+                return found
+        except Exception:
+            pass
+    return None
+
+
 def _is_creature_card(host_or_query: Any, card: Any) -> bool:
-    state = _resolve_state(host_or_query)
     tl = _card_type_line(card)
     if tl:
         types, _, _ = type_parts(tl)
@@ -170,23 +209,11 @@ def _is_creature_card(host_or_query: Any, card: Any) -> bool:
             ctl = str(copied.get("type_line") or "")
             if ctl and "creature" in type_parts(ctl)[0]:
                 return True
-    rec = getattr(card, "card_record", None)
+    rec = _lookup_card_record(host_or_query, card)
     if rec is not None:
         rec_tl = str(getattr(rec, "type_line", "") or "")
         if rec_tl and "creature" in type_parts(rec_tl)[0]:
             return True
-    # Check printed type line via engine db if available.
-    db = getattr(host_or_query, "db", None)
-    if db is not None:
-        name = str(getattr(card, "printed_name", "") or "")
-        if name:
-            try:
-                found = db.lookup(name)
-                if found is not None and "creature" in type_parts(found.type_line)[0]:
-                    return True
-            except Exception:
-                pass
-    _ = state
     return False
 
 
@@ -198,19 +225,9 @@ def _card_printed_power(host_or_query: Any, card: Any) -> int | None:
         if isinstance(annotations, dict):
             raw = annotations.get("power")
     if raw is None:
-        rec = getattr(card, "card_record", None) or getattr(card, "record", None)
+        rec = _lookup_card_record(host_or_query, card)
         if rec is not None:
             raw = getattr(rec, "power", None)
-    if raw is None:
-        db = getattr(host_or_query, "db", None)
-        name = str(getattr(card, "printed_name", "") or "")
-        if db is not None and name:
-            try:
-                found = db.lookup(name)
-                if found is not None:
-                    raw = getattr(found, "power", None)
-            except Exception:
-                pass
     if raw is None:
         return None
     if isinstance(raw, int) and not isinstance(raw, bool):
@@ -251,19 +268,9 @@ def _card_printed_toughness(host_or_query: Any, card: Any) -> int | None:
         if isinstance(annotations, dict):
             raw = annotations.get("toughness")
     if raw is None:
-        rec = getattr(card, "card_record", None) or getattr(card, "record", None)
+        rec = _lookup_card_record(host_or_query, card)
         if rec is not None:
             raw = getattr(rec, "toughness", None)
-    if raw is None:
-        db = getattr(host_or_query, "db", None)
-        name = str(getattr(card, "printed_name", "") or "")
-        if db is not None and name:
-            try:
-                found = db.lookup(name)
-                if found is not None:
-                    raw = getattr(found, "toughness", None)
-            except Exception:
-                pass
     if raw is None:
         return None
     if isinstance(raw, int) and not isinstance(raw, bool):
@@ -338,16 +345,12 @@ def _log_event(
 
 def _extract_copiable_profile(host_or_query: Any, card: Any) -> dict[str, Any]:
     """Snapshot copiable characteristics (CR 707.2) from a card."""
-    db = getattr(host_or_query, "db", None)
     name = str(getattr(card, "printed_name", "") or "")
-    rec = getattr(card, "card_record", None) or getattr(card, "record", None)
-    if rec is None and db is not None and name:
-        try:
-            rec = db.lookup(name)
-        except Exception:
-            rec = None
+    rec = _lookup_card_record(host_or_query, card)
 
-    type_line = _card_type_line(card)
+    type_line = _card_type_line(card) or (
+        str(getattr(rec, "type_line", "") or "") if rec is not None else ""
+    )
     mana_cost = str(
         getattr(card, "mana_cost", None)
         or (getattr(rec, "mana_cost", "") if rec is not None else "")
