@@ -398,8 +398,10 @@ class P2Sb69GuffRewritesHistoryE2ETests(unittest.TestCase):
         # Put a known nonland on top of A's library (after shuffle, any nonland could hit,
         # so ensure libraries have nonlands at top or are small/predictable).
         # Clear A and B libraries so exile-until-nonland deterministically hits our card.
-        engine.state.players["A"].zones["library"].clear()
-        engine.state.players["B"].zones["library"].clear()
+        for seat in ("A", "B"):
+            for oid in list(engine.state.players[seat].zones["library"]):
+                engine.state.cards.pop(oid, None)
+            engine.state.players[seat].zones["library"].clear()
         _attach_card(engine, self.db.by_oracle_id(_MIND_STONE), "A", "library")
         _attach_card(engine, self.db.by_oracle_id(_LIGHTNING_BOLT), "B", "library")
 

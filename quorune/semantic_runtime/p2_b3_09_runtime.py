@@ -201,7 +201,7 @@ def execute_guff_rewrites_history_shuffle_exile_intent(
         pre_controllers[card.object_id] = card.controller
 
     if not valid_moves:
-        item.context[GUFF_REWRITES_HISTORY_EXILED_CONTEXT] = ()
+        item.context[GUFF_REWRITES_HISTORY_EXILED_CONTEXT] = []
         return {"shuffled_count": 0, "exiled_nonlands": ()}
 
     owner_tx = ZoneTransitionOwner(sink)
@@ -316,9 +316,7 @@ def execute_guff_rewrites_history_shuffle_exile_intent(
                 }
             )
 
-    item.context[GUFF_REWRITES_HISTORY_EXILED_CONTEXT] = tuple(
-        FrozenMap(entry) for entry in exiled_queue
-    )
+    item.context[GUFF_REWRITES_HISTORY_EXILED_CONTEXT] = list(exiled_queue)
     sink._log(
         intent.actor,
         GUFF_REWRITES_HISTORY_EVENT,
