@@ -247,6 +247,24 @@ def get_effective_creature_power(host_or_query: Any, card: Any) -> int:
             except Exception:
                 pass
     raw = getattr(card, "power", None)
+    if raw is None:
+        db = getattr(host_or_query, "card_db", None)
+        if db is None:
+            engine = getattr(host_or_query, "engine", None)
+            db = getattr(engine, "card_db", None)
+        if db is not None:
+            oid = getattr(card, "oracle_id", None)
+            name = getattr(card, "printed_name", None) or getattr(card, "name", None)
+            rec = None
+            if oid and hasattr(db, "get_by_oracle_id"):
+                rec = db.get_by_oracle_id(oid)
+            if rec is None and name and hasattr(db, "lookup"):
+                try:
+                    rec = db.lookup(name)
+                except Exception:
+                    rec = None
+            if rec is not None:
+                raw = getattr(rec, "power", None)
     base = 0
     if isinstance(raw, int) and not isinstance(raw, bool):
         base = raw

@@ -46,9 +46,40 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b5_28.json"
 
 
+class _FakeCardDB:
+    def __init__(self) -> None:
+        self._by_oid: dict[str, SimpleNamespace] = {}
+        self._by_name: dict[str, SimpleNamespace] = {}
+
+    def register(
+        self,
+        oracle_id: str,
+        name: str,
+        type_line: str,
+        power: str | None = None,
+        toughness: str | None = None,
+    ) -> None:
+        rec = SimpleNamespace(
+            oracle_id=oracle_id,
+            name=name,
+            type_line=type_line,
+            power=power,
+            toughness=toughness,
+        )
+        self._by_oid[oracle_id] = rec
+        self._by_name[name] = rec
+
+    def get_by_oracle_id(self, oracle_id: str) -> SimpleNamespace | None:
+        return self._by_oid.get(oracle_id)
+
+    def lookup(self, name: str) -> SimpleNamespace | None:
+        return self._by_name.get(name)
+
+
 class _FakeSink:
     def __init__(self, state: SimpleNamespace) -> None:
         self.state = state
+        self.card_db = getattr(state, "_fake_card_db", _FakeCardDB())
         self.moved: list[object] = []
 
     def _resolve_object(
@@ -122,7 +153,7 @@ def _make_card(
     controller: str | None = None,
     power: str | None = None,
     toughness: str | None = None,
-) -> CardInstance:
+) -> tuple[CardInstance, tuple[str, str, str, str | None, str | None]]:
     card = CardInstance(
         object_id=object_id,
         ref=ref,
@@ -134,14 +165,9 @@ def _make_card(
         owner=owner,
         controller=controller if controller is not None else owner,
     )
-    object.__setattr__(card, "type_line", type_line)
-    if power is not None:
-        object.__setattr__(card, "power", power)
-    if toughness is not None:
-        object.__setattr__(card, "toughness", toughness)
-    if not hasattr(card, "counters") or card.counters is None:
+    if getattr(card, "counters", None) is None:
         card.counters = {}
-    return card
+    return card, (oracle_id, name, type_line, power, toughness)
 
 
 def _make_state() -> tuple[SimpleNamespace, PlayerState, PlayerState]:
@@ -169,11 +195,17 @@ def _make_state() -> tuple[SimpleNamespace, PlayerState, PlayerState]:
         turn_sequence=1,
         turn_history={"schema_version": 1},
         combat=combat,
+        _fake_card_db=_FakeCardDB(),
     )
     return state, p1, p2
 
 
-def _add_card(state: SimpleNamespace, card: CardInstance) -> CardInstance:
+def _add_card(
+    state: SimpleNamespace,
+    entry: tuple[CardInstance, tuple[str, str, str, str | None, str | None]],
+) -> CardInstance:
+    card, meta = entry
+    state._fake_card_db.register(*meta)
     state.cards[card.object_id] = card
     seat = card.controller if card.zone == "battlefield" else card.owner
     state.players[seat].zones.setdefault(card.zone, []).append(card.object_id)
