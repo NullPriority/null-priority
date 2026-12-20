@@ -392,7 +392,7 @@ class TimelineInquiryDiscardChoiceHandler:
                 minimum=1,
                 maximum=1,
                 distinct=True,
-                visibility="private",
+                visibility="actor_private",
             ),
             public_context=FrozenMap(
                 {
