@@ -83,8 +83,6 @@ def _registered_static_component(semantics, oracle_id, presence):
     cached = presence.get(key)
     if cached is not None:
         return cached
-    if _native is None:
-        raise RuntimeError("Build the native rules extension to discover static components")
     found = _native.static_component_program_present(
         semantics.programs_for_oracle(oracle_id), CURRENT_ABILITY_FRAGMENT_COVERAGE,
     ) or _native.static_component_program_present(

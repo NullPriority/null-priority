@@ -143,8 +143,6 @@ def copy_transaction_state(
     state: _TransactionState, memo: dict[int, Any], state_type: type, card_type: type,
     journal_types: tuple[Any, ...] | None = None,
 ) -> _TransactionState:
-    if _native is None:
-        raise RuntimeError("Build the native rules extension to copy transaction snapshots")
     options = {}
     if (deepcopy is _STANDARD_DEEPCOPY and deepcopy.__code__ is _STANDARD_DEEPCOPY_CODE
             and getattr(_native, "EMPTY_TRANSACTION_CARD_FIELDS_ABI", None) == 1):

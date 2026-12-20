@@ -157,8 +157,6 @@ def _prepare_oracle_candidate_miss(registry, oracle_id, cache, key, grouping_bat
         grouping_batch.oracle_group_misses[identity] = misses
         # Small batches use individual scans. Larger ones group the snapshot once.
         if misses >= 8:
-            if _quorune_rules_native is None:
-                raise RuntimeError("Build the native rules extension to prepare Oracle lookups")
             groups = _quorune_rules_native.prepare_oracle_program_groups(registry._programs)
             if identity is not registry._oracle_lookup_identity:
                 return registry._programs.values()
@@ -403,8 +401,6 @@ def release_characteristic_reads(host):
 def _copy_root_read(value, *, deepcopy_compatible=False):
     if value is None or value is True or value is False or type(value) in (str, int, float, bytes) or (type(value) is tuple and not value):
         return value
-    if _quorune_rules_native is None:
-        raise RuntimeError("Build the native rules extension to copy characteristic snapshots")
     if (not deepcopy_compatible and (protocol := frozen_snapshot_protocol(deepcopy)) is not None
             and _quorune_rules_native.copy_characteristic_snapshot is _STOCK_NATIVE_ROOT_COPY):
         return _STOCK_NATIVE_ROOT_COPY(value, deepcopy, frozen_slots=protocol)
@@ -462,8 +458,6 @@ def cached_characteristic_selection(host, key, selection, default):
     snapshot = frame.values.get(key, CHARACTERISTIC_SELECTION_MISS)
     if snapshot is CHARACTERISTIC_SELECTION_MISS:
         return snapshot
-    if _quorune_rules_native is None:
-        raise RuntimeError("Build the native rules extension to read cached characteristic values")
     if type(selection) is tuple:
         return _quorune_rules_native.project_cached_characteristic_fields(
             snapshot, selection, CHARACTERISTIC_SELECTION_MISS,
@@ -546,8 +540,6 @@ def seed_characteristic_snapshot(host, key, snapshot, *, identity=None, selectio
             frame.identities[id(identity)] = identity
         frame.values[key] = snapshot
     if selection is not None:
-        if _quorune_rules_native is None:
-            raise RuntimeError("Build the native rules extension to read cached characteristic values")
         if type(selection) is tuple:
             return _quorune_rules_native.project_cached_characteristic_fields(
                 snapshot, selection, CHARACTERISTIC_SELECTION_MISS,
