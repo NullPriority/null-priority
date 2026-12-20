@@ -1,0 +1,89 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "upkeep-discard-creeping-dread",
+      "card_name": "Creeping Dread",
+      "face_name": "Creeping Dread",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "At the beginning of your upkeep, each player discards a card. Each opponent who discarded a card that shares a card type with the card you discarded loses 3 life. (Players reveal the discarded cards simultaneously.)"
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "upkeep_start",
+          "template_id": "creeping-dread-upkeep-discard-match-life-loss-v1",
+          "effects": [
+            {
+              "op": "creeping_dread_upkeep_discard_match_life_loss",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "upkeep-trigger",
+            "discard",
+            "simultaneous-choice",
+            "shared-card-type",
+            "life-loss",
+            "cr-101-4-apnap",
+            "cr-603-2-triggered-abilities",
+            "cr-701-8-discard"
+          ],
+          "capability_deps": [
+            "trigger.upkeep.each_player_discards_shared_type_life_loss"
+          ],
+          "lowerable": true,
+          "reason": "Wired via CreepingDreadChoiceHandler: at the beginning of your upkeep, each player chooses a card privately in APNAP order, all discarded cards are revealed simultaneously, and each opponent whose discarded card shares at least one card type with yours loses 3 life."
+        }
+      ]
+    },
+    {
+      "handler_id": "cant-block-ping-sparkmages-gambit",
+      "card_name": "Sparkmage's Gambit",
+      "face_name": "Sparkmage's Gambit",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Sparkmage's Gambit deals 1 damage to each of up to two target creatures. Those creatures can't block this turn."
+          },
+          "node_index": 0,
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "sparkmages-gambit-damage-cant-block-v1",
+          "effects": [
+            {
+              "op": "sparkmages_gambit_damage_cant_block",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "direct-damage",
+            "cant-block",
+            "multi-target",
+            "cr-115-1a",
+            "cr-115-3-distinct-targets",
+            "cr-120-3-damage",
+            "cr-509-1b-blocking-restrictions",
+            "cr-608-2b-illegal-targets"
+          ],
+          "capability_deps": [
+            "spell.damage_and_cant_block.up_to_two_target_creatures"
+          ],
+          "lowerable": true,
+          "reason": "Wired via SparkmagesGambitChoiceHandler: deals 1 damage to each of up to two distinct target creatures (0 targets legal; all-illegal fizzles) and prevents legal targets from blocking this turn even if the damage is prevented or redirected."
+        }
+      ]
+    }
+  ]
+}
