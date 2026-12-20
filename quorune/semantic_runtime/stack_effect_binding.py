@@ -480,6 +480,11 @@ def _bind_original_occurrence_result(host, item, raw_effect):
         from .p2_b2_23_runtime import P2_B2_23_OPS, bind_p2_b2_23_effect
         if raw_effect.get("op") in P2_B2_23_OPS:
             bound = bind_p2_b2_23_effect(host, item, raw_effect)
+        from .p2_b2_24_runtime import P2_B2_24_OPS, bind_p2_b2_24_effect
+        if raw_effect.get("op") in P2_B2_24_OPS:
+            bound_b2_24 = bind_p2_b2_24_effect(host, item, raw_effect)
+            if bound_b2_24 is not None:
+                return item, bound_b2_24
         from .p2_b2_10_runtime import P2_B2_10_OPS, bind_p2_b2_10_effect
         if raw_effect.get("op") in P2_B2_10_OPS:
             bound = bind_p2_b2_10_effect(host, item, raw_effect)
