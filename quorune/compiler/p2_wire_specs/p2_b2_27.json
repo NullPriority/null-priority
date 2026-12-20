@@ -1,0 +1,197 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b2-27-me-the-immortal",
+      "card_name": "Me, the Immortal",
+      "face_name": "Me, the Immortal",
+      "expected_node_count": 3,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "At the beginning of combat on your turn, put your choice of a +1/+1, first strike, vigilance, or menace counter on Me."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "step.begin",
+          "event_condition": {
+            "all": [
+              {
+                "field": "player",
+                "op": "eq",
+                "value": "$source.controller"
+              },
+              {
+                "field": "step",
+                "op": "eq",
+                "value": "beginning_combat"
+              }
+            ]
+          },
+          "template_id": "p2-b2-27-me-immortal-combat-counter-v1",
+          "effects": [
+            {
+              "op": "p2_b2_27_me_immortal_combat_counter",
+              "p2_b2_27_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b2-27",
+            "cr-122-1b-keyword-counters",
+            "cr-507-1-beginning-of-combat",
+            "cr-603-handling-triggered-abilities"
+          ],
+          "capability_deps": [
+            "trigger.beginning_combat.me_immortal_counter_choice",
+            "counter.producer.fixed_effect",
+            "counter.placement.quantity_replacement",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via MeImmortalCombatCounterChoiceHandler and execute_me_immortal_combat_counter_intent; awaiting trust promotion of trigger.beginning_combat.me_immortal_counter_choice."
+        },
+        {
+          "match": {
+            "exact_material": "Counters remain on Me as it moves to any zone other than a player's hand or library."
+          },
+          "node_index": 1,
+          "kind": "static_ability",
+          "active_zone": "all",
+          "event": "continuous",
+          "template_id": "p2-b2-27-me-immortal-counters-remain-v1",
+          "effects": [
+            {
+              "op": "p2_b2_27_me_immortal_counters_remain",
+              "p2_b2_27_version": 1,
+              "non_retaining_zones": [
+                "hand",
+                "library"
+              ]
+            }
+          ],
+          "mechanics": [
+            "p2-b2-27",
+            "cr-122-1b-keyword-counters",
+            "cr-400-7-zone-change-object-identity"
+          ],
+          "capability_deps": [
+            "static.zone_change.me_immortal_counters_remain",
+            "counter.producer.fixed_effect",
+            "zone.change.destination_replacement",
+            "trigger.event.normalized_zone_change"
+          ],
+          "lowerable": false,
+          "reason": "Stage B runtime helper wired via apply_me_immortal_zone_change_counters reusing resolve_skullbriar_zone_change_counters; automatic zone_object_state.reset_card_after_zone_change hook is pending Hub follow-up."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b2-27-run-for-your-life",
+      "card_name": "Run for Your Life",
+      "face_name": "Run for Your Life",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "One or two target creatures each gain haste until end of turn. They can't be blocked this turn except by creatures with haste."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "target_schema": {
+            "zones": [
+              "battlefield"
+            ],
+            "categories": [
+              "permanent"
+            ],
+            "types_any": [
+              "creature"
+            ],
+            "min": 1,
+            "max": 2,
+            "distinct": true
+          },
+          "template_id": "p2-b2-27-run-for-your-life-resolve-v1",
+          "effects": [
+            {
+              "op": "p2_b2_27_run_for_your_life_resolve",
+              "p2_b2_27_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b2-27",
+            "cr-509-1b-block-restrictions",
+            "cr-702-10-haste",
+            "cr-702-138-escape"
+          ],
+          "capability_deps": [
+            "spell.run_for_your_life_haste_and_haste_only_block",
+            "combat.attack.haste",
+            "combat.declaration.temporary_blocker_predicate",
+            "continuous.resolution.fixed_keyword_zone_object"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via RunForYourLifeHandler reusing Layer 6 haste grant and FixedBlockerRestrictionSpec(keyword='haste', except_matching=True); awaiting trust promotion of spell.run_for_your_life_haste_and_haste_only_block."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b2-27-start-the-tardis",
+      "card_name": "Start the TARDIS",
+      "face_name": "Start the TARDIS",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Surveil 2, then draw a card. You may planeswalk."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b2-27-start-the-tardis-resolve-v1",
+          "effects": [
+            {
+              "op": "surveil",
+              "player": "$controller",
+              "count": 2
+            },
+            {
+              "op": "draw",
+              "player": "$controller",
+              "count": 1,
+              "private": true
+            },
+            {
+              "op": "p2_b2_27_optional_planeswalk",
+              "p2_b2_27_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b2-27",
+            "cr-701-25-surveil",
+            "cr-702-131-jump-start",
+            "cr-901-planechase"
+          ],
+          "capability_deps": [
+            "spell.start_the_tardis_surveil_draw_optional_planeswalk",
+            "library.surveil.fixed_controller",
+            "zone.draw.library_to_hand",
+            "casting.additional_cost.zone_change.fixed_discard"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via native SurveilChoiceHandler, native draw, and OptionalPlaneswalkChoiceHandler (no-op outside Planechase per ruling 15740); awaiting trust promotion of spell.start_the_tardis_surveil_draw_optional_planeswalk."
+        }
+      ]
+    }
+  ]
+}
