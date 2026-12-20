@@ -148,7 +148,7 @@ class P2StageB305Tests(unittest.TestCase):
             (MASTERMINDS_ACQUISITION_SEARCH_OP, MASTERMINDS_ACQUISITION_CAPABILITY),
             (MASTERMINDS_ACQUISITION_WISH_OP, MASTERMINDS_ACQUISITION_CAPABILITY),
         ):
-            handler = registry.handler_for(op)
+            handler = registry.handler_for_operation(op)
             self.assertEqual(handler.operation, op)
             self.assertEqual(handler.capability, cap)
             self.assertEqual(handler.schema_version, 1)
@@ -196,8 +196,8 @@ class P2StageB305Tests(unittest.TestCase):
         )
         registry = default_semantic_choice_registry()
         item = _make_stack_item("gust-1", "p1", AETHER_GUST_OP, card_oid="10")
-        target_handler = registry.handler_for(AETHER_GUST_OP)
-        pos_handler = registry.handler_for(AETHER_GUST_POSITION_OP)
+        target_handler = registry.handler_for_operation(AETHER_GUST_OP)
+        pos_handler = registry.handler_for_operation(AETHER_GUST_POSITION_OP)
 
         prep1 = target_handler.prepare(host, item, {"op": AETHER_GUST_OP, "controller": "p1", "source_ref": "gust-1"})
         self.assertIsNotNone(prep1.request)
@@ -229,8 +229,8 @@ class P2StageB305Tests(unittest.TestCase):
 
         registry = default_semantic_choice_registry()
         item = _make_stack_item("gust-2", "p1", AETHER_GUST_OP, card_oid="10")
-        target_handler = registry.handler_for(AETHER_GUST_OP)
-        pos_handler = registry.handler_for(AETHER_GUST_POSITION_OP)
+        target_handler = registry.handler_for_operation(AETHER_GUST_OP)
+        pos_handler = registry.handler_for_operation(AETHER_GUST_POSITION_OP)
 
         prep1 = target_handler.prepare(host, item, {"op": AETHER_GUST_OP, "controller": "p1", "source_ref": "gust-2"})
         comp1 = target_handler.complete(host, item, prep1.continuation_effect, prep1.request, "bolt-stack")
@@ -249,8 +249,8 @@ class P2StageB305Tests(unittest.TestCase):
         host = _make_host(state, self.card_db)
         registry = default_semantic_choice_registry()
         item = _make_stack_item("gust-3", "p1", AETHER_GUST_OP, card_oid="10")
-        target_handler = registry.handler_for(AETHER_GUST_OP)
-        pos_handler = registry.handler_for(AETHER_GUST_POSITION_OP)
+        target_handler = registry.handler_for_operation(AETHER_GUST_OP)
+        pos_handler = registry.handler_for_operation(AETHER_GUST_POSITION_OP)
 
         prep_empty = target_handler.prepare(host, item, {"op": AETHER_GUST_OP, "controller": "p1", "source_ref": "gust-3"})
         self.assertIsNone(prep_empty.request)
@@ -274,8 +274,8 @@ class P2StageB305Tests(unittest.TestCase):
 
         registry = default_semantic_choice_registry()
         item = _make_stack_item("ma-1", "p1", MASTERMINDS_ACQUISITION_OP, card_oid="20")
-        modal_h = registry.handler_for(MASTERMINDS_ACQUISITION_OP)
-        search_h = registry.handler_for(MASTERMINDS_ACQUISITION_SEARCH_OP)
+        modal_h = registry.handler_for_operation(MASTERMINDS_ACQUISITION_OP)
+        search_h = registry.handler_for_operation(MASTERMINDS_ACQUISITION_SEARCH_OP)
 
         prep_m = modal_h.prepare(host, item, {"op": MASTERMINDS_ACQUISITION_OP, "controller": "p1", "source_ref": "ma-1"})
         comp_m = modal_h.complete(host, item, prep_m.continuation_effect, prep_m.request, "search_library")
@@ -298,7 +298,7 @@ class P2StageB305Tests(unittest.TestCase):
         host = _make_host(state, self.card_db)
         registry = default_semantic_choice_registry()
         item = _make_stack_item("ma-2", "p1", MASTERMINDS_ACQUISITION_OP, card_oid="20")
-        search_h = registry.handler_for(MASTERMINDS_ACQUISITION_SEARCH_OP)
+        search_h = registry.handler_for_operation(MASTERMINDS_ACQUISITION_SEARCH_OP)
 
         # Empty library -> auto-continue with shuffle intent.
         prep_empty = search_h.prepare(host, item, {"op": MASTERMINDS_ACQUISITION_SEARCH_OP, "controller": "p1", "source_ref": "ma-2"})
@@ -331,8 +331,8 @@ class P2StageB305Tests(unittest.TestCase):
 
         registry = default_semantic_choice_registry()
         item = _make_stack_item("ma-3", "p1", MASTERMINDS_ACQUISITION_OP, card_oid="20")
-        modal_h = registry.handler_for(MASTERMINDS_ACQUISITION_OP)
-        wish_h = registry.handler_for(MASTERMINDS_ACQUISITION_WISH_OP)
+        modal_h = registry.handler_for_operation(MASTERMINDS_ACQUISITION_OP)
+        wish_h = registry.handler_for_operation(MASTERMINDS_ACQUISITION_WISH_OP)
 
         prep_m = modal_h.prepare(host, item, {"op": MASTERMINDS_ACQUISITION_OP, "controller": "p1", "source_ref": "ma-3"})
         comp_m = modal_h.complete(host, item, prep_m.continuation_effect, prep_m.request, "outside_the_game")
