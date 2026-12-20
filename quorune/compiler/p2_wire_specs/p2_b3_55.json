@@ -1,0 +1,142 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b3-55-impulsive-maneuvers",
+      "card_name": "Impulsive Maneuvers",
+      "face_name": "Impulsive Maneuvers",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever a creature attacks, flip a coin. If you win the flip, the next time that creature would deal combat damage this turn, it deals double that damage instead. If you lose the flip, the next time that creature would deal combat damage this turn, prevent that damage."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.attack",
+          "template_id": "p2-b3-55-impulsive-maneuvers-attack-v1",
+          "effects": [
+            {
+              "op": "p2_b3_55_impulsive_maneuvers_attack",
+              "p2_b3_55_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-55",
+            "cr-508-1",
+            "cr-603-2",
+            "cr-614-1",
+            "cr-615-1",
+            "cr-705-1",
+            "cr-705-2"
+          ],
+          "capability_deps": [
+            "trigger.impulsive_maneuvers.attack_coin_flip_combat_damage"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ImpulsiveManeuversAttackChoiceHandler and ImpulsiveManeuversAttackIntent: whenever a creature attacks, controller flips a coin; winning creates a one-shot double combat damage replacement shield for that creature this turn, losing creates a one-shot prevent combat damage shield for that creature this turn."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b3-55-karplusan-minotaur",
+      "card_name": "Karplusan Minotaur",
+      "face_name": "Karplusan Minotaur",
+      "expected_node_count": 3,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Cumulative upkeep\u2014Flip a coin."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "step.begin",
+          "template_id": "p2-b3-55-karplusan-minotaur-upkeep-v1",
+          "effects": [
+            {
+              "op": "p2_b3_55_karplusan_minotaur_cumulative_upkeep",
+              "p2_b3_55_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-55",
+            "cr-702-24",
+            "cr-705-1",
+            "cr-705-2"
+          ],
+          "capability_deps": [
+            "trigger.karplusan_minotaur.cumulative_upkeep_coin_flip"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via KarplusanMinotaurUpkeepChoiceHandler and KarplusanMinotaurUpkeepIntent: at the beginning of your upkeep, puts an age counter on Karplusan Minotaur and sacrifices it unless you flip a coin for each age counter on it."
+        },
+        {
+          "match": {
+            "exact_material": "Whenever you win a coin flip, this creature deals 1 damage to any target."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "coin.flip.won",
+          "template_id": "p2-b3-55-karplusan-minotaur-win-v1",
+          "effects": [
+            {
+              "op": "p2_b3_55_karplusan_minotaur_win_damage",
+              "p2_b3_55_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-55",
+            "cr-115-4",
+            "cr-120-3",
+            "cr-603-2",
+            "cr-705-2"
+          ],
+          "capability_deps": [
+            "trigger.karplusan_minotaur.win_flip_damage_any_target"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via KarplusanMinotaurWinDamageChoiceHandler and KarplusanMinotaurWinDamageIntent: whenever you win a coin flip, controller chooses any target and Karplusan Minotaur deals 1 damage to it."
+        },
+        {
+          "match": {
+            "exact_material": "Whenever you lose a coin flip, this creature deals 1 damage to any target of an opponent's choice."
+          },
+          "node_index": 2,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "coin.flip.lost",
+          "template_id": "p2-b3-55-karplusan-minotaur-lose-v1",
+          "effects": [
+            {
+              "op": "p2_b3_55_karplusan_minotaur_lose_damage",
+              "p2_b3_55_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-55",
+            "cr-115-4",
+            "cr-120-3",
+            "cr-603-2",
+            "cr-705-2"
+          ],
+          "capability_deps": [
+            "trigger.karplusan_minotaur.lose_flip_damage_opponent_choice"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via KarplusanMinotaurLoseDamageChoiceHandler and KarplusanMinotaurLoseDamageIntent: whenever you lose a coin flip, an opponent chooses any target and Karplusan Minotaur deals 1 damage to it."
+        }
+      ]
+    }
+  ]
+}
