@@ -1,0 +1,113 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b5-23-restorative-technique",
+      "card_name": "Restorative Technique",
+      "face_name": "Restorative Technique",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Target player gains 2 life, then searches their library for a basic land card, puts it onto the battlefield tapped, then shuffles. Put a +1/+1 counter on up to one target creature."
+          },
+          "node_index": 0,
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "spell.resolve",
+          "template_id": "p2-b5-23-restorative-technique-v1",
+          "effects": [
+            {
+              "op": "p2_b5_23_restorative_technique",
+              "p2_b5_23_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-23",
+            "cr-115-1",
+            "cr-119-1",
+            "cr-122-1a",
+            "cr-608-2b",
+            "cr-701-19",
+            "cr-701-20"
+          ],
+          "capability_deps": [
+            "spell.restorative_technique.gain_life_ramp_basic_tapped_counter"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via RestorativeTechniqueChoiceHandler and RestorativeTechniqueIntent: target player gains 2 life (respecting cant_gain_life), searches their library for a basic land card (may fail to find per CR 701.19b), puts it onto the battlefield tapped under their control, and shuffles their library (CR 701.20). Up to one target creature gets a +1/+1 counter (CR 122.1a). Respects shroud, hexproof (for opponents), and protection; partially resolves per CR 608.2b if only one target becomes illegal."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b5-23-terrific-team-up",
+      "card_name": "Terrific Team-Up",
+      "face_name": "Terrific Team-Up",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "This spell costs {2} less to cast if you control a permanent with mana value 4 or greater."
+          },
+          "node_index": 0,
+          "kind": "static_ability",
+          "active_zone": "stack",
+          "event": "cost_reduction",
+          "template_id": "p2-b5-23-terrific-team-up-cost-reduction-v1",
+          "effects": [
+            {
+              "op": "p2_b5_23_terrific_team_up_cost_reduction",
+              "p2_b5_23_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-23",
+            "cr-202-3",
+            "cr-601-2f"
+          ],
+          "capability_deps": [
+            "casting.cost.terrific_team_up_mv4_reduction"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime helper compute_terrific_team_up_cast_cost computes generic cost reduction of {2} (from {3}{G} to {1}{G}) when the caster controls a permanent on the battlefield with mana value 4 or greater, without reducing colored {G} or changing mana value 4 (CR 202.3, 601.2f)."
+        },
+        {
+          "match": {
+            "exact_material": "One or two target creatures you control each get +1/+0 until end of turn. They each deal damage equal to their power to target creature an opponent controls."
+          },
+          "node_index": 1,
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "spell.resolve",
+          "template_id": "p2-b5-23-terrific-team-up-v1",
+          "effects": [
+            {
+              "op": "p2_b5_23_terrific_team_up",
+              "p2_b5_23_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-23",
+            "cr-115-1",
+            "cr-120-1",
+            "cr-514-2",
+            "cr-608-2b",
+            "cr-613-4c"
+          ],
+          "capability_deps": [
+            "spell.terrific_team_up.pump_one_or_two_bite_target"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via TerrificTeamUpChoiceHandler and TerrificTeamUpIntent: one or two distinct target creatures you control each get +1/+0 until end of turn (Layer 7c, CR 613.4c), then each deals damage equal to its effective power to target creature an opponent controls (CR 120.1, respecting shroud/hexproof/protection and partial resolution per CR 608.2b)."
+        }
+      ]
+    }
+  ]
+}
