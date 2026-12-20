@@ -234,8 +234,8 @@ def animate_artifact_rise_and_shine(sink: Any, card: CardInstance) -> dict[str, 
     card_db = getattr(sink, "card_db", None)
     old_tl = _effective_type_line(card_db, card)
     types, subtypes, supertypes = type_parts(old_tl)
-    new_types = set(types) | {"Artifact", "Creature"}
-    new_tl = _build_type_line(set(supertypes), new_types, set(subtypes))
+    new_types = {t.title() for t in types} | {"Artifact", "Creature"}
+    new_tl = _build_type_line({s.title() for s in supertypes}, new_types, {st.title() for st in subtypes})
 
     ann = dict(card.annotations) if isinstance(card.annotations, Mapping) else {}
     ann["type_line"] = new_tl

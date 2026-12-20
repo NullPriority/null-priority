@@ -98,18 +98,16 @@ class RiseAndShineTargetChoiceHandler:
             )
 
         request = SemanticChoiceRequest(
-            actor=controller,
             prompt="Choose a target noncreature artifact you control for Rise and Shine.",
-            fields=(
-                ObjectChoice(
-                    field="target_ref",
-                    legal_refs=eligible_refs,
-                    minimum=1,
-                    maximum=1,
-                    visibility="public",
-                ),
+            choice=ObjectChoice(
+                field_name="target_ref",
+                legal_refs=eligible_refs,
+                zones=("battlefield",),
+                minimum=1,
+                maximum=1,
+                visibility="public",
+                controller_relation="controller",
             ),
-            summary="Rise and Shine target selection",
         )
         return SemanticChoicePreparation(request=request, continuation_effect=cont)
 

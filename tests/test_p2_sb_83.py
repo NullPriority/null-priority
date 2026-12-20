@@ -213,8 +213,8 @@ class P2Sb83RiseAndShineTests(unittest.TestCase):
 
         # Sol Ring is now a 0/0 artifact creature with four +1/+1 counters (4/4 effective)
         types, _subtypes, _supertypes = type_parts(sol_ring.annotations["type_line"])
-        self.assertIn("Artifact", types)
-        self.assertIn("Creature", types)
+        self.assertIn("artifact", types)
+        self.assertIn("creature", types)
         self.assertTrue(sol_ring.annotations.get(RISE_AND_SHINE_ANIMATION_ANNOTATION))
         self.assertEqual(sol_ring.annotations["base_power"], 0)
         self.assertEqual(sol_ring.annotations["base_toughness"], 0)
@@ -253,7 +253,7 @@ class P2Sb83RiseAndShineTests(unittest.TestCase):
 
         for anim in (sol_ring, signet):
             types, _sub, _sup = type_parts(anim.annotations["type_line"])
-            self.assertIn("Creature", types)
+            self.assertIn("creature", types)
             self.assertEqual(anim.counters.get("+1/+1"), 4)
 
         # Already-creature artifact gets NO counters
