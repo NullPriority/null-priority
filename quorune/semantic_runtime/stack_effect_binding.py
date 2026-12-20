@@ -1797,6 +1797,26 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_warrior_fb = bind_warrior_hand_discard_and_attack_firebreathing_effect(host, item, raw_effect)
             if bound_warrior_fb is not None:
                 return item, bound_warrior_fb
+        from .no_regen_burn_and_unblocked_draw import NO_REGEN_BURN_AND_UNBLOCKED_DRAW_OPS, bind_no_regen_burn_and_unblocked_draw_effect
+        if raw_effect.get("op") in NO_REGEN_BURN_AND_UNBLOCKED_DRAW_OPS:
+            bound_nr_ud = bind_no_regen_burn_and_unblocked_draw_effect(host, item, raw_effect)
+            if bound_nr_ud is not None:
+                return item, bound_nr_ud
+        from .forced_block_lure_and_counter_scaled_burn import FORCED_BLOCK_LURE_AND_COUNTER_SCALED_BURN_OPS, bind_forced_block_lure_and_counter_scaled_burn_effect
+        if raw_effect.get("op") in FORCED_BLOCK_LURE_AND_COUNTER_SCALED_BURN_OPS:
+            bound_lure_burn = bind_forced_block_lure_and_counter_scaled_burn_effect(host, item, raw_effect)
+            if bound_lure_burn is not None:
+                return item, bound_lure_burn
+        from .modal_charm_and_graveyard_exile_growth import MODAL_CHARM_AND_GRAVEYARD_EXILE_GROWTH_OPS, bind_modal_charm_and_graveyard_exile_growth_effect
+        if raw_effect.get("op") in MODAL_CHARM_AND_GRAVEYARD_EXILE_GROWTH_OPS:
+            bound_charm_gy = bind_modal_charm_and_graveyard_exile_growth_effect(host, item, raw_effect)
+            if bound_charm_gy is not None:
+                return item, bound_charm_gy
+        from .entwine_land_animation_and_goblin_death_flip import ENTWINE_LAND_ANIMATION_AND_GOBLIN_DEATH_FLIP_OPS, bind_entwine_land_animation_and_goblin_death_flip_effect
+        if raw_effect.get("op") in ENTWINE_LAND_ANIMATION_AND_GOBLIN_DEATH_FLIP_OPS:
+            bound_entwine_gob = bind_entwine_land_animation_and_goblin_death_flip_effect(host, item, raw_effect)
+            if bound_entwine_gob is not None:
+                return item, bound_entwine_gob
         from .static_control_judgment_sahagin_runtime import P2_B5_58_OPS, bind_p2_b5_58_effect
         if raw_effect.get("op") in P2_B5_58_OPS:
             bound_b5_58 = bind_p2_b5_58_effect(host, item, raw_effect)
