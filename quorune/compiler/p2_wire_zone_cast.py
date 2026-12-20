@@ -244,7 +244,7 @@ def compile_ultimate_magic_meteor_faces(
     spec = _ZoneCastNodeSpec(
         kind="spell_ability",
         active_zone="stack",
-        event=None,
+        event="resolve",
         template_id="p2-ultimate-magic-meteor-v1",
         effect={"op": "p2_ultimate_magic_meteor", "p2_zone_cast_version": 1},
         mechanics=(

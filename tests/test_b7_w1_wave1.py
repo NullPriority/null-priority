@@ -211,7 +211,7 @@ class Batch7Wave1Tests(unittest.TestCase):
             self.db.lookup("Winged Hive Tyrant"),
             oracle_id="00000000-0000-4000-8000-000000b70101",
             name="Altered Tyrant",
-            oracle_text="Other creatures you control with counters on them have flying and vigilance.",
+            oracle_text="Other creatures you control with counters on them have flying and draw a card whenever you breathe.",
         )
         ir = compile_oracle_card(altered, capability_registry=self.caps, capability_profile="commander_review")
         self.assertNotEqual("exact", ir.status)

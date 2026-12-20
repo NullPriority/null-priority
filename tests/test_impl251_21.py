@@ -210,8 +210,9 @@ class PlanarDispatch(unittest.TestCase):
         self.assertEqual(cycle(table, host)[0], walked)
         self.assertEqual(walked.plan, opened)
         fresh = PlanarRef(old.ref.uid, 1)
+        expected_ts = resolved.state.timestamp_sequence
         self.assertEqual(walked.planes.grants(Ability.TRIGGERED), (
-            PlanarGrant(PlanarAbilitySource(fresh, a), self.event),
+            PlanarGrant(PlanarAbilitySource(fresh, a, timestamp=expected_ts), self.event),
         ))
         with self.assertRaises(ValueError):
             walked.planes.chaos_triggers(Chaos.FOR_OBJECT, old.ref)
@@ -220,7 +221,7 @@ class PlanarDispatch(unittest.TestCase):
         resolved.state.active_player = b
         with patch("quorune.rules.die_roll_occurrence.roll_fixed_die", return_value=1):
             rolled, _ = walked.forced(resolved, c)
-        expected = PlanarAbilitySource(fresh, b)
+        expected = PlanarAbilitySource(fresh, b, timestamp=expected_ts)
         self.assertEqual(rolled.events[-1].chaos, (expected,))
         self.assertEqual(rolled.planes.activation(expected, "pay"), PlanarGrant(expected, self.first))
         self.assertEqual(table.planes.chaos(Chaos.INSTRUCTION), (old,))

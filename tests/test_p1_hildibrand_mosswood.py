@@ -115,7 +115,15 @@ class HildibrandMosswoodCompilerTests(unittest.TestCase):
 
     def test_gy_adventure_default_registry_fails_closed(self) -> None:
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
-        raw["capabilities"] = [c for c in raw["capabilities"] if c["id"] != GRAVEYARD_ADVENTURE_CAPABILITY]
+        removed = {GRAVEYARD_ADVENTURE_CAPABILITY}
+        changed = True
+        while changed:
+            changed = False
+            for entry in raw["capabilities"]:
+                if entry["id"] not in removed and removed.intersection(entry.get("dependencies", ())):
+                    removed.add(entry["id"])
+                    changed = True
+        raw["capabilities"] = [c for c in raw["capabilities"] if c["id"] not in removed]
         stripped = CapabilityRegistry(raw)
         stripped.mark_evidence_verified(DEFAULT_REGISTRY.evidence_fingerprint)
         for name in (

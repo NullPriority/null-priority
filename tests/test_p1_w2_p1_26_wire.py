@@ -123,6 +123,22 @@ def _staged_capability_entries() -> list[dict]:
     ]
 
 
+def _registry_without_cap(cap_id: str) -> CapabilityRegistry:
+    raw = read_capability_registry_document(ROOT / "quorune" / "rules" / "capability-registry.json")
+    removed = {cap_id}
+    changed = True
+    while changed:
+        changed = False
+        for entry in raw["capabilities"]:
+            if entry["id"] not in removed and removed.intersection(entry.get("dependencies", ())):
+                removed.add(entry["id"])
+                changed = True
+    raw["capabilities"] = [entry for entry in raw["capabilities"] if entry["id"] not in removed]
+    reg = CapabilityRegistry(raw, _owns_document=True)
+    reg.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
+    return reg
+
+
 def _augmented_registry() -> CapabilityRegistry:
     raw = read_capability_registry_document(ROOT / "quorune" / "rules" / "capability-registry.json")
     raw["registry_version"] = int(raw["registry_version"]) + 1
@@ -315,18 +331,24 @@ class P1_26WireTests(InheritedNativeFixture, unittest.TestCase):
     def test_p1_26w_phyrexian_tyranny_compile_oracle_card_default_fails_and_augmented_exact(self):
         rec = self.pinned_db.lookup("Phyrexian Tyranny", fuzzy=False)
 
-        default_ir = compile_oracle_card(
-            rec, capability_registry=self.default_registry, capability_profile="commander_review",
+        missing_ir = compile_oracle_card(
+            rec, capability_registry=_registry_without_cap(tyranny_rules.CAPABILITY), capability_profile="commander_review",
         )
-        self.assertEqual("partial", default_ir.status)
-        self.assertTrue(default_ir.material_residuals)
+        self.assertEqual("partial", missing_ir.status)
+        self.assertTrue(missing_ir.material_residuals)
         self.assertTrue(
             any(
                 r.kind == "dependency_contract"
                 and f"capability:missing:{tyranny_rules.CAPABILITY}" in r.blockers
-                for r in default_ir.material_residuals
+                for r in missing_ir.material_residuals
             )
         )
+
+        default_ir = compile_oracle_card(
+            rec, capability_registry=self.default_registry, capability_profile="commander_review",
+        )
+        self.assertEqual("exact", default_ir.status)
+        self.assertEqual((), default_ir.material_residuals)
 
         aug_ir = compile_oracle_card(
             rec, capability_registry=self.aug_registry, capability_profile="commander_review",
@@ -342,18 +364,24 @@ class P1_26WireTests(InheritedNativeFixture, unittest.TestCase):
     def test_p1_26w_astelli_reclaimer_compile_oracle_card_default_fails_and_augmented_exact(self):
         rec = self.pinned_db.lookup("Astelli Reclaimer", fuzzy=False)
 
-        default_ir = compile_oracle_card(
-            rec, capability_registry=self.default_registry, capability_profile="commander_review",
+        missing_ir = compile_oracle_card(
+            rec, capability_registry=_registry_without_cap(astelli_rules.CAPABILITY), capability_profile="commander_review",
         )
-        self.assertEqual("partial", default_ir.status)
-        self.assertTrue(default_ir.material_residuals)
+        self.assertEqual("partial", missing_ir.status)
+        self.assertTrue(missing_ir.material_residuals)
         self.assertTrue(
             any(
                 r.kind == "dependency_contract"
                 and f"capability:missing:{astelli_rules.CAPABILITY}" in r.blockers
-                for r in default_ir.material_residuals
+                for r in missing_ir.material_residuals
             )
         )
+
+        default_ir = compile_oracle_card(
+            rec, capability_registry=self.default_registry, capability_profile="commander_review",
+        )
+        self.assertEqual("exact", default_ir.status)
+        self.assertEqual((), default_ir.material_residuals)
 
         aug_ir = compile_oracle_card(
             rec, capability_registry=self.aug_registry, capability_profile="commander_review",

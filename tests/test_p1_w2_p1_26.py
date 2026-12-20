@@ -153,6 +153,22 @@ def _staged_capability_entries() -> list[dict]:
     ]
 
 
+def _registry_without_cap(cap_id: str) -> CapabilityRegistry:
+    raw = read_capability_registry_document(ROOT / "quorune" / "rules" / "capability-registry.json")
+    removed = {cap_id}
+    changed = True
+    while changed:
+        changed = False
+        for entry in raw["capabilities"]:
+            if entry["id"] not in removed and removed.intersection(entry.get("dependencies", ())):
+                removed.add(entry["id"])
+                changed = True
+    raw["capabilities"] = [entry for entry in raw["capabilities"] if entry["id"] not in removed]
+    reg = CapabilityRegistry(raw, _owns_document=True)
+    reg.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
+    return reg
+
+
 def _augmented_registry() -> CapabilityRegistry:
     raw = read_capability_registry_document(ROOT / "quorune" / "rules" / "capability-registry.json")
     raw["registry_version"] = int(raw["registry_version"]) + 1
@@ -355,7 +371,24 @@ class P1_26Tests(InheritedNativeFixture, unittest.TestCase):
         line = rec.oracle_text.strip()
         span = SourceSpan(0, len(line), 1)
 
-        # Default registry: must fail closed with dependency_contract residual.
+        # Stripped registry (capability removed): must fail closed with dependency_contract residual.
+        missing_residuals = []
+        missing_node = tyranny_compiler.player_draw_mana_tax_node(
+            node_id="front:n1",
+            line=line,
+            material_line=line,
+            span=span,
+            capability_registry=_registry_without_cap(tyranny_rules.CAPABILITY),
+            capability_profile="commander_review",
+            residuals=missing_residuals,
+        )
+        self.assertIsNotNone(missing_node)
+        self.assertFalse(missing_node.exact)
+        self.assertEqual(1, len(missing_residuals))
+        self.assertEqual("dependency_contract", missing_residuals[0].kind)
+        self.assertIn(f"capability:missing:{tyranny_rules.CAPABILITY}", missing_residuals[0].blockers)
+
+        # Default registry: capability is now promoted and compiles exact.
         default_residuals = []
         default_node = tyranny_compiler.player_draw_mana_tax_node(
             node_id="front:n1",
@@ -367,10 +400,8 @@ class P1_26Tests(InheritedNativeFixture, unittest.TestCase):
             residuals=default_residuals,
         )
         self.assertIsNotNone(default_node)
-        self.assertFalse(default_node.exact)
-        self.assertEqual(1, len(default_residuals))
-        self.assertEqual("dependency_contract", default_residuals[0].kind)
-        self.assertIn(f"capability:missing:{tyranny_rules.CAPABILITY}", default_residuals[0].blockers)
+        self.assertTrue(default_node.exact)
+        self.assertEqual([], default_residuals)
 
         # Augmented registry: compiles exact!
         aug_residuals = []
@@ -729,12 +760,18 @@ class P1_26Tests(InheritedNativeFixture, unittest.TestCase):
 
     def test_p1_26_astelli_reclaimer_compiler_exact_with_augmented_and_fail_closed_default(self):
         rec = self.pinned_db.lookup("Astelli Reclaimer", fuzzy=False)
-        # Confirm Flying and Warp {2}{W} are already exact on the pinned DB.
+        # Stripped registry fails closed; default registry is now promoted exact.
+        missing_reg = _registry_without_cap(astelli_rules.CAPABILITY)
+        missing_ir = compile_oracle_card(
+            rec, capability_registry=missing_reg, capability_profile="commander_review",
+        )
+        self.assertEqual("partial", missing_ir.status)
+        self.assertEqual(1, len(missing_ir.material_residuals))
         base_ir = compile_oracle_card(
             rec, capability_registry=self.default_registry, capability_profile="commander_review",
         )
-        self.assertEqual("partial", base_ir.status)
-        self.assertEqual(1, len(base_ir.material_residuals))
+        self.assertEqual("exact", base_ir.status)
+        self.assertEqual((), base_ir.material_residuals)
         line2 = next(l for l in rec.oracle_text.splitlines() if l.startswith("When this creature enters"))
         span = SourceSpan(rec.oracle_text.index(line2), rec.oracle_text.index(line2) + len(line2), 2)
 
@@ -745,7 +782,7 @@ class P1_26Tests(InheritedNativeFixture, unittest.TestCase):
             line=line2,
             material_line=line2,
             span=span,
-            capability_registry=self.default_registry,
+            capability_registry=missing_reg,
             capability_profile="commander_review",
             residuals=default_residuals,
         )

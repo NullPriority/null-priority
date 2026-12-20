@@ -100,12 +100,35 @@ _WIRED_CAP_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
 )
 
 
+def _strip_cap_and_dependents(caps: list[dict], cap_id: str) -> list[dict]:
+    removed = {cap_id}
+    changed = True
+    while changed:
+        changed = False
+        for entry in caps:
+            if entry["id"] not in removed and removed.intersection(entry.get("dependencies", ())):
+                removed.add(entry["id"])
+                changed = True
+    return [entry for entry in caps if entry["id"] not in removed]
+
+
+def _registry_without_cap(cap_id: str) -> CapabilityRegistry:
+    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
+    raw["capabilities"] = _strip_cap_and_dependents(list(raw["capabilities"]), cap_id)
+    registry = CapabilityRegistry(raw, _owns_document=True)
+    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
+    return registry
+
+
 def _registry_with_fragment_caps(*, status: str = "trusted") -> CapabilityRegistry:
     raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    caps = list(raw["capabilities"])
-    existing_ids = {entry["id"] for entry in caps}
+    caps = [dict(entry) for entry in raw["capabilities"]]
+    by_id = {entry["id"]: entry for entry in caps}
+    existing_ids = set(by_id)
     for card_name, cap_id, deps in _WIRED_CAP_SPECS:
         if cap_id in existing_ids:
+            if status != "trusted":
+                by_id[cap_id]["status"] = status
             continue
         entry: dict[str, object] = {
             "id": cap_id,
@@ -222,14 +245,15 @@ class P2WireB41CompilerTests(unittest.TestCase):
     def test_p2_wire_b41_fail_closed_without_caps_or_none(self) -> None:
         for card_name, cap_id, _deps in _WIRED_CAP_SPECS:
             rec = self.db.lookup(card_name)
-            ir_default = compile_oracle_card(
+            reg_missing = _registry_without_cap(cap_id)
+            ir_missing = compile_oracle_card(
                 rec,
-                capability_registry=self.reg_default,
+                capability_registry=reg_missing,
                 capability_profile="commander_review",
             )
-            self.assertNotEqual(ir_default.status, "exact", card_name)
-            blockers_default = {b for r in ir_default.material_residuals for b in r.blockers}
-            self.assertIn(f"capability:missing:{cap_id}", blockers_default, card_name)
+            self.assertNotEqual(ir_missing.status, "exact", card_name)
+            blockers_missing = {b for r in ir_missing.material_residuals for b in r.blockers}
+            self.assertIn(f"capability:missing:{cap_id}", blockers_missing, card_name)
 
             ir_impl = compile_oracle_card(
                 rec,

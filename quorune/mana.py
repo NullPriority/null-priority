@@ -1173,7 +1173,12 @@ def auto_plan_payment(
                     raise ManaPlanError("Planner could not preserve requested mana reserve")
                 color = min(
                     candidates,
-                    key=lambda c: (0 if c == "C" else 1, eff_scarcity[MANA_COLORS.index(c)], -surplus[c], -ord(c)),
+                    key=lambda c: (
+                        0 if c == "C" else 1,
+                        eff_scarcity[MANA_COLORS.index(c)],
+                        -surplus[c],
+                        MANA_COLORS.index(c),
+                    ),
                 )
                 surplus[color] -= 1
                 declared[color] += 1
