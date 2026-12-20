@@ -463,6 +463,14 @@ def _selection_and_replacement_handlers():
         SteamboatAttackExileChoiceHandler,
         SteamboatEtbExileChoiceHandler,
     )
+    from .p2_b2_13_choices import (
+        EnsnaredMaraCastChoiceHandler,
+        EnsnaredMaraVillainousChoiceHandler,
+        GreatIntelligenceDiscardChoiceHandler,
+        GreatIntelligenceHandCastChoiceHandler,
+        GreatIntelligenceVillainousChoiceHandler,
+        HuntedByTheFamilyChoiceHandler,
+    )
     return (
         SynthAttackExileChoiceHandler(),
         PlayerCounterAllocationHandler(),
@@ -527,4 +535,10 @@ def _selection_and_replacement_handlers():
         AdmiralBrassReanimateChoiceHandler(),
         SteamboatEtbExileChoiceHandler(),
         SteamboatAttackExileChoiceHandler(),
+        EnsnaredMaraVillainousChoiceHandler(),
+        EnsnaredMaraCastChoiceHandler(),
+        GreatIntelligenceVillainousChoiceHandler(),
+        GreatIntelligenceDiscardChoiceHandler(),
+        GreatIntelligenceHandCastChoiceHandler(),
+        HuntedByTheFamilyChoiceHandler(),
     )

@@ -1,0 +1,159 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b2-13-ensnared-by-the-mara",
+      "card_name": "Ensnared by the Mara",
+      "face_name": "Ensnared by the Mara",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Each opponent faces a villainous choice — They exile cards from the top of their library until they exile a nonland card, then you may cast that card without paying its mana cost, or that player exiles the top four cards of their library and Ensnared by the Mara deals damage equal to the total mana value of those exiled cards to that player."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b2-13-ensnared-by-the-mara-v1",
+          "effects": [
+            {
+              "op": "p2_b2_13_ensnared_mara_choice",
+              "p2_b2_13_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b2-13",
+            "cr-701-55-villainous-choice",
+            "cr-202-3e-x-mana-value",
+            "cr-400-7j"
+          ],
+          "capability_deps": [
+            "spell.villainous_choice.ensnared_by_the_mara",
+            "damage.amount.positive",
+            "damage.result.player_life",
+            "zone.change.destination_replacement"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via EnsnaredMaraVillainousChoiceHandler and EnsnaredMaraCastChoiceHandler; awaiting trust-prom promotion of spell.villainous_choice.ensnared_by_the_mara."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b2-13-great-intelligences-plan",
+      "card_name": "Great Intelligence's Plan",
+      "face_name": "Great Intelligence's Plan",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Draw three cards. Then target opponent faces a villainous choice — They discard three cards, or you may cast a spell from your hand without paying its mana cost."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "target_schema": {
+            "zones": [
+              "player"
+            ],
+            "categories": [
+              "player"
+            ],
+            "player_relation": "opponent",
+            "count": 1
+          },
+          "template_id": "p2-b2-13-great-intelligences-plan-v1",
+          "effects": [
+            {
+              "op": "draw",
+              "player": "$controller",
+              "count": 3
+            },
+            {
+              "op": "p2_b2_13_great_intelligence_choice",
+              "p2_b2_13_version": 1,
+              "player": "$controller",
+              "target": "$target.0"
+            }
+          ],
+          "mechanics": [
+            "p2-b2-13",
+            "cr-701-55-villainous-choice",
+            "cr-608-2b-targeting",
+            "cr-701-8-discard"
+          ],
+          "capability_deps": [
+            "spell.villainous_choice.great_intelligences_plan",
+            "zone.draw.library_to_hand",
+            "choice.affected_player.fixed_discard",
+            "casting.resolution.fixed_bounded_hand",
+            "target.revalidate_resolution"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via GreatIntelligenceVillainousChoiceHandler, GreatIntelligenceDiscardChoiceHandler, and GreatIntelligenceHandCastChoiceHandler; awaiting trust-prom promotion of spell.villainous_choice.great_intelligences_plan."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b2-13-hunted-by-the-family",
+      "card_name": "Hunted by The Family",
+      "face_name": "Hunted by The Family",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Choose up to four target creatures you don't control. For each of them, that creature's controller faces a villainous choice — That creature becomes a 1/1 white Human creature and loses all abilities, or you create a token that's a copy of it."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "target_schema": {
+            "zones": [
+              "battlefield"
+            ],
+            "categories": [
+              "permanent"
+            ],
+            "types_any": [
+              "creature"
+            ],
+            "controller": "opponent",
+            "up_to": 4
+          },
+          "template_id": "p2-b2-13-hunted-by-the-family-v1",
+          "effects": [
+            {
+              "op": "p2_b2_13_hunted_by_the_family_choice",
+              "p2_b2_13_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b2-13",
+            "cr-701-55-villainous-choice",
+            "cr-613-continuous-effects",
+            "cr-707-2-copy"
+          ],
+          "capability_deps": [
+            "spell.villainous_choice.hunted_by_the_family",
+            "continuous.characteristics.fixed_public_state",
+            "token.creation.fixed_definition",
+            "target.revalidate_resolution",
+            "target.permanent.characteristic_predicate"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via HuntedByTheFamilyChoiceHandler; awaiting trust-prom promotion of spell.villainous_choice.hunted_by_the_family."
+        }
+      ]
+    }
+  ]
+}
