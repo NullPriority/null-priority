@@ -193,7 +193,7 @@ def _elf_entered_this_turn_for(
     and also checks permanent annotations stamped with ``entered_turn`` as a
     secondary source of truth for direct state setups.
     """
-    current_turn = int(getattr(state, "turn", 0) or 0)
+    current_turn = int(getattr(state, "turn_sequence", 0) or getattr(state, "turn", 0) or 0)
     for ev in reversed(getattr(state, "events", ()) or ()):
         ev_turn = getattr(ev, "turn", None)
         if ev_turn is not None and int(ev_turn) != current_turn:
@@ -384,24 +384,22 @@ def queue_galadriel_beginning_of_combat_trigger(
         exclude_object_id=source_card.object_id,
     ):
         return None
-    stack_id = f"stk:{state.next_stack_id}"
-    state.next_stack_id += 1
+    seq = len(state.stack) + len(state.events) + 1
+    stack_id = f"stk:{seq}"
     item = StackItem(
         stack_id=stack_id,
-        ref=f"s:{state.next_stack_id}",
+        ref=f"s:{seq}",
         kind="trigger",
         controller=controller,
-        owner=controller,
         card_object_id=None,
         label=f"{GALADRIEL_NAME} — Will of the council",
         source_object_id=source_card.object_id,
-        source_logical_object_id=source_card.logical_object_id,
         context={
             "op": GALADRIEL_OP,
             "p2_b3_14_version": 1,
             "controller": controller,
             "source_object_id": source_card.object_id,
-            "source_logical_object_id": source_card.logical_object_id,
+            "source_logical_object_id": getattr(source_card, "logical_object_id", source_card.object_id),
             "source_ref": source_card.ref,
             "template_id": GALADRIEL_TEMPLATE_ID,
         },
@@ -431,24 +429,22 @@ def queue_gandalf_cast_trigger(
         return None
     tl = card_type_line(spell_card, sink.card_db) if spell_card is not None else str((cast_spell_item.context or {}).get("type_line") or "")
     targets = tuple(str(t) for t in (getattr(cast_spell_item, "targets", ()) or ()))
-    stack_id = f"stk:{state.next_stack_id}"
-    state.next_stack_id += 1
+    seq = len(state.stack) + len(state.events) + 1
+    stack_id = f"stk:{seq}"
     item = StackItem(
         stack_id=stack_id,
-        ref=f"s:{state.next_stack_id}",
+        ref=f"s:{seq}",
         kind="trigger",
         controller=controller,
-        owner=controller,
         card_object_id=None,
         label=f"{GANDALF_NAME} — reveal top & copy",
         source_object_id=source_card.object_id,
-        source_logical_object_id=source_card.logical_object_id,
         context={
             "op": GANDALF_OP,
             "p2_b3_14_version": 1,
             "controller": controller,
             "source_object_id": source_card.object_id,
-            "source_logical_object_id": source_card.logical_object_id,
+            "source_logical_object_id": getattr(source_card, "logical_object_id", source_card.object_id),
             "spell_ref": cast_spell_item.ref,
             "spell_object_id": cast_spell_item.card_object_id or "",
             "spell_label": cast_spell_item.label,
@@ -699,15 +695,14 @@ def execute_p2_b3_14_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
         if matched:
             # Copy the spell ONCE regardless of how many opponents matched (Scryfall #22028)
             is_permanent = is_permanent_card_types(spell_types)
-            stack_id = f"stk:{state.next_stack_id}"
-            state.next_stack_id += 1
-            copied_ref = f"s:{state.next_stack_id}"
+            seq = len(state.stack) + len(state.events) + 1
+            stack_id = f"stk:{seq}"
+            copied_ref = f"s:{seq}"
             copy_item = StackItem(
                 stack_id=stack_id,
                 ref=copied_ref,
                 kind="spell_copy",
                 controller=intent.actor,
-                owner=intent.actor,
                 card_object_id=None,
                 label=f"{intent.spell_label or 'Spell'} (copy)",
                 targets=list(intent.spell_targets),

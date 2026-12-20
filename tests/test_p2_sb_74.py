@@ -27,6 +27,7 @@ from quorune.engine import CommanderEngine
 from quorune.model import CardInstance, GameConfig, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.projection import ProjectionCursor, StateProjector
+from quorune.semantics import SemanticRegistry
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.p2_b3_14_choices import GaladrielWillOfTheCouncilChoiceHandler
@@ -63,16 +64,24 @@ _FRAGMENT_PATH = _ROOT / "local" / "cap-fragments" / "p2_sb_74.json"
 
 def _make_engine(seats: tuple[str, ...] = ("A", "B", "C", "D"), seed: int = 74) -> tuple[CommanderEngine, CardDatabase]:
     db = CardDatabase(resolve_pinned_card_db())
-    decks = {}
-    for s in seats:
-        decks[s] = DeckDefinition(
-            name=f"deck-{s}",
-            commanders=(DeckEntry(name="Forest", quantity=1),),
-            mainboard=(DeckEntry(name="Forest", quantity=20),),
-        )
-    cfg = GameConfig(seats=seats, starting_life=40, rng_seed=seed)
-    engine = CommanderEngine(db, decks, cfg)
+    deck = DeckDefinition(
+        "P2 SB74 Test",
+        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Forest", 40)],
+        ["Isamaru, Hound of Konda"],
+    )
+    decks = {s: deck for s in seats}
+    cfg = GameConfig(seed=seed)
+    engine = CommanderEngine.create(
+        db,
+        decks,
+        first_player=seats[0],
+        config=cfg,
+        semantics=SemanticRegistry(),
+    )
     return engine, db
+
+
+_CARD_SEQ = 0
 
 
 def _add_card(
@@ -86,10 +95,11 @@ def _add_card(
     entered_turn: int | None = None,
     position: str = "append",
 ) -> CardInstance:
+    global _CARD_SEQ
     state = engine.state
-    oid = f"obj_sb74_{state.next_card_id}"
-    state.next_card_id += 1
-    ref = f"c:{state.next_card_id}"
+    _CARD_SEQ += 1
+    oid = f"obj_sb74_{_CARD_SEQ}"
+    ref = f"c:sb74:{_CARD_SEQ}"
     ann: dict[str, object] = {"type_line": type_line}
     if entered_turn is not None:
         ann["entered_turn"] = entered_turn
@@ -182,7 +192,7 @@ class TestGaladrielElvenQueen(unittest.TestCase):
 
     def test_intervening_if_blocks_without_another_elf(self) -> None:
         engine, _db = _make_engine()
-        engine.state.turn = 3
+        engine.state.turn_sequence = 3
         gal = _add_card(
             engine,
             seat="A",
@@ -197,7 +207,7 @@ class TestGaladrielElvenQueen(unittest.TestCase):
 
     def test_dominion_wins_ring_tempts_and_counter(self) -> None:
         engine, _db = _make_engine(seats=("A", "B", "C"))
-        engine.state.turn = 4
+        engine.state.turn_sequence = 4
         gal = _add_card(
             engine,
             seat="A",
@@ -255,7 +265,7 @@ class TestGaladrielElvenQueen(unittest.TestCase):
 
     def test_tie_vote_draws_card_no_ring(self) -> None:
         engine, _db = _make_engine(seats=("A", "B"))
-        engine.state.turn = 2
+        engine.state.turn_sequence = 2
         gal = _add_card(
             engine,
             seat="A",
@@ -310,7 +320,6 @@ class TestGandalfWestwardVoyager(unittest.TestCase):
             ref="s:900",
             kind="spell",
             controller="A",
-            owner="A",
             card_object_id=None,
             label="Small Spell",
             context={"mana_value": 4, "type_line": "Sorcery"},
@@ -359,7 +368,6 @@ class TestGandalfWestwardVoyager(unittest.TestCase):
             ref="s:901",
             kind="spell",
             controller="A",
-            owner="A",
             card_object_id=big_spell_card.object_id,
             label="Big Creature",
             context={"mana_value": 5, "type_line": "Legendary Creature — Avatar Wizard"},
@@ -432,7 +440,6 @@ class TestGandalfWestwardVoyager(unittest.TestCase):
             ref="s:902",
             kind="spell",
             controller="A",
-            owner="A",
             card_object_id=None,
             label="Big Sorcery",
             context={"mana_value": 6, "type_line": "Sorcery"},
