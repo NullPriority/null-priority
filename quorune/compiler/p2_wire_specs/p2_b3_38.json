@@ -1,0 +1,112 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b3-38-triarch-stalker",
+      "card_name": "Triarch Stalker",
+      "face_name": "Triarch Stalker",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Targeting Relay — At the beginning of combat on your turn, choose an opponent."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "step.begin",
+          "preserve_fields": [
+            "event_condition"
+          ],
+          "template_id": "p2-b3-38-triarch-stalker-relay-v1",
+          "effects": [
+            {
+              "op": "p2_b3_38_triarch_stalker_relay",
+              "p2_b3_38_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-38",
+            "cr-507-1",
+            "cr-603-2"
+          ],
+          "capability_deps": [
+            "trigger.triarch_stalker.targeting_relay_choose_opponent"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via TriarchStalkerRelayChoiceHandler and TriarchStalkerRelayIntent: at the beginning of combat on your turn, choose an active opponent and record them as the last chosen player for this Triarch Stalker permanent."
+        },
+        {
+          "match": {
+            "exact_material": "Creatures attacking the last chosen player have menace."
+          },
+          "node_index": 1,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "continuous",
+          "template_id": "p2-b3-38-triarch-stalker-menace-v1",
+          "effects": [
+            {
+              "op": "p2_b3_38_triarch_stalker_menace",
+              "p2_b3_38_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b3-38",
+            "cr-613-1",
+            "cr-702-111"
+          ],
+          "capability_deps": [
+            "static.triarch_stalker.attackers_last_chosen_menace"
+          ],
+          "lowerable": true,
+          "reason": "Stage B static continuous ability wired via triarch_stalker_grants_menace and active_triarch_stalker_targets: creatures attacking the last chosen player of a battlefield Triarch Stalker have menace."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b3-38-ashling-the-pilgrim",
+      "card_name": "Ashling the Pilgrim",
+      "face_name": "Ashling the Pilgrim",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "{1}{R}: Put a +1/+1 counter on Ashling. If this is the third time this ability has resolved this turn, remove all +1/+1 counters from Ashling, and it deals that much damage to each creature and each player."
+          },
+          "node_index": 0,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": "activate",
+          "preserve_fields": [
+            "cost"
+          ],
+          "template_id": "p2-b3-38-ashling-the-pilgrim-v1",
+          "effects": [
+            {
+              "op": "p2_b3_38_ashling_the_pilgrim",
+              "p2_b3_38_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-38",
+            "cr-120-3",
+            "cr-122-1",
+            "cr-602-2"
+          ],
+          "capability_deps": [
+            "activated.ashling_the_pilgrim.counter_and_third_resolution_sweep"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via AshlingThePilgrimChoiceHandler and AshlingThePilgrimIntent: puts a +1/+1 counter on Ashling; on exactly the third resolution of this ability in the same turn, removes all +1/+1 counters from Ashling and deals that much damage to each creature and each player."
+        }
+      ]
+    }
+  ]
+}
