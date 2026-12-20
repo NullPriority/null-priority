@@ -855,6 +855,10 @@ def _selection_and_replacement_handlers():
     from .graveyard_named_copy_exile_and_soulbond_attack_block_gate import GRAVEYARD_NAMED_COPY_EXILE_AND_SOULBOND_ATTACK_BLOCK_GATE_CHOICE_HANDLERS
     from .regrow_creature_edict_and_paired_pump_eot import REGROW_CREATURE_EDICT_AND_PAIRED_PUMP_EOT_CHOICE_HANDLERS
     from .landfall_player_creature_burn_and_fling_smaller_ally import LANDFALL_PLAYER_CREATURE_BURN_AND_FLING_SMALLER_ALLY_CHOICE_HANDLERS
+    from .unblocked_top_library_peek_and_counter_strip_pump import UNBLOCKED_TOP_LIBRARY_PEEK_AND_COUNTER_STRIP_PUMP_CHOICE_HANDLERS
+    from .exile_gy_power_burn_and_death_slime_token import EXILE_GY_POWER_BURN_AND_DEATH_SLIME_TOKEN_CHOICE_HANDLERS
+    from .named_card_hand_discard_and_self_discard_strip import NAMED_CARD_HAND_DISCARD_AND_SELF_DISCARD_STRIP_CHOICE_HANDLERS
+    from .nonhuman_protection_and_split_bounce_regrow_discard import NONHUMAN_PROTECTION_AND_SPLIT_BOUNCE_REGROW_DISCARD_CHOICE_HANDLERS
     return (
         Vault112Chapter3ChoiceHandler(),
         Vault11SecretVoteChoiceHandler(),
@@ -1300,4 +1304,8 @@ def _selection_and_replacement_handlers():
         *GRAVEYARD_NAMED_COPY_EXILE_AND_SOULBOND_ATTACK_BLOCK_GATE_CHOICE_HANDLERS,
         *REGROW_CREATURE_EDICT_AND_PAIRED_PUMP_EOT_CHOICE_HANDLERS,
         *LANDFALL_PLAYER_CREATURE_BURN_AND_FLING_SMALLER_ALLY_CHOICE_HANDLERS,
+        *UNBLOCKED_TOP_LIBRARY_PEEK_AND_COUNTER_STRIP_PUMP_CHOICE_HANDLERS,
+        *EXILE_GY_POWER_BURN_AND_DEATH_SLIME_TOKEN_CHOICE_HANDLERS,
+        *NAMED_CARD_HAND_DISCARD_AND_SELF_DISCARD_STRIP_CHOICE_HANDLERS,
+        *NONHUMAN_PROTECTION_AND_SPLIT_BOUNCE_REGROW_DISCARD_CHOICE_HANDLERS,
     )

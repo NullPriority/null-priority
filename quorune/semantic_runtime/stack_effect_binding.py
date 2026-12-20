@@ -1917,6 +1917,26 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_lpc_fsa = bind_landfall_player_creature_burn_and_fling_smaller_ally_effect(host, item, raw_effect)
             if bound_lpc_fsa is not None:
                 return item, bound_lpc_fsa
+        from .unblocked_top_library_peek_and_counter_strip_pump import UNBLOCKED_TOP_LIBRARY_PEEK_AND_COUNTER_STRIP_PUMP_OPS, bind_unblocked_top_library_peek_and_counter_strip_pump_effect
+        if raw_effect.get("op") in UNBLOCKED_TOP_LIBRARY_PEEK_AND_COUNTER_STRIP_PUMP_OPS:
+            bound_utp_csp = bind_unblocked_top_library_peek_and_counter_strip_pump_effect(host, item, raw_effect)
+            if bound_utp_csp is not None:
+                return item, bound_utp_csp
+        from .exile_gy_power_burn_and_death_slime_token import EXILE_GY_POWER_BURN_AND_DEATH_SLIME_TOKEN_OPS, bind_exile_gy_power_burn_and_death_slime_token_effect
+        if raw_effect.get("op") in EXILE_GY_POWER_BURN_AND_DEATH_SLIME_TOKEN_OPS:
+            bound_egpb_dst = bind_exile_gy_power_burn_and_death_slime_token_effect(host, item, raw_effect)
+            if bound_egpb_dst is not None:
+                return item, bound_egpb_dst
+        from .named_card_hand_discard_and_self_discard_strip import NAMED_CARD_HAND_DISCARD_AND_SELF_DISCARD_STRIP_OPS, bind_named_card_hand_discard_and_self_discard_strip_effect
+        if raw_effect.get("op") in NAMED_CARD_HAND_DISCARD_AND_SELF_DISCARD_STRIP_OPS:
+            bound_nchd_sds = bind_named_card_hand_discard_and_self_discard_strip_effect(host, item, raw_effect)
+            if bound_nchd_sds is not None:
+                return item, bound_nchd_sds
+        from .nonhuman_protection_and_split_bounce_regrow_discard import NONHUMAN_PROTECTION_AND_SPLIT_BOUNCE_REGROW_DISCARD_OPS, bind_nonhuman_protection_and_split_bounce_regrow_discard_effect
+        if raw_effect.get("op") in NONHUMAN_PROTECTION_AND_SPLIT_BOUNCE_REGROW_DISCARD_OPS:
+            bound_np_sbrd = bind_nonhuman_protection_and_split_bounce_regrow_discard_effect(host, item, raw_effect)
+            if bound_np_sbrd is not None:
+                return item, bound_np_sbrd
         from .static_control_judgment_sahagin_runtime import P2_B5_58_OPS, bind_p2_b5_58_effect
         if raw_effect.get("op") in P2_B5_58_OPS:
             bound_b5_58 = bind_p2_b5_58_effect(host, item, raw_effect)
