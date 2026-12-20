@@ -1279,6 +1279,22 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add("OBJECT_QUERY_ABI", 7)?;
     module.add("OBSERVER_INTEREST_ABI", 1)?;
     module.add("PROJECTION_DELTA_ABI", 1)?;
+    module.add(
+        "PROJECTION_PACKET_ABI",
+        python_projection_delta::PROJECTION_PACKET_ABI,
+    )?;
+    module.add_function(wrap_pyfunction!(
+        python_projection_delta::begin_projection_packet,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        python_projection_delta::collect_activity_cards,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        python_projection_delta::finalize_projection_packet,
+        module
+    )?)?;
     module.add("CAPABILITY_CLOSURE_ABI", 1)?;
     module.add_class::<capability_closure::CapabilityGraph>()?;
     module.add_class::<capability_closure::CapabilitySourceManifest>()?;

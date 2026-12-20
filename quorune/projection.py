@@ -187,6 +187,8 @@ class StateProjector(CardInspectionProjection, ProjectionPacketOwner):
         self._oracle_prefix_index: dict[str, str | None] | None = None
         self._definition_snapshot: dict[str, dict[str, Any]] = {}
         self._display_characteristics: dict[str, dict[str, Any]] = {}
+        self._packet_view_seats: dict[tuple[str, bool], frozenset[str]] | None = None
+        self._packet_hand_public: dict[str, bool] | None = None
         self._sharing_observation_inputs = False
 
         self._emblem_display_cache: dict[tuple[str, str, tuple[str, ...]], dict[str, str]] = {}
@@ -222,6 +224,12 @@ class StateProjector(CardInspectionProjection, ProjectionPacketOwner):
         information, including between that player's decisions (CR 723.4, 723.8).
         """
 
+        cache = self._packet_view_seats
+        if cache is not None:
+            key = (principal, include_search_scope)
+            cached = cache.get(key)
+            if cached is not None:
+                return set(cached)
         seats: set[str] = set()
         own_seat = self.seat_for(principal)
         if own_seat in self.state.players:
@@ -238,6 +246,8 @@ class StateProjector(CardInspectionProjection, ProjectionPacketOwner):
             if (include_search_scope or pending_library_search_control(
                     self.state, self.state.pending_decision, capability.actor) is None):
                 seats.add(capability.actor)
+        if cache is not None:
+            cache[(principal, include_search_scope)] = frozenset(seats)
         return seats
 
     def _event_visible(self, event: Event | StackItem, principal: str, seats: set[str] | None = None) -> bool:
@@ -391,7 +401,18 @@ class StateProjector(CardInspectionProjection, ProjectionPacketOwner):
         ))
 
     def _hand_is_public(self, owner: str) -> bool:
-        return self.hand_visibility_resolver is not None and self.hand_visibility_resolver(owner)
+        resolver = self.hand_visibility_resolver
+        if resolver is None:
+            return False
+        cache = self._packet_hand_public
+        if cache is not None:
+            cached = cache.get(owner)
+            if cached is not None:
+                return cached
+            result = resolver(owner)
+            cache[owner] = result
+            return result
+        return resolver(owner)
 
     def _scoped_hand_card_is_revealed(self, card: CardInstance) -> bool:
         from .drawing.captured_hand import captured_draw_is_public
