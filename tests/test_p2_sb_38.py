@@ -74,6 +74,7 @@ from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from quorune.suspend import suspend_upkeep_trigger_items
 from quorune.trigger_processing import begin_pending_trigger_batch
+from quorune.turn_history import roll_turn_history
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -185,6 +186,16 @@ def _build_session(
     return session, trusted_reg
 
 
+def _advance_turn_sequence(engine: CommanderEngine) -> None:
+    next_seq = engine.state.turn_sequence + 1
+    engine.state.turn_history = roll_turn_history(
+        engine.state.turn_history,
+        next_turn_sequence=next_seq,
+        previous_active_player=engine.state.active_player,
+    )
+    engine.state.turn_sequence = next_seq
+
+
 def _attach_card(
     engine: CommanderEngine,
     record: CardRecord,
@@ -194,6 +205,7 @@ def _attach_card(
     controller: str | None = None,
     ref: str | None = None,
     is_token: bool = False,
+    object_kind: str | None = None,
     face_down: bool = False,
 ) -> CardInstance:
     if not hasattr(engine, "_p2_sb38_seq"):
@@ -214,7 +226,7 @@ def _attach_card(
         controller=actual_controller,
         zone=zone,
         is_token=is_token,
-        object_kind="token" if is_token else "card",
+        object_kind=object_kind if object_kind is not None else ("token" if is_token else "card"),
         face_down=face_down,
         known_to=list(engine.seats) if is_public else [seat],
         revealed_to=list(engine.seats) if is_public else [],
@@ -236,6 +248,7 @@ def _add_card(
     by_oid: bool = False,
     ref: str | None = None,
     is_token: bool = False,
+    object_kind: str | None = None,
     face_down: bool = False,
 ) -> CardInstance:
     record = engine.card_db.by_oracle_id(name_or_oid) if by_oid else engine.card_db.lookup(name_or_oid)
@@ -247,6 +260,7 @@ def _add_card(
         controller=controller,
         ref=ref,
         is_token=is_token,
+        object_kind=object_kind,
         face_down=face_down,
     )
 
@@ -287,8 +301,8 @@ def _push_spell_item(
         kind=kind,
         controller=seat,
         label=card.printed_name,
-        card_object_id=card.object_id if kind == "spell" else None,
-        source_object_id=card.object_id if kind == "spell" else None,
+        card_object_id=card.object_id,
+        source_object_id=card.object_id,
         semantic_key=semantic_key,
         visibility=list(engine.seats),
         context={"cast_origin": cast_origin},
@@ -477,24 +491,21 @@ class P2Sb38EcstaticBeautyEngineTests(unittest.TestCase):
         self.assertEqual(engine.state.players["A"].zones["library"], [])
 
     def test_ecstatic_beauty_replay_snapshot_determinism_p2_sb_38(self) -> None:
-        s1, _ = _build_session(self.db, 3803, extra_card_names=("Rift Bolt",))
-        e1 = s1.engine
-        _clear_library(e1, "A")
-        _add_card(e1, "Plains", "A", "library", ref="A-snap-plains")
-        _add_card(e1, "Rift Bolt", "A", "library", ref="A-snap-rift")
-        spell = _add_card(e1, ECSTATIC_BEAUTY_NAME, "A", "stack", ref="A-snap-ecstatic")
-        sem_key = _find_program_key(e1, ECSTATIC_BEAUTY_ORACLE_ID, ECSTATIC_BEAUTY_OP)
-        _push_spell_item(e1, spell, seat="A", semantic_key=sem_key, cast_origin="hand")
-        snap = copy.deepcopy(e1.state)
+        def _run_once() -> str:
+            session, _ = _build_session(self.db, 3803, extra_card_names=("Rift Bolt",))
+            engine = session.engine
+            _clear_library(engine, "A")
+            _add_card(engine, "Plains", "A", "library", ref="A-snap-plains")
+            _add_card(engine, "Rift Bolt", "A", "library", ref="A-snap-rift")
+            spell = _add_card(engine, ECSTATIC_BEAUTY_NAME, "A", "stack", ref="A-snap-ecstatic")
+            sem_key = _find_program_key(engine, ECSTATIC_BEAUTY_ORACLE_ID, ECSTATIC_BEAUTY_OP)
+            _push_spell_item(engine, spell, seat="A", semantic_key=sem_key, cast_origin="hand")
+            _resolve_stack(session)
+            roundtrip = GameState.from_dict(engine.state.to_dict())
+            self.assertEqual(authoritative_state_hash(roundtrip), authoritative_state_hash(engine.state))
+            return authoritative_state_hash(engine.state)
 
-        _resolve_stack(s1)
-        h1 = authoritative_state_hash(e1.state)
-
-        e1.state = snap
-        e1.permissions.invalidate_current()
-        _resolve_stack(s1)
-        h2 = authoritative_state_hash(e1.state)
-        self.assertEqual(h1, h2)
+        self.assertEqual(_run_once(), _run_once())
 
 
 class P2Sb38ImpendingFluxEngineTests(unittest.TestCase):
@@ -512,9 +523,9 @@ class P2Sb38ImpendingFluxEngineTests(unittest.TestCase):
         c_creature = _add_card(engine, "Isamaru, Hound of Konda", "C", "battlefield", ref="C-isamaru")
 
         # Hand cast does NOT increment Paradox X.
-        engine._record_turn_history("spell_cast", actor="A", origin="hand", types=("instant",))
+        engine._record_turn_history("spell_cast", actor="A", object_incarnation="cast-base-hand", amount=1, origin="hand", types=("instant",))
         # Opponent exile cast does NOT increment A's Paradox X.
-        engine._record_turn_history("spell_cast", actor="B", origin="exile", types=("sorcery",))
+        engine._record_turn_history("spell_cast", actor="B", object_incarnation="cast-base-opp", amount=3, origin="exile", types=("sorcery",))
 
         flux = _add_card(engine, IMPENDING_FLUX_NAME, "A", "stack", ref="A-flux-hand")
         sem_key = _find_program_key(engine, IMPENDING_FLUX_ORACLE_ID, IMPENDING_FLUX_OP)
@@ -537,9 +548,9 @@ class P2Sb38ImpendingFluxEngineTests(unittest.TestCase):
         d_titan = _add_card(engine, "The Foretold Soldier", "D", "battlefield", ref="D-paradox-soldier")  # 6/6 -> survives with 3
 
         # 1 hand (excluded), 1 graveyard (counted), 1 exile = Impending Flux itself (counted) => X = 1 + 2 = 3.
-        engine._record_turn_history("spell_cast", actor="A", origin="hand", types=("sorcery",))
-        engine._record_turn_history("spell_cast", actor="A", origin="graveyard", types=("instant",))
-        engine._record_turn_history("spell_cast", actor="A", origin="exile", types=("sorcery",))
+        engine._record_turn_history("spell_cast", actor="A", object_incarnation="cast-pdx-hand", amount=1, origin="hand", types=("sorcery",))
+        engine._record_turn_history("spell_cast", actor="A", object_incarnation="cast-pdx-gy", amount=2, origin="graveyard", types=("instant",))
+        engine._record_turn_history("spell_cast", actor="A", object_incarnation="cast-pdx-exile", amount=3, origin="exile", types=("sorcery",))
 
         flux = _add_card(engine, IMPENDING_FLUX_NAME, "A", "stack", ref="A-flux-exile")
         sem_key = _find_program_key(engine, IMPENDING_FLUX_ORACLE_ID, IMPENDING_FLUX_OP)
@@ -562,10 +573,10 @@ class P2Sb38ImpendingFluxEngineTests(unittest.TestCase):
         engine = session.engine
         opp_lives_before = {seat: engine.state.players[seat].life for seat in ("B", "C", "D")}
         # Only 1 non-hand spell cast (original from exile); spell_copy is NOT cast (Scryfall #35498).
-        engine._record_turn_history("spell_cast", actor="A", origin="exile", types=("sorcery",))
-        flux_ref_card = _add_card(engine, IMPENDING_FLUX_NAME, "A", "exile", ref="A-flux-src")
+        engine._record_turn_history("spell_cast", actor="A", object_incarnation="cast-copy-orig", amount=3, origin="exile", types=("sorcery",))
+        flux_copy_obj = _add_card(engine, IMPENDING_FLUX_NAME, "A", "stack", ref="A-flux-copy", object_kind="spell_copy")
         sem_key = _find_program_key(engine, IMPENDING_FLUX_ORACLE_ID, IMPENDING_FLUX_OP)
-        _push_spell_item(engine, flux_ref_card, seat="A", semantic_key=sem_key, kind="spell_copy", cast_origin="stack")
+        _push_spell_item(engine, flux_copy_obj, seat="A", semantic_key=sem_key, kind="spell_copy", cast_origin="stack")
         _resolve_stack(session)
 
         for seat in ("B", "C", "D"):
@@ -602,18 +613,24 @@ class P2Sb38TheForetoldSoldierEngineTests(unittest.TestCase):
         designation = current_foretell(soldier)
         self.assertIsNotNone(designation)
 
-        # Privacy: opponents B, C, D cannot see card name or oracle_id.
+        # Privacy: in projected state, opponents B, C, D cannot see the face-down
+        # exiled card's name or oracle_id (public event log / activity defs may
+        # still name the permanent from when it was face up on the battlefield).
         for seat in ("B", "C", "D"):
             pkt = StateProjector(engine.card_db, engine.state).packet(f"pilot:{seat}", ProjectionCursor())
-            self.assertFalse(_packet_contains(pkt, FORETOLD_SOLDIER_NAME))
+            self.assertFalse(_packet_contains(pkt.get("state", {}), FORETOLD_SOLDIER_NAME))
+            self.assertFalse(_packet_contains(pkt.get("state", {}), FORETOLD_SOLDIER_ORACLE_ID))
             self.assertFalse(_packet_contains(pkt, FORETOLD_SOLDIER_ORACLE_ID))
+
+        owner_pkt = StateProjector(engine.card_db, engine.state).packet("pilot:A", ProjectionCursor())
+        self.assertTrue(_packet_contains(owner_pkt.get("state", {}), FORETOLD_SOLDIER_NAME))
 
         # Cannot cast on the same turn it became foretold (Scryfall #826).
         self.assertEqual(compiled_staged_prices(engine, "A", soldier), {})
         self.assertEqual(compiled_staged_prices(engine, "B", soldier), {})
 
         # On a later turn, owner A has Foretell {1}{G}; former controller B does not.
-        engine.state.turn_sequence += 1
+        _advance_turn_sequence(engine)
         a_prices = compiled_staged_prices(engine, "A", soldier)
         self.assertIn("foretell", a_prices)
         self.assertEqual(a_prices["foretell"].mana_cost, {"B": 0, "C": 0, "G": 1, "GENERIC": 1, "R": 0, "U": 0, "W": 0})
@@ -707,7 +724,7 @@ class P2Sb38TheForetoldSoldierEngineTests(unittest.TestCase):
         self.assertEqual(bear_copy.zone, "exile")
         self.assertTrue(bear_copy.face_down)
         self.assertIsNotNone(current_foretell(bear_copy))
-        engine.state.turn_sequence += 1
+        _advance_turn_sequence(engine)
         self.assertEqual(compiled_staged_prices(engine, "A", bear_copy), {})
 
         # Token copy: exiled (object_kind == "token"), NOT marked foretold (CR 111.7).
