@@ -126,8 +126,40 @@ def _card_record(card_db: Any, card: Any) -> Any | None:
     return None
 
 
-def card_type_line(card: Any, card_db: Any = None) -> str:
+def card_type_line(card: Any, card_db: Any = None, *, host: Any = None) -> str:
     """Resolve the best available type line for a ``CardInstance``."""
+    if host is not None:
+        public_query = getattr(host, "_public_object_query_result", None)
+        if callable(public_query):
+            try:
+                result = public_query(card)
+                tl = str(getattr(result, "type_line", "") or "").strip()
+                if tl:
+                    return tl
+            except Exception:
+                pass
+        effective_data = getattr(host, "_effective_card_data", None)
+        if callable(effective_data):
+            try:
+                data = effective_data(card)
+                if isinstance(data, Mapping):
+                    tl = str(data.get("type_line") or "").strip()
+                    if tl:
+                        return tl
+            except Exception:
+                pass
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        for key in ("type_line", "creation_type_line"):
+            tl = str(ann.get(key) or "").strip()
+            if tl:
+                return tl
+        for nested_key in ("token_characteristics", "characteristics", "token"):
+            nested = ann.get(nested_key)
+            if isinstance(nested, Mapping):
+                tl = str(nested.get("type_line") or "").strip()
+                if tl:
+                    return tl
     chars = getattr(card, "characteristics", None)
     if isinstance(chars, Mapping):
         tl = str(chars.get("type_line") or "").strip()
@@ -141,10 +173,25 @@ def card_type_line(card: Any, card_db: Any = None) -> str:
     return ""
 
 
-def _card_types_and_subtypes(card: Any, card_db: Any = None) -> tuple[set[str], set[str]]:
-    chars = getattr(card, "characteristics", None)
+def _card_types_and_subtypes(card: Any, card_db: Any = None, *, host: Any = None) -> tuple[set[str], set[str]]:
     types: set[str] = set()
     subtypes: set[str] = set()
+    if host is not None:
+        public_query = getattr(host, "_public_object_query_result", None)
+        if callable(public_query):
+            try:
+                result = public_query(card)
+                q_types = getattr(result, "types", None)
+                q_subs = getattr(result, "subtypes", None)
+                if q_types:
+                    types.update(str(t).casefold() for t in q_types if t)
+                if q_subs:
+                    subtypes.update(str(s).casefold() for s in q_subs if s)
+                if types:
+                    return types, subtypes
+            except Exception:
+                pass
+    chars = getattr(card, "characteristics", None)
     if isinstance(chars, Mapping):
         raw_types = chars.get("types")
         raw_subs = chars.get("subtypes")
@@ -152,7 +199,7 @@ def _card_types_and_subtypes(card: Any, card_db: Any = None) -> tuple[set[str], 
             types.update(str(t).casefold() for t in raw_types if t)
         if raw_subs:
             subtypes.update(str(s).casefold() for s in raw_subs if s)
-    tl = card_type_line(card, card_db)
+    tl = card_type_line(card, card_db, host=host)
     if tl:
         t_parts, s_parts, _ = type_parts(tl)
         if not types:
@@ -162,28 +209,28 @@ def _card_types_and_subtypes(card: Any, card_db: Any = None) -> tuple[set[str], 
     return types, subtypes
 
 
-def card_is_creature(card: Any, card_db: Any = None) -> bool:
-    types, _ = _card_types_and_subtypes(card, card_db)
+def card_is_creature(card: Any, card_db: Any = None, *, host: Any = None) -> bool:
+    types, _ = _card_types_and_subtypes(card, card_db, host=host)
     return "creature" in types
 
 
-def card_is_artifact(card: Any, card_db: Any = None) -> bool:
-    types, _ = _card_types_and_subtypes(card, card_db)
+def card_is_artifact(card: Any, card_db: Any = None, *, host: Any = None) -> bool:
+    types, _ = _card_types_and_subtypes(card, card_db, host=host)
     return "artifact" in types
 
 
-def card_is_land(card: Any, card_db: Any = None) -> bool:
-    types, _ = _card_types_and_subtypes(card, card_db)
+def card_is_land(card: Any, card_db: Any = None, *, host: Any = None) -> bool:
+    types, _ = _card_types_and_subtypes(card, card_db, host=host)
     return "land" in types
 
 
-def card_is_equipment(card: Any, card_db: Any = None) -> bool:
-    types, subtypes = _card_types_and_subtypes(card, card_db)
+def card_is_equipment(card: Any, card_db: Any = None, *, host: Any = None) -> bool:
+    types, subtypes = _card_types_and_subtypes(card, card_db, host=host)
     return "artifact" in types and "equipment" in subtypes
 
 
-def card_is_aura(card: Any, card_db: Any = None) -> bool:
-    types, subtypes = _card_types_and_subtypes(card, card_db)
+def card_is_aura(card: Any, card_db: Any = None, *, host: Any = None) -> bool:
+    types, subtypes = _card_types_and_subtypes(card, card_db, host=host)
     return "enchantment" in types and "aura" in subtypes
 
 
@@ -303,7 +350,7 @@ def backup_grants_ability(source_ref: str, target_ref: str) -> bool:
     return bool(source_ref) and bool(target_ref) and str(source_ref) != str(target_ref)
 
 
-def count_controlled_artifacts(state: Any, card_db: Any, controller: str) -> int:
+def count_controlled_artifacts(state: Any, card_db: Any, controller: str, *, host: Any = None) -> int:
     """Return the number of non-phased-out battlefield artifacts controlled by ``controller``."""
     count = 0
     for card in state.cards.values():
@@ -311,7 +358,7 @@ def count_controlled_artifacts(state: Any, card_db: Any, controller: str) -> int
             continue
         if card.controller != controller:
             continue
-        if card_is_artifact(card, card_db):
+        if card_is_artifact(card, card_db, host=host):
             count += 1
     return count
 
@@ -748,13 +795,13 @@ def execute_rashmi_and_ragavan_trigger_intent(
         return {
             "exiled": None,
             "treasure": tuple(treasure_refs),
-            "artifact_count": count_controlled_artifacts(sink.state, getattr(sink, "card_db", None), intent.actor),
+            "artifact_count": count_controlled_artifacts(sink.state, getattr(sink, "card_db", None), intent.actor, host=sink),
             "free_cast_eligible": False,
             "permission_granted": False,
         }
 
     card_db = getattr(sink, "card_db", None)
-    artifact_count = count_controlled_artifacts(sink.state, card_db, intent.actor)
+    artifact_count = count_controlled_artifacts(sink.state, card_db, intent.actor, host=sink)
     if card_is_land(exiled_card, card_db):
         sink._log(
             intent.actor,
@@ -817,7 +864,7 @@ def execute_rashmi_and_ragavan_free_cast_intent(
     if card is None or card.zone != "exile":
         return {"cast": False, "skipped": "card_not_in_exile"}
     card_db = getattr(sink, "card_db", None)
-    artifact_count = count_controlled_artifacts(sink.state, card_db, intent.actor)
+    artifact_count = count_controlled_artifacts(sink.state, card_db, intent.actor, host=sink)
     if not is_castable_free_by_rashmi(card, card_db, artifact_count):
         return {"cast": False, "skipped": "not_eligible_free_cast"}
 

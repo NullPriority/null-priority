@@ -254,7 +254,7 @@ class TestP2SB82(unittest.TestCase):
         self.assertEqual(len(res["treasure"]), 1)
         self.assertEqual(res["artifact_count"], 2)
         self.assertTrue(res["free_cast_eligible"])
-        self.assertEqual(count_controlled_artifacts(engine.state, db, "p1"), 2)
+        self.assertEqual(count_controlled_artifacts(engine.state, db, "p1", host=engine), 2)
         self.assertEqual(engine.state.cards[top_card.object_id].zone, "exile")
         self.assertTrue(is_castable_free_by_rashmi(engine.state.cards[top_card.object_id], db, 2))
 
