@@ -360,8 +360,8 @@ class P2Sb31ReverseThePolarityTests(unittest.TestCase):
         self.assertEqual(engine._numeric_stat(wall.object_id, "power"), 4)
         self.assertEqual(engine._numeric_stat(wall.object_id, "toughness"), 2)
 
-        wall.damage_marked = 2
-        self.assertGreaterEqual(wall.damage_marked, engine._numeric_stat(wall.object_id, "toughness"))
+        wall.marked_damage = 2
+        self.assertGreaterEqual(wall.marked_damage, engine._numeric_stat(wall.object_id, "toughness"))
 
     def test_mode_creatures_cant_be_blocked_this_turn(self) -> None:
         db, engine, _ = _build_engine()
