@@ -81,9 +81,9 @@ from quorune.semantic_runtime.p2_b4_25_runtime import (
 
 
 def _make_deck(name: str, commander: str, fillers: list[tuple[str, int]]) -> DeckDefinition:
-    entries = [DeckEntry(name=commander, qty=1, section="commander")]
+    entries = [DeckEntry(name=commander, quantity=1, board="commander")]
     for card_name, qty in fillers:
-        entries.append(DeckEntry(name=card_name, qty=qty, section="mainboard"))
+        entries.append(DeckEntry(name=card_name, quantity=qty, board="mainboard"))
     return DeckDefinition(name=name, entries=tuple(entries), commanders=(commander,))
 
 
