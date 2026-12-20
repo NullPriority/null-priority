@@ -33,6 +33,10 @@ from ..semantic_runtime.p2_b3_20_runtime import (
     DROMOKAS_COMMAND_CAPABILITY,
     DROMOKAS_COMMAND_HANDLER_ID,
     DROMOKAS_COMMAND_MODAL_OP,
+    DROMOKAS_COMMAND_MODE_COUNTER_OP,
+    DROMOKAS_COMMAND_MODE_FIGHT_OP,
+    DROMOKAS_COMMAND_MODE_PREVENT_OP,
+    DROMOKAS_COMMAND_MODE_SACRIFICE_OP,
     DROMOKAS_COMMAND_NAME,
     DROMOKAS_MODE_ORDER,
     DROMOKAS_MODE_SACRIFICE,
@@ -395,15 +399,70 @@ class DromokasCommandChoiceHandler:
         )
 
 
+@dataclass(frozen=True, slots=True)
+class DromokasCommandModeDescriptorChoiceHandler:
+    operation: str = DROMOKAS_COMMAND_MODE_PREVENT_OP
+    handler_id: str = "choice.p2_b3_20.dromokas_command_mode_prevent.v1"
+    schema_version: int = 1
+    family: str = "spell.modal_mode_descriptor"
+    rule_references: tuple[str, ...] = ("700.2",)
+    capability_dependencies: tuple[str, ...] = (DROMOKAS_COMMAND_CAPABILITY,)
+    continuation_fields: tuple[str, ...] = ("op", "p2_b3_20_version")
+    private_data: tuple[str, ...] = ()
+    projected_fields: tuple[str, ...] = ()
+    mutation_path: tuple[str, ...] = ()
+    replay_fixture: str = "tests.test_p2_sb_80.P2Sb80DromokasCommandTests.test_dromokas_command_counter_then_fight_order_p2_sb_80"
+    test_modules: tuple[str, ...] = ("tests.test_p2_sb_80",)
+
+    def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
+        del context
+        if effect.get("p2_b3_20_version") != 1:
+            raise SemanticChoiceError("Dromoka's Command mode descriptor version is invalid")
+        return SemanticChoicePreparation(
+            request=None,
+            continuation_effect=FrozenMap(dict(effect)),
+            preparation_intents=(),
+            auto_continue=AutoContinue(
+                reason=f"{DROMOKAS_COMMAND_NAME}: mode descriptor executed via modal handler.",
+            ),
+        )
+
+    def complete(
+        self,
+        continuation: Any,
+        response: Mapping[str, Any],
+        query: Any,
+    ) -> SemanticChoiceCompletion:
+        del continuation, response, query
+        raise SemanticChoiceError("Dromoka's Command mode descriptor takes no selection")
+
+
 P2_B3_20_CHOICE_HANDLERS: tuple[Any, ...] = (
     BrimazIncubateChoiceHandler(),
     BrimazProliferateChoiceHandler(),
     DromokasCommandChoiceHandler(),
+    DromokasCommandModeDescriptorChoiceHandler(
+        operation=DROMOKAS_COMMAND_MODE_PREVENT_OP,
+        handler_id="choice.p2_b3_20.dromokas_command_mode_prevent.v1",
+    ),
+    DromokasCommandModeDescriptorChoiceHandler(
+        operation=DROMOKAS_COMMAND_MODE_SACRIFICE_OP,
+        handler_id="choice.p2_b3_20.dromokas_command_mode_sacrifice.v1",
+    ),
+    DromokasCommandModeDescriptorChoiceHandler(
+        operation=DROMOKAS_COMMAND_MODE_COUNTER_OP,
+        handler_id="choice.p2_b3_20.dromokas_command_mode_counter.v1",
+    ),
+    DromokasCommandModeDescriptorChoiceHandler(
+        operation=DROMOKAS_COMMAND_MODE_FIGHT_OP,
+        handler_id="choice.p2_b3_20.dromokas_command_mode_fight.v1",
+    ),
 )
 
 __all__ = [
     "BrimazIncubateChoiceHandler",
     "BrimazProliferateChoiceHandler",
     "DromokasCommandChoiceHandler",
+    "DromokasCommandModeDescriptorChoiceHandler",
     "P2_B3_20_CHOICE_HANDLERS",
 ]
