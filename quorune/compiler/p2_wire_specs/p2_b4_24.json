@@ -1,0 +1,156 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b4-24-zaffai-thunder-conductor",
+      "card_name": "Zaffai, Thunder Conductor",
+      "face_name": "Zaffai, Thunder Conductor",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Magecraft — Whenever you cast or copy an instant or sorcery spell, scry 1. If that spell's mana value is 5 or greater, create a 4/4 blue and red Elemental creature token. If that spell's mana value is 10 or greater, Zaffai deals 10 damage to an opponent chosen at random."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "spell.cast_or_copy",
+          "event_condition": {
+            "all": [
+              {
+                "field": "player",
+                "op": "eq",
+                "value": "$source.controller"
+              },
+              {
+                "field": "spell_type",
+                "op": "in",
+                "value": ["instant", "sorcery"]
+              }
+            ]
+          },
+          "template_id": "p2-b4-24-zaffai-magecraft-v1",
+          "effects": [
+            {
+              "op": "p2_b4_24_zaffai_magecraft",
+              "p2_b4_24_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-24",
+            "cr-111-tokens",
+            "cr-120-damage",
+            "cr-603-2",
+            "cr-701-18",
+            "cr-707-10"
+          ],
+          "capability_deps": [
+            "trigger.zaffai.magecraft_scry_token_random_damage"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ZaffaiMagecraftChoiceHandler and ZaffaiMagecraftIntent: scries 1 on cast/copy of an instant or sorcery spell, creates a 4/4 blue and red Elemental creature token if its mana value is 5+, and deals 10 damage to a deterministically chosen random opponent if its mana value is 10+."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b4-24-niko-defies-destiny",
+      "card_name": "Niko Defies Destiny",
+      "face_name": "Niko Defies Destiny",
+      "expected_node_count": 3,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "I — You gain 2 life for each foretold card you own in exile."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "saga.chapter.1",
+          "template_id": "p2-b4-24-niko-chapter-1-v1",
+          "effects": [
+            {
+              "op": "p2_b4_24_niko_chapter_1",
+              "p2_b4_24_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-24",
+            "trigger-event-saga-chapter",
+            "cr-119-life",
+            "cr-702-143-foretell",
+            "cr-714-sagas"
+          ],
+          "capability_deps": [
+            "saga.niko_defies_destiny.chapter_1_gain_life_per_foretold"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via NikoChapter1ChoiceHandler and NikoChapter1Intent: gains 2 life for each foretold card owned by the controller in exile."
+        },
+        {
+          "match": {
+            "exact_material": "II — Add {W}{U}. Spend this mana only to foretell cards or cast spells that have foretell."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "saga.chapter.2",
+          "template_id": "p2-b4-24-niko-chapter-2-v1",
+          "effects": [
+            {
+              "op": "p2_b4_24_niko_chapter_2",
+              "p2_b4_24_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-24",
+            "trigger-event-saga-chapter",
+            "cr-106-mana",
+            "cr-702-143-foretell",
+            "cr-714-sagas"
+          ],
+          "capability_deps": [
+            "saga.niko_defies_destiny.chapter_2_add_restricted_wu"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via NikoChapter2ChoiceHandler and NikoChapter2Intent: adds {W}{U} to the controller's mana pool and records a restriction rider allowing it to be spent only to foretell cards or cast spells with foretell."
+        },
+        {
+          "match": {
+            "exact_material": "III — Return target card with foretell from your graveyard to your hand."
+          },
+          "node_index": 2,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "saga.chapter.3",
+          "template_id": "p2-b4-24-niko-chapter-3-v1",
+          "effects": [
+            {
+              "op": "p2_b4_24_niko_chapter_3",
+              "p2_b4_24_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-24",
+            "trigger-event-saga-chapter",
+            "cr-400-7",
+            "cr-702-143-foretell",
+            "cr-714-sagas"
+          ],
+          "capability_deps": [
+            "saga.niko_defies_destiny.chapter_3_return_foretell_from_graveyard"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via NikoChapter3ChoiceHandler and NikoChapter3Intent: prompts controller to choose a card with foretell in their graveyard and returns it to their hand."
+        }
+      ]
+    }
+  ]
+}
