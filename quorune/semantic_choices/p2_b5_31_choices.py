@@ -120,7 +120,10 @@ class PowerfulBrokerChoiceHandler:
                 }
             ),
         )
-        return SemanticChoicePreparation(request=request)
+        return SemanticChoicePreparation(
+            request=request,
+            continuation_effect=FrozenMap(dict(effect)),
+        )
 
     def complete(
         self,
@@ -190,7 +193,10 @@ class RhinosRampageChoiceHandler:
                 }
             ),
         )
-        return SemanticChoicePreparation(request=request)
+        return SemanticChoicePreparation(
+            request=request,
+            continuation_effect=FrozenMap(dict(effect)),
+        )
 
     def complete(
         self,
@@ -262,7 +268,10 @@ class RhinosRampageRivalChoiceHandler:
                 }
             ),
         )
-        return SemanticChoicePreparation(request=request)
+        return SemanticChoicePreparation(
+            request=request,
+            continuation_effect=FrozenMap(dict(effect)),
+        )
 
     def complete(
         self,
@@ -352,7 +361,10 @@ class RhinosRampageDestroyArtifactChoiceHandler:
                 }
             ),
         )
-        return SemanticChoicePreparation(request=request)
+        return SemanticChoicePreparation(
+            request=request,
+            continuation_effect=FrozenMap(dict(effect)),
+        )
 
     def complete(
         self,
