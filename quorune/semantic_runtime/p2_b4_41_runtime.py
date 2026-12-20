@@ -139,8 +139,7 @@ def _is_creature_card(host_or_query: Any, card: Any) -> bool:
     tl = _card_type_line(host_or_query, card)
     if not tl:
         return False
-    supertypes, types, _subtypes = type_parts(tl)
-    _ = supertypes
+    types, _subtypes, _supertypes = type_parts(tl)
     return "creature" in types
 
 

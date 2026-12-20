@@ -138,10 +138,10 @@ def _context(engine: CommanderEngine, actor: str) -> SimpleNamespace:
 
 def _has_event(engine: CommanderEngine, kind: str) -> bool:
     for ev in engine.state.events:
-        ev_kind = getattr(ev, "kind", None)
-        if ev_kind is None and isinstance(ev, dict):
-            ev_kind = ev.get("kind")
-        if ev_kind == kind:
+        ev_code = getattr(ev, "code", None)
+        if ev_code is None and isinstance(ev, dict):
+            ev_code = ev.get("code") or ev.get("kind")
+        if ev_code == kind:
             return True
     return False
 
@@ -162,9 +162,11 @@ class TestP2Sb161(unittest.TestCase):
                 self.assertTrue(node["lowerable"], card_name)
                 self.assertTrue(node["capability_deps"], card_name)
 
-        discovered = {h.card_name for h in discover_p2_face_handlers()}
-        self.assertIn(GWAFA_HAZID_NAME, discovered)
-        self.assertIn(OATH_OF_DRUIDS_NAME, discovered)
+        discovered_faces: set[str] = set()
+        for h in discover_p2_face_handlers():
+            discovered_faces.update(h.face_names)
+        self.assertIn(GWAFA_HAZID_NAME.lower(), discovered_faces)
+        self.assertIn(OATH_OF_DRUIDS_NAME.lower(), discovered_faces)
 
         registry = default_semantic_choice_registry()
         for op in (GWAFA_BRIBE_OP, GWAFA_RESTRICTION_OP, OATH_OF_DRUIDS_OP):
