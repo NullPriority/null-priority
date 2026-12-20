@@ -12,6 +12,7 @@ from common import ROOT, keep_all, load_assets, make_session
 from declaration_support import compiled_declaration_fragments
 import test_bound_effect_programs as witnesses
 from quorune import engine as engine_module
+from quorune.rules import engine_attack_offers as attack_offers_module
 from quorune.abilities import parse_activated_abilities
 from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
@@ -213,8 +214,8 @@ class RulesB6W6AttackOrderingLiveTests(unittest.TestCase):
         life_before = engine.state.players["A"].life
         trace: list[str] = []
 
-        real_enlist = engine_module.commit_enlist_costs
-        real_exert = engine_module.commit_exert_costs
+        real_enlist = attack_offers_module.commit_enlist_costs
+        real_exert = attack_offers_module.commit_exert_costs
         real_spend = engine._apply_mana_spend
         real_life = payment_owner.pay_life_cost
 
@@ -235,8 +236,8 @@ class RulesB6W6AttackOrderingLiveTests(unittest.TestCase):
             return real_life(*args, **kwargs)
 
         with (
-            patch.object(engine_module, "commit_enlist_costs", spy_enlist),
-            patch.object(engine_module, "commit_exert_costs", spy_exert),
+            patch.object(attack_offers_module, "commit_enlist_costs", spy_enlist),
+            patch.object(attack_offers_module, "commit_exert_costs", spy_exert),
             patch.object(engine, "_apply_mana_spend", spy_spend),
             patch.object(payment_owner, "pay_life_cost", spy_life),
         ):
@@ -269,8 +270,8 @@ class RulesB6W6AttackOrderingLiveTests(unittest.TestCase):
                 life_before = engine.state.players["A"].life
                 trace: list[str] = []
 
-                real_enlist = engine_module.commit_enlist_costs
-                real_exert = engine_module.commit_exert_costs
+                real_enlist = attack_offers_module.commit_enlist_costs
+                real_exert = attack_offers_module.commit_exert_costs
                 real_spend = engine._apply_mana_spend
                 real_life = payment_owner.pay_life_cost
 
@@ -291,8 +292,8 @@ class RulesB6W6AttackOrderingLiveTests(unittest.TestCase):
                     return real_life(*args, **kwargs)
 
                 with (
-                    patch.object(engine_module, "commit_enlist_costs", spy_enlist),
-                    patch.object(engine_module, "commit_exert_costs", spy_exert),
+                    patch.object(attack_offers_module, "commit_enlist_costs", spy_enlist),
+                    patch.object(attack_offers_module, "commit_exert_costs", spy_exert),
                     patch.object(engine, "_apply_mana_spend", spy_spend),
                     patch.object(payment_owner, "pay_life_cost", spy_life),
                 ):
@@ -331,16 +332,16 @@ class RulesB6W6AttackOrderingLiveTests(unittest.TestCase):
                 self.assertEqual(before, authoritative_state_hash(engine.state))
 
         trace: list[str] = []
-        real_enlist = engine_module.commit_enlist_costs
-        real_exert = engine_module.commit_exert_costs
+        real_enlist = attack_offers_module.commit_enlist_costs
+        real_exert = attack_offers_module.commit_exert_costs
 
         with (
             patch.object(
-                engine_module, "commit_enlist_costs",
+                attack_offers_module, "commit_enlist_costs",
                 lambda *a, **kw: (trace.append("enlist"), real_enlist(*a, **kw))[1],
             ),
             patch.object(
-                engine_module, "commit_exert_costs",
+                attack_offers_module, "commit_exert_costs",
                 lambda *a, **kw: (trace.append("exert"), real_exert(*a, **kw))[1],
             ),
         ):
@@ -359,7 +360,7 @@ class RulesB6W6AttackOrderingLiveTests(unittest.TestCase):
         engine = session.engine
         before = authoritative_state_hash(engine.state)
         life_before = engine.state.players["A"].life
-        with patch.object(engine_module, "commit_exert_costs", side_effect=GameRuleError("exert failed late")):
+        with patch.object(attack_offers_module, "commit_exert_costs", side_effect=GameRuleError("exert failed late")):
             res = session.act(
                 "pilot:A", {**command, "declaration_payment_order": ["life", "enlist", "mana", "exert"]}
             )
