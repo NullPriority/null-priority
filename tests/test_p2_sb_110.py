@@ -268,7 +268,7 @@ class TestProtectionRacket(unittest.TestCase):
         self.assertEqual(engine.state.players["C"].life, c_life_before)
         self.assertEqual(engine.state.cards[c2.object_id].zone, "hand")
         self.assertIn(c2.object_id, engine.state.players["A"].zones["hand"])
-        self.assertTrue(any(e.code == PROTECTION_RACKET_EVENT for e in engine.state.log))
+        self.assertTrue(any(e.code == PROTECTION_RACKET_EVENT for e in engine.state.events))
 
     def test_cannot_afford_life_restricts_choice_to_decline(self) -> None:
         engine = _build_engine(self.db, seats=("A", "B"))
@@ -373,7 +373,7 @@ class TestSizzlingSoloist(unittest.TestCase):
             ),
             3,
         )
-        self.assertTrue(any(e.code == SIZZLING_SOLOIST_EVENT for e in engine.state.log))
+        self.assertTrue(any(e.code == SIZZLING_SOLOIST_EVENT for e in engine.state.events))
 
     def test_no_opponent_creatures_auto_continues(self) -> None:
         engine = _build_engine(self.db, seats=("A", "B"))
