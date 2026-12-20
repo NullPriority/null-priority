@@ -86,7 +86,7 @@ def _make_engine(seed: int = 127) -> tuple[CardDatabase, CommanderEngine]:
         ),
         ("Isamaru, Hound of Konda",),
     )
-    engine = CommanderEngine.create(db, [d1, d2], first_player="P1", config=GameConfig(seed=seed))
+    engine = CommanderEngine.create(db, {"P1": d1, "P2": d2}, first_player="P1", config=GameConfig(seed=seed))
     return db, engine
 
 
