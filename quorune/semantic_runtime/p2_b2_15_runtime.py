@@ -231,6 +231,7 @@ def execute_rassilon_upkeep_intent(sink: Any, intent: RassilonUpkeepIntent) -> d
         if moved is not None and moved.zone == "exile" and not moved.face_down:
             moved.annotations["temporary_play_permission"] = {
                 "player": intent.actor,
+                "zone": "exile",
                 "duration": ImpulseAccessDuration.UNTIL_USED.value,
                 "not_before_turn_sequence": sink.state.turn_sequence,
                 "linked_play_incarnation": moved.logical_object_id,
