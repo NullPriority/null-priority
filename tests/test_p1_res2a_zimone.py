@@ -60,6 +60,14 @@ class ZimoneInfiniteAnalystCompilerTests(unittest.TestCase):
         self.assertEqual("exact", registered_ir.status, registered_ir.material_residuals)
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         drop = {FIRST_X_COST_STATIC_CAPABILITY, FIRST_X_COST_TRIGGER_CAPABILITY}
+        changed = True
+        while changed:
+            changed = False
+            for row in raw["capabilities"]:
+                cid = row["id"]
+                if cid not in drop and drop.intersection(row.get("dependencies", ())):
+                    drop.add(cid)
+                    changed = True
         raw["capabilities"] = [row for row in raw["capabilities"] if row["id"] not in drop]
         stripped = CapabilityRegistry(raw)
         stripped.mark_evidence_verified(self.registry.evidence_fingerprint)

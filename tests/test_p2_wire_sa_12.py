@@ -74,10 +74,13 @@ _WIRED_CAP_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
 def _registry_with_fragment_caps(*, status: str = "trusted") -> CapabilityRegistry:
     raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
     caps = list(raw["capabilities"])
-    existing_ids = {entry["id"] for entry in caps}
+    by_id = {entry["id"]: idx for idx, entry in enumerate(caps)}
     for card_name, cap_id, deps in _WIRED_CAP_SPECS:
-        if cap_id in existing_ids:
+        if cap_id in by_id:
+            idx = by_id[cap_id]
+            caps[idx] = {**caps[idx], "status": status}
             continue
+        by_id[cap_id] = len(caps)
         caps.append(
             {
                 "id": cap_id,

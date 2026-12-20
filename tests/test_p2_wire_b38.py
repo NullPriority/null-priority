@@ -102,7 +102,18 @@ _WIRED_CAP_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
 
 def _registry_with_fragment_caps(*, exclude: str | None = None) -> CapabilityRegistry:
     raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    caps = list(raw["capabilities"])
+    dropped: set[str] = set()
+    if exclude is not None:
+        dropped.add(exclude)
+        changed = True
+        while changed:
+            changed = False
+            for row in raw["capabilities"]:
+                cid = row["id"]
+                if cid not in dropped and dropped.intersection(row.get("dependencies", ())):
+                    dropped.add(cid)
+                    changed = True
+    caps = [entry for entry in raw["capabilities"] if entry["id"] not in dropped]
     existing_ids = {entry["id"] for entry in caps}
     for card_name, cap_id, deps in _WIRED_CAP_SPECS:
         if cap_id == exclude or cap_id in existing_ids:

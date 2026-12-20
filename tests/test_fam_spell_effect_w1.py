@@ -288,15 +288,15 @@ class FamilySpellEffectWave1Tests(unittest.TestCase):
                 self.assertEqual(ir.status, "exact", ir.material_residuals)
                 self.assertEqual(ir.material_residuals, ())
 
-        # Own the Day's extra-combat clause is now exact; only Battlefront cost reduction remains.
+        # Own the Day's extra-combat and Battlefront cost-reduction clauses are both exact.
         self._assert_matches_pinned_if_available("Own the Day")
         own_ir = compile_oracle_card(
             self.db.lookup("Own the Day", fuzzy=False),
             capability_registry=self.registry,
             capability_profile="commander_review",
         )
-        self.assertEqual(len(own_ir.material_residuals), 1)
-        self.assertIn("Battlefront", own_ir.material_residuals[0].text)
+        self.assertEqual(own_ir.status, "exact", own_ir.material_residuals)
+        self.assertEqual(own_ir.material_residuals, ())
 
         # Template guard: immediate untap returns empty mechanics so dependency_gate derives from effects.
         compiled = controlled_attacker_combat_template(_COMBAT_LINE)

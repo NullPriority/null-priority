@@ -156,7 +156,17 @@ def _cap_entry(cap_id: str, dependencies: list[str] | None = None) -> dict[str, 
 def _build_registry(*, include_caps: tuple[str, ...] = _ALL_CAPS) -> CapabilityRegistry:
     raw = read_capability_registry_document(_REGISTRY_PATH)
     keep = set(include_caps)
-    existing = [c for c in raw["capabilities"] if c["id"] not in set(_ALL_CAPS)]
+    dropped = set(_ALL_CAPS) - keep
+    if dropped:
+        changed = True
+        while changed:
+            changed = False
+            for row in raw["capabilities"]:
+                cid = row["id"]
+                if cid not in dropped and dropped.intersection(row.get("dependencies", ())):
+                    dropped.add(cid)
+                    changed = True
+    existing = [c for c in raw["capabilities"] if c["id"] not in set(_ALL_CAPS) and c["id"] not in dropped]
     added = [_cap_entry(cid, _CAP_DEPS[cid]) for cid in _ALL_CAPS if cid in keep]
     raw["capabilities"] = existing + added
     reg = CapabilityRegistry(raw)

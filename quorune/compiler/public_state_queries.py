@@ -1020,9 +1020,19 @@ def _absence_query_count_condition(
     subject = match.group("subject")
     if negated is not None:
         parsed_negated = _controller_condition_query(subject)
-        if parsed_negated is None or parsed_negated[1]:
-            return None
-        query = parsed_negated[0]
+        if parsed_negated is not None:
+            if parsed_negated[1]:
+                return None
+            query = parsed_negated[0]
+        else:
+            subject_lower = subject.casefold()
+            if subject_lower not in {"blood", "clue", "food", "treasure"}:
+                return None
+            query = ObjectQuerySpec(
+                zones=("battlefield",),
+                types_all=("artifact",),
+                subtypes_all=(subject_lower,),
+            )
     else:
         parsed = fixed_characteristic_battlefield_query_subject(
             f"{subject} you control"
