@@ -1,0 +1,111 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b5-34-the-fantastic-four",
+      "card_name": "The Fantastic Four",
+      "face_name": "The Fantastic Four",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "When The Fantastic Four enter and whenever you cast a spell with power, toughness, or mana value 4, choose one that hasn't been chosen this turn."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "enters_or_cast",
+          "template_id": "p2-b5-34-the-fantastic-four-v1",
+          "effects": [
+            {
+              "op": "p2_b5_34_the_fantastic_four",
+              "p2_b5_34_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-34",
+            "cr-111-1",
+            "cr-120-3a",
+            "cr-122-1a",
+            "cr-603-2",
+            "cr-700-2"
+          ],
+          "capability_deps": [
+            "trigger.etb_or_cast_four.fantastic_four_modal_once_per_turn"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via TheFantasticFourChoiceHandler and TheFantasticFourIntent: when The Fantastic Four enter or when you cast a spell with power, toughness, or mana value 4, choose one mode that hasn't been chosen this turn (create a 0/4 colorless Wall token with defender, deal 3 damage to each opponent, put two +1/+1 counters on target creature, or draw a card)."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b5-34-too-evil-to-stay-dead",
+      "card_name": "Too Evil to Stay Dead",
+      "face_name": "Too Evil to Stay Dead",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Teamwork 4"
+          },
+          "node_index": 0,
+          "kind": "keyword_ability",
+          "active_zone": "stack",
+          "event": "cast",
+          "template_id": "p2-b5-34-too-evil-to-stay-dead-keyword-v1",
+          "effects": [
+            {
+              "op": "p2_b5_34_too_evil_to_stay_dead_keyword",
+              "p2_b5_34_version": 1,
+              "player": "$controller",
+              "threshold": 4
+            }
+          ],
+          "mechanics": [
+            "p2-b5-34",
+            "cr-702-194"
+          ],
+          "capability_deps": [
+            "keyword.teamwork.additional_tap_cost"
+          ],
+          "lowerable": true,
+          "reason": "Stage B teamwork keyword wired via TeamworkDeclaration (threshold 4) and TooEvilToStayDeadKeywordChoiceHandler: as an additional cost to cast Too Evil to Stay Dead, the controller may tap any number of untapped creatures they control with total power 4 or more."
+        },
+        {
+          "match": {
+            "exact_material": "Choose target creature card in your graveyard with mana value 4 or less. If this spell was cast using teamwork, instead choose target creature card in your graveyard. Return the chosen card to the battlefield."
+          },
+          "node_index": 1,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b5-34-too-evil-to-stay-dead-v1",
+          "effects": [
+            {
+              "op": "p2_b5_34_too_evil_to_stay_dead",
+              "p2_b5_34_version": 1,
+              "player": "$controller",
+              "threshold": 4
+            }
+          ],
+          "mechanics": [
+            "p2-b5-34",
+            "cr-400-7",
+            "cr-608-2b",
+            "cr-702-194"
+          ],
+          "capability_deps": [
+            "spell.too_evil_to_stay_dead.reanimate_mv4_or_teamwork_any"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via TooEvilToStayDeadChoiceHandler and TooEvilToStayDeadIntent reusing TeamworkDeclaration: chooses a target creature card in your graveyard with mana value 4 or less (or any target creature card in your graveyard if cast using teamwork 4) and returns it to the battlefield."
+        }
+      ]
+    }
+  ]
+}
