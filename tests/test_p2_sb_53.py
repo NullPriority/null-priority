@@ -92,9 +92,6 @@ def _cloned_registry_with_sb53_trusted() -> CapabilityRegistry:
         )
         raw["capabilities"].append(row)
     reg = CapabilityRegistry(raw)
-    default_reg = load_default_capability_registry()
-    if default_reg.evidence_fingerprint:
-        reg.mark_evidence_verified(default_reg.evidence_fingerprint)
     return reg
 
 
