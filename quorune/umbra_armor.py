@@ -27,8 +27,6 @@ def current_umbra_armor_protections(host: UmbraArmorQuery) -> tuple[UmbraArmorPr
             continue
         instances = sum(isinstance(fragment, UmbraArmorSpec)
                         for fragment in canonical_ability_fragments(data.get("ability_fragments", ())))
-        if not instances:
-            continue
         recipient = host.state.cards.get(aura.attached_to)
         if recipient is None or recipient.object_id != aura.attached_to or recipient.zone != "battlefield" or recipient.phased_out:
             continue
@@ -36,6 +34,10 @@ def current_umbra_armor_protections(host: UmbraArmorQuery) -> tuple[UmbraArmorPr
         # Authoritative cards must also have the exact reverse edge.
         if recipient is aura or (isinstance(aura, CardInstance)
                                  and attached_object_identity(host.state.cards, aura) is None):
+            continue
+        from .semantic_runtime.p2_b3_08_runtime import umbra_mystic_bonus_instances
+        instances += umbra_mystic_bonus_instances(host, recipient.controller)
+        if not instances:
             continue
         for instance in range(instances):
             result.append(UmbraArmorProtection(
