@@ -152,9 +152,9 @@ class TestP2Sb255(unittest.TestCase):
         for handler in spec["handlers"]:
             self.assertNotIn("oracle_id", handler)
             self.assertNotIn("oracle_text_hash", handler)
-            rec = self.db.by_oracle_id[
+            rec = self.db.by_oracle_id(
                 CAPAROCTI_OID if handler["card_name"] == CAPAROCTI_NAME else CASE_OID
-            ]
+            )
             for node in handler["nodes"]:
                 self.assertIn(node["match"]["exact_material"], rec.oracle_text)
 
