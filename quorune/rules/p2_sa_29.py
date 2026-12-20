@@ -18,6 +18,7 @@ import random
 from typing import Any
 
 from ..errors import GameRuleError
+from .p2_common import primary_types as _primary_types
 
 CAPABILITY_SPEAR_OF_BASHENGA = "trigger.equipment.monarch_etb_and_attack_destroy"
 CAPABILITY_TRI_SENTINEL = "trigger.etb.each_opponent_up_to_one_creature_damage"
@@ -37,26 +38,6 @@ ALREADY_EXACT_CARDS: tuple[str, ...] = ("Villainous Hideout",)
 
 TYPHOID_MARY_MODES: tuple[str, ...] = ("mary", "typhoid_mary", "bloody_mary")
 VISION_MODES: tuple[str, ...] = ("plus_one_counter", "phase_out")
-
-
-def _type_tokens(type_line: str) -> frozenset[str]:
-    return frozenset(
-        tok.strip().casefold()
-        for tok in type_line.replace("—", " ").replace("-", " ").split()
-        if tok.strip()
-    )
-
-
-def _is_creature(permanent: Mapping[str, Any]) -> bool:
-    return "creature" in _type_tokens(str(permanent.get("type_line", "")))
-
-
-def _is_land(permanent: Mapping[str, Any]) -> bool:
-    return "land" in _type_tokens(str(permanent.get("type_line", "")))
-
-
-def _is_legendary(permanent: Mapping[str, Any]) -> bool:
-    return "legendary" in _type_tokens(str(permanent.get("type_line", "")))
 
 
 # ---------------------------------------------------------------------------
@@ -100,7 +81,7 @@ def validate_spear_attack_target(
         raise GameRuleError("The Spear of Bashenga target must be controlled by the monarch")
     if not target.get("tapped", False):
         raise GameRuleError("The Spear of Bashenga target must be tapped")
-    if _is_land(target):
+    if "land" in _primary_types(target):
         raise GameRuleError("The Spear of Bashenga target must be a nonland permanent")
     if target.get("zone", "battlefield") != "battlefield":
         raise GameRuleError("The Spear of Bashenga target must be a permanent on the battlefield")
@@ -163,7 +144,7 @@ def validate_tri_sentinel_targets(
                 raise GameRuleError(
                     f"Tri-Sentinel target for opponent {opp_seat!r} must be controlled by that player"
                 )
-            if not _is_creature(perm):
+            if "creature" not in _primary_types(perm):
                 raise GameRuleError("Tri-Sentinel can only target creatures")
 
 
@@ -283,7 +264,8 @@ def validate_ultimate_nullification_additional_cost(
         raise GameRuleError("Ultimate Nullification additional cost requires sacrificing a permanent you control")
     if sacrificed.get("zone", "battlefield") != "battlefield":
         raise GameRuleError("Ultimate Nullification additional cost permanent must be on the battlefield")
-    if not (_is_legendary(sacrificed) and _is_creature(sacrificed)):
+    sac_types = _primary_types(sacrificed)
+    if not ("legendary" in sac_types and "creature" in sac_types):
         raise GameRuleError("Ultimate Nullification additional cost requires sacrificing a legendary creature")
 
 
@@ -303,7 +285,7 @@ def resolve_ultimate_nullification(
     exiled_creatures = tuple(
         str(perm["id"])
         for perm in battlefield_permanents
-        if str(perm["id"]) != sac_id and _is_creature(perm)
+        if str(perm["id"]) != sac_id and "creature" in _primary_types(perm)
     )
     seats = tuple(seat_order) if seat_order is not None else tuple(sorted(graveyards_by_seat))
     exiled_gy: list[str] = []

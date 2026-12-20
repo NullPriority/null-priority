@@ -29,8 +29,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 from .p2_common import (
-    normalize_tokens as _normalize_types,
-    split_type_line as _split_type_line,
+    card_subtypes as _card_subtypes,
+    card_types as _card_types,
 )
 
 FAMILY_CARDS: tuple[str, ...] = (
@@ -57,20 +57,6 @@ SHANG_CHI_TENTH_COUNTER_CAPABILITY = "trigger.tenth_plus1_counter.draw_five_gain
 SHE_HULK_BLOCKED_CAPABILITY = (
     "trigger.hero_becomes_blocked.plus1_counters_per_blocker"
 )
-
-
-def _card_types_and_subtypes(card: Mapping[str, Any]) -> tuple[frozenset[str], frozenset[str]]:
-    type_line = str(card.get("type_line") or "")
-    parsed_types, parsed_subtypes = _split_type_line(type_line)
-    raw_types = card.get("card_types")
-    raw_subtypes = card.get("subtypes")
-    types = _normalize_types(raw_types) if isinstance(raw_types, (list, tuple, set, frozenset)) else parsed_types
-    subtypes = (
-        _normalize_types(raw_subtypes)
-        if isinstance(raw_subtypes, (list, tuple, set, frozenset))
-        else parsed_subtypes
-    )
-    return types, subtypes
 
 
 # ---------------------------------------------------------------------------
@@ -156,7 +142,7 @@ def resolve_rescue_etb_trigger(
         raise ValueError("Rescue, Pepper Potts cannot target itself")
     if str(target.get("controller") or "") != controller:
         raise ValueError("Rescue, Pepper Potts can only target a permanent you control")
-    types, _ = _card_types_and_subtypes(target)
+    types = _card_types(target)
     if not (types & {"artifact", "creature"}):
         raise ValueError("Rescue, Pepper Potts can only target an artifact or creature")
     if not target_still_legal:
@@ -190,7 +176,8 @@ class ScarletWitchResult:
 
 
 def _is_scarlet_witch_castable(card: Mapping[str, Any]) -> bool:
-    types, subtypes = _card_types_and_subtypes(card)
+    types = _card_types(card)
+    subtypes = _card_subtypes(card)
     if "land" in types:
         return False
     return "hero" in subtypes or "creature" not in types
@@ -331,7 +318,7 @@ def resolve_she_hulk_blocked_trigger(
             counters_added=0,
             reason="not_controlled_by_owner",
         )
-    _, subtypes = _card_types_and_subtypes(attacking_creature)
+    subtypes = _card_subtypes(attacking_creature)
     if "hero" not in subtypes:
         return SheHulkBlockedResult(
             triggered=False,

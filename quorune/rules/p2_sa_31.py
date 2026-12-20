@@ -28,7 +28,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
-from .p2_common import normalize_tokens as _normalize_tokens
+from .p2_common import split_type_line as _split_type_line
 
 FAMILY_CARDS: tuple[str, ...] = (
     "Frontline Heroism",
@@ -59,14 +59,6 @@ SAZACAPS_BREW_EFFECT_CAPABILITY = "spell.draw_two_and_gift_pump_two_zero"
 ARMORED_SKYHUNTER_CAPABILITY = (
     "trigger.attack.look_top_six_aura_or_equipment_bf_attach"
 )
-
-
-def _parse_type_line(card: Mapping[str, Any]) -> tuple[frozenset[str], frozenset[str]]:
-    type_line = str(card.get("type_line") or "")
-    parts = type_line.replace("-", "—").split("—", 1)
-    primary = _normalize_tokens(parts[0].split())
-    subtypes = _normalize_tokens(parts[1].split()) if len(parts) > 1 else frozenset()
-    return primary, subtypes
 
 
 # ---------------------------------------------------------------------------
@@ -283,7 +275,7 @@ class RundveltDeathResult:
 
 def is_goblin_creature_card(card: Mapping[str, Any]) -> bool:
     """Return True iff ``card`` has both card type Creature and subtype Goblin."""
-    primary, subtypes = _parse_type_line(card)
+    primary, subtypes = _split_type_line(str(card.get("type_line") or ""))
     return "creature" in primary and "goblin" in subtypes
 
 
@@ -304,7 +296,11 @@ def resolve_rundvelt_hordemaster_deaths(
         perm
         for perm in died_permanents
         if perm.get("controller") == controller
-        and (perm.get("object_id") == source_id or is_goblin_creature_card(perm) or "goblin" in _parse_type_line(perm)[1])
+        and (
+            perm.get("object_id") == source_id
+            or is_goblin_creature_card(perm)
+            or "goblin" in _split_type_line(str(perm.get("type_line") or ""))[1]
+        )
     ]
     end_steps = 2 if active_player == controller else 1
     results: list[RundveltDeathResult] = []
@@ -442,7 +438,7 @@ class ArmoredSkyhunterResult:
 
 def is_aura_or_equipment_card(card: Mapping[str, Any]) -> tuple[bool, bool]:
     """Return ``(is_aura, is_equipment)`` from ``card['type_line']``."""
-    _primary, subtypes = _parse_type_line(card)
+    _primary, subtypes = _split_type_line(str(card.get("type_line") or ""))
     return ("aura" in subtypes, "equipment" in subtypes)
 
 

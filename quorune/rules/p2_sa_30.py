@@ -31,7 +31,10 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 import re
 from typing import Any
-from .p2_common import normalize_tokens as _normalize_tokens
+from .p2_common import (
+    normalize_tokens as _normalize_tokens,
+    split_type_line as _split_type_line,
+)
 
 FAMILY_CARDS: tuple[str, ...] = (
     "W'Kabi, Shield of the Nation",
@@ -57,10 +60,7 @@ DEN_OF_THE_BUGBEAR_CAPABILITY = (
 
 
 def _card_types_and_subtypes(card: Mapping[str, Any]) -> tuple[frozenset[str], frozenset[str]]:
-    type_line = str(card.get("type_line") or "")
-    parts = type_line.replace("-", "—").split("—", 1)
-    left = _normalize_tokens(parts[0].split())
-    right = _normalize_tokens(parts[1].split()) if len(parts) > 1 else frozenset()
+    left, right = _split_type_line(str(card.get("type_line") or ""))
     raw_types = card.get("card_types")
     if isinstance(raw_types, (list, tuple, set, frozenset)):
         left = left | _normalize_tokens(raw_types)

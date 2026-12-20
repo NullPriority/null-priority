@@ -18,7 +18,11 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from .p2_common import non_empty_str as _non_empty_str, state_replay_hash
+from .p2_common import (
+    non_empty_str as _non_empty_str,
+    normalize_tokens as _normalize_tokens,
+    state_replay_hash,
+)
 
 FAMILY_ID = "sa-23"
 
@@ -39,19 +43,11 @@ INVISIBLE_WOMAN_PAY_COST: tuple[str, ...] = ("R", "G", "W", "U")
 
 
 def _types_lower(card: Mapping[str, Any]) -> frozenset[str]:
-    return frozenset(
-        str(t).strip().casefold()
-        for t in card.get("card_types", ())
-        if isinstance(t, str) and t.strip()
-    )
+    return _normalize_tokens(card.get("card_types", ()))
 
 
 def _subtypes_lower(card: Mapping[str, Any]) -> frozenset[str]:
-    return frozenset(
-        str(t).strip().casefold()
-        for t in card.get("subtypes", card.get("creature_subtypes", ()))
-        if isinstance(t, str) and t.strip()
-    )
+    return _normalize_tokens(card.get("subtypes", card.get("creature_subtypes", ())))
 
 
 # ---------------------------------------------------------------------------

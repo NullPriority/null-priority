@@ -15,6 +15,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 from .p2_common import is_creature as _is_creature
+from .p2_sa_col_2_common import count_wubrg_colors as spell_color_count
 
 FAMILY_CARDS: tuple[str, ...] = (
     "Soothsaying",
@@ -48,7 +49,6 @@ GRUFF_TRIPLETS_CAPABILITY = (
 
 SECTORS: tuple[str, ...] = ("alpha", "beta", "gamma")
 _SECTOR_SET = frozenset(SECTORS)
-_VALID_COLORS = frozenset({"W", "U", "B", "R", "G"})
 
 
 def _has_space_sculptor(card: Mapping[str, Any]) -> bool:
@@ -361,16 +361,6 @@ def resolve_vesuvan_drifter_combat_trigger(
 # ---------------------------------------------------------------------------
 # Ancient Cornucopia
 # ---------------------------------------------------------------------------
-
-
-def spell_color_count(colors: Iterable[str]) -> int:
-    """Count distinct WUBRG colors on a spell (0 to 5), not mana symbols or mana spent."""
-    normalized = {
-        c.strip().upper()
-        for c in colors
-        if isinstance(c, str) and c.strip().upper() in _VALID_COLORS
-    }
-    return len(normalized)
 
 
 @dataclass(frozen=True, slots=True)
