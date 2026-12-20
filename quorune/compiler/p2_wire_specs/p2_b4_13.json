@@ -1,0 +1,82 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b4-13-danse-macabre",
+      "card_name": "Danse Macabre",
+      "face_name": "Danse Macabre",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Each player sacrifices a nontoken creature of their choice. Roll a d20 and add the toughness of the creature you sacrificed this way.\n1\u201414 | Return a creature card put into a graveyard this way to the battlefield under your control.\n15+ | Return up to two creature cards put into graveyards this way to the battlefield under your control."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b4-13-danse-macabre-v1",
+          "effects": [
+            {
+              "op": "p2_b4_13_danse_macabre",
+              "p2_b4_13_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-13",
+            "cr-101-4",
+            "cr-608-2h",
+            "cr-701-17",
+            "cr-706-2"
+          ],
+          "capability_deps": [
+            "spell.danse_macabre.apnap_sac_nontoken_d20_reanimate"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via DanseMacabreChoiceHandler and DanseMacabre intents: each player chooses a nontoken creature in APNAP order and all chosen creatures are sacrificed simultaneously; rolls a d20 plus controller's sacrificed creature's toughness (LKI, 0 if none); on 1-14 returns a creature card put into a graveyard this way under your control, and on 15+ returns up to two."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b4-13-diviners-portent",
+      "card_name": "Diviner's Portent",
+      "face_name": "Diviner's Portent",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Roll a d20 and add the number of cards in your hand.\n1\u201414 | Draw X cards.\n15+ | Scry X, then draw X cards."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b4-13-diviners-portent-v1",
+          "effects": [
+            {
+              "op": "p2_b4_13_diviners_portent",
+              "p2_b4_13_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-13",
+            "cr-121-1",
+            "cr-701-18",
+            "cr-706-2"
+          ],
+          "capability_deps": [
+            "spell.diviners_portent.d20_hand_size_scry_draw_x"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via DivinersPortentChoiceHandler and DivinersPortentIntent: rolls a d20 and adds the number of cards in your hand; on 1-14 draws X cards, and on 15+ scries X (via built-in ScryChoiceHandler) then draws X cards."
+        }
+      ]
+    }
+  ]
+}
