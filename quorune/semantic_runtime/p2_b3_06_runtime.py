@@ -205,7 +205,7 @@ def _move_card_to_battlefield(sink: Any, card: Any, controller: str, *, reason: 
         sink._move_card_zone(card, "battlefield", controller=controller, reason=reason)
         return
     if hasattr(sink, "move_card"):
-        sink.move_card(card, "battlefield", controller=controller, reason=reason)
+        sink.move_card(card.object_id, "battlefield", controller=controller, reason=reason)
         return
     # Minimal fallback if helper name differs.
     owner = card.owner
