@@ -1,0 +1,91 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "spell-regrow-exile-pull-from-the-deep",
+      "card_name": "Pull from the Deep",
+      "face_name": "Pull from the Deep",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Return up to one target instant card and up to one target sorcery card from your graveyard to your hand. Exile Pull from the Deep."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "pull-from-the-deep-spell-regrow-exile-v1",
+          "effects": [
+            {
+              "op": "pull_from_the_deep_regrow_spells_exile",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "graveyard-to-hand",
+            "up-to-one-instant-and-sorcery",
+            "self-exile-on-resolution",
+            "cr-115-1a",
+            "cr-400-7",
+            "cr-404-1",
+            "cr-406-1",
+            "cr-608-2b",
+            "cr-608-2c",
+            "cr-608-2n"
+          ],
+          "capability_deps": [
+            "spell.return_up_to_one_instant_and_sorcery_self_exile"
+          ],
+          "lowerable": true,
+          "reason": "Wired via PullFromTheDeepChoiceHandler: return up to one target instant card and up to one target sorcery card from controller's graveyard to hand, then exile Pull from the Deep unless all chosen targets became illegal."
+        }
+      ]
+    },
+    {
+      "handler_id": "enchantment-burn-starfall",
+      "card_name": "Starfall",
+      "face_name": "Starfall",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Starfall deals 3 damage to target creature. If that creature is an enchantment, Starfall deals 3 damage to that creature's controller."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "starfall-enchantment-burn-v1",
+          "effects": [
+            {
+              "op": "starfall_damage_creature_and_enchantment_controller",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "damage-target-creature",
+            "conditional-enchantment-controller-burn",
+            "cr-115-1a",
+            "cr-120-3a",
+            "cr-120-3e",
+            "cr-300-2",
+            "cr-608-2b",
+            "cr-608-2h"
+          ],
+          "capability_deps": [
+            "spell.damage_target_creature_bonus_if_enchantment"
+          ],
+          "lowerable": true,
+          "reason": "Wired via StarfallChoiceHandler: deals 3 damage to target creature on the battlefield, and if that creature is an enchantment, deals 3 damage to that creature's controller."
+        }
+      ]
+    }
+  ]
+}
