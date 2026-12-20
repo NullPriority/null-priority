@@ -1,0 +1,92 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b7-13-lorehold-command",
+      "card_name": "Lorehold Command",
+      "face_name": "Lorehold Command",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Choose two —\n• Create a 3/2 red and white Spirit creature token.\n• Creatures you control get +1/+0 and gain indestructible and haste until end of turn.\n• Lorehold Command deals 3 damage to any target. Target player gains 3 life.\n• Sacrifice a permanent, then draw two cards."
+          },
+          "node_index": 0,
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b7-13-lorehold-command-v1",
+          "effects": [
+            {
+              "op": "p2_b7_13_lorehold_command",
+              "p2_b7_13_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-13",
+            "cr-111-1",
+            "cr-115-1a",
+            "cr-119-3",
+            "cr-120-3",
+            "cr-121-1",
+            "cr-611-2a",
+            "cr-613-4c",
+            "cr-700-2",
+            "cr-700-2f",
+            "cr-701-17a",
+            "cr-702-10",
+            "cr-702-12"
+          ],
+          "capability_deps": [
+            "spell.lorehold_command.modal_two_of_four"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via LoreholdCommandChoiceHandler: modal instant choosing two distinct modes executed in printed order (create 3/2 red/white Spirit token; creatures you control get +1/+0, indestructible, haste until EOT; deal 3 damage to any target and target player gains 3 life; sacrifice a permanent then draw two cards)."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b7-13-meteor-swarm",
+      "card_name": "Meteor Swarm",
+      "face_name": "Meteor Swarm",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Meteor Swarm deals 8 damage divided as you choose among X target creatures and/or planeswalkers."
+          },
+          "node_index": 0,
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b7-13-meteor-swarm-v1",
+          "effects": [
+            {
+              "op": "p2_b7_13_meteor_swarm",
+              "p2_b7_13_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-13",
+            "cr-107-3a",
+            "cr-115-1a",
+            "cr-120-3",
+            "cr-601-2d",
+            "cr-608-2b"
+          ],
+          "capability_deps": [
+            "spell.meteor_swarm.divided_damage_x_targets"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via MeteorSwarmChoiceHandler: deals 8 damage divided as chosen among X distinct target creatures and/or planeswalkers (at least 1 damage per target, no redistribution if a target becomes illegal before resolution)."
+        }
+      ]
+    }
+  ]
+}
