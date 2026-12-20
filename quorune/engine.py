@@ -3735,6 +3735,11 @@ class CommanderEngine(
                 triggered_refs.extend(
                     collect_river_songs_diary_upkeep_triggers(self, event, context, trigger_batch=trigger_batch)
                 )
+            elif event == "creature.blocks" and self.state.delayed_triggers:
+                from .semantic_runtime.p2_b3_25_runtime import collect_noxious_assault_block_triggers
+                triggered_refs.extend(
+                    collect_noxious_assault_block_triggers(self, event, context, trigger_batch=trigger_batch)
+                )
             return triggered_refs
 
         if event not in {"card.drawn", "card.second_draw", DRAW_EXCEPT_FIRST_OWN_STEP_EVENT}:
