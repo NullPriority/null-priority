@@ -117,6 +117,11 @@ class _FakeSink:
     def __init__(self, seats: tuple[str, ...] = ("P1", "P2", "P3")) -> None:
         self.state = _FakeState(seats=seats)
         self.damage_log: list[dict[str, Any]] = []
+        self._ce_seq = 0
+
+    def _next_ref(self, prefix: str) -> str:
+        self._ce_seq += 1
+        return f"{prefix}:{self._ce_seq}"
 
     def _next_zone_timestamp(self) -> int:
         self.state.timestamp_sequence += 1
@@ -126,6 +131,10 @@ class _FakeSink:
         ts = self.state.next_timestamp
         self.state.next_timestamp += 1
         return ts
+
+    def register_continuous_effect(self, effect: Any) -> Any:
+        self.state.continuous_effects.append(effect)
+        return effect
 
     def add_card(self, card: _FakeCard) -> _FakeCard:
         self.state.cards[card.object_id] = card
