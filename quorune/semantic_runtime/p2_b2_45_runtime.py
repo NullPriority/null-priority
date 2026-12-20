@@ -261,6 +261,8 @@ def bind_p2_b2_45_effect(
     if op == PRISONERS_DILEMMA_OP:
         if raw_effect.get("p2_b2_45_version") != 1:
             raise SemanticNodeError("Prisoner's Dilemma effect version must be 1")
+        if "_caster" in raw_effect and "_order" in raw_effect and "_choices" in raw_effect:
+            return raw_effect
         caster = item.controller
         if caster not in host.active_seats:
             return None

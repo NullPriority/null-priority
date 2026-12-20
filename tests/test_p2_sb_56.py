@@ -330,7 +330,11 @@ class P2Sb56MetadataAndFragmentTests(unittest.TestCase):
 
     def test_prisoners_dilemma_compiles_with_spec_p2_sb_56(self) -> None:
         rec = self.db.by_oracle_id(PRISONERS_DILEMMA_ORACLE_ID)
-        compiled = compile_oracle_card(rec)
+        compiled = compile_oracle_card(
+            rec,
+            capability_registry=_cloned_registry_with_sb56_trusted(),
+            capability_profile="commander_review",
+        )
         matched = [
             node
             for face in compiled.faces
@@ -345,7 +349,11 @@ class P2Sb56MetadataAndFragmentTests(unittest.TestCase):
 
     def test_the_five_doctors_compiles_with_spec_p2_sb_56(self) -> None:
         rec = self.db.by_oracle_id(THE_FIVE_DOCTORS_ORACLE_ID)
-        compiled = compile_oracle_card(rec)
+        compiled = compile_oracle_card(
+            rec,
+            capability_registry=_cloned_registry_with_sb56_trusted(),
+            capability_profile="commander_review",
+        )
         matched = [
             node
             for face in compiled.faces
@@ -417,7 +425,7 @@ class P2Sb56PrisonersDilemmaTests(unittest.TestCase):
         self.assertEqual(engine.state.players["A"].life, before["A"])
         for opp in ("B", "C", "D"):
             self.assertEqual(engine.state.players[opp].life, before[opp] - 4)
-        reveal_events = [e for e in engine.state.log if e.code == PRISONERS_DILEMMA_REVEAL_EVENT]
+        reveal_events = [e for e in engine.state.events if e.code == PRISONERS_DILEMMA_REVEAL_EVENT]
         self.assertEqual(len(reveal_events), 1)
         self.assertEqual(reveal_events[0].details["outcome"], "all_silence")
 
@@ -429,7 +437,7 @@ class P2Sb56PrisonersDilemmaTests(unittest.TestCase):
         self.assertEqual(engine.state.players["A"].life, before["A"])
         for opp in ("B", "C", "D"):
             self.assertEqual(engine.state.players[opp].life, before[opp] - 8)
-        reveal_events = [e for e in engine.state.log if e.code == PRISONERS_DILEMMA_REVEAL_EVENT]
+        reveal_events = [e for e in engine.state.events if e.code == PRISONERS_DILEMMA_REVEAL_EVENT]
         self.assertEqual(len(reveal_events), 1)
         self.assertEqual(reveal_events[0].details["outcome"], "all_snitch")
 
@@ -451,7 +459,7 @@ class P2Sb56PrisonersDilemmaTests(unittest.TestCase):
         self.assertEqual(engine.state.players["B"].life, before["B"] - 12)
         self.assertEqual(engine.state.players["C"].life, before["C"])
         self.assertEqual(engine.state.players["D"].life, before["D"] - 12)
-        reveal_events = [e for e in engine.state.log if e.code == PRISONERS_DILEMMA_REVEAL_EVENT]
+        reveal_events = [e for e in engine.state.events if e.code == PRISONERS_DILEMMA_REVEAL_EVENT]
         self.assertEqual(len(reveal_events), 1)
         self.assertEqual(reveal_events[0].details["outcome"], "mixed")
 
@@ -534,7 +542,7 @@ class P2Sb56TheFiveDoctorsTests(unittest.TestCase):
             self.assertEqual(engine.state.cards[d.object_id].zone, "hand")
         self.assertNotIn(decoy.ref, legal_refs)
         self.assertEqual(engine.state.cards[decoy.object_id].zone, "library")
-        reveals = [e for e in engine.state.log if e.code == THE_FIVE_DOCTORS_REVEAL_EVENT]
+        reveals = [e for e in engine.state.events if e.code == THE_FIVE_DOCTORS_REVEAL_EVENT]
         self.assertEqual(len(reveals), 1)
         self.assertFalse(reveals[0].details["kicked"])
 
@@ -547,7 +555,7 @@ class P2Sb56TheFiveDoctorsTests(unittest.TestCase):
             self.assertEqual(engine.state.cards[d.object_id].zone, "battlefield")
             self.assertEqual(engine.state.cards[d.object_id].controller, "A")
         self.assertEqual(engine.state.cards[decoy.object_id].zone, "library")
-        reveals = [e for e in engine.state.log if e.code == THE_FIVE_DOCTORS_REVEAL_EVENT]
+        reveals = [e for e in engine.state.events if e.code == THE_FIVE_DOCTORS_REVEAL_EVENT]
         self.assertEqual(len(reveals), 1)
         self.assertTrue(reveals[0].details["kicked"])
 
