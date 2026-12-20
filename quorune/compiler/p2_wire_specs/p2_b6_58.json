@@ -1,0 +1,127 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b6-58-case-the-joint",
+      "card_name": "Case the Joint",
+      "face_name": "Case the Joint",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Draw two cards, then look at the top card of each player's library."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b6-58-case-the-joint-v1",
+          "effects": [
+            {
+              "op": "p2_b6_58_case_the_joint",
+              "p2_b6_58_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-58",
+            "cr-121-1",
+            "cr-401-2",
+            "cr-401-3",
+            "cr-608-2",
+            "cr-701-16"
+          ],
+          "capability_deps": [
+            "spell.case_the_joint.draw_two_look_top_each_library"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via CaseTheJointChoiceHandler: controller draws two cards (CR 121.1), then privately looks at the top card of each player's library in APNAP order without leaking hidden card identities in public events."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b6-58-deathbonnet-sprout",
+      "card_name": "Deathbonnet Sprout // Deathbonnet Hulk",
+      "face_name": "Deathbonnet Sprout",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "At the beginning of your upkeep, mill a card. Then if there are three or more creature cards in your graveyard, transform this creature."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "step.upkeep.begin",
+          "template_id": "p2-b6-58-deathbonnet-sprout-v1",
+          "effects": [
+            {
+              "op": "p2_b6_58_deathbonnet_sprout_upkeep",
+              "p2_b6_58_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-58",
+            "cr-400-7",
+            "cr-503-1",
+            "cr-603-1",
+            "cr-701-13",
+            "cr-701-28",
+            "cr-712-14"
+          ],
+          "capability_deps": [
+            "trigger.deathbonnet_sprout.upkeep_mill_conditional_transform"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via DeathbonnetSproutUpkeepHandler: at the beginning of controller's upkeep, mills a card (CR 701.13); if three or more creature cards are in controller's graveyard, transforms Deathbonnet Sprout into Deathbonnet Hulk (CR 701.28)."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b6-58-deathbonnet-hulk",
+      "card_name": "Deathbonnet Sprout // Deathbonnet Hulk",
+      "face_name": "Deathbonnet Hulk",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "At the beginning of your upkeep, you may exile a card from a graveyard. If a creature card was exiled this way, put a +1/+1 counter on this creature."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "step.upkeep.begin",
+          "template_id": "p2-b6-58-deathbonnet-hulk-v1",
+          "effects": [
+            {
+              "op": "p2_b6_58_deathbonnet_hulk_upkeep",
+              "p2_b6_58_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-58",
+            "cr-122-1a",
+            "cr-400-7",
+            "cr-503-1",
+            "cr-603-1",
+            "cr-608-2h",
+            "cr-701-10"
+          ],
+          "capability_deps": [
+            "trigger.deathbonnet_hulk.upkeep_may_exile_gy_counter"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via DeathbonnetHulkUpkeepHandler: at the beginning of controller's upkeep, optionally exiles a card from any graveyard; if a creature card was exiled this way, puts a +1/+1 counter on this creature."
+        }
+      ]
+    }
+  ]
+}
