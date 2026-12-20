@@ -196,6 +196,7 @@ from .p2_b5_25_runtime import P2_B5_25_INTENT_TYPES, execute_p2_b5_25_intent
 from .p2_b5_32_runtime import P2_B5_32_INTENT_TYPES, execute_p2_b5_32_intent
 from .p2_b5_35_runtime import P2_B5_35_INTENT_TYPES, execute_p2_b5_35_intent
 from .p2_b5_31_runtime import P2_B5_31_INTENT_TYPES, execute_p2_b5_31_intent
+from .p2_b5_57_runtime import P2_B5_57_INTENT_TYPES, execute_p2_b5_57_intent
 from .p2_b5_41_runtime import P2_B5_41_INTENT_TYPES, execute_p2_b5_41_intent
 from .p2_b5_40_runtime import P2_B5_40_INTENT_TYPES, execute_p2_b5_40_intent
 from .p2_b5_42_runtime import P2_B5_42_INTENT_TYPES, execute_p2_b5_42_intent
@@ -626,6 +627,8 @@ def execute_creation_intent(sink,intent):
         return execute_p2_b5_35_intent(sink, intent)
     if isinstance(intent, P2_B5_31_INTENT_TYPES):
         return execute_p2_b5_31_intent(sink, intent)
+    if isinstance(intent, P2_B5_57_INTENT_TYPES):
+        return execute_p2_b5_57_intent(sink, intent)
     if isinstance(intent, P2_B5_41_INTENT_TYPES):
         return execute_p2_b5_41_intent(sink, intent)
     if isinstance(intent, P2_B5_40_INTENT_TYPES):
