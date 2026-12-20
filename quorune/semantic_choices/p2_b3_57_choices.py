@@ -115,6 +115,7 @@ class MoggAssassinChoiceHandler:
                 opp_actor = c_card.controller if c_card is not None else ""
             return SemanticChoicePreparation(
                 request=None,
+                continuation_effect=None,
                 preparation_intents=(
                     MoggAssassinIntent(
                         actor=actor,
@@ -136,6 +137,7 @@ class MoggAssassinChoiceHandler:
             if not legal:
                 return SemanticChoicePreparation(
                     request=None,
+                    continuation_effect=None,
                     preparation_intents=(),
                     auto_continue=AutoContinue(
                         reason=f"{MOGG_ASSASSIN_NAME} has no legal opponent-controlled creature targets",
@@ -187,6 +189,7 @@ class MoggAssassinChoiceHandler:
         if not legal_opp:
             return SemanticChoicePreparation(
                 request=None,
+                continuation_effect=None,
                 preparation_intents=(
                     MoggAssassinIntent(
                         actor=actor,
@@ -350,6 +353,7 @@ class PlanarChaosUpkeepChoiceHandler:
             raise SemanticChoiceError("Planar Chaos upkeep won_override must be a bool or None")
         return SemanticChoicePreparation(
             request=None,
+            continuation_effect=None,
             preparation_intents=(
                 PlanarChaosUpkeepIntent(
                     actor=actor,
@@ -417,6 +421,7 @@ class PlanarChaosCastChoiceHandler:
             raise SemanticChoiceError("Planar Chaos cast won_override must be a bool or None")
         return SemanticChoicePreparation(
             request=None,
+            continuation_effect=None,
             preparation_intents=(
                 PlanarChaosCastIntent(
                     actor=actor,
