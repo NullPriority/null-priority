@@ -237,7 +237,16 @@ def _pass_all_priority(
             return
         res = session.act(principals[0], {"action_id": "pass"})
         if not res.ok:
-            return
+            raise AssertionError(f"pass failed for {principals[0]}: {res}")
+
+
+def _flush_triggers_and_resolve(session: CommanderSession) -> None:
+    engine = session.engine
+    if engine.state.pending_trigger_batches:
+        engine.permissions.invalidate_current()
+        engine.state.pending_decision = None
+        engine._grant_priority(engine.state.active_player)
+    _pass_all_priority(session)
 
 
 def _push_spell_on_stack(session: CommanderSession, card: CardInstance, controller: str) -> None:
@@ -581,8 +590,7 @@ class P2Sb33MasterGallifreyTests(unittest.TestCase):
             semantic_events=True,
             transition_kind=ZoneTransitionKind.ORDINARY,
         )
-        engine.pump()
-        _pass_all_priority(session)
+        _flush_triggers_and_resolve(session)
         # Step 1: Controller chooses to exile.
         res = session.act("pilot:A", {"action_id": "choose", "value": "exile"})
         self.assertTrue(res.ok, res)
@@ -610,8 +618,7 @@ class P2Sb33MasterGallifreyTests(unittest.TestCase):
             semantic_events=True,
             transition_kind=ZoneTransitionKind.ORDINARY,
         )
-        engine.pump()
-        _pass_all_priority(session)
+        _flush_triggers_and_resolve(session)
         res = session.act("pilot:A", {"action_id": "choose", "value": "exile"})
         self.assertTrue(res.ok, res)
         self.assertEqual(session.pending_principals(), ["pilot:B"])
@@ -641,8 +648,7 @@ class P2Sb33MasterGallifreyTests(unittest.TestCase):
             semantic_events=True,
             transition_kind=ZoneTransitionKind.ORDINARY,
         )
-        engine.pump()
-        _pass_all_priority(session)
+        _flush_triggers_and_resolve(session)
         res = session.act("pilot:A", {"action_id": "choose", "value": "exile"})
         self.assertTrue(res.ok, res)
         # Tied between B and C — controller A chooses C!
@@ -669,8 +675,7 @@ class P2Sb33MasterGallifreyTests(unittest.TestCase):
             non_art.object_id, "graveyard", reason="destroy", semantic_events=True,
             transition_kind=ZoneTransitionKind.ORDINARY,
         )
-        engine.pump()
-        _pass_all_priority(session)
+        _flush_triggers_and_resolve(session)
         self.assertEqual(session.state.pending_decision.kind, "priority")
 
         # Real nontoken artifact creature dies, controller declines exile -> stays in GY, no villainous choice.
@@ -679,8 +684,7 @@ class P2Sb33MasterGallifreyTests(unittest.TestCase):
             real.object_id, "graveyard", reason="destroy", semantic_events=True,
             transition_kind=ZoneTransitionKind.ORDINARY,
         )
-        engine.pump()
-        _pass_all_priority(session)
+        _flush_triggers_and_resolve(session)
         res = session.act("pilot:A", {"action_id": "choose", "value": "decline"})
         self.assertTrue(res.ok, res)
         self.assertEqual(real.zone, "graveyard")

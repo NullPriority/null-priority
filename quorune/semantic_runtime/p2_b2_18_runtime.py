@@ -258,7 +258,6 @@ def ensure_girl_noble_vanishing_programs(semantics: Any) -> tuple[str, str]:
 
 def _girl_noble_token_characteristics() -> dict[str, Any]:
     return {
-        "name": "Human Noble Token",
         "type_line": "Token Creature — Human Noble",
         "colors": ["W"],
         "power": "1",
@@ -357,7 +356,7 @@ def execute_girl_chapter_1_intent(sink: Any, intent: GirlChapter1TokenIntent) ->
         name=intent.name,
         quantity=intent.quantity,
         tapped=False,
-        copy_snapshot=_girl_noble_copy_snapshot(),
+        characteristics=_girl_noble_token_characteristics(),
         effect_entry_counters=(
             EffectEntryCounter("time", intent.vanishing, intent.actor, intent.stack_ref, "702.63a"),
         ),
@@ -367,6 +366,7 @@ def execute_girl_chapter_1_intent(sink: Any, intent: GirlChapter1TokenIntent) ->
         tok = next((c for c in sink.state.cards.values() if c.ref == ref), None)
         if tok is None or tok.zone != "battlefield":
             continue
+        tok.oracle_id = GIRL_NOBLE_TOKEN_ORACLE_ID
         shield_id = f"prevention.shield:p2-b2-18:girl-noble:{tok.logical_object_id}"
         if any(s.shield_id == shield_id for s in sink.state.damage_prevention_shields):
             continue
@@ -684,7 +684,7 @@ class MasterFormedAnewBodyThiefIntent:
 
 def execute_body_thief_exile_intent(sink: Any, intent: MasterFormedAnewBodyThiefIntent) -> str | None:
     """Exile the chosen creature you control and put a takeover counter on it in exile."""
-    from ..entry_counter_model import EffectEntryCounter
+    from ..counter_state import CounterChange, commit_counter_changes, plan_counter_changes
     from ..semantic_runtime.intents import ZoneMoveIntent
 
     card = sink._resolve_object(intent.actor, intent.card_ref, zones={"battlefield"})
@@ -704,11 +704,20 @@ def execute_body_thief_exile_intent(sink: Any, intent: MasterFormedAnewBodyThief
         controlled_only=True,
         optional_if_missing=True,
         expected_zone_change_counter=card.zone_change_counter,
-        effect_entry_counters=(
-            EffectEntryCounter(intent.counter, 1, intent.actor, intent.stack_ref, "603.2"),
-        ),
     )
     sink.move_object_intent(zone_intent)
+    exiled = sink._resolve_object(intent.actor, intent.card_ref, zones={"exile"})
+    if exiled is not None and exiled.zone == "exile":
+        change = CounterChange(
+            subject_kind="permanent",
+            subject_id=exiled.object_id,
+            counter_name=intent.counter,
+            amount=1,
+            expected_zone="exile",
+            expected_logical_object_id=exiled.logical_object_id,
+        )
+        plan = plan_counter_changes(sink, (change,))
+        commit_counter_changes(sink, plan)
     return intent.card_ref
 
 
