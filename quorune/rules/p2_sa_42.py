@@ -33,10 +33,13 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-import re
 from typing import Any
 
-from .p2_common import PERMANENT_TYPES as _PERMANENT_TYPES, primary_types
+from .p2_sa_col_3_common import (
+    extract_mana_symbols as _extract_mana_symbols,
+    is_permanent_type_line as _is_permanent_type_line,
+    mana_value_from_cost,
+)
 
 FAMILY_CARDS: tuple[str, ...] = (
     "Jegantha, the Wellspring",
@@ -55,16 +58,7 @@ SLITHERMUSE_CAPABILITY = "trigger.ltb.choose_opponent_draw_hand_difference"
 SUBTERFUGE_CAPABILITY = "trigger.etb.grant_flying_and_combat_damage_draw_eot"
 REAPER_CAPABILITY = "trigger.dies.opponent_minus_one_counter_reanimate_once_per_turn"
 
-_SYMBOL_RE = re.compile(r"\{([^}]+)\}")
 _NON_GENERIC_SINGLE = frozenset({"C", "W", "U", "B", "R", "G"})
-
-
-def _extract_mana_symbols(mana_cost: str) -> tuple[str, ...]:
-    return tuple(token.strip().upper() for token in _SYMBOL_RE.findall(mana_cost or ""))
-
-
-def _is_permanent_type_line(type_line: str) -> bool:
-    return bool(primary_types(type_line) & _PERMANENT_TYPES)
 
 
 # ---------------------------------------------------------------------------
@@ -295,20 +289,7 @@ def resolve_reaper_dies_trigger(
 
 def permanent_card_mana_value_in_graveyard(mana_cost: str) -> int:
     """Compute mana value of a card in a graveyard with ``{X}`` = 0 (CR 202.3e)."""
-    total = 0
-    for sym in _extract_mana_symbols(mana_cost):
-        if sym == "X":
-            continue
-        if sym.isdigit():
-            total += int(sym)
-            continue
-        if "/" in sym:
-            parts = sym.split("/")
-            nums = [int(p) for p in parts if p.isdigit()]
-            total += max(nums) if nums else 1
-            continue
-        total += 1
-    return total
+    return mana_value_from_cost(mana_cost)
 
 
 @dataclass(frozen=True, slots=True)

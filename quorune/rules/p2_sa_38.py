@@ -33,13 +33,16 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-import re
 from typing import Any
 
 from ..errors import GameRuleError
 from .p2_common import (
     card_subtypes as _extract_subtypes,
     primary_types as _extract_primary_types,
+)
+from .p2_sa_col_3_common import (
+    extract_mana_symbols,
+    mana_value_from_symbols,
 )
 
 FAMILY_ID = "sa-38"
@@ -82,7 +85,7 @@ CAPABILITY_HERO_DRAW_X_AND_COPY_TOKEN = (
     "spell.draw_x_and_copy_token_mv_le_x"
 )
 
-_MANA_TOKEN_RE = re.compile(r"\{([^}]+)\}")
+_HERO_VARIABLE_SYMBOLS = frozenset({"X", "Y", "Z"})
 
 
 # ---------------------------------------------------------------------------
@@ -396,23 +399,10 @@ def hero_effective_mana_value(mana_cost: str, *, printed_mv: int | None = None) 
     """Compute mana value on the battlefield where ``{X}`` counts as 0 (CR 202.3e)."""
     if printed_mv is not None and not mana_cost:
         return max(0, int(printed_mv))
-    tokens = _MANA_TOKEN_RE.findall(str(mana_cost or ""))
-    if not tokens:
+    symbols = extract_mana_symbols(mana_cost)
+    if not symbols:
         return max(0, int(printed_mv)) if printed_mv is not None else 0
-    total = 0
-    for tok in tokens:
-        upper = tok.upper()
-        if upper == "X" or upper == "Y" or upper == "Z":
-            continue
-        if upper.isdigit():
-            total += int(upper)
-        elif "/" in upper:
-            parts = upper.split("/")
-            nums = [int(p) for p in parts if p.isdigit()]
-            total += max(nums) if nums else 1
-        else:
-            total += 1
-    return total
+    return mana_value_from_symbols(symbols, variable_symbols=_HERO_VARIABLE_SYMBOLS)
 
 
 def hero_validate_copy_target(
