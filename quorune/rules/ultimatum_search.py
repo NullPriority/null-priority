@@ -2,10 +2,11 @@
 from collections.abc import Mapping
 from dataclasses import dataclass
 from _quorune_rules_native import native_ultimatum_search_body,native_distinct_monocolored_candidates
-from ..discover_model import discover_options_fingerprint,discover_zone_counter
+from ..discover_model import discover_zone_counter
 from ..errors import GameRuleError
 from ..replacement.immutable import FrozenMap,freeze_value,thaw_value
 from .library_selection import LibrarySelectionObjectIdentity
+from .rdup_4_common import execute_free_cast,free_cast_pairs
 
 CAPABILITY='library.search.distinct_monocolor_opponent_exclusion_free_cast'
 MECHANIC='distinct-monocolor-opponent-choice-free-casts'
@@ -119,21 +120,9 @@ def execute_search(host,intent):
 
 
 def cast_pairs(host,*,actor,stack_ref,effect):
-    from .casting.face_queries import offered_cast_methods
-    from .casting.proposal import build_cast_offer
     require_item(host,actor,stack_ref)
-    identities=selected_from_effect(effect);cards=current_exiled(host,actor,identities);rows=[]
-    for card in cards:
-        for method,face in offered_cast_methods(host,card):
-            if method is not None:continue
-            proposal=build_cast_offer(host,actor,card,face_name=face,resolving_payment='free',resolving_origin='exile')
-            if proposal.offer is None:continue
-            offer=proposal.offer.to_dict(include_fingerprint=False)
-            for price in offer['cost_options']:
-                canonical={**price,'card':card.ref,'face':offer.get('face'),'from':'exile'}
-                key=discover_options_fingerprint(({'identity':card.logical_object_id,'option':canonical},))
-                rows.append(({**canonical,'id':'ultimatum-free:'+key},canonical,card))
-    return tuple(rows)
+    identities=selected_from_effect(effect);cards=current_exiled(host,actor,identities)
+    return free_cast_pairs(host,actor,cards,id_prefix='ultimatum-free',fingerprint_key='identity',origin='exile')
 
 
 def options(host,*,item,actor,effect):
@@ -170,24 +159,21 @@ def decode_cast(value):
 
 
 def execute_cast(host,intent):
-    from .resolving_cast_payments import commit_resolving_cast
     pairs=cast_pairs(host,actor=intent.actor,stack_ref=intent.stack_ref,effect=intent.effect)
-    if discover_options_fingerprint(public for public,_,_ in pairs)!=intent.options_fingerprint:
-        raise GameRuleError('Ultimatum cast choices changed')
-    response=thaw_value(intent.response)
-    matches=[(option,card) for public,option,card in pairs if response.get('cost_option') in (None,public['id'])
-             and response.get('card',card.ref)==card.ref and response.get('face') in (None,option['face'])]
-    if (len(matches)!=1 or response.get('cast_method') is not None or response.get('from') not in (None,'exile')
-            or 'x' in response and (type(response['x']) is not int or response['x']!=0)):
-        raise GameRuleError('Choose one original exiled card with X equal to zero')
-    option,card=matches[0];original=card.logical_object_id;object_id=card.object_id
-    response.update(card=card.ref,cost_option=option['id'],auto_pay=True,**{'from':'exile'})
-    if option['face'] is not None:response['face']=option['face']
-    commit_resolving_cast(host,actor=intent.actor,response=response,origin='exile',
-        payment_id=f'{intent.stack_ref}:ultimatum:{original}',replacement_selections=intent.replacement_selections)
-    card=host.state.cards[object_id]
-    if card.zone!='stack' or card.logical_object_id==original or card.controller!=intent.actor:
-        raise GameRuleError('The chosen exiled card did not become its expected spell')
+    execute_free_cast(
+        host,
+        actor=intent.actor,
+        stack_ref=intent.stack_ref,
+        response=intent.response,
+        options_fingerprint=intent.options_fingerprint,
+        replacement_selections=intent.replacement_selections,
+        pairs=pairs,
+        payment_tag='ultimatum',
+        changed_error='Ultimatum cast choices changed',
+        choice_error='Choose one original exiled card with X equal to zero',
+        post_error='The chosen exiled card did not become its expected spell',
+        origin='exile',
+    )
 
 
 def is_closed_program(program):
