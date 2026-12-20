@@ -303,10 +303,14 @@ def _pass_priority_until_decision(session: CommanderSession, max_steps: int = 80
         if eng.state.pending_trigger_batches and (
             eng.state.pending_decision is None or eng.state.pending_decision.kind == "priority"
         ):
+            if eng.state.pending_decision is not None and eng.state.pending_decision.kind == "priority":
+                eng.permissions.close_decision()
+                eng.state.pending_decision = None
             begin_pending_trigger_batch(eng)
             if eng.state.pending_decision is not None and eng.state.pending_decision.kind != "priority":
                 return
-            eng._grant_priority(eng.state.active_player)
+            if eng.state.pending_decision is None:
+                eng._grant_priority(eng.state.active_player)
         dec = session.state.pending_decision
         if dec is None or dec.kind != "priority":
             return
@@ -318,6 +322,23 @@ def _pass_priority_until_decision(session: CommanderSession, max_steps: int = 80
         res = session.act(principals[0], {"action_id": "pass"})
         if not res.ok:
             raise AssertionError(f"Failed passing priority: {res.summary}")
+
+
+def _order_triggers_so_top_matches(session: CommanderSession, top_substring: str) -> None:
+    """If a ``trigger.order`` decision is pending, order bottom-to-top so the
+    matching trigger is on TOP (resolves FIRST).
+    """
+    dec = session.state.pending_decision
+    if dec is None or dec.kind != "trigger.order":
+        return
+    seat = dec.actors[0]
+    triggers = list(dec.payload_by_actor[seat]["triggers"])
+    matching = [t["id"] for t in triggers if top_substring in str(t.get("label") or "")]
+    others = [t["id"] for t in triggers if t["id"] not in matching]
+    ordered = others + matching  # bottom-to-top -> matching resolves FIRST
+    res = session.act(f"pilot:{seat}", {"action_id": "order", "order": ordered})
+    if not res.ok:
+        raise AssertionError(f"Trigger order failed for {seat}: {res.summary}")
 
 
 def _choice_legal_refs(session: CommanderSession) -> list[str]:
@@ -648,11 +669,9 @@ class P2Sb48RegenerationsRestoredTests(unittest.TestCase):
         # Set to 1 time counter, then remove the last one.
         regen.counters["time"] = 1
         _remove_time_counters(eng, regen, 1)
-        # Put Regenerations Restored's trigger on top (resolves before Vanishing sacrifice).
-        # If stack has 2 items, ensure regen trigger resolves first when both are owned by A.
-        if len(eng.state.stack) == 2 and "Vanishing" in eng.state.stack[-1].label:
-            eng.state.stack[0], eng.state.stack[1] = eng.state.stack[1], eng.state.stack[0]
-
+        _pass_priority_until_decision(session)
+        # Put Regenerations Restored's own trigger on top (resolves before Vanishing sacrifice).
+        _order_triggers_so_top_matches(session, "Whenever one or more time counters")
         _pass_priority_until_decision(session)
         # Complete scry 1 -> put on bottom.
         top_refs = _choice_legal_refs(session)
@@ -678,10 +697,9 @@ class P2Sb48RegenerationsRestoredTests(unittest.TestCase):
         start_life = eng.state.players["A"].life
         regen.counters["time"] = 1
         _remove_time_counters(eng, regen, 1)
+        _pass_priority_until_decision(session)
         # Put Vanishing sacrifice trigger on top so it resolves FIRST.
-        if len(eng.state.stack) == 2 and "Vanishing" in eng.state.stack[0].label:
-            eng.state.stack[0], eng.state.stack[1] = eng.state.stack[1], eng.state.stack[0]
-
+        _order_triggers_so_top_matches(session, "Vanishing")
         _pass_priority_until_decision(session)
         # Scry 1 still happens!
         top_refs = _choice_legal_refs(session)
@@ -709,9 +727,8 @@ class P2Sb48RegenerationsRestoredTests(unittest.TestCase):
         _remove_time_counters(eng, regen, 1)
         # Add a time counter back before resolution.
         regen.counters["time"] = 1
-        if len(eng.state.stack) == 2 and "Vanishing" in eng.state.stack[-1].label:
-            eng.state.stack[0], eng.state.stack[1] = eng.state.stack[1], eng.state.stack[0]
-
+        _pass_priority_until_decision(session)
+        _order_triggers_so_top_matches(session, "Whenever one or more time counters")
         _pass_priority_until_decision(session)
         top_refs = _choice_legal_refs(session)
         _submit_choice(session, "A", {"cards": {"top": top_refs, "bottom": []}})
