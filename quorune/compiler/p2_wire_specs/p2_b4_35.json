@@ -1,0 +1,116 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b4-35-wall-of-stolen-identity",
+      "card_name": "Wall of Stolen Identity",
+      "face_name": "Wall of Stolen Identity",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "You may have this creature enter as a copy of any creature on the battlefield, except it's a Wall in addition to its other types and has defender. When you do, tap the copied creature and it doesn't untap during its controller's untap step for as long as you control this creature."
+          },
+          "node_index": 0,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "continuous",
+          "template_id": "p2-b4-35-wall-of-stolen-identity-clone-v1",
+          "effects": [
+            {
+              "op": "p2_b4_35_wall_of_stolen_identity_clone",
+              "p2_b4_35_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-35",
+            "cr-400-7",
+            "cr-603-12",
+            "cr-614-1c",
+            "cr-614-12",
+            "cr-707-2",
+            "cr-707-5",
+            "cr-707-9b"
+          ],
+          "capability_deps": [
+            "replacement.wall_of_stolen_identity.copy_wall_defender_lock"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via WallOfStolenIdentityChoiceHandler and WallOfStolenIdentityCloneIntent: optionally enters as a copy of any creature on the battlefield (non-targeting, CR 707.2) except it is a Wall in addition to its other types and has defender; reflexive trigger (CR 603.12) taps the copied creature and prevents it from untapping during its controller's untap step for as long as you control Wall of Stolen Identity (CR 400.7-aware riders on PlayerState.stats)."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b4-35-gyrus-waker-of-corpses",
+      "card_name": "Gyrus, Waker of Corpses",
+      "face_name": "Gyrus, Waker of Corpses",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Gyrus enters with a number of +1/+1 counters on it equal to the amount of mana spent to cast it."
+          },
+          "node_index": 0,
+          "kind": "replacement_effect",
+          "active_zone": "all",
+          "event": "zone.change",
+          "template_id": "p2-b4-35-gyrus-etb-counters-v1",
+          "effects": [
+            {
+              "op": "p2_b4_35_gyrus_etb_counters",
+              "p2_b4_35_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-35",
+            "cr-107-3",
+            "cr-122-6",
+            "cr-614-1c",
+            "cr-614-12"
+          ],
+          "capability_deps": [
+            "replacement.gyrus.etb_counters_mana_spent"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via GyrusEtbCountersChoiceHandler and GyrusEtbCountersIntent: Gyrus enters with a number of +1/+1 counters equal to the total amount of mana spent to cast it (0 if put onto the battlefield without being cast)."
+        },
+        {
+          "match": {
+            "exact_material": "Whenever Gyrus attacks, you may exile target creature card with lesser power from your graveyard. If you do, create a token that's a copy of that card and that's tapped and attacking. Exile the token at end of combat."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.attacks",
+          "template_id": "p2-b4-35-gyrus-attack-reanimate-v1",
+          "effects": [
+            {
+              "op": "p2_b4_35_gyrus_attack_reanimate",
+              "p2_b4_35_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-35",
+            "cr-400-7",
+            "cr-508-4",
+            "cr-603-2",
+            "cr-603-7",
+            "cr-707-2"
+          ],
+          "capability_deps": [
+            "trigger.attacks.gyrus_exile_graveyard_copy_token"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via GyrusAttackReanimateChoiceHandler and GyrusAttackReanimateIntent: optionally exiles target creature card with power strictly less than Gyrus's current effective power from controller's graveyard via ZoneTransitionOwner.move_card, creates a tapped and attacking token copy of it, and schedules a CR 400.7-aware delayed trigger on PlayerState.stats to exile the token at end of combat."
+        }
+      ]
+    }
+  ]
+}
