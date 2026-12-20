@@ -69,7 +69,7 @@ def _make_card(
 
 
 def _make_state(seats: tuple[str, ...] = ("p0", "p1", "p2", "p3")) -> SimpleNamespace:
-    players = {seat: PlayerState(seat=seat, in_game=True) for seat in seats}
+    players = {seat: PlayerState(seat=seat, name=seat, in_game=True) for seat in seats}
     return SimpleNamespace(
         turn_order=list(seats),
         players=players,
