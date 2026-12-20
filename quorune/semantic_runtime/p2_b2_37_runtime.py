@@ -98,12 +98,12 @@ def _is_creature_on_battlefield(sink: Any, card: Any) -> bool:
         return False
     types_set: set[str] = set()
     if hasattr(sink, "_effective_type_parts"):
-        primaries, _ = sink._effective_type_parts(card)
+        primaries, *_ = sink._effective_type_parts(card)
         types_set.update(str(t).casefold() for t in primaries)
     else:
         parsed = type_parts(getattr(card, "type_line", "") or "")
-        if parsed and len(parsed) >= 2:
-            types_set.update(str(t).casefold() for t in parsed[1])
+        if parsed:
+            types_set.update(str(t).casefold() for t in parsed[0])
     return "creature" in types_set
 
 
@@ -117,8 +117,8 @@ def _is_creature_card_type(card: Any, sink: Any = None) -> bool:
         raw_types = getattr(card, "types", ()) or ()
         return any(str(t).casefold() == "creature" for t in raw_types)
     parsed = type_parts(raw_type_line)
-    if parsed and len(parsed) >= 2:
-        return any(str(t).casefold() == "creature" for t in parsed[1])
+    if parsed:
+        return any(str(t).casefold() == "creature" for t in parsed[0])
     return "creature" in raw_type_line.casefold()
 
 

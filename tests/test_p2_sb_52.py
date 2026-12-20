@@ -85,7 +85,13 @@ class _StubCardDB:
     def get_by_oracle_id(self, oracle_id: str) -> CardRecord | None:
         return self._by_oid.get(oracle_id)
 
+    def by_oracle_id(self, oracle_id: str) -> CardRecord | None:
+        return self._by_oid.get(oracle_id)
+
     def get_by_name(self, name: str) -> CardRecord | None:
+        return self._by_name.get(name.casefold())
+
+    def by_name(self, name: str) -> CardRecord | None:
         return self._by_name.get(name.casefold())
 
     def rulings_for_oracle(self, oracle_id: str) -> tuple[object, ...]:
