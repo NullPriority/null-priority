@@ -1,0 +1,186 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b2-11-cult-of-skaro",
+      "card_name": "Cult of Skaro",
+      "face_name": "Cult of Skaro",
+      "expected_node_count": 5,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever Cult of Skaro attacks, choose one at random —"
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.attacks",
+          "event_condition": {
+            "field": "card",
+            "op": "eq",
+            "value": "$source.ref"
+          },
+          "template_id": "p2-b2-11-cult-of-skaro-attack-v1",
+          "effects": [
+            {
+              "op": "p2_b2_11_cult_of_skaro_attack",
+              "p2_b2_11_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b2-11",
+            "cr-111-tokens",
+            "cr-119-3-life-loss",
+            "cr-121-drawing-a-card",
+            "cr-122-counters",
+            "cr-508-1-declare-attackers",
+            "cr-603-handling-triggered-abilities",
+            "cr-700-2-modal"
+          ],
+          "capability_deps": [
+            "trigger.attack.choose_one_at_random_dalek_modes",
+            "counter.producer.fixed_effect",
+            "zone.draw.library_to_hand",
+            "token.creation.fixed_definition",
+            "trigger.event.normalized_self_attack",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via CultOfSkaroAttackHandler; awaiting trust promotion of trigger.attack.choose_one_at_random_dalek_modes."
+        },
+        {
+          "match": {
+            "exact_material": "• Thay — Put a +1/+1 counter on each artifact creature you control."
+          },
+          "node_index": 1,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "continuous",
+          "template_id": "p2-b2-11-cult-of-skaro-mode-thay-v1",
+          "effects": [],
+          "mechanics": [
+            "p2-b2-11",
+            "cr-700-2-modal"
+          ],
+          "capability_deps": [
+            "trigger.attack.choose_one_at_random_dalek_modes"
+          ],
+          "lowerable": false,
+          "reason": "Mode Thay executed by CultOfSkaroAttackHandler."
+        },
+        {
+          "match": {
+            "exact_material": "• Caan — Draw two cards."
+          },
+          "node_index": 2,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "continuous",
+          "template_id": "p2-b2-11-cult-of-skaro-mode-caan-v1",
+          "effects": [],
+          "mechanics": [
+            "p2-b2-11",
+            "cr-700-2-modal"
+          ],
+          "capability_deps": [
+            "trigger.attack.choose_one_at_random_dalek_modes"
+          ],
+          "lowerable": false,
+          "reason": "Mode Caan executed by CultOfSkaroAttackHandler."
+        },
+        {
+          "match": {
+            "exact_material": "• Sec — Create a 3/3 black Dalek artifact creature token with menace."
+          },
+          "node_index": 3,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "continuous",
+          "template_id": "p2-b2-11-cult-of-skaro-mode-sec-v1",
+          "effects": [],
+          "mechanics": [
+            "p2-b2-11",
+            "cr-700-2-modal"
+          ],
+          "capability_deps": [
+            "trigger.attack.choose_one_at_random_dalek_modes"
+          ],
+          "lowerable": false,
+          "reason": "Mode Sec executed by CultOfSkaroAttackHandler."
+        },
+        {
+          "match": {
+            "exact_material": "• Jast — Each opponent loses 4 life."
+          },
+          "node_index": 4,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "continuous",
+          "template_id": "p2-b2-11-cult-of-skaro-mode-jast-v1",
+          "effects": [],
+          "mechanics": [
+            "p2-b2-11",
+            "cr-700-2-modal"
+          ],
+          "capability_deps": [
+            "trigger.attack.choose_one_at_random_dalek_modes"
+          ],
+          "lowerable": false,
+          "reason": "Mode Jast executed by CultOfSkaroAttackHandler."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b2-11-cyber-conversion",
+      "card_name": "Cyber Conversion",
+      "face_name": "Cyber Conversion",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Turn target creature face down. It's a 2/2 Cyberman artifact creature."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "target_schema": {
+            "zones": [
+              "battlefield"
+            ],
+            "categories": [
+              "permanent"
+            ],
+            "types_any": [
+              "creature"
+            ],
+            "count": 1
+          },
+          "template_id": "p2-b2-11-cyber-conversion-v1",
+          "effects": [
+            {
+              "op": "p2_b2_11_cyber_conversion",
+              "p2_b2_11_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b2-11",
+            "cr-708-face-down-permanents",
+            "cr-712-16-double-faced-face-down",
+            "cr-713-7-meld-face-down"
+          ],
+          "capability_deps": [
+            "spell.target_creature.turn_face_down_cyberman",
+            "target.revalidate_resolution"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via CyberConversionHandler and commit_face_down_status with Layer 4 Cyberman Artifact effect; awaiting trust promotion of spell.target_creature.turn_face_down_cyberman."
+        }
+      ]
+    }
+  ]
+}

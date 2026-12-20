@@ -350,6 +350,20 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound = bind_p2_b2_04_effect(host, item, raw_effect)
             if bound is not None:
                 return item, bound
+        from .p2_b2_11_runtime import (
+            CULT_OF_SKARO_OP,
+            CYBER_CONVERSION_OP,
+            DAY_OF_THE_MOON_OP,
+            bind_cult_of_skaro_attack,
+            bind_cyber_conversion,
+            bind_day_of_the_moon_chapter,
+        )
+        if raw_effect.get("op") == CULT_OF_SKARO_OP:
+            return item, bind_cult_of_skaro_attack(host, item, raw_effect)
+        if raw_effect.get("op") == CYBER_CONVERSION_OP:
+            return item, bind_cyber_conversion(host, item, raw_effect)
+        if raw_effect.get("op") == DAY_OF_THE_MOON_OP:
+            return item, bind_day_of_the_moon_chapter(host, item, raw_effect)
     except (TypeError, ValueError, KeyError) as exc:
         raise SemanticNodeError(str(exc)) from exc
     return None

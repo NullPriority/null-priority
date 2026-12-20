@@ -470,12 +470,14 @@ def _selection_and_replacement_handlers():
         Vault11SecretVoteChoiceHandler,
     )
     from .p2_b2_04_choices import InnocuousResearcherEndStepChoiceHandler
+    from .p2_b2_11_choices import DayOfTheMoonChoiceHandler
     return (
         Vault112Chapter3ChoiceHandler(),
         Vault11SecretVoteChoiceHandler(),
         CounterpointChoiceHandler(),
         SynthAttackExileChoiceHandler(),
         PerceptionBobbleheadChoiceHandler(),
+        DayOfTheMoonChoiceHandler(),
         PlayerCounterAllocationHandler(),
         VoyageExileChoiceHandler(),
         *AMASS_CHOICE_HANDLERS,
