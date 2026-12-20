@@ -731,22 +731,22 @@ class P2Sb48RegenerationsRestoredTests(unittest.TestCase):
         _order_triggers_so_top_matches(session, "Whenever one or more time counters")
         _pass_priority_until_decision(session)
         # Complete scry 1 -> Regenerations Restored's trigger resolves FIRST while
-        # Vanishing's sacrifice trigger is still beneath it on the stack.
+        # Vanishing's sacrifice trigger is beneath it on the stack.
+        # Regenerations Restored sees 1 time counter so it does NOT exile itself and
+        # does NOT schedule an extra turn.  Then session.act auto-passes through
+        # Vanishing 12's sacrifice trigger beneath it (CR 702.63a: no intervening-if,
+        # so Vanishing sacrifices it to the graveyard rather than exile).
         top_refs = _choice_legal_refs(session)
         _submit_choice(session, "A", {"cards": {"top": top_refs, "bottom": []}})
-
-        # Right after Regenerations Restored's trigger finishes resolving: it saw 1
-        # time counter so it was NOT exiled and did NOT schedule an extra turn.
-        self.assertEqual(eng.state.players["A"].life, start_life + 1)
-        self.assertEqual(regen.zone, "battlefield")
-        self.assertEqual(regen.counters.get("time", 0), 1)
-        self.assertFalse(any(entry.extra for entry in eng.state.extra_turns))
-
-        # Now let Vanishing's sacrifice trigger resolve (CR 702.63a: no intervening-if,
-        # so it still sacrifices Regenerations Restored, still with no extra turn).
         _pass_priority_until_decision(session)
+
+        self.assertEqual(eng.state.players["A"].life, start_life + 1)
         self.assertEqual(regen.zone, "graveyard")
         self.assertFalse(any(entry.extra for entry in eng.state.extra_turns))
+        self.assertFalse(
+            any(ev.code == "turn.extra_scheduled" for ev in eng.state.events),
+            "Regenerations Restored must not schedule an extra turn when a time counter was added back",
+        )
 
     def test_regenerations_deterministic_replay_hash_p2_sb_48(self) -> None:
         session, _ = _build_session(self.db, seed=4814)
