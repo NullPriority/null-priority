@@ -127,13 +127,16 @@ def _put_on_battlefield(
     name: str,
     type_line: str,
     oracle_text: str = "",
-    oracle_id: str = "00000000-0000-0000-0000-000000000000",
+    oracle_id: str | None = None,
     power: str | None = None,
     toughness: str | None = None,
     is_commander: bool = False,
 ) -> CardInstance:
     ctrl = controller or owner
     oid = f"obj-{ref}"
+    resolved_oracle_id = oracle_id
+    if resolved_oracle_id is None:
+        resolved_oracle_id = engine.card_db.lookup(name).oracle_id
     copy_overrides: dict[str, object] = {
         "name": name,
         "type_line": type_line,
@@ -153,7 +156,7 @@ def _put_on_battlefield(
     card = CardInstance(
         object_id=oid,
         ref=ref,
-        oracle_id=oracle_id,
+        oracle_id=resolved_oracle_id,
         printed_name=name,
         owner=owner,
         controller=ctrl,
@@ -254,8 +257,9 @@ class TestGrellPhilosopherSB100(unittest.TestCase):
             self.engine,
             "B",
             ref="art-1",
-            name="Puzzle Box",
+            name="Teferi's Puzzle Box",
             type_line="Artifact",
+            oracle_id="37abcc92-9466-47ea-9e0b-5eda2eb62c8e",
             oracle_text="{2}{R}, {T}: Deal 2 damage to any target. (Reminder text.)\n{T}: Add {G}.",
         )
 
@@ -366,7 +370,7 @@ class TestGrellPhilosopherSB100(unittest.TestCase):
             self.engine, "C", ref="art-c", name="Sol Ring", type_line="Artifact", oracle_text="{T}: Add {C}{C}."
         )
         _put_on_battlefield(
-            self.engine, "A", ref="art-own", name="Own Ring", type_line="Artifact", oracle_text="{T}: Add {C}{C}."
+            self.engine, "A", ref="art-own", name="Sol Ring", type_line="Artifact", oracle_id="6ad8011d-3471-4369-9d68-b264cc027487", oracle_text="{T}: Add {C}{C}."
         )
 
         handler = default_semantic_choice_registry().handler_for_operation(GRELL_PHILOSOPHER_OP)
@@ -447,8 +451,9 @@ class TestHauntedOneSB100(unittest.TestCase):
             self.engine,
             "B",
             ref="pirate-b",
-            name="Enemy Pirate",
+            name="Corsair Captain",
             type_line="Creature — Human Pirate",
+            oracle_id="a7ec13c6-7ade-433a-b5a2-047854eef486",
             power="2",
             toughness="2",
         )
