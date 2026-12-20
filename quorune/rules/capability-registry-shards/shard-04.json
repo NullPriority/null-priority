@@ -937,6 +937,77 @@
     {
       "applicability": {
         "exclusions": [
+          "optional fight triggers",
+          "combat damage triggers or combat damage prevention"
+        ],
+        "inputs": [
+          "controller seat, source ref, entering creature ref, and legal opponent-controlled creature target on the battlefield"
+        ],
+        "outputs": [
+          "mandatory ETB fight trigger that deals simultaneous noncombat damage equal to power between the entering creature and target creature, or deals no damage if removed from stack, target becomes illegal, or either creature leaves the battlefield"
+        ],
+        "summary": "Gruul Ragebeast's non-optional ETB trigger makes the entering creature fight target creature an opponent controls, removing from stack if no legal target exists and fizzling with zero damage if target becomes illegal or either creature leaves."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Gruul Ragebeast rejects illegal target selections via SemanticChoiceError in test_gruul_ragebeast_invalid_choice_and_binding_exports.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.etb_creature_fight_target_opponent_creature",
+      "implementation_components": [
+        "quorune.semantic_runtime.upkeep_life_threshold_loss_and_etb_creature_fight.execute_gruul_ragebeast_etb_fight",
+        "quorune.semantic_choices.upkeep_life_threshold_loss_and_etb_creature_fight.GruulRagebeastChoiceHandler"
+      ],
+      "implementation_mutation_rationale": "No-target removal, target illegality fizzle, and missing entering creature are directly verified by test_gruul_ragebeast_removed_from_stack_when_no_legal_target, test_gruul_ragebeast_target_illegal_or_gone_fizzles_no_damage, and test_gruul_ragebeast_entering_creature_leaves_no_damage.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_gruul_ragebeast_target_illegal_or_gone_fizzles_no_damage",
+        "test_gruul_ragebeast_entering_creature_leaves_no_damage"
+      ],
+      "multiplayer_tests": [
+        "test_gruul_ragebeast_mandatory_fight_deals_simultaneous_damage"
+      ],
+      "negative_tests": [
+        "test_gruul_ragebeast_removed_from_stack_when_no_legal_target",
+        "test_gruul_ragebeast_invalid_choice_and_binding_exports"
+      ],
+      "official_rules": [
+        "115.1d",
+        "120.3",
+        "603.2",
+        "603.3b",
+        "603.3d",
+        "608.2b",
+        "701.14a",
+        "701.14b"
+      ],
+      "positive_tests": [
+        "test_gruul_ragebeast_mandatory_fight_deals_simultaneous_damage"
+      ],
+      "privacy_tests": [
+        "test_gruul_ragebeast_mandatory_fight_deals_simultaneous_damage"
+      ],
+      "replay_tests": [
+        "test_gruul_ragebeast_target_illegal_or_gone_fizzles_no_damage"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
         ],
         "inputs": [
@@ -36114,6 +36185,72 @@
     {
       "applicability": {
         "exclusions": [
+          "intervening-if upkeep triggers that fail to trigger when an opponent already has 10 or less life",
+          "damage prevention effects (loss of life is not damage)"
+        ],
+        "inputs": [
+          "controller seat, source ref, and active opponents' life totals at resolution"
+        ],
+        "outputs": [
+          "unconditional upkeep trigger that causes the controller to lose 1 life at resolution only if no active opponent has 10 or less life"
+        ],
+        "summary": "Vampire Lacerator's upkeep triggered ability checks whether any active opponent has 10 or less life only at resolution; otherwise the controller loses 1 life."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Vampire Lacerator rejects missing controller via SemanticChoiceError in test_vampire_lacerator_missing_controller_raises.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.upkeep.lose_life_unless_opponent_ten_or_less",
+      "implementation_components": [
+        "quorune.semantic_runtime.upkeep_life_threshold_loss_and_etb_creature_fight.execute_vampire_lacerator_upkeep_life_loss",
+        "quorune.semantic_choices.upkeep_life_threshold_loss_and_etb_creature_fight.VampireLaceratorChoiceHandler"
+      ],
+      "implementation_mutation_rationale": "Threshold boundary (10 vs 11) and resolution-time check are directly exercised by test_vampire_lacerator_boundary_ten_life_prevents_loss and test_vampire_lacerator_checks_only_at_resolution.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_vampire_lacerator_checks_only_at_resolution"
+      ],
+      "multiplayer_tests": [
+        "test_vampire_lacerator_multiplayer_and_eliminated_opponent"
+      ],
+      "negative_tests": [
+        "test_vampire_lacerator_missing_controller_raises"
+      ],
+      "official_rules": [
+        "119.3",
+        "503.1",
+        "603.2",
+        "608.2h"
+      ],
+      "positive_tests": [
+        "test_vampire_lacerator_loses_one_life_when_opponents_above_ten",
+        "test_vampire_lacerator_boundary_ten_life_prevents_loss"
+      ],
+      "privacy_tests": [
+        "test_vampire_lacerator_loses_one_life_when_opponents_above_ten"
+      ],
+      "replay_tests": [
+        "test_vampire_lacerator_checks_only_at_resolution"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
         ],
         "inputs": [
@@ -36962,6 +37099,76 @@
       ],
       "replay_tests": [
         "test_p2_wire_b47_wolfcallers_howl_rulings"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "opponent upkeep steps, empty libraries, non-land top cards, and counting as a land play"
+        ],
+        "inputs": [
+          "controller upkeep trigger and the current top card of controller's library (PlayerState.zones['library'][-1])"
+        ],
+        "outputs": [
+          "private look at top card and optional move of a land card onto the battlefield without incrementing lands played this turn; non-land or declined land remains on top"
+        ],
+        "summary": "Into the Wilds privately looks at the top card of your library at the beginning of your upkeep and lets you put it onto the battlefield if it is a land card."
+      },
+      "blockers": [],
+      "dependencies": [
+        "trigger.effect.fixed_event",
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "Rejects invalid yes/no responses, leaves non-land and declined land cards on top, ignores opponent upkeeps, and omits top card identity from public_context and public log summaries in tests.test_combat_damage_draw_and_upkeep_top_land.CombatDamageDrawAndUpkeepTopLandTests.test_into_the_wilds_decline_and_nonland_and_wrong_turn_and_empty.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.upkeep_look_top_may_put_land_onto_battlefield",
+      "implementation_components": [
+        "quorune.semantic_runtime.combat_damage_draw_and_upkeep_top_land.execute_combat_damage_draw_and_upkeep_top_land_intent",
+        "quorune.semantic_runtime.combat_damage_draw_and_upkeep_top_land.bind_combat_damage_draw_and_upkeep_top_land_effect",
+        "quorune.semantic_runtime.combat_damage_draw_and_upkeep_top_land.top_library_card_for",
+        "quorune.semantic_choices.combat_damage_draw_and_upkeep_top_land.IntoTheWildsChoiceHandler"
+      ],
+      "implementation_mutation_rationale": "Witnessed by tests.test_combat_damage_draw_and_upkeep_top_land.CombatDamageDrawAndUpkeepTopLandTests.test_into_the_wilds_puts_top_land_without_land_play_count and test_into_the_wilds_decline_and_nonland_and_wrong_turn_and_empty.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_into_the_wilds_puts_top_land_without_land_play_count"
+      ],
+      "multiplayer_tests": [
+        "test_into_the_wilds_decline_and_nonland_and_wrong_turn_and_empty"
+      ],
+      "negative_tests": [
+        "test_into_the_wilds_decline_and_nonland_and_wrong_turn_and_empty"
+      ],
+      "official_rules": [
+        "305.1",
+        "401.1",
+        "503.1",
+        "603.2",
+        "603.3"
+      ],
+      "positive_tests": [
+        "test_into_the_wilds_puts_top_land_without_land_play_count"
+      ],
+      "privacy_tests": [
+        "test_into_the_wilds_puts_top_land_without_land_play_count"
+      ],
+      "replay_tests": [
+        "test_into_the_wilds_puts_top_land_without_land_play_count"
       ],
       "required_evidence": [
         "positive",

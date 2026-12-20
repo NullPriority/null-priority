@@ -6,410 +6,6 @@
           "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
         ],
         "inputs": [
-          "Compiled card program node gated by p2.sa_53.prophet_of_the_scarab_etb_zombie_draw and its trusted dependencies."
-        ],
-        "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_53_handlers_discovered, test_p2_wire_sa_53_all_six_cards_exact, test_p2_wire_sa_53_already_exact_nodes_untouched, test_p2_wire_sa_53_fail_closed_missing_cap_and_none, test_p2_wire_sa_53_prophet_of_the_scarab_rulings."
-        ],
-        "summary": "Hub-verified P2 wiring capability p2.sa_53.prophet_of_the_scarab_etb_zombie_draw (P2_wire_sa_53_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
-      },
-      "blockers": [],
-      "dependencies": [
-        "trigger.event.normalized_zone_change",
-        "trigger.placement.apnap"
-      ],
-      "dependency_fail_closed_rationale": "All dependencies (trigger.event.normalized_zone_change, trigger.placement.apnap) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_53_capabilities.json.",
-      "dependency_fail_closed_status": "passed",
-      "id": "p2.sa_53.prophet_of_the_scarab_etb_zombie_draw",
-      "implementation_components": [
-        "quorune.compiler.p2_wire_sa_53.compile_prophet_of_the_scarab_faces",
-        "quorune.rules.p2_sa_53.prophet_of_the_scarab_draw_count"
-      ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_53_fail_closed_missing_cap_and_none) verify missing registry or capability gates reject cleanly.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_p2_wire_sa_53_prophet_of_the_scarab_rulings"
-      ],
-      "multiplayer_tests": [
-        "test_p2_wire_sa_53_prophet_of_the_scarab_rulings"
-      ],
-      "negative_tests": [
-        "test_p2_wire_sa_53_fail_closed_missing_cap_and_none"
-      ],
-      "official_rules": [
-        "121.1",
-        "603.6a",
-        "608.2h"
-      ],
-      "positive_tests": [
-        "test_p2_wire_sa_53_handlers_discovered",
-        "test_p2_wire_sa_53_all_six_cards_exact",
-        "test_p2_wire_sa_53_already_exact_nodes_untouched",
-        "test_p2_wire_sa_53_prophet_of_the_scarab_rulings"
-      ],
-      "privacy_tests": [
-        "test_p2_wire_sa_53_fail_closed_missing_cap_and_none"
-      ],
-      "replay_tests": [
-        "test_p2_wire_sa_53_handlers_discovered",
-        "test_p2_wire_sa_53_all_six_cards_exact",
-        "test_p2_wire_sa_53_already_exact_nodes_untouched",
-        "test_p2_wire_sa_53_prophet_of_the_scarab_rulings"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
-        ],
-        "inputs": [
-          "Compiled card program node gated by p2.sa_53.rampaging_aetherhood_upkeep_energy_counters and its trusted dependencies."
-        ],
-        "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_53_handlers_discovered, test_p2_wire_sa_53_all_six_cards_exact, test_p2_wire_sa_53_already_exact_nodes_untouched, test_p2_wire_sa_53_fail_closed_missing_cap_and_none, test_p2_wire_sa_53_rampaging_aetherhood_rulings."
-        ],
-        "summary": "Hub-verified P2 wiring capability p2.sa_53.rampaging_aetherhood_upkeep_energy_counters (P2_wire_sa_53_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
-      },
-      "blockers": [],
-      "dependencies": [
-        "cost.energy.fixed_resolution_payment",
-        "counter.producer.fixed_effect",
-        "trigger.placement.apnap"
-      ],
-      "dependency_fail_closed_rationale": "All dependencies (cost.energy.fixed_resolution_payment, counter.producer.fixed_effect, trigger.placement.apnap) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_53_capabilities.json.",
-      "dependency_fail_closed_status": "passed",
-      "id": "p2.sa_53.rampaging_aetherhood_upkeep_energy_counters",
-      "implementation_components": [
-        "quorune.compiler.p2_wire_sa_53.compile_rampaging_aetherhood_faces",
-        "quorune.rules.p2_sa_53.rampaging_aetherhood_upkeep_trigger"
-      ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_53_fail_closed_missing_cap_and_none) verify missing registry or capability gates reject cleanly.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_p2_wire_sa_53_rampaging_aetherhood_rulings"
-      ],
-      "multiplayer_tests": [
-        "test_p2_wire_sa_53_rampaging_aetherhood_rulings"
-      ],
-      "negative_tests": [
-        "test_p2_wire_sa_53_fail_closed_missing_cap_and_none"
-      ],
-      "official_rules": [
-        "107.14",
-        "122.1",
-        "122.1a",
-        "503.1",
-        "603.2",
-        "608.2c"
-      ],
-      "positive_tests": [
-        "test_p2_wire_sa_53_handlers_discovered",
-        "test_p2_wire_sa_53_all_six_cards_exact",
-        "test_p2_wire_sa_53_already_exact_nodes_untouched",
-        "test_p2_wire_sa_53_rampaging_aetherhood_rulings"
-      ],
-      "privacy_tests": [
-        "test_p2_wire_sa_53_fail_closed_missing_cap_and_none"
-      ],
-      "replay_tests": [
-        "test_p2_wire_sa_53_handlers_discovered",
-        "test_p2_wire_sa_53_all_six_cards_exact",
-        "test_p2_wire_sa_53_already_exact_nodes_untouched",
-        "test_p2_wire_sa_53_rampaging_aetherhood_rulings"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
-        ],
-        "inputs": [
-          "Compiled card program node gated by p2.sa_53.rhet_tomb_mystic_hand_creature_cycling and its trusted dependencies."
-        ],
-        "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_53_handlers_discovered, test_p2_wire_sa_53_all_six_cards_exact, test_p2_wire_sa_53_already_exact_nodes_untouched, test_p2_wire_sa_53_fail_closed_missing_cap_and_none, test_p2_wire_sa_53_rhet_tomb_mystic_rulings."
-        ],
-        "summary": "Hub-verified P2 wiring capability p2.sa_53.rhet_tomb_mystic_hand_creature_cycling (P2_wire_sa_53_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
-      },
-      "blockers": [],
-      "dependencies": [
-        "activation.cycling.hand",
-        "continuous.characteristics.fixed_public_state"
-      ],
-      "dependency_fail_closed_rationale": "All dependencies (activation.cycling.hand, continuous.characteristics.fixed_public_state) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_53_capabilities.json.",
-      "dependency_fail_closed_status": "passed",
-      "id": "p2.sa_53.rhet_tomb_mystic_hand_creature_cycling",
-      "implementation_components": [
-        "quorune.compiler.p2_wire_sa_53.compile_rhet_tomb_mystic_faces",
-        "quorune.rules.p2_sa_53.rhet_tomb_mystic_grants_cycling"
-      ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_53_fail_closed_missing_cap_and_none) verify missing registry or capability gates reject cleanly.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_p2_wire_sa_53_rhet_tomb_mystic_rulings"
-      ],
-      "multiplayer_tests": [
-        "test_p2_wire_sa_53_rhet_tomb_mystic_rulings"
-      ],
-      "negative_tests": [
-        "test_p2_wire_sa_53_fail_closed_missing_cap_and_none"
-      ],
-      "official_rules": [
-        "402.1",
-        "613.1f",
-        "702.29a"
-      ],
-      "positive_tests": [
-        "test_p2_wire_sa_53_handlers_discovered",
-        "test_p2_wire_sa_53_all_six_cards_exact",
-        "test_p2_wire_sa_53_already_exact_nodes_untouched",
-        "test_p2_wire_sa_53_rhet_tomb_mystic_rulings"
-      ],
-      "privacy_tests": [
-        "test_p2_wire_sa_53_fail_closed_missing_cap_and_none"
-      ],
-      "replay_tests": [
-        "test_p2_wire_sa_53_handlers_discovered",
-        "test_p2_wire_sa_53_all_six_cards_exact",
-        "test_p2_wire_sa_53_already_exact_nodes_untouched",
-        "test_p2_wire_sa_53_rhet_tomb_mystic_rulings"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
-        ],
-        "inputs": [
-          "Compiled card program node gated by p2.sa_53.rot_hulk_etb_reanimate_zombies and its trusted dependencies."
-        ],
-        "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_53_handlers_discovered, test_p2_wire_sa_53_all_six_cards_exact, test_p2_wire_sa_53_already_exact_nodes_untouched, test_p2_wire_sa_53_fail_closed_missing_cap_and_none, test_p2_wire_sa_53_rot_hulk_rulings."
-        ],
-        "summary": "Hub-verified P2 wiring capability p2.sa_53.rot_hulk_etb_reanimate_zombies (P2_wire_sa_53_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
-      },
-      "blockers": [],
-      "dependencies": [
-        "trigger.event.normalized_zone_change",
-        "trigger.placement.apnap",
-        "zone.graveyard.return_apnap_chosen_type_union"
-      ],
-      "dependency_fail_closed_rationale": "All dependencies (trigger.event.normalized_zone_change, trigger.placement.apnap, zone.graveyard.return_apnap_chosen_type_union) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_53_capabilities.json.",
-      "dependency_fail_closed_status": "passed",
-      "id": "p2.sa_53.rot_hulk_etb_reanimate_zombies",
-      "implementation_components": [
-        "quorune.compiler.p2_wire_sa_53.compile_rot_hulk_faces",
-        "quorune.rules.p2_sa_53.rot_hulk_select_targets"
-      ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_53_fail_closed_missing_cap_and_none) verify missing registry or capability gates reject cleanly.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_p2_wire_sa_53_rot_hulk_rulings"
-      ],
-      "multiplayer_tests": [
-        "test_p2_wire_sa_53_rot_hulk_rulings"
-      ],
-      "negative_tests": [
-        "test_p2_wire_sa_53_fail_closed_missing_cap_and_none"
-      ],
-      "official_rules": [
-        "102.3",
-        "115.1d",
-        "603.6a"
-      ],
-      "positive_tests": [
-        "test_p2_wire_sa_53_handlers_discovered",
-        "test_p2_wire_sa_53_all_six_cards_exact",
-        "test_p2_wire_sa_53_already_exact_nodes_untouched",
-        "test_p2_wire_sa_53_rot_hulk_rulings"
-      ],
-      "privacy_tests": [
-        "test_p2_wire_sa_53_fail_closed_missing_cap_and_none"
-      ],
-      "replay_tests": [
-        "test_p2_wire_sa_53_handlers_discovered",
-        "test_p2_wire_sa_53_all_six_cards_exact",
-        "test_p2_wire_sa_53_already_exact_nodes_untouched",
-        "test_p2_wire_sa_53_rot_hulk_rulings"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "unknown keyword modifications",
-          "unrepresented paired result bodies",
-          "unrepresented multiplayer or pairing producers outside ordinary Soulbond"
-        ],
-        "inputs": [
-          "current trusted Soulbond keyword at occurrence",
-          "locked trigger controller",
-          "source and entering incarnation facts",
-          "current public layer-four creature facts",
-          "retained active pair relationships"
-        ],
-        "outputs": [
-          "ordinary APNAP self-entry or other-entry trigger",
-          "optional untargeted current legal partner choice",
-          "one symmetric exact-incarnation relationship",
-          "current paired state for typed continuous/grant consumers",
-          "pending load and exact command replay"
-        ],
-        "summary": "Two independent Soulbond entry triggers offer optional untargeted pairing of exact controlled, unpaired creature incarnations. A narrow pair owner retains symmetric identity and control/phase continuity and expires invalid relationships."
-      },
-      "blockers": [],
-      "dependencies": [
-        "trigger.event.normalized_zone_change",
-        "trigger.placement.apnap"
-      ],
-      "dependency_fail_closed_rationale": "Omitting pairing or paired-grant authority keeps the complete keyword/modifier residual; unknown keyword tails, malformed pinned identities and inexact quoted children retain residuals.",
-      "dependency_fail_closed_status": "passed",
-      "id": "pairing.soulbond",
-      "implementation_components": [
-        "quorune.compiler.soulbond_nodes.soulbond_keyword_nodes",
-        "quorune.rules.soulbond_capability_shapes.soulbond_node_capabilities",
-        "quorune.semantic_choices.soulbond.SoulbondPairChoiceHandler",
-        "quorune.semantic_runtime.soulbond_intent.PairSoulbondIntent",
-        "quorune.soulbond_model.SoulbondOpportunity",
-        "quorune.soulbond_model.SoulbondPair",
-        "quorune.soulbond_state.commit_soulbond_pair",
-        "quorune.soulbond_state.end_pairs_containing",
-        "quorune.soulbond_state.reconcile_soulbond_pairs"
-      ],
-      "implementation_mutation_rationale": "Pure lifetime omission changes independently expected expiry; suppressing the paired-grant lowerer is detected by actual admitted Wingcrafter entry, optional choice and both-creature flying consequences.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_paired_activated_blink_uses_recipient_and_new_incarnation_requires_new_pair",
-        "test_paired_damage_trigger_survives_control_change_and_keeps_private_draw_controller",
-        "test_paired_death_grant_uses_recipient_last_known_power_after_pair_ends",
-        "test_real_control_continuity_expires_pair_after_control_is_restored",
-        "test_simultaneous_creature_entries_queue_opportunities_then_only_one_pair_forms",
-        "test_two_soulbond_sources_contribute_independent_stats_and_keywords"
-      ],
-      "multiplayer_tests": [
-        "test_own_entry_offers_optional_untargeted_pair_and_grants_both_flying",
-        "test_paired_damage_trigger_survives_control_change_and_keeps_private_draw_controller"
-      ],
-      "negative_tests": [
-        "test_controller_change_before_resolution_invalidates_the_original_pairing_controller",
-        "test_creature_type_loss_ends_pair_and_restoring_type_does_not_repair",
-        "test_duplicate_books_and_stale_or_malformed_proposals_reject_without_mutation",
-        "test_lost_soulbond_does_not_cancel_pending_trigger_or_end_pair_but_grant_is_removed",
-        "test_other_entry_only_offers_the_entered_creature_and_decline_does_not_pair",
-        "test_phase_owner_ends_pair_and_phase_in_does_not_restore_it"
-      ],
-      "official_rules": [
-        "702.95",
-        "702.95a",
-        "702.95b",
-        "702.95c",
-        "702.95d",
-        "702.95e",
-        "603.4",
-        "400.7",
-        "109.5",
-        "611.2b",
-        "702.26f"
-      ],
-      "positive_tests": [
-        "test_original_soulbond_cards_close_only_with_independent_paired_children",
-        "test_own_entry_offers_optional_untargeted_pair_and_grants_both_flying",
-        "test_paired_activated_blink_uses_recipient_and_new_incarnation_requires_new_pair",
-        "test_two_soulbond_sources_contribute_independent_stats_and_keywords"
-      ],
-      "privacy_tests": [
-        "test_own_entry_offers_optional_untargeted_pair_and_grants_both_flying",
-        "test_paired_damage_trigger_survives_control_change_and_keeps_private_draw_controller",
-        "test_public_pair_projection_exposes_references_without_private_hands_or_identities"
-      ],
-      "replay_tests": [
-        "test_own_entry_offers_optional_untargeted_pair_and_grants_both_flying",
-        "test_paired_activated_blink_uses_recipient_and_new_incarnation_requires_new_pair",
-        "test_paired_damage_trigger_survives_control_change_and_keeps_private_draw_controller",
-        "test_paired_death_grant_uses_recipient_last_known_power_after_pair_ends",
-        "test_simultaneous_creature_entries_queue_opportunities_then_only_one_pair_forms"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
-        ],
-        "inputs": [
           "Compiled card program node gated by permanent.animate.up_to_two_lands_untap_5_5_flying_haste_eot and its trusted dependencies."
         ],
         "outputs": [
@@ -42579,6 +42175,77 @@
     {
       "applicability": {
         "exclusions": [
+          "colorless creatures (zero colors)",
+          "multicolored creatures (two or more colors)",
+          "turns after the turn Awe for the Guilds resolved"
+        ],
+        "inputs": [
+          "turn-scoped monocolored blocking restriction annotation and live effective creature colors"
+        ],
+        "outputs": [
+          "dynamic blocking prohibition preventing any creature with exactly one color from blocking this turn"
+        ],
+        "summary": "Awe for the Guilds prevents monocolored creatures from blocking this turn, evaluated dynamically when blockers are declared so late entrants are blocked and creatures becoming multicolored or colorless can block."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Self-contained turn-scoped restriction that dynamically queries live effective colors for each candidate blocker without freezing a resolution-time snapshot.",
+      "dependency_fail_closed_status": "passed",
+      "id": "spell.cant_block.monocolored_creatures_this_turn",
+      "implementation_components": [
+        "quorune.semantic_runtime.power_toughness_lifegain_and_monocolor_block_lock.AweForTheGuildsIntent",
+        "quorune.semantic_runtime.power_toughness_lifegain_and_monocolor_block_lock.execute_power_toughness_lifegain_and_monocolor_block_lock_intent",
+        "quorune.semantic_runtime.power_toughness_lifegain_and_monocolor_block_lock.can_block_under_monocolor_lock",
+        "quorune.semantic_choices.power_toughness_lifegain_and_monocolor_block_lock.AweForTheGuildsChoiceHandler"
+      ],
+      "implementation_mutation_rationale": "Snapshotting creatures at resolution or treating colorless creatures as monocolored fails the dynamic-color ruling test.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_awe_for_the_guilds_enforces_dynamic_monocolor_block_lock_and_color_rulings"
+      ],
+      "multiplayer_tests": [
+        "test_awe_for_the_guilds_enforces_dynamic_monocolor_block_lock_and_color_rulings"
+      ],
+      "negative_tests": [
+        "test_awe_for_the_guilds_rejects_unexpected_complete_call"
+      ],
+      "official_rules": [
+        "105.2a",
+        "105.2b",
+        "105.2c",
+        "509.1b",
+        "611.2a",
+        "611.2c"
+      ],
+      "positive_tests": [
+        "test_awe_for_the_guilds_enforces_dynamic_monocolor_block_lock_and_color_rulings",
+        "test_registry_and_wire_specs_register_cleanly"
+      ],
+      "privacy_tests": [
+        "test_registry_and_wire_specs_register_cleanly"
+      ],
+      "replay_tests": [
+        "test_awe_for_the_guilds_enforces_dynamic_monocolor_block_lock_and_color_rulings"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Illegal targets, invalid costs, or phased-out/absent sources."
         ],
         "inputs": [
@@ -51947,6 +51614,77 @@
     {
       "applicability": {
         "exclusions": [
+          "targeting a creature you do not control",
+          "gaining negative life when power plus toughness is below zero"
+        ],
+        "inputs": [
+          "target creature controlled by the spell controller on the battlefield"
+        ],
+        "outputs": [
+          "controller life gain equal to max(0, power + toughness) evaluated at resolution"
+        ],
+        "summary": "Predator's Rapport chooses a target creature you control and gains life equal to its power plus toughness at resolution, fizzling if the target is illegal."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Self-contained spell handler that validates target legality on resolution and reads live effective power and toughness via shared runtime helpers.",
+      "dependency_fail_closed_status": "passed",
+      "id": "spell.gain_life.target_creature_power_plus_toughness",
+      "implementation_components": [
+        "quorune.semantic_runtime.power_toughness_lifegain_and_monocolor_block_lock.PredatorsRapportIntent",
+        "quorune.semantic_runtime.power_toughness_lifegain_and_monocolor_block_lock.execute_power_toughness_lifegain_and_monocolor_block_lock_intent",
+        "quorune.semantic_runtime.power_toughness_lifegain_and_monocolor_block_lock.bind_power_toughness_lifegain_and_monocolor_block_lock_effect",
+        "quorune.semantic_choices.power_toughness_lifegain_and_monocolor_block_lock.PredatorsRapportChoiceHandler"
+      ],
+      "implementation_mutation_rationale": "Removing the resolution-time power/toughness lookup or illegal-target fizzle check fails the dedicated ruling and negative-path tests.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_predators_rapport_gains_life_from_resolution_power_and_toughness"
+      ],
+      "multiplayer_tests": [
+        "test_predators_rapport_rejects_opponent_creature_and_handles_negative_total"
+      ],
+      "negative_tests": [
+        "test_predators_rapport_fizzles_if_target_leaves_or_changes_control",
+        "test_predators_rapport_rejects_opponent_creature_and_handles_negative_total"
+      ],
+      "official_rules": [
+        "107.1b",
+        "115.1a",
+        "119.3",
+        "119.4b",
+        "608.2b",
+        "608.2h"
+      ],
+      "positive_tests": [
+        "test_predators_rapport_gains_life_from_resolution_power_and_toughness",
+        "test_registry_and_wire_specs_register_cleanly"
+      ],
+      "privacy_tests": [
+        "test_registry_and_wire_specs_register_cleanly"
+      ],
+      "replay_tests": [
+        "test_predators_rapport_gains_life_from_resolution_power_and_toughness"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Illegal targets, invalid costs, or phased-out/absent sources."
         ],
         "inputs": [
@@ -52260,6 +51998,82 @@
       ],
       "replay_tests": [
         "test_p2_wire_b39_ruling_predators_hour_privacy_and_timing"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "non-combat damage, damage dealt to non-players, creatures with shroud, opponent creatures, and grants from prior turns"
+        ],
+        "inputs": [
+          "up to two target creatures controlled by the spell controller on the battlefield and subsequent combat damage events to players during the same turn"
+        ],
+        "outputs": [
+          "until-end-of-turn granted combat-damage-to-player draw trigger per legal target (stacking on repeated grants) with CR 608.2b fizzle handling"
+        ],
+        "summary": "Warriors' Lesson grants up to two target creatures you control 'Whenever this creature deals combat damage to a player, draw a card.' until end of turn."
+      },
+      "blockers": [],
+      "dependencies": [
+        "zone.draw.library_to_hand",
+        "trigger.effect.fixed_event",
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "Rejects opponent creatures, shroud creatures, duplicate targets, >2 targets, non-combat damage, and non-player damage in tests.test_combat_damage_draw_and_upkeep_top_land.CombatDamageDrawAndUpkeepTopLandTests.test_warriors_lesson_zero_targets_and_fizzle_and_noncombat_boundary.",
+      "dependency_fail_closed_status": "passed",
+      "id": "spell.grant_up_to_two_creatures_combat_damage_draw_eot",
+      "implementation_components": [
+        "quorune.semantic_runtime.combat_damage_draw_and_upkeep_top_land.execute_combat_damage_draw_and_upkeep_top_land_intent",
+        "quorune.semantic_runtime.combat_damage_draw_and_upkeep_top_land.bind_combat_damage_draw_and_upkeep_top_land_effect",
+        "quorune.semantic_runtime.combat_damage_draw_and_upkeep_top_land.resolve_warriors_lesson_combat_damage_draw",
+        "quorune.semantic_choices.combat_damage_draw_and_upkeep_top_land.WarriorsLessonChoiceHandler"
+      ],
+      "implementation_mutation_rationale": "Witnessed by tests.test_combat_damage_draw_and_upkeep_top_land.CombatDamageDrawAndUpkeepTopLandTests.test_warriors_lesson_grants_two_creatures_and_draws_on_combat_damage and test_warriors_lesson_zero_targets_and_fizzle_and_noncombat_boundary.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_warriors_lesson_grants_two_creatures_and_draws_on_combat_damage",
+        "test_warriors_lesson_zero_targets_and_fizzle_and_noncombat_boundary"
+      ],
+      "multiplayer_tests": [
+        "test_warriors_lesson_grants_two_creatures_and_draws_on_combat_damage"
+      ],
+      "negative_tests": [
+        "test_warriors_lesson_zero_targets_and_fizzle_and_noncombat_boundary",
+        "test_capability_ids_and_unsupported_intent_error"
+      ],
+      "official_rules": [
+        "115.1a",
+        "121.1",
+        "510.2",
+        "514.2",
+        "603.2",
+        "608.2b",
+        "611.2c",
+        "613.1f"
+      ],
+      "positive_tests": [
+        "test_warriors_lesson_grants_two_creatures_and_draws_on_combat_damage"
+      ],
+      "privacy_tests": [
+        "test_warriors_lesson_grants_two_creatures_and_draws_on_combat_damage"
+      ],
+      "replay_tests": [
+        "test_warriors_lesson_grants_two_creatures_and_draws_on_combat_damage"
       ],
       "required_evidence": [
         "positive",
@@ -56308,6 +56122,75 @@
     {
       "applicability": {
         "exclusions": [
+          "non-creature graveyard targets, multiplied effects from multiple colored mana spent, mana spent on copied spells"
+        ],
+        "inputs": [
+          "resolving Torrent of Souls spell, total mana_spent_counts, is_copy flag, optional target creature card in controller's graveyard, target player"
+        ],
+        "outputs": [
+          "reanimated creature on battlefield under controller's control if {B} was spent, and turn-scoped +2/+0 and haste grant on target player's creatures if {R} was spent"
+        ],
+        "summary": "Checks total colors of mana spent to cast Torrent of Souls (copies have none, multiple mana of a color do not multiply) to return up to one target creature card from controller's graveyard if {B} was spent and give creatures target player controls +2/+0 and haste until end of turn if {R} was spent."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Copies with is_copy=True ignore mana_spent_counts and fail to reanimate or grant anthem/haste in tests.test_player_burn_discard_and_reanimate_mana_anthem.PlayerBurnDiscardAndReanimateManaAnthemTests.test_torrent_copy_has_no_mana_spent.",
+      "dependency_fail_closed_status": "passed",
+      "id": "spell.mana_spent_reanimate_creature_and_grant_power_haste",
+      "implementation_components": [
+        "quorune.semantic_runtime.player_burn_discard_and_reanimate_mana_anthem.TorrentOfSoulsIntent",
+        "quorune.semantic_runtime.player_burn_discard_and_reanimate_mana_anthem.execute_player_burn_discard_and_reanimate_mana_anthem_intent",
+        "quorune.semantic_choices.player_burn_discard_and_reanimate_mana_anthem.TorrentOfSoulsChoiceHandler"
+      ],
+      "implementation_mutation_rationale": "Removing the is_copy mana reset or reversing sentence order fails tests.test_player_burn_discard_and_reanimate_mana_anthem.PlayerBurnDiscardAndReanimateManaAnthemTests.test_torrent_both_colors_reanimates_and_buffs_returned_creature_once.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_torrent_both_colors_reanimates_and_buffs_returned_creature_once"
+      ],
+      "multiplayer_tests": [
+        "test_torrent_choice_flow_and_replay_determinism"
+      ],
+      "negative_tests": [
+        "test_torrent_copy_has_no_mana_spent"
+      ],
+      "official_rules": [
+        "107.4e",
+        "514.2",
+        "608.2b",
+        "611.2c",
+        "613.1f",
+        "613.4c",
+        "707.2"
+      ],
+      "positive_tests": [
+        "test_torrent_black_only_reanimates_without_anthem",
+        "test_torrent_both_colors_reanimates_and_buffs_returned_creature_once"
+      ],
+      "privacy_tests": [
+        "test_torrent_black_only_reanimates_without_anthem"
+      ],
+      "replay_tests": [
+        "test_torrent_choice_flow_and_replay_determinism"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Illegal targets, invalid costs, or phased-out/absent sources."
         ],
         "inputs": [
@@ -56795,6 +56678,80 @@
       "replay_tests": [
         "test_p2_wire_b40_all_cards_exact_with_caps",
         "test_p2_wire_b40_ruling_reign_of_the_pit_and_rejoin"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Non-player or eliminated targets",
+          "Drawing for non-creature cards milled or cards not put into the target player's graveyard"
+        ],
+        "inputs": [
+          "Resolving Coerced Confession spell controller and target player seat"
+        ],
+        "outputs": [
+          "Up to four cards milled from top of target player's library to graveyard and one card drawn by controller per creature card milled this way"
+        ],
+        "summary": "A sorcery makes target player mill four cards and its controller draws a card for each creature card put into that player's graveyard this way."
+      },
+      "blockers": [],
+      "dependencies": [
+        "zone.mill.fixed",
+        "zone.draw.library_to_hand"
+      ],
+      "dependency_fail_closed_rationale": "Rejects illegal or missing player seats without milling or drawing in tests.test_plus_counter_transfer_and_mill_creature_draw.TestPlusCounterTransferAndMillCreatureDraw.test_coerced_confession_fizzles_on_illegal_or_missing_target_player.",
+      "dependency_fail_closed_status": "passed",
+      "id": "spell.mill_four_draw_per_creature_card",
+      "implementation_components": [
+        "quorune.semantic_runtime.plus_counter_transfer_and_mill_creature_draw.execute_coerced_confession",
+        "quorune.semantic_choices.plus_counter_transfer_and_mill_creature_draw.CoercedConfessionChoiceHandler",
+        "quorune.compiler.p2_wire_specs.plus_counter_transfer_and_mill_creature_draw"
+      ],
+      "implementation_mutation_rationale": "Verified via mixed-type mill count, short-library handling, zero-creature mill, and illegal-player fizzle tests in tests.test_plus_counter_transfer_and_mill_creature_draw.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_coerced_confession_handles_short_library_and_zero_creatures"
+      ],
+      "multiplayer_tests": [
+        "test_coerced_confession_mills_four_and_draws_for_each_creature_milled"
+      ],
+      "negative_tests": [
+        "test_coerced_confession_fizzles_on_illegal_or_missing_target_player"
+      ],
+      "official_rules": [
+        "115.1a",
+        "121.1",
+        "401.1",
+        "404.1",
+        "608.2b",
+        "608.2h",
+        "701.17a",
+        "701.17b"
+      ],
+      "positive_tests": [
+        "test_coerced_confession_mills_four_and_draws_for_each_creature_milled",
+        "test_coerced_confession_handles_short_library_and_zero_creatures"
+      ],
+      "privacy_tests": [
+        "test_coerced_confession_mills_four_and_draws_for_each_creature_milled"
+      ],
+      "replay_tests": [
+        "test_replay_hash_deterministic_and_wire_specs_compile"
       ],
       "required_evidence": [
         "positive",
@@ -58273,6 +58230,80 @@
       ],
       "replay_tests": [
         "test_moonlight_hunt_no_legal_targets_autocontinues_p2_sb_292"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Non-creature targets, phased-out creatures, or targeting the same creature twice",
+          "Moving counters between creatures controlled by different players"
+        ],
+        "inputs": [
+          "Resolving Bioshift spell controller, two distinct target creatures on the battlefield with the same controller, and optional count chosen on resolution"
+        ],
+        "outputs": [
+          "Chosen number of +1/+1 counters removed from source creature and placed on destination creature with remove and place events"
+        ],
+        "summary": "An instant moves any number of +1/+1 counters from target creature onto another target creature with the same controller, choosing the count on resolution."
+      },
+      "blockers": [],
+      "dependencies": [
+        "counter.producer.chosen_movement",
+        "counter.removal.chosen_bounded_quantities"
+      ],
+      "dependency_fail_closed_rationale": "Rejects same-creature, different-controller, phased-out, and negative-count inputs in tests.test_plus_counter_transfer_and_mill_creature_draw.TestPlusCounterTransferAndMillCreatureDraw.test_bioshift_rejects_same_creature_different_controllers_and_negative_count.",
+      "dependency_fail_closed_status": "passed",
+      "id": "spell.move_any_plus_one_counters_same_controller",
+      "implementation_components": [
+        "quorune.semantic_runtime.plus_counter_transfer_and_mill_creature_draw.execute_bioshift",
+        "quorune.semantic_choices.plus_counter_transfer_and_mill_creature_draw.BioshiftChoiceHandler",
+        "quorune.compiler.p2_wire_specs.plus_counter_transfer_and_mill_creature_draw"
+      ],
+      "implementation_mutation_rationale": "Verified via control-change fizzle, zero-counter move, depleted-key removal, and remove+place event emission tests in tests.test_plus_counter_transfer_and_mill_creature_draw.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_bioshift_fizzles_when_controllers_diverge_before_resolution"
+      ],
+      "multiplayer_tests": [
+        "test_bioshift_rejects_same_creature_different_controllers_and_negative_count"
+      ],
+      "negative_tests": [
+        "test_bioshift_rejects_same_creature_different_controllers_and_negative_count",
+        "test_bioshift_rejects_phased_out_and_missing_targets"
+      ],
+      "official_rules": [
+        "115.1a",
+        "122.1a",
+        "122.5",
+        "122.6",
+        "122.6a",
+        "608.2b",
+        "608.2d"
+      ],
+      "positive_tests": [
+        "test_bioshift_moves_chosen_plus_one_counters_and_emits_remove_and_place",
+        "test_bioshift_allows_moving_zero_counters_and_clears_depleted_key"
+      ],
+      "privacy_tests": [
+        "test_bioshift_moves_chosen_plus_one_counters_and_emits_remove_and_place"
+      ],
+      "replay_tests": [
+        "test_replay_hash_deterministic_and_wire_specs_compile"
       ],
       "required_evidence": [
         "positive",
@@ -62447,6 +62478,78 @@
     {
       "applicability": {
         "exclusions": [
+          "non-creature graveyard cards, illegal creature target on resolution, and negative power damage below zero"
+        ],
+        "inputs": [
+          "target creature card in controller's graveyard and any legal target on the battlefield or a player seat"
+        ],
+        "outputs": [
+          "card returned from graveyard to hand and damage equal to last-known graveyard power"
+        ],
+        "summary": "A sorcery returns target creature card from its controller's graveyard to hand and deals damage to any target equal to the card's last-known power in the graveyard."
+      },
+      "blockers": [],
+      "dependencies": [
+        "card.return.own_graveyard_to_owner_hand",
+        "damage.amount.positive"
+      ],
+      "dependency_fail_closed_rationale": "Rejects illegal creature or damage targets in MorgueBurstChoiceHandler and fizzles without returning or dealing damage when the creature target is illegal on resolution.",
+      "dependency_fail_closed_status": "passed",
+      "id": "spell.regrow_creature_deal_power_damage_any_target",
+      "implementation_components": [
+        "quorune.semantic_runtime.graveyard_regrow_power_burn_and_combat_mass_bounce.execute_morgue_burst",
+        "quorune.semantic_choices.graveyard_regrow_power_burn_and_combat_mass_bounce.MorgueBurstChoiceHandler"
+      ],
+      "implementation_mutation_rationale": "Mutations removing last-known power snapshot, graveyard legality check, or negative-power clamping are killed by the Morgue Burst tests.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_morgue_burst_returns_creature_and_deals_last_known_power_damage_to_player",
+        "test_morgue_burst_negative_power_clamps_to_zero_and_creature_target_damage"
+      ],
+      "multiplayer_tests": [
+        "test_morgue_burst_returns_creature_and_deals_last_known_power_damage_to_player"
+      ],
+      "negative_tests": [
+        "test_morgue_burst_illegal_creature_target_returns_nothing_and_deals_zero_damage",
+        "test_morgue_burst_rejects_illegal_damage_target_in_choices"
+      ],
+      "official_rules": [
+        "115.1a",
+        "120.3a",
+        "120.3e",
+        "404.1",
+        "608.2b",
+        "608.2h"
+      ],
+      "positive_tests": [
+        "test_wire_spec_loads_and_matches_oracle_ir",
+        "test_morgue_burst_returns_creature_and_deals_last_known_power_damage_to_player"
+      ],
+      "privacy_tests": [
+        "test_morgue_burst_returns_creature_and_deals_last_known_power_damage_to_player"
+      ],
+      "replay_tests": [
+        "test_bind_and_state_hash_determinism"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Illegal targets, invalid costs, or phased-out/absent sources."
         ],
         "inputs": [
@@ -63387,6 +63490,70 @@
       "replay_tests": [
         "test_p2_wire_b39_all_cards_exact_with_caps",
         "test_p2_wire_b39_ruling_praetors_counsel_timestamp_order"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "creatures that dealt damage and left the battlefield, phased-out creatures, and modifying damage already dealt"
+        ],
+        "inputs": [
+          "battlefield creatures that dealt positive damage this turn"
+        ],
+        "outputs": [
+          "each qualifying creature returned to its owner's hand deterministically"
+        ],
+        "summary": "An instant returns each phased-in creature currently on the battlefield that dealt damage this turn to its owner's hand without affecting damage already dealt."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Rejects creatures not currently phased-in on the battlefield so creatures that dealt damage and died stay in the graveyard.",
+      "dependency_fail_closed_status": "passed",
+      "id": "spell.return_each_creature_that_dealt_damage_this_turn",
+      "implementation_components": [
+        "quorune.semantic_runtime.graveyard_regrow_power_burn_and_combat_mass_bounce.execute_restore_the_peace",
+        "quorune.semantic_choices.graveyard_regrow_power_burn_and_combat_mass_bounce.RestoreThePeaceChoiceHandler"
+      ],
+      "implementation_mutation_rationale": "Mutations bouncing graveyard creatures, returning to controller instead of owner, or altering prior damage are killed by Restore the Peace tests.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_restore_the_peace_bounces_only_battlefield_damage_dealers_to_owners_hand"
+      ],
+      "multiplayer_tests": [
+        "test_restore_the_peace_bounces_only_battlefield_damage_dealers_to_owners_hand"
+      ],
+      "negative_tests": [
+        "test_restore_the_peace_bounces_only_battlefield_damage_dealers_to_owners_hand"
+      ],
+      "official_rules": [
+        "400.7",
+        "510.2",
+        "701.1"
+      ],
+      "positive_tests": [
+        "test_wire_spec_loads_and_matches_oracle_ir",
+        "test_restore_the_peace_bounces_only_battlefield_damage_dealers_to_owners_hand"
+      ],
+      "privacy_tests": [
+        "test_restore_the_peace_bounces_only_battlefield_damage_dealers_to_owners_hand"
+      ],
+      "replay_tests": [
+        "test_bind_and_state_hash_determinism"
       ],
       "required_evidence": [
         "positive",
@@ -66838,6 +67005,73 @@
     {
       "applicability": {
         "exclusions": [
+          "non-player non-planeswalker targets, replacement modifiers other than damage prevention or redirection"
+        ],
+        "inputs": [
+          "resolving Blightning spell, target player or planeswalker, optional damage prevention or redirection amount, targeted player's hand"
+        ],
+        "outputs": [
+          "3 damage to target player or planeswalker and two cards discarded from that player or planeswalker's controller's hand"
+        ],
+        "summary": "Deals 3 damage to target player or planeswalker, then that player or that planeswalker's controller discards two cards even if some or all of the damage is prevented or redirected."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "The handler rejects illegal target references, short or non-hand discard choices, and fizzles when the target is illegal on resolution in tests.test_player_burn_discard_and_reanimate_mana_anthem.PlayerBurnDiscardAndReanimateManaAnthemTests.test_blightning_rejects_illegal_discard_and_fizzles_illegal_target.",
+      "dependency_fail_closed_status": "passed",
+      "id": "spell.targeted_player_or_planeswalker_damage_discard_two",
+      "implementation_components": [
+        "quorune.semantic_runtime.player_burn_discard_and_reanimate_mana_anthem.BlightningIntent",
+        "quorune.semantic_runtime.player_burn_discard_and_reanimate_mana_anthem.execute_player_burn_discard_and_reanimate_mana_anthem_intent",
+        "quorune.semantic_choices.player_burn_discard_and_reanimate_mana_anthem.BlightningChoiceHandler"
+      ],
+      "implementation_mutation_rationale": "Removing the discard independence check on prevented/redirected damage or target legality check fails tests.test_player_burn_discard_and_reanimate_mana_anthem.PlayerBurnDiscardAndReanimateManaAnthemTests.test_blightning_discard_still_happens_when_damage_prevented_or_redirected.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_blightning_discard_still_happens_when_damage_prevented_or_redirected"
+      ],
+      "multiplayer_tests": [
+        "test_blightning_discard_still_happens_when_damage_prevented_or_redirected"
+      ],
+      "negative_tests": [
+        "test_blightning_rejects_illegal_discard_and_fizzles_illegal_target"
+      ],
+      "official_rules": [
+        "115.1a",
+        "120.3a",
+        "120.3c",
+        "608.2b",
+        "701.8a"
+      ],
+      "positive_tests": [
+        "test_blightning_deals_three_to_player_and_discards_two",
+        "test_blightning_planeswalker_target_discards_controller_hand"
+      ],
+      "privacy_tests": [
+        "test_blightning_deals_three_to_player_and_discards_two"
+      ],
+      "replay_tests": [
+        "test_blightning_replay_determinism"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Illegal targets, invalid costs, or phased-out/absent sources."
         ],
         "inputs": [
@@ -68857,146 +69091,6 @@
       ],
       "replay_tests": [
         "test_tricksters_stratagem_tuck_bottom_and_connive_land_no_counter_p2_sb_197"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "Illegal targets, invalid costs, or phased-out/absent sources."
-        ],
-        "inputs": [
-          "Stage B verified inputs for spell.truth_or_consequences.secret_council_draw_random_damage"
-        ],
-        "outputs": [
-          "Canonical CommanderEngine execution for spell.truth_or_consequences.secret_council_draw_random_damage"
-        ],
-        "summary": "Stage B verified capability spell.truth_or_consequences.secret_council_draw_random_damage (p2_sb_65)."
-      },
-      "blockers": [],
-      "dependencies": [
-        "damage.batch.fixed_set",
-        "zone.draw.library_to_hand"
-      ],
-      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_65.TestTruthOrConsequencesE2E.test_all_truth_votes_draw_four_and_deal_zero_damage.",
-      "dependency_fail_closed_status": "passed",
-      "id": "spell.truth_or_consequences.secret_council_draw_random_damage",
-      "implementation_components": [
-        "quorune.semantic_runtime.draw_library_07_runtime"
-      ],
-      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_65.TestTruthOrConsequencesE2E.test_all_consequences_votes_draw_zero_and_deal_twelve_damage.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_all_consequences_votes_draw_zero_and_deal_twelve_damage",
-        "test_all_truth_votes_draw_four_and_deal_zero_damage",
-        "test_deterministic_rng_same_seed_same_hash"
-      ],
-      "multiplayer_tests": [
-        "test_all_consequences_votes_draw_zero_and_deal_twelve_damage"
-      ],
-      "negative_tests": [
-        "test_all_truth_votes_draw_four_and_deal_zero_damage"
-      ],
-      "official_rules": [
-        "603.2",
-        "608.2"
-      ],
-      "positive_tests": [
-        "test_all_consequences_votes_draw_zero_and_deal_twelve_damage"
-      ],
-      "privacy_tests": [
-        "test_all_consequences_votes_draw_zero_and_deal_twelve_damage"
-      ],
-      "replay_tests": [
-        "test_all_consequences_votes_draw_zero_and_deal_twelve_damage"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "does not damage itself, players, or noncreature permanents",
-          "if target leaves battlefield or changes controller before resolution, spell fizzles",
-          "if face-down target cannot turn face up, it stays face down and still deals damage equal to its power"
-        ],
-        "inputs": [
-          "one target creature controlled by caster on the battlefield"
-        ],
-        "outputs": [
-          "turn_face_up + dispatch_permanent_turn_face_up if face down and flippable",
-          "simultaneous resolve_damage_batch from target creature equal to its live power to every other creature on the battlefield"
-        ],
-        "summary": "Instant targeting one creature you control; turns it face up if face down, then it deals damage equal to its power simultaneously to each other creature."
-      },
-      "blockers": [],
-      "dependencies": [
-        "permanent.face_up.effect",
-        "target.revalidate_resolution"
-      ],
-      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_21.P2Sb21ShowstoppingSurpriseEngineTests.test_showstopping_surprise_unflippable_face_down_still_deals_2_damage.",
-      "dependency_fail_closed_status": "passed",
-      "id": "spell.turn_face_up_then_power_damage_each_other_creature",
-      "implementation_components": [
-        "quorune.compiler.p2_wire_specs.p2_b2_06",
-        "quorune.semantic_runtime.mana_casting_obscuring_panoptic_runtime.ShowstoppingSurpriseHandler",
-        "quorune.semantic_runtime.mana_casting_obscuring_panoptic_runtime.execute_showstopping_surprise_intent",
-        "quorune.damage.resolve_damage_batch"
-      ],
-      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_21.P2Sb21ShowstoppingSurpriseEngineTests.test_showstopping_surprise_turns_face_up_and_deals_power_damage_to_other_creatures.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_showstopping_surprise_respects_deathtouch_and_lifelink",
-        "test_showstopping_surprise_triggers_panoptic_projektor_multiplier"
-      ],
-      "multiplayer_tests": [
-        "test_showstopping_surprise_turns_face_up_and_deals_power_damage_to_other_creatures"
-      ],
-      "negative_tests": [
-        "test_showstopping_surprise_unflippable_face_down_still_deals_2_damage",
-        "test_showstopping_surprise_fizzles_if_target_leaves_and_works_on_face_up_creature"
-      ],
-      "official_rules": [
-        "115.1a",
-        "120.1",
-        "608.2b",
-        "708.8"
-      ],
-      "positive_tests": [
-        "test_showstopping_surprise_turns_face_up_and_deals_power_damage_to_other_creatures"
-      ],
-      "privacy_tests": [
-        "test_showstopping_surprise_turns_face_up_and_deals_power_damage_to_other_creatures"
-      ],
-      "replay_tests": [
-        "test_showstopping_surprise_turns_face_up_and_deals_power_damage_to_other_creatures"
       ],
       "required_evidence": [
         "positive",

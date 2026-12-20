@@ -3,375 +3,6 @@
     {
       "applicability": {
         "exclusions": [
-          "Battlefield recipients",
-          "Other objects",
-          "Unbounded numeric terms",
-          "Unsupported concurrency or selections"
-        ],
-        "inputs": [
-          "One exact source-bound off-battlefield declaration",
-          "Current source incarnation and its active face",
-          "Existing exact single-commander setup"
-        ],
-        "outputs": [
-          "A layer-four addition preserving existing types",
-          "A layer-7b base power and toughness setting",
-          "A prospective creature spell view and single-commander eligibility"
-        ],
-        "summary": "A typed self declaration adds a fixed creature subtype and base stats strictly outside the battlefield."
-      },
-      "blockers": [],
-      "dependencies": [],
-      "dependency_fail_closed_rationale": "The standalone typed descriptor has no child capability. The canonical source withdrawal and scoped runtime controls retain the whole-source boundary.",
-      "dependency_fail_closed_status": "not_applicable",
-      "id": "continuous.characteristics.off_battlefield_self_creature",
-      "implementation_components": [
-        "quorune.off_battlefield_creatures.OffBattlefieldSelfCreatureSpec",
-        "quorune.semantic_runtime.off_battlefield_creatures.OffBattlefieldSelfCreatureHandler",
-        "quorune.characteristic_evaluation.off_battlefield_self_creature_effects",
-        "quorune.commander_pairing._has_off_battlefield_creature_eligibility"
-      ],
-      "implementation_mutation_rationale": "The focused setup check rejects an exact source with the classifier removed.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_off_battlefield_commander_uses_stack_cost_then_enters_as_planeswalker",
-        "test_creature_counter_targets_actual_spell_then_public_graveyard_retains_the_type",
-        "test_source_creature_codec_face_visibility_and_cast_view_boundaries"
-      ],
-      "multiplayer_tests": [
-        "test_off_battlefield_commander_uses_stack_cost_then_enters_as_planeswalker",
-        "test_creature_counter_targets_actual_spell_then_public_graveyard_retains_the_type"
-      ],
-      "negative_tests": [
-        "test_off_battlefield_gate_requires_canonical_current_complete_source",
-        "test_source_creature_codec_face_visibility_and_cast_view_boundaries"
-      ],
-      "official_rules": [
-        "113.6b",
-        "205.1b",
-        "604.3a",
-        "613.1d",
-        "613.4b",
-        "903.3"
-      ],
-      "positive_tests": [
-        "test_off_battlefield_commander_uses_stack_cost_then_enters_as_planeswalker",
-        "test_creature_counter_targets_actual_spell_then_public_graveyard_retains_the_type",
-        "test_source_creature_codec_face_visibility_and_cast_view_boundaries"
-      ],
-      "privacy_tests": [
-        "test_off_battlefield_commander_uses_stack_cost_then_enters_as_planeswalker",
-        "test_source_creature_codec_face_visibility_and_cast_view_boundaries"
-      ],
-      "replay_tests": [
-        "test_off_battlefield_commander_uses_stack_cost_then_enters_as_planeswalker",
-        "test_creature_counter_targets_actual_spell_then_public_graveyard_retains_the_type"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "The source itself, Humans, opponent-controlled creatures, and alternate stat or keyword combinations",
-          "Treating the live +1/+1 bonus as a counter"
-        ],
-        "inputs": [
-          "Current source static ability and typed controlled creature query excluding Human and the source",
-          "Closed typed Undying grant and fixed layer-7c modifier"
-        ],
-        "outputs": [
-          "Ordinary +1/+1 modification and a granted layer-6 Undying fragment for each live recipient",
-          "The recipient’s original qualifying death retains last-known Undying, including simultaneous disappearance of the grant source"
-        ],
-        "summary": "One current battlefield source gives other controlled non-Human creatures +1/+1 and an independently bound Undying trigger over the identical live object query."
-      },
-      "blockers": [],
-      "dependencies": [
-        "continuous.ability.fixed_keyword_event_grant",
-        "continuous.ability.fixed_query_grant",
-        "continuous.power_toughness.fixed_anthem",
-        "counter.producer.undying"
-      ],
-      "dependency_fail_closed_rationale": "Removing the named capability from an otherwise verified program exposes an undeclared runtime dependency. Forged recipient changes, mismatched grant keys, and an exact key attached to a different executable child fail closed.",
-      "dependency_fail_closed_status": "passed",
-      "id": "continuous.characteristics.other_nonhuman_undying_anthem",
-      "implementation_components": [
-        "quorune.compiler.granted_keyword_event_nodes.compile_granted_keyword_event_nodes",
-        "quorune.rules.nonhuman_undying_anthem.nonhuman_undying_anthem_runtime_dependencies",
-        "quorune.semantic_runtime.continuous_components.FixedQueryAbilityGrantHandler",
-        "quorune.semantic_runtime.continuous_components.FixedQueryPowerToughnessAnthemHandler",
-        "quorune.rules.nonhuman_undying_anthem.nonhuman_undying_anthem_linkage_blockers"
-      ],
-      "implementation_mutation_rationale": "Omitting the exact compiler production leaves a material Oracle residual.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_simultaneous_mikaeus_departure_retains_last_known_undying_and_excludes_the_source"
-      ],
-      "multiplayer_tests": [
-        "test_simultaneous_mikaeus_departure_retains_last_known_undying_and_excludes_the_source"
-      ],
-      "negative_tests": [
-        "test_nearby_damage_recipients_and_nonhuman_anthem_wording_stay_outside_the_cases",
-        "test_materialized_recipient_and_shared_receivers_cannot_be_forged"
-      ],
-      "official_rules": [
-        "122.6a",
-        "205.3m",
-        "400.7",
-        "603.10a",
-        "604.1",
-        "611.3b",
-        "613.1f",
-        "613.1g",
-        "613.4c",
-        "702.93a"
-      ],
-      "positive_tests": [
-        "test_exact_human_dealer_and_combined_nonhuman_anthem_keep_their_source_frames",
-        "test_simultaneous_mikaeus_departure_retains_last_known_undying_and_excludes_the_source"
-      ],
-      "privacy_tests": [],
-      "replay_tests": [
-        "test_simultaneous_mikaeus_departure_retains_last_known_undying_and_excludes_the_source"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "Devotion and its modifiers, chosen, named, modified, shared-type, top-library, hidden-identity, inverted existence, and ability-presence counts",
-          "dynamic coefficients, base-setting, type, color, two-object comparison, modal, attached-subject, and quoted-rule carriers outside their existing owners",
-          "negative or open arithmetic, nested sums, power/toughness aggregates, historical-event, combat-state, life, emblem, dungeon, party, and unsupported keyword conditions",
-          "ability-addition or ability-removal applicability outside the shared layer-6 ability-presence query"
-        ],
-        "inputs": [
-          "active phased-in battlefield source",
-          "copied typed query-characteristic fragment",
-          "controller, opponent, or global public zone relation",
-          "layer-5 object types, subtypes, colors, token state, source attachments, source counters, or raw controller hand size",
-          "per-object or fixed minimum calculation",
-          "fixed power/toughness amount, supported fixed keywords, or both"
-        ],
-        "outputs": [
-          "controller-correct and multiplayer-correct live quantity",
-          "cycle-safe layer-5 characteristic predicate",
-          "ordinary layer-6 keyword and layer-7c power/toughness effects",
-          "copiable executable fragment",
-          "hidden-identity-free hand count",
-          "noncreature subtype quantity nouns correlate with the existing pinned card-type/subtype vocabulary, preserving zone, controller and printed token restrictions"
-        ],
-        "summary": "Apply copied typed self modifiers in layers 6 and 7c from closed layer-5 public quantities, including explicit distinct values, mana-value reductions, colored mana symbols, fixed nonnegative arithmetic and two leaf sums. Bare creature-subtype queries include Kindred objects; explicit Creature card-type predicates remain separate. Existing explicit collection values also lower complete where-X self modifiers, union card predicates and printed each-collection sums without counting a dual-type card twice in one union. Closed public characteristic quantities compose the existing flat earlier-layer type/subtype union and count each current object once under the quantity source relation; unresolved branch-local references remain unsupported. The versioned controller-turn modifier reads one current basic land subtype count through the same earlier-layer boundary, applies only at or above its fixed minimum, and scales only power. One original entry opponent can supply the public numeric hand count for the exact continuous -1/-1 source modifier. The exact current source can add power equal to its controller's gross current-turn life loss. One exact source modifier adds +2/+2 for each current card in the original source’s associated conditional-exile batches. Another linked source or an object that left exile cannot contribute."
-      },
-      "blockers": [],
-      "dependencies": [],
-      "dependency_fail_closed_rationale": "The fragment consumes a closed typed public quantity through the shared layer-5 characteristic boundary and declares each supported keyword consumer independently.",
-      "dependency_fail_closed_status": "not_applicable",
-      "id": "continuous.characteristics.query_count_modifier",
-      "implementation_components": [
-        "quorune.characteristic_evaluation.evaluate_card_characteristics",
-        "quorune.characteristic_evaluation_host.CharacteristicEvaluationHostMixin",
-        "quorune.characteristic_fragments.QueryCharacteristicModifierSpec",
-        "quorune.compiler.collection_quantity_templates.collection_quantity",
-        "quorune.compiler.collection_quantity_templates.fixed_quantity_arithmetic",
-        "quorune.compiler.noncreature_quantity_subtypes._plural",
-        "quorune.compiler.noncreature_quantity_subtypes.noncreature_quantity_subtype_fields",
-        "quorune.compiler.query_characteristic_templates._self_collection_quantity",
-        "quorune.compiler.query_characteristic_templates.query_self_characteristics_handler",
-        "quorune.compiler.receiver_union_queries.characteristic_quantity_union",
-        "quorune.compiler.receiver_union_queries.relative_characteristic_quantity_query",
-        "quorune.compiler.shared_characteristic_queries.shared_characteristic_quantity",
-        "quorune.continuous_effects.evaluate_continuous_effects",
-        "quorune.dynamic_characteristics.query_characteristic_count",
-        "quorune.public_quantity_reductions.reduce_public_quantity",
-        "quorune.semantic_runtime.ability_fragments.QueryCharacteristicModifierAbilityFragmentHandler",
-        "quorune.characteristic_evaluation._query_characteristic_effects",
-        "quorune.compiler.query_characteristic_templates._linked_opponent_hand_modifier",
-        "quorune.rules.live_modifier_quantities.controller_turn_life_loss_modifier_runtime_dependencies"
-      ],
-      "implementation_mutation_rationale": "Focused compiler and runtime mutations remove or redirect the quantity relation, threshold, layer-5 type feed, layer-6 keyword grant, or layer-7c modifier; exact four-player, copy, projection, replay, and ordering assertions reject each survivor.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_actual_debris_crusher_entry_damage_stat_growth_and_new_incarnation_are_distinct",
-        "test_actual_research_craft_live_artifact_count_and_threshold_cast_trigger_compose",
-        "test_actual_vibranium_mech_stat_activation_expires_after_crew_attack_and_two_tokens",
-        "test_original_self_collection_stats_track_union_sum_and_maximum_with_real_casts",
-        "test_original_upriser_counts_controller_aura_and_counter_modifications_once",
-        "test_overlapping_public_objects_are_counted_once_under_the_shared_controller",
-        "test_query_ability_removal_sibling_withholds_runtime_admission",
-        "test_query_counts_use_layer_five_types_and_compose_in_layer_seven_c",
-        "test_query_fragment_copy_uses_current_source_and_controller",
-        "test_query_gate_recomputes_layer_six_and_seven_characteristics",
-        "test_real_descend_graveyard_exile_removes_both_bonuses_and_block_limit",
-        "test_real_descend_thresholds_accumulate_and_restrict_blocking",
-        "test_real_disturb_aura_keeps_union_keywords_protection_and_exile_after_departure",
-        "test_real_paid_axe_equip_uses_equipment_controller_after_recipient_control_changes",
-        "test_actual_power_tracks_blood_moon_land_entry_and_the_next_active_player",
-        "test_actual_brainstorm_intermediate_hand_changes_do_not_run_state_based_actions_early",
-        "test_actual_attack_reads_live_separate_stats_and_draws_before_losing_life",
-        "test_actual_donate_switches_the_gross_life_loss_lens_on_an_opponents_turn"
-      ],
-      "multiplayer_tests": [
-        "test_actual_debris_crusher_entry_damage_stat_growth_and_new_incarnation_are_distinct",
-        "test_actual_research_craft_live_artifact_count_and_threshold_cast_trigger_compose",
-        "test_actual_vibranium_mech_stat_activation_expires_after_crew_attack_and_two_tokens",
-        "test_original_self_collection_stats_track_union_sum_and_maximum_with_real_casts",
-        "test_original_upriser_counts_controller_aura_and_counter_modifications_once",
-        "test_query_quantities_recompute_controller_correct_characteristics",
-        "test_real_descend_graveyard_exile_removes_both_bonuses_and_block_limit",
-        "test_real_descend_thresholds_accumulate_and_restrict_blocking",
-        "test_real_paid_katilda_counts_enchantment_spirit_once_and_current_controller",
-        "test_real_paid_maraxus_counts_dual_types_once_and_rechecks_tap_and_ability_loss",
-        "test_actual_power_tracks_blood_moon_land_entry_and_the_next_active_player",
-        "test_actual_brainstorm_intermediate_hand_changes_do_not_run_state_based_actions_early",
-        "test_actual_chosen_player_departure_leaves_the_battlefield_source_and_ends_the_count",
-        "test_actual_donate_switches_the_gross_life_loss_lens_on_an_opponents_turn"
-      ],
-      "negative_tests": [
-        "test_actual_debris_crusher_entry_damage_stat_growth_and_new_incarnation_are_distinct",
-        "test_actual_research_craft_live_artifact_count_and_threshold_cast_trigger_compose",
-        "test_actual_vibranium_mech_stat_activation_expires_after_crew_attack_and_two_tokens",
-        "test_canonical_self_labels_bind_complete_fixed_and_live_characteristic_clauses",
-        "test_missing_source_label_vocabulary_mutant_is_killed",
-        "test_originals_have_complete_admission_and_original_source_spans",
-        "test_query_characteristic_descriptors_fail_closed_without_behavior",
-        "test_query_characteristic_grammar_keeps_ambiguous_families_residual",
-        "test_query_gated_grammar_rejects_nonquery_and_open_modifiers",
-        "test_real_descend_graveyard_exile_removes_both_bonuses_and_block_limit",
-        "test_real_descend_thresholds_accumulate_and_restrict_blocking",
-        "test_self_collection_quantity_requires_precise_owner_and_complete_producer",
-        "test_self_label_characteristics_reject_unknown_referents_and_incomplete_bodies",
-        "test_shared_query_producer_mutation_and_unknown_terms_fail_closed",
-        "test_static_labels_preserve_complete_bodies_and_functional_boundaries",
-        "test_union_quantities_reject_hidden_nested_unresolved_and_ambiguous_queries",
-        "test_verified_each_owner_withdrawal_blocks_only_dependent_compositions",
-        "test_complete_original_uses_one_current_basic_land_subtype_for_both_clauses",
-        "test_raw_scope_and_owner_withdrawal_preserve_legacy_fragment_version",
-        "test_actual_power_tracks_blood_moon_land_entry_and_the_next_active_player",
-        "test_raw_linked_quantity_requires_its_paired_hand_scope_and_omission_gate",
-        "test_actual_chosen_player_departure_leaves_the_battlefield_source_and_ends_the_count",
-        "test_raw_attack_cannot_replace_current_self_attack_and_committed_creature_exclusion",
-        "test_actual_donate_switches_the_gross_life_loss_lens_on_an_opponents_turn"
-      ],
-      "official_rules": [
-        "109.2",
-        "109.2a",
-        "205.3m",
-        "604.1",
-        "611.3a",
-        "613.1d",
-        "613.1e",
-        "613.1f",
-        "613.1g",
-        "613.4b",
-        "205.3a",
-        "205.3b",
-        "205.3c",
-        "608.2h"
-      ],
-      "positive_tests": [
-        "test_actual_debris_crusher_entry_damage_stat_growth_and_new_incarnation_are_distinct",
-        "test_actual_research_craft_live_artifact_count_and_threshold_cast_trigger_compose",
-        "test_actual_vibranium_mech_stat_activation_expires_after_crew_attack_and_two_tokens",
-        "test_canonical_self_labels_bind_complete_fixed_and_live_characteristic_clauses",
-        "test_closed_quantity_grammar_preserves_union_domains_and_old_descriptors",
-        "test_missing_source_label_vocabulary_mutant_is_killed",
-        "test_originals_have_complete_admission_and_original_source_spans",
-        "test_originals_have_complete_normal_binding_and_exact_capability_minima",
-        "test_query_characteristic_grammar_compiles_closed_fragments",
-        "test_query_gated_prefix_and_keyword_only_grammar_is_closed",
-        "test_query_quantities_recompute_controller_correct_characteristics",
-        "test_real_descend_graveyard_exile_removes_both_bonuses_and_block_limit",
-        "test_real_descend_thresholds_accumulate_and_restrict_blocking",
-        "test_self_label_characteristics_reject_unknown_referents_and_incomplete_bodies",
-        "test_self_modifiers_compose_existing_collection_values_without_repeating_dual_type_cards",
-        "test_shared_characteristic_queries_preserve_union_exclusion_and_late_layer_boundary",
-        "test_static_labels_preserve_complete_bodies_and_functional_boundaries",
-        "test_complete_original_uses_one_current_basic_land_subtype_for_both_clauses",
-        "test_actual_power_tracks_blood_moon_land_entry_and_the_next_active_player",
-        "test_complete_original_binds_entry_choice_and_exact_current_hand_modifier",
-        "test_actual_brainstorm_intermediate_hand_changes_do_not_run_state_based_actions_early",
-        "test_complete_original_admits_one_current_loss_modifier_and_one_other_creature_choice",
-        "test_actual_attack_reads_live_separate_stats_and_draws_before_losing_life",
-        "test_actual_donate_switches_the_gross_life_loss_lens_on_an_opponents_turn"
-      ],
-      "privacy_tests": [
-        "test_actual_debris_crusher_entry_damage_stat_growth_and_new_incarnation_are_distinct",
-        "test_actual_research_craft_live_artifact_count_and_threshold_cast_trigger_compose",
-        "test_actual_vibranium_mech_stat_activation_expires_after_crew_attack_and_two_tokens",
-        "test_original_self_collection_stats_track_union_sum_and_maximum_with_real_casts",
-        "test_query_hand_count_projects_and_replays_without_hidden_identity",
-        "test_real_descend_graveyard_exile_removes_both_bonuses_and_block_limit",
-        "test_real_descend_thresholds_accumulate_and_restrict_blocking",
-        "test_real_disturb_aura_keeps_union_keywords_protection_and_exile_after_departure",
-        "test_real_paid_axe_equip_uses_equipment_controller_after_recipient_control_changes",
-        "test_actual_power_tracks_blood_moon_land_entry_and_the_next_active_player",
-        "test_actual_brainstorm_intermediate_hand_changes_do_not_run_state_based_actions_early"
-      ],
-      "replay_tests": [
-        "test_actual_debris_crusher_entry_damage_stat_growth_and_new_incarnation_are_distinct",
-        "test_actual_research_craft_live_artifact_count_and_threshold_cast_trigger_compose",
-        "test_actual_vibranium_mech_stat_activation_expires_after_crew_attack_and_two_tokens",
-        "test_original_self_collection_stats_track_union_sum_and_maximum_with_real_casts",
-        "test_original_upriser_counts_controller_aura_and_counter_modifications_once",
-        "test_query_hand_count_projects_and_replays_without_hidden_identity",
-        "test_real_descend_graveyard_exile_removes_both_bonuses_and_block_limit",
-        "test_real_descend_thresholds_accumulate_and_restrict_blocking",
-        "test_real_disturb_aura_keeps_union_keywords_protection_and_exile_after_departure",
-        "test_real_paid_axe_equip_uses_equipment_controller_after_recipient_control_changes",
-        "test_real_paid_katilda_counts_enchantment_spirit_once_and_current_controller",
-        "test_real_paid_maraxus_counts_dual_types_once_and_rechecks_tap_and_ability_loss",
-        "test_actual_power_tracks_blood_moon_land_entry_and_the_next_active_player",
-        "test_actual_brainstorm_intermediate_hand_changes_do_not_run_state_based_actions_early",
-        "test_actual_chosen_player_departure_leaves_the_battlefield_source_and_ends_the_count",
-        "test_actual_attack_reads_live_separate_stats_and_draws_before_losing_life",
-        "test_actual_donate_switches_the_gross_life_loss_lens_on_an_opponents_turn"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 9
-    },
-    {
-      "applicability": {
-        "exclusions": [
           "chosen players, types, colors, names, and private object identities",
           "Devotion and its modifiers, party, sticker, history, tapped, face-down, linked-exile, and aggregate-counter quantities",
           "negative/open arithmetic, nested or more-than-two sums, comparisons, conditional/combat-state and quoted or granted definitions",
@@ -79230,6 +78861,410 @@
         "test_p2_wire_sa_53_all_six_cards_exact",
         "test_p2_wire_sa_53_generated_programs",
         "test_p2_wire_sa_53_pia_nalaar_rulings"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+        ],
+        "inputs": [
+          "Compiled card program node gated by p2.sa_53.prophet_of_the_scarab_etb_zombie_draw and its trusted dependencies."
+        ],
+        "outputs": [
+          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_53_handlers_discovered, test_p2_wire_sa_53_all_six_cards_exact, test_p2_wire_sa_53_already_exact_nodes_untouched, test_p2_wire_sa_53_fail_closed_missing_cap_and_none, test_p2_wire_sa_53_prophet_of_the_scarab_rulings."
+        ],
+        "summary": "Hub-verified P2 wiring capability p2.sa_53.prophet_of_the_scarab_etb_zombie_draw (P2_wire_sa_53_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+      },
+      "blockers": [],
+      "dependencies": [
+        "trigger.event.normalized_zone_change",
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "All dependencies (trigger.event.normalized_zone_change, trigger.placement.apnap) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_53_capabilities.json.",
+      "dependency_fail_closed_status": "passed",
+      "id": "p2.sa_53.prophet_of_the_scarab_etb_zombie_draw",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_53.compile_prophet_of_the_scarab_faces",
+        "quorune.rules.p2_sa_53.prophet_of_the_scarab_draw_count"
+      ],
+      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_53_fail_closed_missing_cap_and_none) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_p2_wire_sa_53_prophet_of_the_scarab_rulings"
+      ],
+      "multiplayer_tests": [
+        "test_p2_wire_sa_53_prophet_of_the_scarab_rulings"
+      ],
+      "negative_tests": [
+        "test_p2_wire_sa_53_fail_closed_missing_cap_and_none"
+      ],
+      "official_rules": [
+        "121.1",
+        "603.6a",
+        "608.2h"
+      ],
+      "positive_tests": [
+        "test_p2_wire_sa_53_handlers_discovered",
+        "test_p2_wire_sa_53_all_six_cards_exact",
+        "test_p2_wire_sa_53_already_exact_nodes_untouched",
+        "test_p2_wire_sa_53_prophet_of_the_scarab_rulings"
+      ],
+      "privacy_tests": [
+        "test_p2_wire_sa_53_fail_closed_missing_cap_and_none"
+      ],
+      "replay_tests": [
+        "test_p2_wire_sa_53_handlers_discovered",
+        "test_p2_wire_sa_53_all_six_cards_exact",
+        "test_p2_wire_sa_53_already_exact_nodes_untouched",
+        "test_p2_wire_sa_53_prophet_of_the_scarab_rulings"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+        ],
+        "inputs": [
+          "Compiled card program node gated by p2.sa_53.rampaging_aetherhood_upkeep_energy_counters and its trusted dependencies."
+        ],
+        "outputs": [
+          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_53_handlers_discovered, test_p2_wire_sa_53_all_six_cards_exact, test_p2_wire_sa_53_already_exact_nodes_untouched, test_p2_wire_sa_53_fail_closed_missing_cap_and_none, test_p2_wire_sa_53_rampaging_aetherhood_rulings."
+        ],
+        "summary": "Hub-verified P2 wiring capability p2.sa_53.rampaging_aetherhood_upkeep_energy_counters (P2_wire_sa_53_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+      },
+      "blockers": [],
+      "dependencies": [
+        "cost.energy.fixed_resolution_payment",
+        "counter.producer.fixed_effect",
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "All dependencies (cost.energy.fixed_resolution_payment, counter.producer.fixed_effect, trigger.placement.apnap) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_53_capabilities.json.",
+      "dependency_fail_closed_status": "passed",
+      "id": "p2.sa_53.rampaging_aetherhood_upkeep_energy_counters",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_53.compile_rampaging_aetherhood_faces",
+        "quorune.rules.p2_sa_53.rampaging_aetherhood_upkeep_trigger"
+      ],
+      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_53_fail_closed_missing_cap_and_none) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_p2_wire_sa_53_rampaging_aetherhood_rulings"
+      ],
+      "multiplayer_tests": [
+        "test_p2_wire_sa_53_rampaging_aetherhood_rulings"
+      ],
+      "negative_tests": [
+        "test_p2_wire_sa_53_fail_closed_missing_cap_and_none"
+      ],
+      "official_rules": [
+        "107.14",
+        "122.1",
+        "122.1a",
+        "503.1",
+        "603.2",
+        "608.2c"
+      ],
+      "positive_tests": [
+        "test_p2_wire_sa_53_handlers_discovered",
+        "test_p2_wire_sa_53_all_six_cards_exact",
+        "test_p2_wire_sa_53_already_exact_nodes_untouched",
+        "test_p2_wire_sa_53_rampaging_aetherhood_rulings"
+      ],
+      "privacy_tests": [
+        "test_p2_wire_sa_53_fail_closed_missing_cap_and_none"
+      ],
+      "replay_tests": [
+        "test_p2_wire_sa_53_handlers_discovered",
+        "test_p2_wire_sa_53_all_six_cards_exact",
+        "test_p2_wire_sa_53_already_exact_nodes_untouched",
+        "test_p2_wire_sa_53_rampaging_aetherhood_rulings"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+        ],
+        "inputs": [
+          "Compiled card program node gated by p2.sa_53.rhet_tomb_mystic_hand_creature_cycling and its trusted dependencies."
+        ],
+        "outputs": [
+          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_53_handlers_discovered, test_p2_wire_sa_53_all_six_cards_exact, test_p2_wire_sa_53_already_exact_nodes_untouched, test_p2_wire_sa_53_fail_closed_missing_cap_and_none, test_p2_wire_sa_53_rhet_tomb_mystic_rulings."
+        ],
+        "summary": "Hub-verified P2 wiring capability p2.sa_53.rhet_tomb_mystic_hand_creature_cycling (P2_wire_sa_53_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+      },
+      "blockers": [],
+      "dependencies": [
+        "activation.cycling.hand",
+        "continuous.characteristics.fixed_public_state"
+      ],
+      "dependency_fail_closed_rationale": "All dependencies (activation.cycling.hand, continuous.characteristics.fixed_public_state) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_53_capabilities.json.",
+      "dependency_fail_closed_status": "passed",
+      "id": "p2.sa_53.rhet_tomb_mystic_hand_creature_cycling",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_53.compile_rhet_tomb_mystic_faces",
+        "quorune.rules.p2_sa_53.rhet_tomb_mystic_grants_cycling"
+      ],
+      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_53_fail_closed_missing_cap_and_none) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_p2_wire_sa_53_rhet_tomb_mystic_rulings"
+      ],
+      "multiplayer_tests": [
+        "test_p2_wire_sa_53_rhet_tomb_mystic_rulings"
+      ],
+      "negative_tests": [
+        "test_p2_wire_sa_53_fail_closed_missing_cap_and_none"
+      ],
+      "official_rules": [
+        "402.1",
+        "613.1f",
+        "702.29a"
+      ],
+      "positive_tests": [
+        "test_p2_wire_sa_53_handlers_discovered",
+        "test_p2_wire_sa_53_all_six_cards_exact",
+        "test_p2_wire_sa_53_already_exact_nodes_untouched",
+        "test_p2_wire_sa_53_rhet_tomb_mystic_rulings"
+      ],
+      "privacy_tests": [
+        "test_p2_wire_sa_53_fail_closed_missing_cap_and_none"
+      ],
+      "replay_tests": [
+        "test_p2_wire_sa_53_handlers_discovered",
+        "test_p2_wire_sa_53_all_six_cards_exact",
+        "test_p2_wire_sa_53_already_exact_nodes_untouched",
+        "test_p2_wire_sa_53_rhet_tomb_mystic_rulings"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+        ],
+        "inputs": [
+          "Compiled card program node gated by p2.sa_53.rot_hulk_etb_reanimate_zombies and its trusted dependencies."
+        ],
+        "outputs": [
+          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_53_handlers_discovered, test_p2_wire_sa_53_all_six_cards_exact, test_p2_wire_sa_53_already_exact_nodes_untouched, test_p2_wire_sa_53_fail_closed_missing_cap_and_none, test_p2_wire_sa_53_rot_hulk_rulings."
+        ],
+        "summary": "Hub-verified P2 wiring capability p2.sa_53.rot_hulk_etb_reanimate_zombies (P2_wire_sa_53_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+      },
+      "blockers": [],
+      "dependencies": [
+        "trigger.event.normalized_zone_change",
+        "trigger.placement.apnap",
+        "zone.graveyard.return_apnap_chosen_type_union"
+      ],
+      "dependency_fail_closed_rationale": "All dependencies (trigger.event.normalized_zone_change, trigger.placement.apnap, zone.graveyard.return_apnap_chosen_type_union) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_53_capabilities.json.",
+      "dependency_fail_closed_status": "passed",
+      "id": "p2.sa_53.rot_hulk_etb_reanimate_zombies",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_53.compile_rot_hulk_faces",
+        "quorune.rules.p2_sa_53.rot_hulk_select_targets"
+      ],
+      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_53_fail_closed_missing_cap_and_none) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_p2_wire_sa_53_rot_hulk_rulings"
+      ],
+      "multiplayer_tests": [
+        "test_p2_wire_sa_53_rot_hulk_rulings"
+      ],
+      "negative_tests": [
+        "test_p2_wire_sa_53_fail_closed_missing_cap_and_none"
+      ],
+      "official_rules": [
+        "102.3",
+        "115.1d",
+        "603.6a"
+      ],
+      "positive_tests": [
+        "test_p2_wire_sa_53_handlers_discovered",
+        "test_p2_wire_sa_53_all_six_cards_exact",
+        "test_p2_wire_sa_53_already_exact_nodes_untouched",
+        "test_p2_wire_sa_53_rot_hulk_rulings"
+      ],
+      "privacy_tests": [
+        "test_p2_wire_sa_53_fail_closed_missing_cap_and_none"
+      ],
+      "replay_tests": [
+        "test_p2_wire_sa_53_handlers_discovered",
+        "test_p2_wire_sa_53_all_six_cards_exact",
+        "test_p2_wire_sa_53_already_exact_nodes_untouched",
+        "test_p2_wire_sa_53_rot_hulk_rulings"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "unknown keyword modifications",
+          "unrepresented paired result bodies",
+          "unrepresented multiplayer or pairing producers outside ordinary Soulbond"
+        ],
+        "inputs": [
+          "current trusted Soulbond keyword at occurrence",
+          "locked trigger controller",
+          "source and entering incarnation facts",
+          "current public layer-four creature facts",
+          "retained active pair relationships"
+        ],
+        "outputs": [
+          "ordinary APNAP self-entry or other-entry trigger",
+          "optional untargeted current legal partner choice",
+          "one symmetric exact-incarnation relationship",
+          "current paired state for typed continuous/grant consumers",
+          "pending load and exact command replay"
+        ],
+        "summary": "Two independent Soulbond entry triggers offer optional untargeted pairing of exact controlled, unpaired creature incarnations. A narrow pair owner retains symmetric identity and control/phase continuity and expires invalid relationships."
+      },
+      "blockers": [],
+      "dependencies": [
+        "trigger.event.normalized_zone_change",
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "Omitting pairing or paired-grant authority keeps the complete keyword/modifier residual; unknown keyword tails, malformed pinned identities and inexact quoted children retain residuals.",
+      "dependency_fail_closed_status": "passed",
+      "id": "pairing.soulbond",
+      "implementation_components": [
+        "quorune.compiler.soulbond_nodes.soulbond_keyword_nodes",
+        "quorune.rules.soulbond_capability_shapes.soulbond_node_capabilities",
+        "quorune.semantic_choices.soulbond.SoulbondPairChoiceHandler",
+        "quorune.semantic_runtime.soulbond_intent.PairSoulbondIntent",
+        "quorune.soulbond_model.SoulbondOpportunity",
+        "quorune.soulbond_model.SoulbondPair",
+        "quorune.soulbond_state.commit_soulbond_pair",
+        "quorune.soulbond_state.end_pairs_containing",
+        "quorune.soulbond_state.reconcile_soulbond_pairs"
+      ],
+      "implementation_mutation_rationale": "Pure lifetime omission changes independently expected expiry; suppressing the paired-grant lowerer is detected by actual admitted Wingcrafter entry, optional choice and both-creature flying consequences.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_paired_activated_blink_uses_recipient_and_new_incarnation_requires_new_pair",
+        "test_paired_damage_trigger_survives_control_change_and_keeps_private_draw_controller",
+        "test_paired_death_grant_uses_recipient_last_known_power_after_pair_ends",
+        "test_real_control_continuity_expires_pair_after_control_is_restored",
+        "test_simultaneous_creature_entries_queue_opportunities_then_only_one_pair_forms",
+        "test_two_soulbond_sources_contribute_independent_stats_and_keywords"
+      ],
+      "multiplayer_tests": [
+        "test_own_entry_offers_optional_untargeted_pair_and_grants_both_flying",
+        "test_paired_damage_trigger_survives_control_change_and_keeps_private_draw_controller"
+      ],
+      "negative_tests": [
+        "test_controller_change_before_resolution_invalidates_the_original_pairing_controller",
+        "test_creature_type_loss_ends_pair_and_restoring_type_does_not_repair",
+        "test_duplicate_books_and_stale_or_malformed_proposals_reject_without_mutation",
+        "test_lost_soulbond_does_not_cancel_pending_trigger_or_end_pair_but_grant_is_removed",
+        "test_other_entry_only_offers_the_entered_creature_and_decline_does_not_pair",
+        "test_phase_owner_ends_pair_and_phase_in_does_not_restore_it"
+      ],
+      "official_rules": [
+        "702.95",
+        "702.95a",
+        "702.95b",
+        "702.95c",
+        "702.95d",
+        "702.95e",
+        "603.4",
+        "400.7",
+        "109.5",
+        "611.2b",
+        "702.26f"
+      ],
+      "positive_tests": [
+        "test_original_soulbond_cards_close_only_with_independent_paired_children",
+        "test_own_entry_offers_optional_untargeted_pair_and_grants_both_flying",
+        "test_paired_activated_blink_uses_recipient_and_new_incarnation_requires_new_pair",
+        "test_two_soulbond_sources_contribute_independent_stats_and_keywords"
+      ],
+      "privacy_tests": [
+        "test_own_entry_offers_optional_untargeted_pair_and_grants_both_flying",
+        "test_paired_damage_trigger_survives_control_change_and_keeps_private_draw_controller",
+        "test_public_pair_projection_exposes_references_without_private_hands_or_identities"
+      ],
+      "replay_tests": [
+        "test_own_entry_offers_optional_untargeted_pair_and_grants_both_flying",
+        "test_paired_activated_blink_uses_recipient_and_new_incarnation_requires_new_pair",
+        "test_paired_damage_trigger_survives_control_change_and_keeps_private_draw_controller",
+        "test_paired_death_grant_uses_recipient_last_known_power_after_pair_ends",
+        "test_simultaneous_creature_entries_queue_opportunities_then_only_one_pair_forms"
       ],
       "required_evidence": [
         "positive",

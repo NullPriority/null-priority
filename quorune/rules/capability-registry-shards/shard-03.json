@@ -3,6 +3,146 @@
     {
       "applicability": {
         "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
+          "Stage B verified inputs for spell.truth_or_consequences.secret_council_draw_random_damage"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for spell.truth_or_consequences.secret_council_draw_random_damage"
+        ],
+        "summary": "Stage B verified capability spell.truth_or_consequences.secret_council_draw_random_damage (p2_sb_65)."
+      },
+      "blockers": [],
+      "dependencies": [
+        "damage.batch.fixed_set",
+        "zone.draw.library_to_hand"
+      ],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_65.TestTruthOrConsequencesE2E.test_all_truth_votes_draw_four_and_deal_zero_damage.",
+      "dependency_fail_closed_status": "passed",
+      "id": "spell.truth_or_consequences.secret_council_draw_random_damage",
+      "implementation_components": [
+        "quorune.semantic_runtime.draw_library_07_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_65.TestTruthOrConsequencesE2E.test_all_consequences_votes_draw_zero_and_deal_twelve_damage.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_all_consequences_votes_draw_zero_and_deal_twelve_damage",
+        "test_all_truth_votes_draw_four_and_deal_zero_damage",
+        "test_deterministic_rng_same_seed_same_hash"
+      ],
+      "multiplayer_tests": [
+        "test_all_consequences_votes_draw_zero_and_deal_twelve_damage"
+      ],
+      "negative_tests": [
+        "test_all_truth_votes_draw_four_and_deal_zero_damage"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_all_consequences_votes_draw_zero_and_deal_twelve_damage"
+      ],
+      "privacy_tests": [
+        "test_all_consequences_votes_draw_zero_and_deal_twelve_damage"
+      ],
+      "replay_tests": [
+        "test_all_consequences_votes_draw_zero_and_deal_twelve_damage"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "does not damage itself, players, or noncreature permanents",
+          "if target leaves battlefield or changes controller before resolution, spell fizzles",
+          "if face-down target cannot turn face up, it stays face down and still deals damage equal to its power"
+        ],
+        "inputs": [
+          "one target creature controlled by caster on the battlefield"
+        ],
+        "outputs": [
+          "turn_face_up + dispatch_permanent_turn_face_up if face down and flippable",
+          "simultaneous resolve_damage_batch from target creature equal to its live power to every other creature on the battlefield"
+        ],
+        "summary": "Instant targeting one creature you control; turns it face up if face down, then it deals damage equal to its power simultaneously to each other creature."
+      },
+      "blockers": [],
+      "dependencies": [
+        "permanent.face_up.effect",
+        "target.revalidate_resolution"
+      ],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_21.P2Sb21ShowstoppingSurpriseEngineTests.test_showstopping_surprise_unflippable_face_down_still_deals_2_damage.",
+      "dependency_fail_closed_status": "passed",
+      "id": "spell.turn_face_up_then_power_damage_each_other_creature",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.p2_b2_06",
+        "quorune.semantic_runtime.mana_casting_obscuring_panoptic_runtime.ShowstoppingSurpriseHandler",
+        "quorune.semantic_runtime.mana_casting_obscuring_panoptic_runtime.execute_showstopping_surprise_intent",
+        "quorune.damage.resolve_damage_batch"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_21.P2Sb21ShowstoppingSurpriseEngineTests.test_showstopping_surprise_turns_face_up_and_deals_power_damage_to_other_creatures.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_showstopping_surprise_respects_deathtouch_and_lifelink",
+        "test_showstopping_surprise_triggers_panoptic_projektor_multiplier"
+      ],
+      "multiplayer_tests": [
+        "test_showstopping_surprise_turns_face_up_and_deals_power_damage_to_other_creatures"
+      ],
+      "negative_tests": [
+        "test_showstopping_surprise_unflippable_face_down_still_deals_2_damage",
+        "test_showstopping_surprise_fizzles_if_target_leaves_and_works_on_face_up_creature"
+      ],
+      "official_rules": [
+        "115.1a",
+        "120.1",
+        "608.2b",
+        "708.8"
+      ],
+      "positive_tests": [
+        "test_showstopping_surprise_turns_face_up_and_deals_power_damage_to_other_creatures"
+      ],
+      "privacy_tests": [
+        "test_showstopping_surprise_turns_face_up_and_deals_power_damage_to_other_creatures"
+      ],
+      "replay_tests": [
+        "test_showstopping_surprise_turns_face_up_and_deals_power_damage_to_other_creatures"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
         ],
         "inputs": [
