@@ -214,11 +214,13 @@ def _push_trigger_stack_item(
         ctx["source_logical_object_id"] = source_card.logical_object_id
     if context:
         ctx.update(context)
+    stack_ref = engine._next_ref("stk")
     item = StackItem(
-        ref=engine._next_ref("stk"),
+        stack_id=stack_ref,
+        ref=stack_ref,
         kind="triggered_ability",
         controller=controller,
-        name=name,
+        label=name,
         source_object_id=source_card.object_id if source_card is not None else None,
         card_object_id=None,
         context=ctx,
