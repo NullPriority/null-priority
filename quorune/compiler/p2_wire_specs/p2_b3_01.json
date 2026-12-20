@@ -1,0 +1,161 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b3-01-the-rani",
+      "card_name": "The Rani",
+      "face_name": "The Rani",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever The Rani enters or attacks, create a red Aura enchantment token named Mark of the Rani attached to another target creature. That token has enchant creature and \"Enchanted creature gets +2/+2 and is goaded.\""
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "permanent.enter",
+          "event_condition": {
+            "event_subscriptions": [
+              {
+                "event": "permanent.enter",
+                "condition": {
+                  "field": "card",
+                  "op": "eq",
+                  "value": "$source.ref"
+                }
+              },
+              {
+                "event": "creature.attacks",
+                "condition": {
+                  "field": "card",
+                  "op": "eq",
+                  "value": "$source.ref"
+                }
+              }
+            ]
+          },
+          "template_id": "p2-b3-01-the-rani-mark-token-v1",
+          "effects": [
+            {
+              "op": "p2_b3_01_the_rani_mark_token",
+              "p2_b3_01_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-01",
+            "goad",
+            "aura",
+            "token",
+            "cr-303-4",
+            "cr-603-2",
+            "cr-701-6",
+            "cr-701-38"
+          ],
+          "capability_deps": [
+            "trigger.the_rani.etb_or_attack_mark_aura_token",
+            "combat.goad.attached_creature"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via TheRaniMarkTokenChoiceHandler creating a red Aura enchantment token named Mark of the Rani attached to another target creature, granting +2/+2 via ContinuousEffect(Layer.POWER_TOUGHNESS, 7c, UNTIL_UNATTACHED) and goading the enchanted creature."
+        },
+        {
+          "match": {
+            "exact_material": "Whenever a goaded creature deals combat damage to one of your opponents, investigate."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "damage.dealt",
+          "event_condition": {
+            "op": "and",
+            "conditions": [
+              {
+                "field": "combat",
+                "op": "eq",
+                "value": true
+              },
+              {
+                "field": "target_kind",
+                "op": "eq",
+                "value": "player"
+              }
+            ]
+          },
+          "template_id": "p2-b3-01-the-rani-investigate-v1",
+          "effects": [
+            {
+              "op": "p2_b3_01_the_rani_investigate",
+              "p2_b3_01_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-01",
+            "goad",
+            "investigate",
+            "cr-603-2",
+            "cr-701-35",
+            "cr-701-38"
+          ],
+          "capability_deps": [
+            "trigger.the_rani.goaded_combat_damage_investigate",
+            "keyword_action.investigate.fixed"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via TheRaniInvestigateChoiceHandler auto-continuing to investigate (create a Clue token) when a goaded creature deals combat damage to an opponent of The Rani's controller."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b3-01-the-seventh-doctor",
+      "card_name": "The Seventh Doctor",
+      "face_name": "The Seventh Doctor",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever The Seventh Doctor attacks, choose a card in your hand. Defending player guesses whether that card's mana value is greater than the number of artifacts you control. If they guessed wrong, you may cast it without paying its mana cost. If you don't cast a spell this way, investigate."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.attacks",
+          "event_condition": {
+            "field": "card",
+            "op": "eq",
+            "value": "$source.ref"
+          },
+          "template_id": "p2-b3-01-the-seventh-doctor-attack-v1",
+          "effects": [
+            {
+              "op": "p2_b3_01_the_seventh_doctor_attack",
+              "p2_b3_01_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-01",
+            "investigate",
+            "cr-118-9",
+            "cr-508-1",
+            "cr-603-2",
+            "cr-608-2c",
+            "cr-701-35"
+          ],
+          "capability_deps": [
+            "trigger.the_seventh_doctor.attack_guess_mv_free_cast_or_investigate",
+            "keyword_action.investigate.fixed"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via TheSeventhDoctorAttackChoiceHandler: controller secretly chooses a card in hand, defending player guesses whether its mana value is greater than the number of artifacts controller controls, then reveals; on wrong guess controller may cast it without paying its mana cost via commit_resolving_cast(force_without_mana_cost=True); otherwise investigates (creates a Clue token)."
+        }
+      ]
+    }
+  ]
+}
