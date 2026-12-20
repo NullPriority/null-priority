@@ -1,0 +1,139 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b5-30-murdocks-crusade",
+      "card_name": "Murdock's Crusade",
+      "face_name": "Murdock's Crusade",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Teamwork 4"
+          },
+          "node_index": 0,
+          "kind": "keyword_ability",
+          "active_zone": "stack",
+          "event": "cast",
+          "template_id": "p2-b5-30-murdocks-crusade-keyword-v1",
+          "effects": [
+            {
+              "op": "p2_b5_30_murdocks_crusade_keyword",
+              "p2_b5_30_version": 1,
+              "player": "$controller",
+              "threshold": 4
+            }
+          ],
+          "mechanics": [
+            "p2-b5-30",
+            "cr-702-194"
+          ],
+          "capability_deps": [
+            "keyword.teamwork.additional_tap_cost"
+          ],
+          "lowerable": true,
+          "reason": "Stage B teamwork keyword wired via TeamworkDeclaration (threshold 4) and MurdocksCrusadeKeywordChoiceHandler: as an additional cost to cast Murdock's Crusade, the controller may tap any number of untapped creatures they control with total power 4 or more."
+        },
+        {
+          "match": {
+            "exact_material": "Choose one. If this spell was cast using teamwork, choose both instead."
+          },
+          "node_index": 1,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b5-30-murdocks-crusade-v1",
+          "effects": [
+            {
+              "op": "p2_b5_30_murdocks_crusade",
+              "p2_b5_30_version": 1,
+              "player": "$controller",
+              "threshold": 4
+            }
+          ],
+          "mechanics": [
+            "p2-b5-30",
+            "cr-406-1",
+            "cr-608-2b",
+            "cr-700-2",
+            "cr-702-194"
+          ],
+          "capability_deps": [
+            "spell.murdocks_crusade.modal_exile_teamwork_both"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via MurdocksCrusadeChoiceHandler and MurdocksCrusadeIntent: modal sorcery choosing Street Justice (exile target creature with toughness 4 or greater) or Legal Justice (exile target enchantment with mana value 4 or greater), or both if cast using teamwork (threshold 4)."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b5-30-pick-up-the-pace",
+      "card_name": "Pick Up the Pace",
+      "face_name": "Pick Up the Pace",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever a creature you control that entered this turn attacks, exile the top card of your library."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "attack",
+          "template_id": "p2-b5-30-pick-up-the-pace-trigger-v1",
+          "effects": [
+            {
+              "op": "p2_b5_30_pick_up_the_pace_trigger",
+              "p2_b5_30_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-30",
+            "cr-406-1",
+            "cr-508-1m",
+            "cr-603-2"
+          ],
+          "capability_deps": [
+            "trigger.attacks.pick_up_the_pace_exile_top_card"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via PickUpThePaceTriggerChoiceHandler and PickUpThePaceTriggerIntent: when a creature you control that entered this turn attacks, exiles the top card of your library linked to this enchantment via PlayerState.stats."
+        },
+        {
+          "match": {
+            "exact_material": "You may play cards exiled with this enchantment as long as you attacked this turn."
+          },
+          "node_index": 1,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "static",
+          "template_id": "p2-b5-30-pick-up-the-pace-play-v1",
+          "effects": [
+            {
+              "op": "p2_b5_30_pick_up_the_pace_play",
+              "p2_b5_30_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-30",
+            "cr-400-7",
+            "cr-406-1",
+            "cr-601-2",
+            "cr-611-3"
+          ],
+          "capability_deps": [
+            "static.exile.pick_up_the_pace_play_if_attacked"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via PickUpThePacePlayChoiceHandler and PickUpThePacePlayPermissionIntent: allows the controller to play cards exiled with Pick Up the Pace as long as they attacked this turn."
+        }
+      ]
+    }
+  ]
+}
