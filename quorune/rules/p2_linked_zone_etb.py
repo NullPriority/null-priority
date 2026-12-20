@@ -58,6 +58,10 @@ from ..source_continuity import SourceContinuitySnapshot
 from ..token_creation import create_tokens
 from ..zone_transitions import ZoneTransitionOwner
 from ..zone_trigger_events import ZoneTransitionKind
+from .p2_host_helpers import (
+    find_card_by_ref as _find_card_by_ref,
+    require_seat as _require_seat,
+)
 
 
 FAMILY_ID = "p2-fly-etb"
@@ -176,13 +180,6 @@ P2_FLY_ETB_SPEC_TABLE: dict[str, dict[str, Any]] = {
 # ---------------------------------------------------------------------------
 
 
-def _require_seat(host: Any, seat: str, *, active: bool = False) -> None:
-    if type(seat) is not str or not seat or seat not in host.state.players:
-        raise GameRuleError(f"Unknown seat: {seat!r}")
-    if active and seat not in host.apnap_order():
-        raise GameRuleError(f"Seat {seat!r} is no longer active in the game")
-
-
 def _card_types_and_subtypes(host: Any, card: Any) -> tuple[frozenset[str], frozenset[str]]:
     if hasattr(host, "_effective_type_parts"):
         types, subtypes, _supertypes = host._effective_type_parts(card)
@@ -213,15 +210,6 @@ def _is_active_battlefield_creature(host: Any, card: Any, *, controller: str | N
         return False
     types, _ = _card_types_and_subtypes(host, card)
     return "creature" in types
-
-
-def _find_card_by_ref(host: Any, ref: str) -> Any | None:
-    if type(ref) is not str or not ref:
-        raise GameRuleError("Object reference must be a non-empty string")
-    for card in host.state.cards.values():
-        if card.ref == ref:
-            return card
-    return None
 
 
 def _current_source_card(host: Any, source: ContinuousObjectIdentity) -> Any | None:
@@ -373,7 +361,7 @@ def announce_angel_of_serenity_targets(
         raise GameRuleError("Angel of Serenity cannot target the same object twice")
     bindings: list[AngelSerenityTargetBinding] = []
     for ref in target_refs:
-        card = _find_card_by_ref(host, ref)
+        card = _find_card_by_ref(host, ref, strict=True)
         if not _is_legal_angel_target(host, source_identity, card):
             raise GameRuleError(f"Illegal Angel of Serenity target: {ref!r}")
         bindings.append(
@@ -710,7 +698,7 @@ def resolve_demanding_dragon_etb(
         )
 
     if sacrifice_ref is not None:
-        card = _find_card_by_ref(host, sacrifice_ref)
+        card = _find_card_by_ref(host, sacrifice_ref, strict=True)
         if not _is_active_battlefield_creature(host, card, controller=target_opponent):
             raise GameRuleError(
                 f"Demanding Dragon sacrifice choice {sacrifice_ref!r} must be a creature controlled by {target_opponent}"
@@ -1020,7 +1008,7 @@ def resolve_opportunistic_dragon_etb(
     source_card = _current_source_card(host, source_identity)
     if source_card is None:
         return None
-    target_card = _find_card_by_ref(host, target_ref)
+    target_card = _find_card_by_ref(host, target_ref, strict=True)
     if not is_legal_opportunistic_target(host, target_card, controller=controller):
         return None
 
