@@ -1,0 +1,110 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b4-53-mystic-barrier",
+      "card_name": "Mystic Barrier",
+      "face_name": "Mystic Barrier",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "When this enchantment enters and at the beginning of your upkeep, choose left or right."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "zone.change",
+          "template_id": "p2-b4-53-mystic-barrier-choose-v1",
+          "effects": [
+            {
+              "op": "p2_b4_53_mystic_barrier_choose",
+              "p2_b4_53_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-53",
+            "cr-400-7",
+            "cr-503-1",
+            "cr-603-2",
+            "cr-603-6a"
+          ],
+          "capability_deps": [
+            "trigger.mystic_barrier.choose_left_or_right"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via MysticBarrierChooseChoiceHandler and MysticBarrierChooseIntent: on ETB and at the beginning of its controller's upkeep, controller chooses left or right; updates the CR 400.7-keyed last chosen direction on Mystic Barrier and records it on PlayerState.stats."
+        },
+        {
+          "match": {
+            "exact_material": "Each player may attack only the nearest opponent in the last chosen direction and planeswalkers controlled by that opponent."
+          },
+          "node_index": 1,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "continuous",
+          "template_id": "p2-b4-53-mystic-barrier-restriction-v1",
+          "effects": [
+            {
+              "op": "p2_b4_53_mystic_barrier_restriction",
+              "p2_b4_53_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-53",
+            "cr-508-1c",
+            "cr-802-1"
+          ],
+          "capability_deps": [
+            "static.mystic_barrier.attack_nearest_opponent_in_direction"
+          ],
+          "lowerable": true,
+          "reason": "Stage B static attack restriction queried via mystic_barrier_allowed_attack_defenders and mystic_barrier_can_attack: restricts each player to attacking only the nearest living opponent (and planeswalkers that opponent controls) in the intersection of last chosen directions across active Mystic Barriers."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b4-53-order-of-succession",
+      "card_name": "Order of Succession",
+      "face_name": "Order of Succession",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Choose left or right. Starting with you and proceeding in the chosen direction, each player chooses a creature controlled by the next player in that direction. Each player gains control of the creature they chose."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b4-53-order-of-succession-v1",
+          "effects": [
+            {
+              "op": "p2_b4_53_order_of_succession_direction",
+              "p2_b4_53_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-53",
+            "cr-101-4",
+            "cr-608-2",
+            "cr-613-1b",
+            "cr-801-1"
+          ],
+          "capability_deps": [
+            "spell.order_of_succession.directional_creature_control_exchange"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via OrderOfSuccessionDirectionChoiceHandler, OrderOfSuccessionChooseChoiceHandler, and OrderOfSuccessionResolveIntent: caster chooses left or right; starting with caster in that direction each living player chooses a creature controlled by the next living player in that direction; all chosen creatures change control simultaneously and indefinitely (CR 613.1b)."
+        }
+      ]
+    }
+  ]
+}
