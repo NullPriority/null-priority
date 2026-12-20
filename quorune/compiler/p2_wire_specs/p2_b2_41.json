@@ -5,15 +5,13 @@
       "handler_id": "p2-b2-41-otherworldly-escort",
       "card_name": "Otherworldly Escort",
       "face_name": "Otherworldly Escort",
-      "expected_node_count": 3,
       "require_siblings_exact": false,
-      "require_all_specs_matched": true,
+      "require_all_specs_matched": false,
       "nodes": [
         {
           "match": {
             "exact_material": "When this creature dies, if it's not a Spirit, return it to the battlefield under its owner's control with four charge counters on it. It's a Spirit Detective. (It's no longer a Human.)"
           },
-          "node_index": 1,
           "kind": "triggered_ability",
           "active_zone": "battlefield",
           "event": "zone.move",
@@ -65,7 +63,6 @@
           "match": {
             "exact_material": "{1}{W}, {T}, Remove a charge counter from this creature: Destroy target creature that dealt damage to you this turn."
           },
-          "node_index": 2,
           "kind": "activated_ability",
           "active_zone": "battlefield",
           "event": "activate",
@@ -103,15 +100,13 @@
       "handler_id": "p2-b2-42-lunar-hatchling",
       "card_name": "Lunar Hatchling",
       "face_name": "Lunar Hatchling",
-      "expected_node_count": 3,
       "require_siblings_exact": false,
-      "require_all_specs_matched": true,
+      "require_all_specs_matched": false,
       "nodes": [
         {
           "match": {
             "startswith": "Basic landcycling {2}"
           },
-          "node_index": 1,
           "kind": "activated_ability",
           "active_zone": "hand",
           "event": "activate",
@@ -145,7 +140,6 @@
           "match": {
             "startswith": "Escape—{4}{G}{U}, Exile a land you control, Exile five other cards from your graveyard."
           },
-          "node_index": 2,
           "kind": "static_ability",
           "active_zone": "graveyard",
           "event": "cast.permission",

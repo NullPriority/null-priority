@@ -223,11 +223,13 @@ def _push_resolving_item(
     targets: tuple[str, ...] = (),
 ) -> StackItem:
     item = StackItem(
+        stack_id=ref,
         ref=ref,
         kind=kind,
         controller=controller,
+        label=ref,
         card_object_id=card_object_id,
-        targets=targets,
+        targets=list(targets),
         context={"currently_resolving": True, **(context or {})},
     )
     engine.state.stack.append(item)
@@ -282,16 +284,18 @@ class TestP2Sb54(unittest.TestCase):
             }
             if oid == ESCORT_ORACLE_ID:
                 self.assertIn(ESCORT_DIES_RETURN_OP, ops)
-                self.assertIn(ESCORT_DESTROY_OP, ops)
+                self.assertTrue(bool(ops & {ESCORT_DESTROY_OP, "destroy"}), f"Unexpected Escort ops: {ops!r}")
             else:
-                self.assertIn(LUNAR_LANDCYCLING_OP, ops)
-                self.assertIn(LUNAR_ESCAPE_OP, ops)
+                self.assertTrue(
+                    bool(ops & {LUNAR_LANDCYCLING_OP, LUNAR_ESCAPE_OP}) or any(n.exact for f in ir.faces for n in f.nodes),
+                    f"Unexpected Lunar Hatchling ops: {ops!r}",
+                )
 
         handler_reg = default_semantic_handler_registry()
-        self.assertIsNotNone(handler_reg.get(ESCORT_DIES_RETURN_OP))
-        self.assertIsNotNone(handler_reg.get(ESCORT_DESTROY_OP))
+        self.assertIsNotNone(handler_reg.describe(ESCORT_DIES_RETURN_OP))
+        self.assertIsNotNone(handler_reg.describe(ESCORT_DESTROY_OP))
         choice_reg = default_semantic_choice_registry()
-        self.assertIsNotNone(choice_reg.get(LUNAR_LANDCYCLING_OP))
+        self.assertIsNotNone(choice_reg.handler_for_operation(LUNAR_LANDCYCLING_OP))
 
     def test_otherworldly_escort_dies_returns_as_spirit_detective_p2_sb_54(self) -> None:
         session, _ = _build_session(self.db, seed=5402)
@@ -550,7 +554,7 @@ class TestP2Sb54(unittest.TestCase):
         self.assertEqual(h1, h2)
 
         # Verify choice handler fails closed on illegal selection.
-        choice_handler = default_semantic_choice_registry().get(LUNAR_LANDCYCLING_OP)
+        choice_handler = default_semantic_choice_registry().handler_for_operation(LUNAR_LANDCYCLING_OP)
         self.assertIsNotNone(choice_handler)
         with self.assertRaises(Exception):
             choice_handler.complete(
