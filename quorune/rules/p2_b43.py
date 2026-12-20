@@ -17,7 +17,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
-from .p2_common import apnap_order, state_replay_hash
+from .p2_common import apnap_order, is_creature, is_land, state_replay_hash
 
 
 FAMILY_ID = "p2-b43"
@@ -66,18 +66,6 @@ def _normalized_types(card: Mapping[str, Any]) -> set[str]:
         for token in type_line.replace("—", " ").replace("-", " ").split():
             types.add(token.casefold())
     return types
-
-
-def _is_creature_card(card: Mapping[str, Any]) -> bool:
-    if "is_creature" in card:
-        return bool(card["is_creature"])
-    return "creature" in _normalized_types(card)
-
-
-def _is_land_card(card: Mapping[str, Any]) -> bool:
-    if "is_land" in card:
-        return bool(card["is_land"])
-    return "land" in _normalized_types(card)
 
 
 # ---------------------------------------------------------------------------
@@ -233,7 +221,7 @@ def resolve_stitcher_geralf(
         if cid not in milled_to_graveyard:
             raise ValueError(f"Card {cid!r} was not put into a graveyard by this mill")
         seat, card = milled_to_graveyard[cid]
-        if not _is_creature_card(card):
+        if not is_creature(card):
             raise ValueError(f"Card {cid!r} is not a creature card")
         new_graveyards[seat] = [c for c in new_graveyards[seat] if str(c["id"]) != cid]
         exiled_by_ability.append(card)
@@ -322,7 +310,7 @@ def resolve_stolen_goods(
 
     while remaining:
         top = remaining.pop(0)
-        if _is_land_card(top):
+        if is_land(top):
             exiled_lands.append(top)
         else:
             castable = top
@@ -488,7 +476,7 @@ def cast_from_stolen_strategy_window(
     )
     if card is None:
         return window, False, "not_in_exile_window"
-    if _is_land_card(card):
+    if is_land(card):
         return window, False, "cannot_cast_land"
     if not timing_ok:
         return window, False, "illegal_timing"
@@ -640,7 +628,7 @@ def resolve_storm_of_souls(
 
     for raw_card in graveyard:
         card = dict(raw_card)
-        if not _is_creature_card(card):
+        if not is_creature(card):
             remaining_gy.append(card)
             continue
 
@@ -710,7 +698,7 @@ def can_activate_strago_and_relm(
 def is_strago_relm_hit(card: Mapping[str, Any]) -> bool:
     """Return True if ``card`` is an instant, sorcery, or creature card."""
     types = _normalized_types(card)
-    return bool(types & {"instant", "sorcery", "creature"}) or _is_creature_card(card)
+    return bool(types & {"instant", "sorcery", "creature"}) or is_creature(card)
 
 
 def resolve_strago_and_relm(
@@ -764,7 +752,7 @@ def resolve_strago_and_relm(
             _ = optional_additional_costs_paid
             cast_succeeded = True
             remains_in_exile = False
-            if _is_creature_card(hit_card):
+            if is_creature(hit_card):
                 creature_grant = {
                     "card_id": str(hit_card["id"]),
                     "controller": caster_seat,
