@@ -152,18 +152,18 @@ class TestP2Sb96SpecAndWiring(unittest.TestCase):
 class TestHorusHeresyP2Sb96(unittest.TestCase):
     def _make_engine(self) -> CommanderEngine:
         db = _card_db()
-        decks = [
-            DeckDefinition(
+        decks = {
+            "P1": DeckDefinition(
                 name="P1",
                 commanders=(HORUS_HERESY_NAME,),
                 entries=(DeckEntry(HORUS_HERESY_NAME, 1, "commander"), DeckEntry("Mountain", 99, "mainboard")),
             ),
-            DeckDefinition(
+            "P2": DeckDefinition(
                 name="P2",
                 commanders=(RED_TERROR_NAME,),
                 entries=(DeckEntry(RED_TERROR_NAME, 1, "commander"), DeckEntry("Forest", 99, "mainboard")),
             ),
-        ]
+        }
         return CommanderEngine.create(db, decks, first_player="P1", config=GameConfig(seed=96))
 
     def _spawn_permanent(
@@ -210,7 +210,7 @@ class TestHorusHeresyP2Sb96(unittest.TestCase):
         prep = handler.prepare({"op": HORUS_HERESY_CH1_OP, "p2_b3_36_version": 1, "_actor": "P1"}, ctx)
         self.assertIsNotNone(prep.request)
         self.assertIsInstance(prep.request.choice, ObjectChoice)
-        self.assertEqual(prep.request.choice.object_refs, ("r_non",))
+        self.assertEqual(prep.request.choice.legal_refs, ("r_non",))
         self.assertEqual(prep.request.choice.minimum, 0)
         self.assertEqual(prep.request.choice.maximum, 1)
 
@@ -285,7 +285,7 @@ class TestHorusHeresyP2Sb96(unittest.TestCase):
         ctx = SimpleNamespace(actor="P1", players=("P1", "P2"), query=_FakeQuery(rows))
         p1_prep = handler.prepare({"op": HORUS_HERESY_CH3_OP, "p2_b3_36_version": 1, "_actor": "P1"}, ctx)
         self.assertEqual(p1_prep.request.actor, "P1")
-        self.assertEqual(p1_prep.request.choice.object_refs, ("c1", "c2"))
+        self.assertEqual(p1_prep.request.choice.legal_refs, ("c1", "c2"))
 
         comp1 = handler.complete(p1_prep.continuation, ("c2",), ctx)
         p2_prep = handler.prepare(comp1.prepended_effects[0], ctx)
@@ -314,18 +314,18 @@ class TestHorusHeresyP2Sb96(unittest.TestCase):
 class TestTheRedTerrorP2Sb96(unittest.TestCase):
     def _make_engine(self) -> CommanderEngine:
         db = _card_db()
-        decks = [
-            DeckDefinition(
+        decks = {
+            "P1": DeckDefinition(
                 name="P1",
                 commanders=(RED_TERROR_NAME,),
                 entries=(DeckEntry(RED_TERROR_NAME, 1, "commander"), DeckEntry("Mountain", 99, "mainboard")),
             ),
-            DeckDefinition(
+            "P2": DeckDefinition(
                 name="P2",
                 commanders=(HORUS_HERESY_NAME,),
                 entries=(DeckEntry(HORUS_HERESY_NAME, 1, "commander"), DeckEntry("Forest", 99, "mainboard")),
             ),
-        ]
+        }
         return CommanderEngine.create(db, decks, first_player="P1", config=GameConfig(seed=96))
 
     def test_count_red_terror_triggers_batch_rules_p2_sb_96(self):

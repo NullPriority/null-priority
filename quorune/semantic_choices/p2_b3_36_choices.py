@@ -143,7 +143,9 @@ class HorusHeresyChapter1ChoiceHandler:
                         ),
                         actor=actor,
                         choice=ObjectChoice(
-                            object_refs=cand_refs,
+                            field_name="target_ref",
+                            legal_refs=cand_refs,
+                            zones=("battlefield",),
                             minimum=0,
                             maximum=1,
                             visibility="public",
@@ -263,7 +265,9 @@ class HorusHeresyChapter3ChoiceHandler:
                     ),
                     actor=current_player,
                     choice=ObjectChoice(
-                        object_refs=creatures,
+                        field_name="creature_ref",
+                        legal_refs=creatures,
+                        zones=("battlefield",),
                         minimum=1,
                         maximum=1,
                         visibility="public",
