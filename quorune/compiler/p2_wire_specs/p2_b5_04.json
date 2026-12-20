@@ -1,0 +1,86 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b5-04-genesis",
+      "card_name": "Genesis",
+      "face_name": "Genesis",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "At the beginning of your upkeep, if this creature is in your graveyard, you may pay {2}{G}. If you do, return target creature card from your graveyard to your hand."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "graveyard",
+          "event": "turn.upkeep",
+          "template_id": "p2-b5-04-genesis-v1",
+          "effects": [
+            {
+              "op": "p2_b5_04_genesis",
+              "p2_b5_04_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-04",
+            "cr-118-12",
+            "cr-400-7",
+            "cr-603-4",
+            "cr-603-5"
+          ],
+          "capability_deps": [
+            "trigger.upkeep.genesis_graveyard_pay_return_creature"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via GenesisChoiceHandler, GenesisIntent, GenesisReturnChoiceHandler, and GenesisReturnIntent: at the beginning of your upkeep, if Genesis is in your graveyard (CR 603.4 intervening-if), you may pay {2}{G}; if you do, choose a creature card from your graveyard and return it to your hand."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b5-04-light-years",
+      "card_name": "70,000 Light-Years from Home",
+      "face_name": "70,000 Light-Years from Home",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Exile target creature or Spacecraft. Its controller may search their library for a basic land card, reveal it, put it into their hand, then shuffle."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b5-04-light-years-v1",
+          "effects": [
+            {
+              "op": "p2_b5_04_light_years",
+              "p2_b5_04_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-04",
+            "cr-400-7",
+            "cr-608-2b",
+            "cr-608-2c",
+            "cr-608-2h",
+            "cr-701-13",
+            "cr-701-20",
+            "cr-701-23"
+          ],
+          "capability_deps": [
+            "spell.light_years.exile_creature_or_spacecraft_controller_search_basic_hand"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via LightYearsChoiceHandler, LightYearsIntent, LightYearsSearchChoiceHandler, and LightYearsSearchIntent: exiles target creature or Spacecraft using ZoneTransitionOwner with exiling_controller, then its last-known controller (CR 608.2h) may search their library for a basic land card, reveal it, put it into their hand, then shuffle."
+        }
+      ]
+    }
+  ]
+}
