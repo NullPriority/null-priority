@@ -140,13 +140,13 @@ def _add_card(
     annotations: dict | None = None,
 ) -> CardInstance:
     ctrl = controller or owner
-    oid_num = max(engine.state.cards.keys(), default=0) + 1
+    object_id = ref
     ann = dict(annotations or {})
     ann.setdefault("type_line", type_line)
     if is_token:
         ann["is_token"] = True
     card = CardInstance(
-        object_id=oid_num,
+        object_id=object_id,
         ref=ref,
         oracle_id=oracle_id,
         printed_name=printed_name,

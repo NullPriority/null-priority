@@ -203,6 +203,17 @@ def _emit_event(
     changed_players: list[str] | tuple[str, ...] = (),
     actor: str | None = None,
 ) -> None:
+    log_fn = getattr(sink, "_log", None)
+    if callable(log_fn):
+        log_fn(
+            actor,
+            code,
+            summary,
+            dict(details),
+            importance=2,
+            changed_players=list(changed_players),
+        )
+        return
     emit = getattr(sink, "_emit", None) or getattr(sink, "emit", None)
     if callable(emit):
         try:
@@ -214,16 +225,6 @@ def _emit_event(
                 return
             except TypeError:
                 pass
-    from ..model import Event
-
-    sink.state.events.append(
-        Event(
-            code=code,
-            summary=summary,
-            details=details,
-            turn_sequence=getattr(sink.state, "turn_sequence", 0),
-        )
-    )
     if actor and hasattr(sink.state, "annotations") and isinstance(sink.state.annotations, list):
         sink.state.annotations.append({"code": code, "actor": actor, **details})
 
