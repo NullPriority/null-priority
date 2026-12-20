@@ -283,7 +283,7 @@ class P2Sb111ViviensStampedeTests(unittest.TestCase):
             ctx,
         )
         self.assertIsInstance(prep.auto_continue, AutoContinue)
-        intent = prep.auto_continue.prepend_effects[0]
+        intent = prep.preparation_intents[0]
         self.assertIsInstance(intent, ViviensStampedeGrantIntent)
 
         _, result = execute_p2_b3_51_intent(self.engine, intent)
@@ -380,7 +380,7 @@ class P2Sb111ViviensStampedeTests(unittest.TestCase):
             },
             ctx,
         )
-        intent = prep.auto_continue.prepend_effects[0]
+        intent = prep.preparation_intents[0]
         self.assertIsInstance(intent, ViviensStampedeDelayedDrawIntent)
 
         _, res = execute_p2_b3_51_intent(self.engine, intent)
@@ -465,40 +465,40 @@ class P2Sb111ZndrspltsJudgmentTests(unittest.TestCase):
         # Step 1: friend/foe for A -> friend
         p1 = handler.prepare(effect, ctx)
         self.assertIsInstance(p1.request.choice, ScalarChoice)
-        self.assertEqual(p1.projected_payload["target_player"], "A")
-        c1 = handler.complete(p1.continuation, {"friend_or_foe": "friend"}, ctx)
+        self.assertEqual(p1.request.public_context["target_player"], "A")
+        c1 = handler.complete(p1.continuation_effect, {"friend_or_foe": "friend"}, ctx)
 
         # Step 2: friend/foe for B -> foe
         p2 = handler.prepare(c1.prepend_effects[0], ctx)
-        self.assertEqual(p2.projected_payload["target_player"], "B")
-        c2 = handler.complete(p2.continuation, {"friend_or_foe": "foe"}, ctx)
+        self.assertEqual(p2.request.public_context["target_player"], "B")
+        c2 = handler.complete(p2.continuation_effect, {"friend_or_foe": "foe"}, ctx)
 
         # Step 3: friend/foe for C -> friend (C has 0 creatures, will be skipped)
         p3 = handler.prepare(c2.prepend_effects[0], ctx)
-        self.assertEqual(p3.projected_payload["target_player"], "C")
-        c3 = handler.complete(p3.continuation, {"friend_or_foe": "friend"}, ctx)
+        self.assertEqual(p3.request.public_context["target_player"], "C")
+        c3 = handler.complete(p3.continuation_effect, {"friend_or_foe": "friend"}, ctx)
 
         # Step 4: friend A chooses creature to copy
         p4 = handler.prepare(c3.prepend_effects[0], ctx)
         self.assertIsInstance(p4.request.choice, ObjectChoice)
         self.assertEqual(p4.request.choice.visibility, "actor_private")
-        self.assertEqual(p4.projected_payload["phase"], "friend_copy")
-        self.assertEqual(p4.projected_payload["target_player"], "A")
+        self.assertEqual(p4.request.public_context["phase"], "friend_copy")
+        self.assertEqual(p4.request.public_context["target_player"], "A")
 
         # Reject illegal choice
         with self.assertRaises(SemanticChoiceError):
-            handler.complete(p4.continuation, {"copy_creature_ref": "c-b-stolen"}, ctx)
-        c4 = handler.complete(p4.continuation, {"copy_creature_ref": "c-a-1"}, ctx)
+            handler.complete(p4.continuation_effect, {"copy_creature_ref": "c-b-stolen"}, ctx)
+        c4 = handler.complete(p4.continuation_effect, {"copy_creature_ref": "c-a-1"}, ctx)
 
         # Step 5: foe B chooses creature to bounce (C was skipped automatically)
         p5 = handler.prepare(c4.prepend_effects[0], ctx)
         self.assertIsInstance(p5.request.choice, ObjectChoice)
         self.assertEqual(p5.request.choice.visibility, "actor_private")
-        self.assertEqual(p5.projected_payload["phase"], "foe_bounce")
-        self.assertEqual(p5.projected_payload["target_player"], "B")
-        c5 = handler.complete(p5.continuation, {"bounce_creature_ref": "c-b-stolen"}, ctx)
+        self.assertEqual(p5.request.public_context["phase"], "foe_bounce")
+        self.assertEqual(p5.request.public_context["target_player"], "B")
+        c5 = handler.complete(p5.continuation_effect, {"bounce_creature_ref": "c-b-stolen"}, ctx)
 
-        intent = c5.prepend_effects[0]
+        intent = c5.intents[0]
         self.assertIsInstance(intent, ZndrspltsJudgmentIntent)
         self.assertEqual(intent.friends, ("A", "C"))
         self.assertEqual(intent.foes, ("B",))
@@ -542,7 +542,7 @@ class P2Sb111ZndrspltsJudgmentTests(unittest.TestCase):
             ctx,
         )
         with self.assertRaises(SemanticChoiceError):
-            handler.complete(prep.continuation, {"friend_or_foe": "neutral"}, ctx)
+            handler.complete(prep.continuation_effect, {"friend_or_foe": "neutral"}, ctx)
 
 
 if __name__ == "__main__":

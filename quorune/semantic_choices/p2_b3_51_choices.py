@@ -33,7 +33,6 @@ from ..semantic_runtime.p2_b3_51_runtime import (
     VIVIEN_STAMPEDE_GRANT_CAPABILITY,
     VIVIEN_STAMPEDE_GRANT_HANDLER_ID,
     VIVIEN_STAMPEDE_GRANT_OP,
-    VIVIEN_STAMPEDE_GRANTED_KEYWORDS,
     VIVIEN_STAMPEDE_NAME,
     ZNDRSPLTS_JUDGMENT_CAPABILITY,
     ZNDRSPLTS_JUDGMENT_HANDLER_ID,
@@ -91,22 +90,23 @@ class ViviensStampedeGrantChoiceHandler:
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
         actor = _require_version_and_actor(effect, context, VIVIEN_STAMPEDE_NAME)
         source_ref = effect.get("_source_ref") or ""
+        intent = ViviensStampedeGrantIntent(
+            actor=actor,
+            source_ref=str(source_ref),
+        )
         return SemanticChoicePreparation(
             request=None,
-            continuation=None,
+            continuation_effect=FrozenMap(
+                {
+                    **dict(effect),
+                    "_actor": actor,
+                    "_source_ref": str(source_ref),
+                }
+            ),
+            preparation_intents=(intent,),
             auto_continue=AutoContinue(
                 reason=f"{VIVIEN_STAMPEDE_NAME} grants vigilance, trample, and melee EOT",
-                prepend_effects=(
-                    ViviensStampedeGrantIntent(
-                        actor=actor,
-                        source_ref=str(source_ref),
-                    ),
-                ),
             ),
-            projected_payload={
-                "card_name": VIVIEN_STAMPEDE_NAME,
-                "keywords": list(VIVIEN_STAMPEDE_GRANTED_KEYWORDS),
-            },
         )
 
     def complete(
@@ -152,24 +152,25 @@ class ViviensStampedeDelayedDrawChoiceHandler:
         turn_seq = effect.get("_turn_sequence")
         damaged = effect.get("_damaged_player_ids") or ()
         damaged_tuple = tuple(str(pid) for pid in damaged if isinstance(pid, str) and pid)
+        intent = ViviensStampedeDelayedDrawIntent(
+            actor=actor,
+            source_ref=str(source_ref),
+            turn_sequence=int(turn_seq) if turn_seq is not None else None,
+            damaged_player_ids=damaged_tuple,
+        )
         return SemanticChoicePreparation(
             request=None,
-            continuation=None,
+            continuation_effect=FrozenMap(
+                {
+                    **dict(effect),
+                    "_actor": actor,
+                    "_source_ref": str(source_ref),
+                }
+            ),
+            preparation_intents=(intent,),
             auto_continue=AutoContinue(
                 reason=f"{VIVIEN_STAMPEDE_NAME} delayed draw trigger",
-                prepend_effects=(
-                    ViviensStampedeDelayedDrawIntent(
-                        actor=actor,
-                        source_ref=str(source_ref),
-                        turn_sequence=int(turn_seq) if turn_seq is not None else None,
-                        damaged_player_ids=damaged_tuple,
-                    ),
-                ),
             ),
-            projected_payload={
-                "card_name": VIVIEN_STAMPEDE_NAME,
-                "source_ref": str(source_ref),
-            },
         )
 
     def complete(
@@ -214,10 +215,14 @@ def _extract_choice_value(answer: Any, field_name: str) -> str:
         val = answer
     if isinstance(val, (list, tuple)):
         if len(val) != 1:
-            raise SemanticChoiceError(f"{ZNDRSPLTS_JUDGMENT_NAME} requires exactly 1 choice for {field_name}")
+            raise SemanticChoiceError(
+                f"{ZNDRSPLTS_JUDGMENT_NAME} requires exactly 1 choice for {field_name}"
+            )
         val = val[0]
     if type(val) is not str or not val:
-        raise SemanticChoiceError(f"{ZNDRSPLTS_JUDGMENT_NAME} invalid answer for {field_name}: {answer!r}")
+        raise SemanticChoiceError(
+            f"{ZNDRSPLTS_JUDGMENT_NAME} invalid answer for {field_name}: {answer!r}"
+        )
     return val
 
 
@@ -292,15 +297,16 @@ class ZndrspltsJudgmentChoiceHandler:
                             field_name="friend_or_foe",
                             legal_values=FRIEND_OR_FOE_CHOICES,
                         ),
+                        public_context=FrozenMap(
+                            {
+                                "card_name": ZNDRSPLTS_JUDGMENT_NAME,
+                                "phase": "friend_or_foe",
+                                "target_player": pid,
+                                "legal_values": list(FRIEND_OR_FOE_CHOICES),
+                            }
+                        ),
                     ),
-                    continuation=continuation,
-                    auto_continue=None,
-                    projected_payload={
-                        "card_name": ZNDRSPLTS_JUDGMENT_NAME,
-                        "phase": "friend_or_foe",
-                        "target_player": pid,
-                        "legal_values": list(FRIEND_OR_FOE_CHOICES),
-                    },
+                    continuation_effect=continuation,
                 )
 
         friends = tuple(p for p in players if player_choices.get(p) == "friend")
@@ -341,15 +347,16 @@ class ZndrspltsJudgmentChoiceHandler:
                             minimum=1,
                             maximum=1,
                         ),
+                        public_context=FrozenMap(
+                            {
+                                "card_name": ZNDRSPLTS_JUDGMENT_NAME,
+                                "phase": "friend_copy",
+                                "target_player": fid,
+                                "legal_refs": list(legal_refs),
+                            }
+                        ),
                     ),
-                    continuation=continuation,
-                    auto_continue=None,
-                    projected_payload={
-                        "card_name": ZNDRSPLTS_JUDGMENT_NAME,
-                        "phase": "friend_copy",
-                        "target_player": fid,
-                        "legal_refs": list(legal_refs),
-                    },
+                    continuation_effect=continuation,
                 )
 
             # Phase 3: foes choose a creature they control to return to owner's hand.
@@ -386,15 +393,16 @@ class ZndrspltsJudgmentChoiceHandler:
                             minimum=1,
                             maximum=1,
                         ),
+                        public_context=FrozenMap(
+                            {
+                                "card_name": ZNDRSPLTS_JUDGMENT_NAME,
+                                "phase": "foe_bounce",
+                                "target_player": eid,
+                                "legal_refs": list(legal_refs),
+                            }
+                        ),
                     ),
-                    continuation=continuation,
-                    auto_continue=None,
-                    projected_payload={
-                        "card_name": ZNDRSPLTS_JUDGMENT_NAME,
-                        "phase": "foe_bounce",
-                        "target_player": eid,
-                        "legal_refs": list(legal_refs),
-                    },
+                    continuation_effect=continuation,
                 )
 
         # All phases complete — emit intent (executes friends first, then foes).
@@ -404,27 +412,30 @@ class ZndrspltsJudgmentChoiceHandler:
         ordered_bounces = tuple(
             (eid, bounce_choices[eid]) for eid in foes if eid in bounce_choices
         )
+        intent = ZndrspltsJudgmentIntent(
+            actor=actor,
+            friends=friends,
+            foes=foes,
+            copy_choices=ordered_copies,
+            bounce_choices=ordered_bounces,
+        )
         return SemanticChoicePreparation(
             request=None,
-            continuation=None,
+            continuation_effect=FrozenMap(
+                {
+                    **dict(effect),
+                    "_actor": actor,
+                    "_players": players,
+                    "_player_choices": FrozenMap(player_choices),
+                    "_copy_choices": FrozenMap(copy_choices),
+                    "_bounce_choices": FrozenMap(bounce_choices),
+                    "_phase": "complete",
+                }
+            ),
+            preparation_intents=(intent,),
             auto_continue=AutoContinue(
                 reason=f"{ZNDRSPLTS_JUDGMENT_NAME} resolves friends then foes",
-                prepend_effects=(
-                    ZndrspltsJudgmentIntent(
-                        actor=actor,
-                        friends=friends,
-                        foes=foes,
-                        copy_choices=ordered_copies,
-                        bounce_choices=ordered_bounces,
-                    ),
-                ),
             ),
-            projected_payload={
-                "card_name": ZNDRSPLTS_JUDGMENT_NAME,
-                "phase": "complete",
-                "friends": list(friends),
-                "foes": list(foes),
-            },
         )
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
@@ -503,9 +514,9 @@ class ZndrspltsJudgmentChoiceHandler:
         )
         if prep.auto_continue is not None:
             return SemanticChoiceCompletion(
-                prepend_effects=prep.auto_continue.prepend_effects,
+                intents=prep.preparation_intents,
             )
-        next_effect.update(dict(prep.continuation or ()))
+        next_effect.update(dict(prep.continuation_effect))
         return SemanticChoiceCompletion(
             prepend_effects=(FrozenMap(next_effect),),
         )
