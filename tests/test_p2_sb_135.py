@@ -102,27 +102,12 @@ def _cloned_registry_with_sb135_trusted() -> CapabilityRegistry:
 
 def _make_engine(seed: int = 135) -> CommanderEngine:
     db = CardDatabase(resolve_pinned_card_db())
-    decks = [
-        DeckDefinition(
-            name="P1",
-            entries=(
-                DeckEntry("Swamp", 10, "mainboard"),
-                DeckEntry("Mountain", 10, "mainboard"),
-                DeckEntry("Island", 10, "mainboard"),
-                DeckEntry(HURL_THROUGH_HELL_NAME, 1, "mainboard"),
-                DeckEntry(NETHERESE_PUZZLE_WARD_NAME, 1, "mainboard"),
-            ),
-            commanders=("Isamaru, Hound of Konda",),
-        ),
-        DeckDefinition(
-            name="P2",
-            entries=(
-                DeckEntry("Plains", 20, "mainboard"),
-                DeckEntry("Grizzly Bears", 1, "mainboard"),
-            ),
-            commanders=("Krenko, Mob Boss",),
-        ),
-    ]
+    deck = DeckDefinition(
+        "P2 SB135 Test",
+        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 40)],
+        ("Isamaru, Hound of Konda",),
+    )
+    decks = {"P1": deck, "P2": deck}
     return CommanderEngine.create(db, decks, first_player="P1", config=GameConfig(seed=seed))
 
 
@@ -161,9 +146,9 @@ class TestP2Sb135WireAndRuntime(unittest.TestCase):
             self.assertNotIn("oracle_text_hash", handler)
 
         loaded = load_p2_wire_spec_handlers()
-        loaded_ids = {h.handler_id for h in loaded}
-        self.assertIn("p2-b4-15-hurl-through-hell", loaded_ids)
-        self.assertIn("p2-b4-15-netherese-puzzle-ward", loaded_ids)
+        loaded_faces = set().union(*(h.face_names for h in loaded))
+        self.assertIn(HURL_THROUGH_HELL_NAME, loaded_faces)
+        self.assertIn(NETHERESE_PUZZLE_WARD_NAME, loaded_faces)
 
     def test_registrations_and_binder_p2_sb_135(self) -> None:
         choice_registry = default_semantic_choice_registry()
@@ -189,14 +174,17 @@ class TestP2Sb135WireAndRuntime(unittest.TestCase):
         db = CardDatabase(resolve_pinned_card_db())
         cap_reg = _cloned_registry_with_sb135_trusted()
         sem_reg = SemanticRegistry()
+        records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
+        register_generated_programs(
+            db,
+            sem_reg,
+            records,
+            trust_level="provisional",
+            capability_registry=cap_reg,
+            capability_profile="commander_review",
+        )
         for oid in _TARGET_ORACLE_IDS:
-            cap_id_ok = register_generated_programs(
-                sem_reg,
-                db,
-                oracle_ids=(oid,),
-                capability_registry=cap_reg,
-            )
-            self.assertIsNotNone(cap_id_ok)
+            self.assertTrue(sem_reg.programs_for_oracle(oid), f"No programs registered for {oid}")
 
     def test_hurl_through_hell_exile_cast_permission_and_expiry_p2_sb_135(self) -> None:
         engine = _make_engine()
