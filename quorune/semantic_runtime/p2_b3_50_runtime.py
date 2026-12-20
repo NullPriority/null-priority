@@ -340,7 +340,7 @@ def _execute_protection_racket(
                 mv,
                 source_ref=intent.source_ref,
             )
-        sink.move_card(card.object_id, "exile", exiling_controller=intent.actor)
+        sink.move_card(card.object_id, "exile", controller=intent.actor)
         details = {
             "outcome": "exiled",
             "card_ref": card.ref,
@@ -439,7 +439,6 @@ def _execute_sizzling_soloist(
             targets=(target,),
             restriction=must_attack_req,
             duration=ContinuousEffectDuration.UNTIL_END_OF_TURN,
-            expires_on_next_turn_of=target.controller,
         )
         state.annotations.append(
             {
