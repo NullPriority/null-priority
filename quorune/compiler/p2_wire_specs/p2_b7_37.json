@@ -1,0 +1,140 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b7-37-momir-vig-simic-visionary",
+      "card_name": "Momir Vig, Simic Visionary",
+      "face_name": "Momir Vig, Simic Visionary",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever you cast a green creature spell, you may search your library for a creature card, reveal it, then shuffle and put that card on top."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "cast_spell",
+          "template_id": "p2-b7-37-momir-vig-green-v1",
+          "effects": [
+            {
+              "op": "p2_b7_37_momir_vig_green",
+              "p2_b7_37_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-37",
+            "cr-603-2",
+            "cr-608-2",
+            "cr-701-19",
+            "cr-701-20"
+          ],
+          "capability_deps": [
+            "trigger.cast_spell.momir_vig_green_creature_tutor_top"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via MomirVigGreenChoiceHandler: whenever controller casts a green creature spell, controller may search their library for a creature card, reveal it, shuffle, and put that card on top."
+        },
+        {
+          "match": {
+            "exact_material": "Whenever you cast a blue creature spell, reveal the top card of your library. If it's a creature card, put that card into your hand."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "cast_spell",
+          "template_id": "p2-b7-37-momir-vig-blue-v1",
+          "effects": [
+            {
+              "op": "p2_b7_37_momir_vig_blue",
+              "p2_b7_37_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-37",
+            "cr-603-2",
+            "cr-608-2",
+            "cr-701-16a"
+          ],
+          "capability_deps": [
+            "trigger.cast_spell.momir_vig_blue_creature_reveal_draw"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via MomirVigBlueChoiceHandler: whenever controller casts a blue creature spell, reveals the top card of their library and puts it into their hand if it is a creature card."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b7-37-orzhov-pontiff",
+      "card_name": "Orzhov Pontiff",
+      "face_name": "Orzhov Pontiff",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Haunt"
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "dies",
+          "template_id": "p2-b7-37-orzhov-pontiff-haunt-v1",
+          "effects": [
+            {
+              "op": "p2_b7_37_orzhov_pontiff_haunt",
+              "p2_b7_37_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-37",
+            "cr-400-7",
+            "cr-603-2",
+            "cr-702-55a",
+            "cr-702-55b"
+          ],
+          "capability_deps": [
+            "trigger.dies.orzhov_pontiff_haunt_exile"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via OrzhovPontiffHauntChoiceHandler: when Orzhov Pontiff dies, exiles it haunting target creature on the battlefield."
+        },
+        {
+          "match": {
+            "exact_material": "When this creature enters or the creature it haunts dies, choose one —\n• Creatures you control get +1/+1 until end of turn.\n• Creatures you don't control get -1/-1 until end of turn."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "enters_battlefield_or_haunted_dies",
+          "template_id": "p2-b7-37-orzhov-pontiff-modal-v1",
+          "effects": [
+            {
+              "op": "p2_b7_37_orzhov_pontiff_modal",
+              "p2_b7_37_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-37",
+            "cr-611-2",
+            "cr-613-4c",
+            "cr-700-2",
+            "cr-702-55c"
+          ],
+          "capability_deps": [
+            "trigger.etb_or_haunted_dies.orzhov_pontiff_modal_anthem_or_debuff"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via OrzhovPontiffModalChoiceHandler: modal trigger giving creatures controller controls +1/+1 until end of turn or creatures controller does not control -1/-1 until end of turn."
+        }
+      ]
+    }
+  ]
+}
