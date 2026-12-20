@@ -11,7 +11,7 @@ from types import SimpleNamespace
 import unittest
 
 from quorune.carddb import CardDatabase
-from quorune.compiler.p2_wire_specs import load_wire_spec_file
+from quorune.compiler.p2_wire_specs import _load_spec_file
 from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
@@ -152,16 +152,26 @@ class TestP2Sb310(unittest.TestCase):
         cls.registry = default_semantic_choice_registry()
 
     def test_wire_spec_and_registry_wiring_p2_sb_310(self) -> None:
-        handlers = load_wire_spec_file(WIRE_SPEC_PATH)
+        handlers = _load_spec_file(
+            WIRE_SPEC_PATH,
+            seen_handler_ids={},
+            seen_card_names={},
+            seen_face_names={},
+            existing_face_owners={},
+        )
         self.assertEqual(len(handlers), 2)
-        names = {h.card_name for h in handlers}
+        names = {name for h in handlers for name in h.face_names}
         self.assertEqual(names, {"Emergent Sequence", "Exponential Growth"})
 
+        oid_by_name = {
+            "Emergent Sequence": EMERGENT_SEQUENCE_OID,
+            "Exponential Growth": EXPONENTIAL_GROWTH_OID,
+        }
         raw = json.loads(WIRE_SPEC_PATH.read_text(encoding="utf-8"))
         for handler in raw["handlers"]:
             self.assertNotIn("oracle_id", handler)
             self.assertNotIn("oracle_text_hash", handler)
-            card_entry = self.card_db.by_name(handler["card_name"])
+            card_entry = self.card_db.by_oracle_id(oid_by_name[handler["card_name"]])
             self.assertIsNotNone(card_entry)
             node = handler["nodes"][0]
             self.assertEqual(node["match"]["exact_material"], card_entry.oracle_text)
