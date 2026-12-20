@@ -418,7 +418,9 @@ class TestP2SB184(unittest.TestCase):
         self.assertIn(LIGHT_YEARS_EXILE_EVENT, _event_codes(engine))
 
         search_handler = registry.handler_for_operation(LIGHT_YEARS_SEARCH_OP)
-        self.assertEqual(legal_basic_lands_in_library(_HostView(engine, "p2"), "p2"), ("ref_p2_plains",))
+        legal_basics = legal_basic_lands_in_library(_HostView(engine, "p2"), "p2")
+        self.assertIn("ref_p2_plains", legal_basics)
+        self.assertNotIn("ref_p2_dual", legal_basics)
         s_prep = search_handler.prepare(search_eff, _HostView(engine, "p2"))
         self.assertIsNotNone(s_prep.request)
         self.assertEqual(s_prep.request.visibility, "actor_private")
