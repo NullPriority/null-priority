@@ -26,7 +26,6 @@ import unittest
 from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
-from quorune.characteristic_evaluation import effective_power, effective_toughness
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
@@ -61,6 +60,8 @@ from quorune.semantic_runtime.p2_b4_10_runtime import (
     UndeadAlchemistCombatMillIntent,
     UndeadAlchemistExileZombieIntent,
     bind_p2_b4_10_effect,
+    card_effective_power_p2_b4_10,
+    card_effective_toughness_p2_b4_10,
     clear_sigardian_zealot_eot_buffs,
     execute_p2_b4_10_intent,
     queue_sigardian_zealot_combat_triggers,
@@ -337,12 +338,12 @@ class TestP2SB130(unittest.TestCase):
         self.assertEqual(actor, "A")
         self.assertEqual(res["x_power"], 3)
         self.assertEqual(res["buffed_count"], 3)
-        self.assertEqual(effective_power(engine.state, self.db, bear_a, _maximum_layer=None), 5)
-        self.assertEqual(effective_toughness(engine.state, self.db, bear_a, _maximum_layer=None), 5)
+        self.assertEqual(card_effective_power_p2_b4_10(engine, bear_a), 5)
+        self.assertEqual(card_effective_toughness_p2_b4_10(engine, bear_a), 5)
         self.assertIn("vigilance", bear_a.annotations.get("keywords", []))
-        self.assertEqual(effective_power(engine.state, self.db, zealot, _maximum_layer=None), 6)
-        self.assertEqual(effective_power(engine.state, self.db, wurm_b, _maximum_layer=None), 9)
-        self.assertEqual(effective_power(engine.state, self.db, dog_b, _maximum_layer=None), 2)
+        self.assertEqual(card_effective_power_p2_b4_10(engine, zealot), 6)
+        self.assertEqual(card_effective_power_p2_b4_10(engine, wurm_b), 9)
+        self.assertEqual(card_effective_power_p2_b4_10(engine, dog_b), 2)
         self.assertNotIn("vigilance", dog_b.annotations.get("keywords", []))
         self.assertTrue(
             any(ev.code == SIGARDIAN_ZEALOT_EVENT for ev in engine.state.events)
@@ -351,7 +352,7 @@ class TestP2SB130(unittest.TestCase):
         # Cleanup at end of turn restores P/T and removes granted vigilance.
         cleared = clear_sigardian_zealot_eot_buffs(engine.state, engine.state.turn_sequence)
         self.assertEqual(cleared, 3)
-        self.assertEqual(effective_power(engine.state, self.db, bear_a, _maximum_layer=None), 2)
+        self.assertEqual(card_effective_power_p2_b4_10(engine, bear_a), 2)
         self.assertNotIn("vigilance", bear_a.annotations.get("keywords", []))
 
     def test_sigardian_zealot_queue_and_choose_zero_p2_sb_130(self) -> None:

@@ -24,7 +24,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from ..characteristic_evaluation import effective_power, type_parts
+from ..characteristic_evaluation import type_parts
 from ..model import CardInstance, Event, StackItem
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError
@@ -251,31 +251,77 @@ def _player_seats(host: Any, actor: str) -> tuple[str, ...]:
 
 
 def _card_power(host: Any, card: CardInstance) -> int:
-    state = host.state
-    db = _card_db(host)
-    if db is not None:
+    ann = getattr(card, "annotations", None)
+    temp_bonus = 0
+    if isinstance(ann, Mapping):
         try:
-            return int(effective_power(state, db, card, _maximum_layer=None))
+            temp_bonus = int(ann.get("temp_power_bonus", 0))
+        except (TypeError, ValueError):
+            temp_bonus = 0
+    query_fn = getattr(host, "_public_object_query_result", None)
+    if callable(query_fn):
+        try:
+            row = query_fn(card, _maximum_layer=None)
+            eff_p = getattr(row, "effective_power", None)
+            if eff_p is not None:
+                return int(eff_p) + temp_bonus
         except Exception:
             pass
-    ann = getattr(card, "annotations", None)
     if isinstance(ann, Mapping):
         base = ann.get("power")
         if base is not None:
             try:
-                bonus = int(ann.get("temp_power_bonus", 0))
                 counters = getattr(card, "counters", {}) or {}
                 c_delta = int(counters.get("+1/+1", 0)) - int(counters.get("-1/-1", 0))
-                return int(base) + bonus + c_delta
+                return int(base) + temp_bonus + c_delta
             except (TypeError, ValueError):
                 pass
     printed_p = getattr(card, "power", None)
     if printed_p is not None:
         try:
-            return int(printed_p)
+            return int(printed_p) + temp_bonus
         except (TypeError, ValueError):
             pass
-    return 0
+    return temp_bonus
+
+
+def _card_toughness(host: Any, card: CardInstance) -> int:
+    ann = getattr(card, "annotations", None)
+    temp_bonus = 0
+    if isinstance(ann, Mapping):
+        try:
+            temp_bonus = int(ann.get("temp_toughness_bonus", 0))
+        except (TypeError, ValueError):
+            temp_bonus = 0
+    query_fn = getattr(host, "_public_object_query_result", None)
+    if callable(query_fn):
+        try:
+            row = query_fn(card, _maximum_layer=None)
+            eff_t = getattr(row, "effective_toughness", None)
+            if eff_t is not None:
+                return int(eff_t) + temp_bonus
+        except Exception:
+            pass
+    if isinstance(ann, Mapping):
+        base = ann.get("toughness")
+        if base is not None:
+            try:
+                counters = getattr(card, "counters", {}) or {}
+                c_delta = int(counters.get("+1/+1", 0)) - int(counters.get("-1/-1", 0))
+                return int(base) + temp_bonus + c_delta
+            except (TypeError, ValueError):
+                pass
+    printed_t = getattr(card, "toughness", None)
+    if printed_t is not None:
+        try:
+            return int(printed_t) + temp_bonus
+        except (TypeError, ValueError):
+            pass
+    return temp_bonus
+
+
+card_effective_power_p2_b4_10 = _card_power
+card_effective_toughness_p2_b4_10 = _card_toughness
 
 
 def _next_stack_ids(state: Any) -> tuple[str, str]:
@@ -966,6 +1012,8 @@ __all__ = [
     "UndeadAlchemistExileZombieIntent",
     "apply_sigardian_zealot_eot_buff",
     "bind_p2_b4_10_effect",
+    "card_effective_power_p2_b4_10",
+    "card_effective_toughness_p2_b4_10",
     "clear_sigardian_zealot_eot_buffs",
     "execute_p2_b4_10_intent",
     "find_active_undead_alchemist",
