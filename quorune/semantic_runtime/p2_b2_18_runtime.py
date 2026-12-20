@@ -47,7 +47,7 @@ GIRL_CH1_RUNTIME_DEPS: tuple[str, ...] = (
     "counter.lifecycle.vanishing",
     "trigger.placement.apnap",
 )
-GIRL_NOBLE_TOKEN_ORACLE_ID = "token:p2-b2-18:girl-human-noble"
+GIRL_NOBLE_TOKEN_ORACLE_ID = "custom-token:p2-b2-18:girl-human-noble"
 GIRL_NOBLE_UPKEEP_KEY = "p2_b2_18:girl_human_noble_vanishing_upkeep:v1"
 GIRL_NOBLE_SACRIFICE_KEY = "p2_b2_18:girl_human_noble_vanishing_sacrifice:v1"
 GIRL_NOBLE_TEXT = 'Vanishing 3. Prevent all damage that would be dealt to this token.'
@@ -91,9 +91,51 @@ BODY_THIEF_RUNTIME_DEPS: tuple[str, ...] = (
 
 MASTER_FORMED_COPY_TEMPLATE_ID = "p2-b2-18-master-formed-anew-entry-copy-v1"
 MASTER_FORMED_COPY_CAPABILITY = "zone.entry.copy_exiled_creature_with_takeover_counter"
+MASTER_FORMED_COPY_KEY = "p2_b2_18:master_formed_anew_entry_copy:v1"
 MASTER_FORMED_COPY_RUNTIME_DEPS: tuple[str, ...] = (
     "zone.entry.fixed_copy",
 )
+
+
+def ensure_master_formed_anew_copy_program(semantics: Any) -> str:
+    """Idempotently register The Master, Formed Anew's entry-copy trust marker program."""
+    from ..rules.capabilities import load_default_capability_registry
+    from ..semantics import SemanticProgram
+
+    if semantics.get(MASTER_FORMED_COPY_KEY) is None:
+        caps = (MASTER_FORMED_COPY_CAPABILITY, *MASTER_FORMED_COPY_RUNTIME_DEPS)
+        closure = load_default_capability_registry().closure(
+            MASTER_FORMED_COPY_RUNTIME_DEPS, profile="commander_review"
+        ).to_dict()
+        closure["requested"] = list(caps)
+        closure["trusted"] = True
+        closure["blockers"] = []
+        text = "You may have The Master enter as a copy of a creature card in exile with a takeover counter on it."
+        semantics.put(
+            SemanticProgram(
+                key=MASTER_FORMED_COPY_KEY,
+                label="The Master, Formed Anew — entry copy",
+                effects=(),
+                destination=None,
+                requires_arbiter=False,
+                oracle_id=MASTER_FORMED_ORACLE_ID,
+                ability_id="static:master-formed-anew-entry-copy",
+                active_zone="battlefield",
+                event="continuous",
+                provenance={
+                    "source_oracle_hash": _sha256_text(text),
+                    "source_rulings_hash": _sha256_text("CR 614.1c; CR 707.5; Scryfall 2023-10-13."),
+                    "authored_by": "p2-b2-18",
+                    "review_status": "tested",
+                },
+                tests=("tests.test_p2_sb_33",),
+                coverage=("p2-b2-18", "cr-614-1c", "cr-707-5"),
+                capability_dependencies=caps,
+                capability_closure=closure,
+                trust_level="trusted",
+            )
+        )
+    return MASTER_FORMED_COPY_KEY
 
 MASTER_GALLIFREY_NAME = "The Master, Gallifrey's End"
 MASTER_GALLIFREY_ORACLE_ID = "e5e2e4ef-1d78-41eb-b634-1a90d4cb7125"
@@ -431,7 +473,7 @@ def girl_horse_static_program() -> Any:
         effects=(),
         destination=None,
         requires_arbiter=False,
-        oracle_id="token:p2-b2-18:girl-horse",
+        oracle_id="custom-token:p2-b2-18:girl-horse",
         ability_id="static:girl-horse-horsemanship",
         active_zone="battlefield",
         event="characteristics.evaluate",
@@ -1060,6 +1102,7 @@ __all__ = [
     "MAKE_THEM_PAY_VILLAINOUS_HANDLER_ID",
     "MAKE_THEM_PAY_VILLAINOUS_OP",
     "MASTER_FORMED_COPY_CAPABILITY",
+    "MASTER_FORMED_COPY_KEY",
     "MASTER_FORMED_COPY_RUNTIME_DEPS",
     "MASTER_FORMED_COPY_TEMPLATE_ID",
     "MASTER_FORMED_NAME",
@@ -1079,6 +1122,7 @@ __all__ = [
     "collect_girl_in_fireplace_combat_damage_triggers",
     "ensure_girl_horse_static_program",
     "ensure_girl_noble_vanishing_programs",
+    "ensure_master_formed_anew_copy_program",
     "execute_body_thief_exile_intent",
     "execute_gallifrey_exile_intent",
     "execute_gallifrey_token_copy_intent",

@@ -73,6 +73,7 @@ from quorune.semantic_runtime.p2_b2_18_runtime import (
     MAKE_THEM_PAY_RUNTIME_DEPS,
     MAKE_THEM_PAY_VILLAINOUS_OP,
     MASTER_FORMED_COPY_CAPABILITY,
+    MASTER_FORMED_COPY_KEY,
     MASTER_FORMED_COPY_RUNTIME_DEPS,
     MASTER_FORMED_NAME,
     MASTER_FORMED_ORACLE_ID,
@@ -81,6 +82,7 @@ from quorune.semantic_runtime.p2_b2_18_runtime import (
     P2_B2_18_OPS,
     ensure_girl_horse_static_program,
     ensure_girl_noble_vanishing_programs,
+    ensure_master_formed_anew_copy_program,
 )
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
@@ -141,11 +143,13 @@ def _build_session(db: CardDatabase, seed: int = 33001) -> tuple[CommanderSessio
     )
     ensure_girl_noble_vanishing_programs(sem)
     ensure_girl_horse_static_program(sem)
+    ensure_master_formed_anew_copy_program(sem)
 
     target_keys: set[str] = {
         GIRL_NOBLE_UPKEEP_KEY,
         GIRL_NOBLE_SACRIFICE_KEY,
         GIRL_HORSE_STATIC_KEY,
+        MASTER_FORMED_COPY_KEY,
     }
     for oid in _TARGET_ORACLE_IDS:
         for prog in list(sem.programs_for_oracle(oid)):
@@ -240,13 +244,35 @@ def _pass_all_priority(
             raise AssertionError(f"pass failed for {principals[0]}: {res}")
 
 
-def _flush_triggers_and_resolve(session: CommanderSession) -> None:
+def _flush_triggers_and_resolve(session: CommanderSession, max_steps: int = 40) -> None:
+    from quorune.trigger_processing import begin_pending_trigger_batch
+
     engine = session.engine
-    if engine.state.pending_trigger_batches:
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine._grant_priority(engine.state.active_player)
-    _pass_all_priority(session)
+    for _ in range(max_steps):
+        if engine.state.pending_trigger_batches and (
+            engine.state.pending_decision is None or engine.state.pending_decision.kind == "priority"
+        ):
+            begin_pending_trigger_batch(engine)
+            if engine.state.pending_decision is not None and engine.state.pending_decision.kind != "priority":
+                return
+            if engine.state.pending_decision is None:
+                engine._grant_priority(engine.state.active_player)
+        dec = session.state.pending_decision
+        if dec is not None and dec.kind != "priority":
+            return
+        if not engine.state.stack:
+            if not engine.state.pending_trigger_batches:
+                return
+            continue
+        principals = session.pending_principals()
+        if not principals:
+            engine._grant_priority(engine.state.active_player)
+            principals = session.pending_principals()
+            if not principals:
+                return
+        res = session.act(principals[0], {"action_id": "pass"})
+        if not res.ok:
+            raise AssertionError(f"pass failed for {principals[0]}: {res}")
 
 
 def _push_spell_on_stack(session: CommanderSession, card: CardInstance, controller: str) -> None:
