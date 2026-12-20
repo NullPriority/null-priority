@@ -207,9 +207,9 @@ jobs:
           SHARD_HEARTBEAT_SECONDS: "60"
           SHARD_STALL_WARN_SECONDS: "300"
           SHARD_STALL_TIMEOUT_SECONDS: "1200"
-          SHARD_TIMEOUT_SECONDS: "9900"
+          SHARD_TIMEOUT_SECONDS: "10200"
           QUORUNE_CI_FLAMEGRAPH: "1"
-          QUORUNE_CI_FLAMEGRAPH_RATE: "20"
+          QUORUNE_CI_FLAMEGRAPH_RATE: "2"
         run: |
           cat > "$RUNNER_TEMP/ci_shard_watchdog.py" <<'EOF'
           import os
