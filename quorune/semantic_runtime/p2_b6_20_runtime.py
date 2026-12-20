@@ -162,7 +162,14 @@ def _card_record_for(host_or_query: Any, card: Any) -> Any | None:
         return None
     by_oid = getattr(card_db, "by_oracle_id", None)
     oracle_id = getattr(card, "oracle_id", None)
-    if isinstance(by_oid, Mapping) and oracle_id and oracle_id in by_oid:
+    if oracle_id and callable(by_oid):
+        try:
+            rec = by_oid(oracle_id)
+            if rec is not None:
+                return rec
+        except Exception:
+            pass
+    elif oracle_id and isinstance(by_oid, Mapping) and oracle_id in by_oid:
         return by_oid[oracle_id]
     name = getattr(card, "printed_name", None) or getattr(card, "name", None)
     if not name:

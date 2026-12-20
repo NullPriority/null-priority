@@ -111,19 +111,10 @@ class NoWitnessesChoiceHandler:
         source_ref = str(effect.get("source_ref") or "")
         controller = str(effect.get("player") or actor)
         max_count, investigating = players_with_most_creatures(host)
+        del max_count, investigating
         return SemanticChoicePreparation(
             request=None,
-            auto_continue=AutoContinue(
-                reason="no_witnesses_no_choice",
-                details=FrozenMap(
-                    {
-                        "source_ref": source_ref,
-                        "controller": controller,
-                        "max_creature_count": max_count,
-                        "investigating_players": investigating,
-                    }
-                ),
-            ),
+            auto_continue=AutoContinue(reason="no_witnesses_no_choice"),
             continuation_effect=FrozenMap(
                 {
                     "op": NO_WITNESSES_OP,
@@ -300,16 +291,7 @@ class ProjektorInspectorDiscardChoiceHandler:
         if not drew:
             return SemanticChoicePreparation(
                 request=None,
-                auto_continue=AutoContinue(
-                    reason="projektor_inspector_did_not_draw",
-                    details=FrozenMap(
-                        {
-                            "source_ref": source_ref,
-                            "controller": controller,
-                            "draw_token": draw_token,
-                        }
-                    ),
-                ),
+                auto_continue=AutoContinue(reason="projektor_inspector_did_not_draw"),
                 continuation_effect=FrozenMap({}),
             )
 
@@ -320,16 +302,7 @@ class ProjektorInspectorDiscardChoiceHandler:
             )
             return SemanticChoicePreparation(
                 request=None,
-                auto_continue=AutoContinue(
-                    reason="projektor_inspector_empty_hand",
-                    details=FrozenMap(
-                        {
-                            "source_ref": source_ref,
-                            "controller": controller,
-                            "draw_token": draw_token,
-                        }
-                    ),
-                ),
+                auto_continue=AutoContinue(reason="projektor_inspector_empty_hand"),
                 continuation_effect=FrozenMap({}),
             )
 

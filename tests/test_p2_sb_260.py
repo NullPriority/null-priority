@@ -254,7 +254,7 @@ class TestP2Sb260(unittest.TestCase):
             (NO_WITNESSES_NAME, NO_WITNESSES_ORACLE_ID),
             (PROJEKTOR_INSPECTOR_NAME, PROJEKTOR_INSPECTOR_ORACLE_ID),
         ):
-            rec = self.card_db.by_oracle_id[oid]
+            rec = self.card_db.by_oracle_id(oid)
             expected_material = _strip_reminder_text(rec.oracle_text)
             node = by_name[name]["nodes"][0]
             self.assertEqual(node["match"]["exact_material"], expected_material)
