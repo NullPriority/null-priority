@@ -164,12 +164,65 @@ def _build_session(
     target_keys: set[str] = set()
     for oid in _TARGET_ORACLE_IDS:
         for prog in list(sem.programs_for_oracle(oid)):
-            if _is_sb35_program(prog):
+            if _is_sb35_program(prog) or prog.key == f"{CLARA_OSWALD_ORACLE_ID}:static:front:n2":
                 closure = dict(prog.capability_closure or {})
                 closure["trusted"] = True
                 closure["blockers"] = []
                 sem.put(replace(prog, trust_level="trusted", requires_arbiter=False, capability_closure=closure))
                 target_keys.add(prog.key)
+
+    # Register static runtime SemanticPrograms for Clara front:n1 and Ian front:n1
+    # (which have no handler descriptor in the declarative wire spec).
+    for oid, key, zone, op, cap, deps in (
+        (
+            CLARA_OSWALD_ORACLE_ID,
+            f"{CLARA_OSWALD_ORACLE_ID}:static:front:n1",
+            "all",
+            CLARA_OSWALD_OP,
+            CLARA_OSWALD_CAPABILITY,
+            CLARA_OSWALD_RUNTIME_DEPS,
+        ),
+        (
+            IAN_CHESTERTON_ORACLE_ID,
+            f"{IAN_CHESTERTON_ORACLE_ID}:static:front:n1",
+            "battlefield",
+            IAN_CHESTERTON_OP,
+            IAN_CHESTERTON_CAPABILITY,
+            IAN_CHESTERTON_RUNTIME_DEPS,
+        ),
+    ):
+        if sem.get(key) is None:
+            sibling = next(iter(sem.programs_for_oracle(oid)), None)
+            prov = dict(sibling.provenance) if sibling is not None else {
+                "authored_by": "p2-sb-35",
+                "review_status": "approved",
+                "source_oracle_hash": "test",
+                "source_rulings_hash": "test",
+            }
+            prov.setdefault("authored_by", "p2-sb-35")
+            prov["review_status"] = "approved"
+            dep_list = [cap, *deps]
+            closure = trusted_reg.closure(dep_list, profile="commander_duel").to_dict()
+            closure["trusted"] = True
+            closure["blockers"] = []
+            sem.put(
+                SemanticProgram(
+                    key=key,
+                    label=db.by_oracle_id(oid).name,
+                    oracle_id=oid,
+                    ability_id="static:front:n1",
+                    active_zone=zone,
+                    event="continuous",
+                    effects=[{"op": op, "p2_b2_20_version": 1}],
+                    trust_level="trusted",
+                    requires_arbiter=False,
+                    provenance=prov,
+                    tests=["tests.test_p2_sb_35"],
+                    capability_dependencies=dep_list,
+                    capability_closure=closure,
+                )
+            )
+            target_keys.add(key)
 
     config = GameConfig(seed=seed)
     engine = CommanderEngine.create(db, decks, first_player="A", config=config, semantics=sem)
@@ -688,6 +741,9 @@ class P2Sb35ClaraOswaldEngineTests(unittest.TestCase):
                 engine, CLARA_OSWALD_ORACLE_ID, seat="A", zone="command",
                 by_oid=True, ref="clara-cmd", is_commander=True,
             )
+            cmd_ids = list(engine.state.commander_oracle_ids.get("A", ()))
+            cmd_ids.append(clara.oracle_id)
+            engine.state.commander_oracle_ids["A"] = cmd_ids
             chosen = clara_choose_pregame_color(engine, clara.object_id, color)
             self.assertEqual(chosen, color)
 

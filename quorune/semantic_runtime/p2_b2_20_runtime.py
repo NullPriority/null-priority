@@ -53,6 +53,7 @@ BILL_POTTS_RUNTIME_DEPS: tuple[str, ...] = (
     "trigger.event.normalized_public_action",
     "trigger.placement.apnap",
     "target.revalidate_resolution",
+    "trigger.usage.once_per_turn",
 )
 
 CLARA_OSWALD_NAME = "Clara Oswald"
@@ -667,9 +668,11 @@ def ian_chesterton_granted_replicate_specs(
     req = parse_ordinary_mana_cost_requirements(_saga_mana_cost(host, card))
     if req is None:
         return ()
+    import re
+
     specs: list[FixedManaReplicateSpec] = []
     for ian in ians:
-        safe_id = str(getattr(ian, "logical_object_id", ian.object_id)).replace(".", "_")
+        safe_id = re.sub(r"[^A-Za-z0-9_-]+", "_", str(getattr(ian, "logical_object_id", ian.object_id))).strip("_") or "0"
         instance_id = f"ian_{safe_id}"
         specs.append(FixedManaReplicateSpec(instance_id=instance_id, requirements=FrozenMap(req)))
     return tuple(specs)
@@ -705,7 +708,25 @@ def execute_p2_b2_20_intent(sink: Any, intent: Any) -> Any:
     raise SemanticNodeError(f"Unsupported p2_b2_20 intent {type(intent).__name__}")
 
 
-P2_B2_20_HANDLERS: tuple[Any, ...] = ()
+@dataclass(frozen=True, slots=True)
+class IanSagaReplicateGrantHandler:
+    operation: str = IAN_CHESTERTON_OP
+    handler_id: str = IAN_CHESTERTON_HANDLER_ID
+    schema_version: int = 1
+    family: str = "continuous.grant"
+    rule_references: tuple[str, ...] = ("702.56a", "702.56b", "707.10f", "714.1")
+    capability_dependencies: tuple[str, ...] = IAN_CHESTERTON_RUNTIME_DEPS
+
+    def lower(
+        self,
+        effect: Mapping[str, Any],
+        context: ReadOnlyHandlerContext,
+    ) -> IntentPlan:
+        del effect, context
+        return IntentPlan(self.operation, self.handler_id, ())
+
+
+P2_B2_20_HANDLERS: tuple[Any, ...] = (IanSagaReplicateGrantHandler(),)
 
 __all__ = [
     "BILL_POTTS_CAPABILITY",

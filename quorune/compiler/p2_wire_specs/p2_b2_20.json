@@ -18,7 +18,8 @@
           "active_zone": "battlefield",
           "event": "bill_potts.targets_only",
           "trigger_limit": {
-            "per_turn": 1
+            "schema_version": 1,
+            "kind": "once_per_turn"
           },
           "template_id": "p2-b2-20-bill-potts-copy-spell-or-ability-v1",
           "effects": [
@@ -38,7 +39,8 @@
             "trigger.event.normalized_spell_cast",
             "trigger.event.normalized_public_action",
             "trigger.placement.apnap",
-            "target.revalidate_resolution"
+            "target.revalidate_resolution",
+            "trigger.usage.once_per_turn"
           ],
           "lowerable": true,
           "reason": "Stage B runtime wired via bill_potts_cast_trigger_items, bill_potts_activation_trigger_items, and BillPottsCopyChoiceHandler; awaiting trust promotion of trigger.bill_potts.copy_targeted_spell_or_ability."
