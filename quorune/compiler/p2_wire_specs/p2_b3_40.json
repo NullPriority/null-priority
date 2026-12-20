@@ -1,0 +1,85 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b3-40-grell-philosopher",
+      "card_name": "Grell Philosopher",
+      "face_name": "Grell Philosopher",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Aberrant Tinkering \u2014 When this creature enters and at the beginning of your upkeep, each Horror you control gains all activated abilities of target artifact an opponent controls until end of turn. You may spend blue mana as though it were mana of any color to activate those abilities."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "enters_battlefield_or_upkeep",
+          "template_id": "p2-b3-40-grell-philosopher-aberrant-tinkering-v1",
+          "effects": [
+            {
+              "op": "p2_b3_40_grell_philosopher_trigger",
+              "p2_b3_40_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-40",
+            "cr-603-2",
+            "cr-608-2b",
+            "cr-611-2c",
+            "cr-613-1f",
+            "cr-613-6"
+          ],
+          "capability_deps": [
+            "trigger.grell_philosopher.horrors_gain_artifact_abilities"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via GrellPhilosopherChoiceHandler and GrellPhilosopherGrantIntent: when Grell Philosopher enters or at the beginning of your upkeep, revalidates target artifact an opponent controls (CR 608.2b), snapshots its activated abilities, and grants them until end of turn to each Horror you control (CR 611.2c) with blue mana spendable as any color to activate those abilities."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b3-40-haunted-one",
+      "card_name": "Haunted One",
+      "face_name": "Haunted One",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Commander creatures you own have \"Whenever this creature becomes tapped, it and other creatures you control that share a creature type with it each get +2/+0 and gain undying until end of turn.\""
+          },
+          "node_index": 0,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "continuous",
+          "template_id": "p2-b3-40-haunted-one-background-v1",
+          "effects": [
+            {
+              "op": "p2_b3_40_haunted_one_static",
+              "p2_b3_40_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-40",
+            "cr-603-2",
+            "cr-611-2c",
+            "cr-613-1f",
+            "cr-613-4c",
+            "cr-702-93"
+          ],
+          "capability_deps": [
+            "static.haunted_one.commander_tap_buff_undying"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via HauntedOneTapChoiceHandler, HauntedOneUndyingChoiceHandler, HauntedOneTapBuffIntent, and HauntedOneUndyingReturnIntent: Background static ability grants commander creatures you own a trigger when tapped that gives it and other creatures you control sharing a creature type +2/+0 (Layer 7c) and undying (Layer 6) until end of turn (CR 702.93)."
+        }
+      ]
+    }
+  ]
+}
