@@ -1072,7 +1072,9 @@ class ZoneTransitionOwner:
             )
             return card
         replacement = prepare_entry_replacement_for_move(self.host, card, destination, controller=controller,
-            entry_characteristics=entry_characteristics, tapped=tapped, entry_pay_life=entry_pay_life,
+            entry_characteristics=entry_characteristics,
+            tapped=False if effect_face_down and prepared_replacement is None else tapped,
+            entry_pay_life=entry_pay_life,
             transition_kind=transition_kind, replacement_selections=replacement_selections,
             prepared_replacement=prepared_replacement, library_face_down_entry=library_face_down_entry, cloaked=cloak_entry,
             discard_effect_origin=discard_effect_origin)
@@ -1328,7 +1330,9 @@ class ZoneTransitionOwner:
     ) -> None:
         card = plan.card
         self._enter_battlefield(
-            card, controller=controller, tapped=plan.prepared_replacement.entry_tapped,
+            card,
+            controller=controller,
+            tapped=bool(plan.prepared_replacement.entry_tapped or (plan.effect_face_down and tapped)),
             battle_protector=plan.prospective_battle_protector,
         )
         if plan.origin == "stack":
