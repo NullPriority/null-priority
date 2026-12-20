@@ -1,0 +1,87 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b4-57-alliance-of-arms",
+      "card_name": "Alliance of Arms",
+      "face_name": "Alliance of Arms",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Join forces — Starting with you, each player may pay any amount of mana. Each player creates X 1/1 white Soldier creature tokens, where X is the total amount of mana paid this way."
+          },
+          "node_index": 0,
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b4-57-alliance-of-arms-resolve-v1",
+          "effects": [
+            {
+              "op": "p2_b4_57_alliance_of_arms",
+              "p2_b4_57_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-57",
+            "cr-101-4",
+            "cr-111-1",
+            "cr-207-2c",
+            "cr-608-2"
+          ],
+          "capability_deps": [
+            "spell.alliance_of_arms.join_forces_soldier_tokens"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via AllianceOfArmsChoiceHandler and AllianceOfArmsIntent: join forces sequential payment starting with the spell's controller in APNAP order across in-game players; sums total mana paid and creates X 1/1 white Soldier creature tokens for each player still in the game."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b4-57-death-mutation",
+      "card_name": "Death Mutation",
+      "face_name": "Death Mutation",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Destroy target nonblack creature. It can't be regenerated. Create X 1/1 green Saproling creature tokens, where X is that creature's mana value."
+          },
+          "node_index": 0,
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b4-57-death-mutation-resolve-v1",
+          "effects": [
+            {
+              "op": "p2_b4_57_death_mutation",
+              "p2_b4_57_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-57",
+            "cr-111-1",
+            "cr-115-1a",
+            "cr-202-3",
+            "cr-608-2b",
+            "cr-608-2h",
+            "cr-701-7",
+            "cr-701-15",
+            "cr-702-12b"
+          ],
+          "capability_deps": [
+            "spell.death_mutation.destroy_nonblack_no_regen_saproling_tokens"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via DeathMutationChoiceHandler and DeathMutationIntent: targets a nonblack creature on the battlefield; fizzles with no tokens if illegal on resolution (CR 608.2b); otherwise attempts to destroy it without allowing regeneration (CR 701.7/701.15) and creates X 1/1 green Saproling creature tokens where X is its last-known mana value (even if indestructible, CR 702.12b)."
+        }
+      ]
+    }
+  ]
+}
