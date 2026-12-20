@@ -260,7 +260,7 @@ def execute_last_night_together_intent(sink: Any, intent: LastNightTogetherInten
         Layer,
     )
     from ..continuous_effect_state import commit_continuous_effect
-    from ..counter_state import CounterChange, commit_counter_changes
+    from ..counter_state import CounterChange, commit_counter_changes, plan_counter_changes
     from ..extra_combat_model import own_main_phase_for_combat
     from ..object_predicate import ObjectQuerySpec
     from ..tap_state import set_permanent_tapped
@@ -300,7 +300,7 @@ def execute_last_night_together_intent(sink: Any, intent: LastNightTogetherInten
                 expected_logical_object_id=card.logical_object_id,
             )
         )
-    commit_counter_changes(sink, counter_changes)
+    commit_counter_changes(sink, plan_counter_changes(sink, counter_changes))
 
     # Grant vigilance, indestructible, and haste until end of turn AND lock
     # the exact chosen (object_id, logical_object_id) identities for the extra combat.
@@ -448,7 +448,7 @@ def execute_memory_worm_discard_draw_counter_intent(
     intent: MemoryWormDiscardDrawCounterIntent,
 ) -> dict[str, Any]:
     """Discard the chosen card (if any), then draw a card, then add +1/+1 counter to Memory Worm."""
-    from ..counter_state import CounterChange, commit_counter_changes
+    from ..counter_state import CounterChange, commit_counter_changes, plan_counter_changes
     from ..zone_transitions import ZoneTransitionOwner
     from ..zone_trigger_events import ZoneTransitionKind
 
@@ -497,16 +497,19 @@ def execute_memory_worm_discard_draw_counter_intent(
         ):
             commit_counter_changes(
                 sink,
-                [
-                    CounterChange(
-                        "permanent",
-                        worm.object_id,
-                        intent.counter,
-                        1,
-                        expected_zone="battlefield",
-                        expected_logical_object_id=worm.logical_object_id,
-                    )
-                ],
+                plan_counter_changes(
+                    sink,
+                    [
+                        CounterChange(
+                            "permanent",
+                            worm.object_id,
+                            intent.counter,
+                            1,
+                            expected_zone="battlefield",
+                            expected_logical_object_id=worm.logical_object_id,
+                        )
+                    ],
+                ),
             )
             counter_added = True
 

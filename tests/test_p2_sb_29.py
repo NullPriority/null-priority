@@ -25,7 +25,6 @@ from dataclasses import replace
 from pathlib import Path
 import re
 import unittest
-import uuid
 
 from tests.common import resolve_pinned_card_db
 
@@ -220,6 +219,21 @@ def _spawn_card(
     return _attach_card(engine, db.lookup(name), seat, zone, tapped=tapped, is_token=is_token)
 
 
+def _clear_hand_to_library(engine: CommanderEngine, seat: str) -> None:
+    """Move all cards currently in ``seat``'s hand onto their library preserving zone invariants."""
+    hand = list(engine.state.players[seat].zones["hand"])
+    owner = ZoneTransitionOwner(engine)
+    for oid in hand:
+        owner.move_card(
+            oid,
+            "library",
+            reason="test hand setup",
+            log=False,
+            semantic_events=False,
+            transition_kind=ZoneTransitionKind.ORDINARY,
+        )
+
+
 def _program_for_template(engine: CommanderEngine, oracle_id: str, template_id: str):
     matches = [
         p for p in engine.semantics.programs_for_oracle(oracle_id)
@@ -268,10 +282,13 @@ def _push_and_resolve(
     context: dict | None = None,
 ) -> None:
     engine = session.engine
-    uid = uuid.uuid4().hex[:8]
+    if not hasattr(engine, "_p2_sb29_stk_seq"):
+        engine._p2_sb29_stk_seq = 0  # type: ignore[attr-defined]
+    engine._p2_sb29_stk_seq += 1  # type: ignore[attr-defined]
+    seq = engine._p2_sb29_stk_seq  # type: ignore[attr-defined]
     item = StackItem(
-        stack_id=f"sb29-stk-{uid}",
-        ref=f"stack-{uid}",
+        stack_id=f"sb29-stk-{seq:04d}",
+        ref=f"stack-{seq:04d}",
         kind=kind,
         controller=controller,
         label=source_card.printed_name or source_card.ref,
@@ -452,7 +469,7 @@ class P2Sb29MemoryWormTests(unittest.TestCase):
 
     def test_memory_worm_triggers_from_exile_damage_discard_draw_counter(self) -> None:
         worm = _spawn_card(self.engine, self.db, MEMORY_WORM_NAME, "A", "battlefield")
-        self.engine.state.players["B"].zones["hand"].clear()
+        _clear_hand_to_library(self.engine, "B")
         h1 = _spawn_card(self.engine, self.db, "Plains", "B", "hand")
         h2 = _spawn_card(self.engine, self.db, "Mountain", "B", "hand")
         _spawn_card(self.engine, self.db, "Island", "B", "library")
@@ -508,7 +525,7 @@ class P2Sb29MemoryWormTests(unittest.TestCase):
 
     def test_memory_worm_empty_hand_skips_discard_still_draws_and_counters(self) -> None:
         worm = _spawn_card(self.engine, self.db, MEMORY_WORM_NAME, "A", "battlefield")
-        self.engine.state.players["B"].zones["hand"].clear()
+        _clear_hand_to_library(self.engine, "B")
         _spawn_card(self.engine, self.db, "Island", "B", "library")
         prog = _program_for_template(self.engine, MEMORY_WORM_ORACLE_ID, MEMORY_WORM_TEMPLATE_ID)
 
@@ -526,12 +543,12 @@ class P2Sb29MemoryWormTests(unittest.TestCase):
 
     def test_memory_worm_leaves_battlefield_still_damages_and_loots(self) -> None:
         worm = _spawn_card(self.engine, self.db, MEMORY_WORM_NAME, "A", "battlefield")
-        self.engine.state.players["B"].zones["hand"].clear()
+        _clear_hand_to_library(self.engine, "B")
         only_hand = _spawn_card(self.engine, self.db, "Plains", "B", "hand")
         _spawn_card(self.engine, self.db, "Island", "B", "library")
         prog = _program_for_template(self.engine, MEMORY_WORM_ORACLE_ID, MEMORY_WORM_TEMPLATE_ID)
         ZoneTransitionOwner(self.engine).move_card(
-            worm.object_id, "graveyard", reason="removal", transition_kind=ZoneTransitionKind.DESTROY,
+            worm.object_id, "graveyard", reason="removal", transition_kind=ZoneTransitionKind.ORDINARY,
         )
 
         _push_and_resolve(
@@ -553,7 +570,7 @@ class P2Sb29MemoryWormTests(unittest.TestCase):
             sess, _ = _build_session(self.db, seed=2904)
             eng = sess.engine
             worm = _spawn_card(eng, self.db, MEMORY_WORM_NAME, "A", "battlefield")
-            eng.state.players["B"].zones["hand"].clear()
+            _clear_hand_to_library(eng, "B")
             _spawn_card(eng, self.db, "Plains", "B", "hand")
             _spawn_card(eng, self.db, "Island", "B", "library")
             prog = _program_for_template(eng, MEMORY_WORM_ORACLE_ID, MEMORY_WORM_TEMPLATE_ID)
@@ -579,7 +596,7 @@ class P2Sb29MissyTests(unittest.TestCase):
         missy = _spawn_card(self.engine, self.db, MISSY_NAME, "A", "battlefield")
         victim = _spawn_card(self.engine, self.db, "Grizzly Bears", "B", "battlefield")
         ZoneTransitionOwner(self.engine).move_card(
-            victim.object_id, "graveyard", reason="destroy", transition_kind=ZoneTransitionKind.DESTROY,
+            victim.object_id, "graveyard", reason="destroy", transition_kind=ZoneTransitionKind.ORDINARY,
         )
         prog = _program_for_template(self.engine, MISSY_ORACLE_ID, MISSY_RETURN_TEMPLATE_ID)
         self.assertEqual([e.get("op") for e in prog.effects], [MISSY_RETURN_OP])
@@ -613,7 +630,7 @@ class P2Sb29MissyTests(unittest.TestCase):
         missy = _spawn_card(self.engine, self.db, MISSY_NAME, "A", "battlefield")
         victim = _spawn_card(self.engine, self.db, "Grizzly Bears", "B", "battlefield")
         ZoneTransitionOwner(self.engine).move_card(
-            victim.object_id, "graveyard", reason="destroy", transition_kind=ZoneTransitionKind.DESTROY,
+            victim.object_id, "graveyard", reason="destroy", transition_kind=ZoneTransitionKind.ORDINARY,
         )
         prog = _program_for_template(self.engine, MISSY_ORACLE_ID, MISSY_RETURN_TEMPLATE_ID)
         _push_and_resolve(
@@ -658,7 +675,7 @@ class P2Sb29MissyTests(unittest.TestCase):
         missy = _spawn_card(self.engine, self.db, MISSY_NAME, "A", "battlefield")
         victim = _spawn_card(self.engine, self.db, "Grizzly Bears", "B", "battlefield")
         ZoneTransitionOwner(self.engine).move_card(
-            victim.object_id, "graveyard", reason="destroy", transition_kind=ZoneTransitionKind.DESTROY,
+            victim.object_id, "graveyard", reason="destroy", transition_kind=ZoneTransitionKind.ORDINARY,
         )
         stale_zcc = victim.zone_change_counter
         ZoneTransitionOwner(self.engine).move_card(
@@ -741,7 +758,7 @@ class P2Sb29MissyTests(unittest.TestCase):
             missy = _spawn_card(eng, self.db, MISSY_NAME, "A", "battlefield")
             victim = _spawn_card(eng, self.db, "Grizzly Bears", "B", "battlefield")
             ZoneTransitionOwner(eng).move_card(
-                victim.object_id, "graveyard", reason="destroy", transition_kind=ZoneTransitionKind.DESTROY,
+                victim.object_id, "graveyard", reason="destroy", transition_kind=ZoneTransitionKind.ORDINARY,
             )
             prog = _program_for_template(eng, MISSY_ORACLE_ID, MISSY_RETURN_TEMPLATE_ID)
             _push_and_resolve(
