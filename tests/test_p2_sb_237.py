@@ -79,21 +79,20 @@ class _Sink:
 
 
 def _make_state() -> GameState:
-    state = GameState(
+    return GameState(
         game_id="test-p2-sb-237",
         config=GameConfig(seed=237),
         turn_order=("p1", "p2"),
+        players={
+            "p1": PlayerState(seat="p1", name="p1", in_game=True),
+            "p2": PlayerState(seat="p2", name="p2", in_game=True),
+        },
         cards={},
         deck_names={"p1": "d1", "p2": "d2"},
         commander_oracle_ids={"p1": (), "p2": ()},
         current_turn=None,
         last_normal_turn_player=None,
     )
-    state.players = {
-        "p1": PlayerState(seat="p1", name="p1", in_game=True),
-        "p2": PlayerState(seat="p2", name="p2", in_game=True),
-    }
-    return state
 
 
 def _add_card(
