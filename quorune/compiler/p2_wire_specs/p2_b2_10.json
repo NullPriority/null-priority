@@ -1,0 +1,251 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b2-10-xolatoyac-the-smiling-flood",
+      "card_name": "Xolatoyac, the Smiling Flood",
+      "face_name": "Xolatoyac, the Smiling Flood",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever Xolatoyac enters or attacks, put a flood counter on target land. That land is an Island in addition to its other types for as long as it has a flood counter on it."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "permanent.enter",
+          "preserve_fields": [
+            "event_condition"
+          ],
+          "template_id": "p2-b2-10-xolatoyac-flood-land-v1",
+          "effects": [
+            {
+              "op": "p2_b2_10_xolatoyac_flood_land",
+              "p2_b2_10_version": 1,
+              "counter": "flood"
+            }
+          ],
+          "mechanics": [
+            "p2-b2-10",
+            "cr-122-counters",
+            "cr-305-7-basic-land-types",
+            "cr-603-handling-triggered-abilities",
+            "cr-613-layer-4"
+          ],
+          "capability_deps": [
+            "trigger.etb_or_attack.flood_counter_add_island",
+            "counter.producer.fixed_effect",
+            "continuous.resolution.fixed_target_basic_land_type",
+            "trigger.event.normalized_zone_change",
+            "trigger.event.normalized_self_attack",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via XolatoyacFloodChoiceHandler and Layer 4 counter-gated ContinuousEffect; awaiting trust promotion of trigger.etb_or_attack.flood_counter_add_island."
+        },
+        {
+          "match": {
+            "exact_material": "At the beginning of your end step, untap each permanent you control with a counter on it."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "step.begin",
+          "preserve_fields": [
+            "event_condition"
+          ],
+          "template_id": "p2-b2-10-xolatoyac-end-step-untap-with-counters-v1",
+          "effects": [
+            {
+              "op": "p2_b2_10_xolatoyac_end_step_untap_with_counters",
+              "p2_b2_10_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b2-10",
+            "cr-122-counters",
+            "cr-513-end-step",
+            "cr-603-handling-triggered-abilities",
+            "cr-701-21-untap"
+          ],
+          "capability_deps": [
+            "trigger.end_step.untap_controlled_permanents_with_counter",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via XolatoyacEndStepUntapHandler; awaiting trust promotion of trigger.end_step.untap_controlled_permanents_with_counter."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b2-10-blink",
+      "card_name": "Blink",
+      "face_name": "Blink",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "I, III — Choose target creature. Its owner shuffles it into their library, then investigates."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "saga.chapter.1",
+          "template_id": "p2-b2-10-blink-ch1-shuffle-investigate-v1",
+          "effects": [
+            {
+              "op": "p2_b2_10_blink_shuffle_investigate",
+              "p2_b2_10_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b2-10",
+            "trigger-event-saga-chapter",
+            "cr-714-2b-multi-chapter",
+            "cr-701-20-shuffle",
+            "cr-701-16a-investigate"
+          ],
+          "capability_deps": [
+            "saga.chapter.target_creature_owner_shuffle_investigate",
+            "counter.producer.saga_lore",
+            "keyword_action.investigate.fixed",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via BlinkShuffleInvestigateChoiceHandler (chapter III registered via ensure_blink_programs); awaiting trust promotion of saga.chapter.target_creature_owner_shuffle_investigate."
+        },
+        {
+          "match": {
+            "exact_material": "II, IV — Create a 2/2 black Alien Angel artifact creature token with first strike, vigilance, and \"Whenever an opponent casts a creature spell, this token isn't a creature until end of turn.\""
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "saga.chapter.2",
+          "template_id": "p2-b2-10-blink-ch2-alien-angel-token-v1",
+          "effects": [
+            {
+              "op": "p2_b2_10_blink_alien_angel_token",
+              "p2_b2_10_version": 1,
+              "quantity": 1,
+              "name": "Alien Angel Token"
+            }
+          ],
+          "mechanics": [
+            "p2-b2-10",
+            "trigger-event-saga-chapter",
+            "cr-714-2b-multi-chapter",
+            "cr-111-tokens",
+            "cr-205-1a-type-loss",
+            "cr-506-4-combat-removal",
+            "first-strike",
+            "vigilance"
+          ],
+          "capability_deps": [
+            "saga.chapter.create_alien_angel_noncreature_trigger_token",
+            "counter.producer.saga_lore",
+            "token.creation.fixed_definition",
+            "combat.effect.remove_from_combat",
+            "trigger.event.normalized_spell_cast",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via BlinkAlienAngelTokenHandler and BlinkAngelLoseCreatureHandler (chapter IV and token trigger registered via ensure_blink_programs); awaiting trust promotion of saga.chapter.create_alien_angel_noncreature_trigger_token."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b2-10-crisis-of-conscience",
+      "card_name": "Crisis of Conscience",
+      "face_name": "Crisis of Conscience",
+      "expected_node_count": 3,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "equals": "Choose one —"
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "spell.resolve",
+          "template_id": "p2-b2-10-crisis-of-conscience-modal-v1",
+          "effects": [
+            {
+              "op": "p2_b2_10_crisis_of_conscience",
+              "p2_b2_10_version": 1,
+              "modes": [
+                "destroy_all_tokens",
+                "destroy_all_nonland_nontoken"
+              ]
+            }
+          ],
+          "mechanics": [
+            "p2-b2-10",
+            "modal-spell",
+            "cr-700-2-modal",
+            "cr-701-8-destroy"
+          ],
+          "capability_deps": [
+            "spell.modal.destroy_all_tokens_or_nonland_nontoken",
+            "permanent.destroy.fixed_set"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via CrisisOfConscienceModeChoiceHandler and destroy_permanent_refs; awaiting trust promotion of spell.modal.destroy_all_tokens_or_nonland_nontoken."
+        },
+        {
+          "match": {
+            "equals": "• Destroy all tokens."
+          },
+          "node_index": 1,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "spell.resolve",
+          "template_id": "p2-b2-10-crisis-of-conscience-mode-tokens-v1",
+          "effects": [],
+          "mechanics": [
+            "p2-b2-10",
+            "modal-spell",
+            "cr-700-2-modal",
+            "cr-701-8-destroy"
+          ],
+          "capability_deps": [
+            "spell.modal.destroy_all_tokens_or_nonland_nontoken",
+            "permanent.destroy.fixed_set"
+          ],
+          "lowerable": true,
+          "reason": "Modal bullet 1 covered by p2-b2-10-crisis-of-conscience-modal-v1."
+        },
+        {
+          "match": {
+            "equals": "• Destroy all nonland, nontoken permanents."
+          },
+          "node_index": 2,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "spell.resolve",
+          "template_id": "p2-b2-10-crisis-of-conscience-mode-nonland-nontoken-v1",
+          "effects": [],
+          "mechanics": [
+            "p2-b2-10",
+            "modal-spell",
+            "cr-700-2-modal",
+            "cr-701-8-destroy"
+          ],
+          "capability_deps": [
+            "spell.modal.destroy_all_tokens_or_nonland_nontoken",
+            "permanent.destroy.fixed_set"
+          ],
+          "lowerable": true,
+          "reason": "Modal bullet 2 covered by p2-b2-10-crisis-of-conscience-modal-v1."
+        }
+      ]
+    }
+  ]
+}
