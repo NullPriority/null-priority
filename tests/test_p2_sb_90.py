@@ -171,7 +171,7 @@ class P2Sb90KaylasMusicBoxTests(unittest.TestCase):
     def setUp(self) -> None:
         self.card_db = CardDatabase(resolve_pinned_card_db())
         self.engine = _make_duel_engine(self.card_db, seed=901)
-        self.engine.state.priority_seat = "A"
+        self.engine.state.priority_player = "A"
 
     def test_kayla_exile_top_face_down_and_privacy_p2_sb_90(self) -> None:
         kayla = _place_card(self.engine, seat="A", name=KAYLA_NAME, zone="battlefield", ref="kayla:1")
@@ -205,10 +205,10 @@ class P2Sb90KaylasMusicBoxTests(unittest.TestCase):
 
         # Public event log must not reveal the face-down card's name.
         new_events = self.engine.state.events[events_before:]
-        self.assertTrue(any(ev.kind == "zone.exile_face_down" for ev in new_events))
+        self.assertTrue(any(ev.code == "zone.exile_face_down" for ev in new_events))
         for ev in new_events:
-            self.assertNotIn("Sol Ring", ev.message)
-            self.assertNotIn("Sol Ring", json.dumps(ev.payload, default=str))
+            self.assertNotIn("Sol Ring", ev.summary)
+            self.assertNotIn("Sol Ring", json.dumps(ev.details, default=str))
 
     def test_kayla_exile_top_empty_library_p2_sb_90(self) -> None:
         kayla = _place_card(self.engine, seat="A", name=KAYLA_NAME, zone="battlefield", ref="kayla:empty")
@@ -260,7 +260,7 @@ class P2Sb90MuzzioTests(unittest.TestCase):
     def setUp(self) -> None:
         self.card_db = CardDatabase(resolve_pinned_card_db())
         self.engine = _make_duel_engine(self.card_db, seed=902)
-        self.engine.state.priority_seat = "A"
+        self.engine.state.priority_player = "A"
 
     def test_muzzio_greatest_artifact_mv_and_zero_x_p2_sb_90(self) -> None:
         # No artifacts -> X = 0.
@@ -342,8 +342,8 @@ class P2Sb90MuzzioTests(unittest.TestCase):
 
         # Public event does not leak bottom-ordered card names.
         for ev in self.engine.state.events[events_before:]:
-            self.assertNotIn("Plains", json.dumps(ev.payload, default=str))
-            self.assertNotIn("Mountain", json.dumps(ev.payload, default=str))
+            self.assertNotIn("Plains", json.dumps(ev.details, default=str))
+            self.assertNotIn("Mountain", json.dumps(ev.details, default=str))
 
     def test_muzzio_choice_decline_and_rejects_invalid_p2_sb_90(self) -> None:
         handler = MuzzioLookXChoiceHandler()

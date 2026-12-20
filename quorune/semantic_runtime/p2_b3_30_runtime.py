@@ -234,7 +234,7 @@ def _spend_mana_from_pool(player: Any, required: Mapping[str, int]) -> None:
 
 
 def _validate_tap_source(engine: Any, seat: str, source_ref: str, *, card_name: str, check_summoning_sickness: bool = False) -> Any:
-    if getattr(engine.state, "priority_seat", None) not in (None, seat):
+    if getattr(engine.state, "priority_player", None) not in (None, seat):
         raise GameRuleError(f"{seat} does not have priority to activate {card_name}")
     card = _find_card_by_ref(engine.state, source_ref)
     if card is None:
@@ -612,8 +612,7 @@ def execute_kayla_exile_top_intent(
         return {"exiled": None, "reason": "library_empty"}
 
     top_oid = library[-1]
-    top_card = sink.state.cards[top_oid]
-    sink._move_card(top_oid, "exile", owner_seat=top_card.owner, reason=intent.reason)
+    top_card = sink.move_card(top_oid, "exile", reason=intent.reason, log=False)
 
     # Mark face down and link strictly to this permanent's logical_object_id (CR 406.3 / 607.2a).
     top_card.face_down = True
@@ -750,7 +749,12 @@ def execute_muzzio_look_x_intent(
     put_ref: str | None = None
     changed_oids: list[str] = []
     if sel_card is not None:
-        sink._move_card(sel_card.object_id, "battlefield", controller_seat=intent.actor, owner_seat=sel_card.owner, reason=intent.reason)
+        sel_card = sink.move_card(
+            sel_card.object_id,
+            "battlefield",
+            controller=intent.actor,
+            reason=intent.reason,
+        )
         put_ref = sel_card.ref
         changed_oids.append(sel_card.object_id)
 
