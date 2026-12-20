@@ -238,7 +238,6 @@ class UrgeToFeedChoiceHandler:
             }
         )
         return SemanticChoiceCompletion(
-            continuation_effect=FrozenMap(continuation),
             prepend_effects=(next_effect,),
         )
 
@@ -363,7 +362,6 @@ class UrgeToFeedTapVampiresChoiceHandler:
             vampire_refs=chosen_refs,
         )
         return SemanticChoiceCompletion(
-            continuation_effect=FrozenMap(continuation),
             intents=(intent,),
         )
 
@@ -546,7 +544,6 @@ class BiogenicUpgradeChoiceHandler:
             distribution = _parse_distribution_input(response["distribution"], target_refs)
             assert distribution is not None
             return SemanticChoiceCompletion(
-                continuation_effect=FrozenMap(continuation),
                 intents=(
                     BiogenicUpgradeIntent(
                         actor=actor,
@@ -559,7 +556,6 @@ class BiogenicUpgradeChoiceHandler:
         if len(target_refs) == 1:
             distribution = ((target_refs[0], 3),)
             return SemanticChoiceCompletion(
-                continuation_effect=FrozenMap(continuation),
                 intents=(
                     BiogenicUpgradeIntent(
                         actor=actor,
@@ -575,7 +571,6 @@ class BiogenicUpgradeChoiceHandler:
                 (target_refs[2], 1),
             )
             return SemanticChoiceCompletion(
-                continuation_effect=FrozenMap(continuation),
                 intents=(
                     BiogenicUpgradeIntent(
                         actor=actor,
@@ -595,7 +590,6 @@ class BiogenicUpgradeChoiceHandler:
             }
         )
         return SemanticChoiceCompletion(
-            continuation_effect=FrozenMap(continuation),
             prepend_effects=(next_effect,),
         )
 
@@ -691,7 +685,6 @@ class BiogenicUpgradeDistributionChoiceHandler:
         actor = str(continuation["_actor"])
         source_ref = str(continuation["_source_ref"])
         return SemanticChoiceCompletion(
-            continuation_effect=FrozenMap(continuation),
             intents=(
                 BiogenicUpgradeIntent(
                     actor=actor,

@@ -74,10 +74,16 @@ class _FakeSink:
     def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
         self.state.events.append(
             Event(
+                event_id=len(self.state.events) + 1,
+                revision=len(self.state.events) + 1,
+                turn_sequence=self.state.turn_sequence,
+                active_player=self.state.active_player,
+                phase="main",
+                step="precombat_main",
+                actor=actor,
                 code=code,
                 summary=summary,
                 details=dict(details),
-                turn_sequence=self.state.turn_sequence,
             )
         )
 
