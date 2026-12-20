@@ -154,8 +154,8 @@ class TestP2Sb257(unittest.TestCase):
         self.assertEqual(len(spec["handlers"]), 2)
 
         db = CardDatabase(resolve_pinned_card_db())
-        druidic_rec = db.by_oracle_id[DRUIDIC_RITUAL_ORACLE_ID]
-        faerie_rec = db.by_oracle_id[FAERIE_FENCING_ORACLE_ID]
+        druidic_rec = db.by_oracle_id(DRUIDIC_RITUAL_ORACLE_ID)
+        faerie_rec = db.by_oracle_id(FAERIE_FENCING_ORACLE_ID)
 
         by_name = {h["card_name"]: h for h in spec["handlers"]}
         for handler in spec["handlers"]:
