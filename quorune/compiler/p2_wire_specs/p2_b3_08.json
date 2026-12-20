@@ -1,0 +1,116 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b3-08-umbra-mystic",
+      "card_name": "Umbra Mystic",
+      "face_name": "Umbra Mystic",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Auras attached to permanents you control have umbra armor."
+          },
+          "node_index": 0,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "continuous",
+          "template_id": "p2-b3-08-umbra-mystic-grant-v1",
+          "effects": [
+            {
+              "op": "p2_b3_08_umbra_mystic_grant",
+              "p2_b3_08_version": 1,
+              "controller": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-08",
+            "cr-702-89a-umbra-armor",
+            "cr-613-1f-ability-grant"
+          ],
+          "capability_deps": [
+            "static.continuous.umbra_mystic_grant_umbra_armor",
+            "permanent.destroy.umbra_armor",
+            "ability.umbra_armor.fragment"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via umbra_mystic_bonus_instances hook in quorune/umbra_armor.py; awaiting trust promotion of static.continuous.umbra_mystic_grant_umbra_armor."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b3-08-desecrate-reality",
+      "card_name": "Desecrate Reality",
+      "face_name": "Desecrate Reality",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "For each opponent, exile up to one target permanent that player controls with an even mana value."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b3-08-desecrate-reality-exile-v1",
+          "effects": [
+            {
+              "op": "p2_b3_08_desecrate_reality_exile",
+              "p2_b3_08_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-08",
+            "cr-115-targets",
+            "cr-202-3-mana-value",
+            "cr-608-2b-targeting",
+            "cr-701-10a-exile"
+          ],
+          "capability_deps": [
+            "spell.resolution.desecrate_reality_even_mv_exile",
+            "target.cardinality.any_number",
+            "target.set.one_per_player",
+            "target.revalidate_resolution"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via DesecrateRealityExileChoiceHandler and DesecrateRealityExileIntent."
+        },
+        {
+          "match": {
+            "exact_material": "Adamant — If at least three colorless mana was spent to cast this spell, return a permanent card with an odd mana value from your graveyard to the battlefield."
+          },
+          "node_index": 1,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b3-08-desecrate-reality-adamant-v1",
+          "effects": [
+            {
+              "op": "p2_b3_08_desecrate_reality_adamant",
+              "p2_b3_08_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-08",
+            "cr-107-4e-colorless-mana",
+            "cr-202-3-mana-value",
+            "cr-608-2c-resolution",
+            "cr-400-7-zone-change-object-identity"
+          ],
+          "capability_deps": [
+            "spell.resolution.desecrate_reality_adamant_return",
+            "casting.payment.mana_unit_counts"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via DesecrateRealityAdamantChoiceHandler and DesecrateRealityAdamantReturnIntent using StackItem.mana_spent_counts."
+        }
+      ]
+    }
+  ]
+}
