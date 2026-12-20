@@ -263,6 +263,8 @@ def expire_temporary_cast_ability_grants(stats):
     expire_turn_land_play_allowance(stats)
     expire_next_spell_payments(stats)
     expire_cast_cascade_grants(stats)
+    from ..semantic_runtime.p2_b1_16_runtime import expire_bigger_on_the_inside_cascade_grants
+    expire_bigger_on_the_inside_cascade_grants(stats)
     expire_next_cast_protection(stats)
     stats.pop(TURN_SPELL_SOURCE_COLOR_PROTECTION_WINDOW, None)
     stats.pop(TURN_CREATURE_TARGET_PROHIBITION_WINDOW, None)

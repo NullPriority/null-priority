@@ -463,7 +463,9 @@ def _selection_and_replacement_handlers():
         SteamboatAttackExileChoiceHandler,
         SteamboatEtbExileChoiceHandler,
     )
+    from .p2_b1_16_choices import P2_B1_16_CHOICE_HANDLERS
     return (
+        *P2_B1_16_CHOICE_HANDLERS,
         SynthAttackExileChoiceHandler(),
         PlayerCounterAllocationHandler(),
         VoyageExileChoiceHandler(),
