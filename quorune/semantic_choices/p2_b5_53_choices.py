@@ -186,7 +186,6 @@ class BisonWhistleChoiceHandler:
 
         legal = bison_whistle_legal_destinations(context, top_card)
         top_oid = str(getattr(top_card, "object_id", "") or "")
-        top_ref = str(getattr(top_card, "ref", "") or "")
 
         if "destination" in effect:
             dest = _extract_str(effect, "destination").strip().lower()
@@ -235,11 +234,6 @@ class BisonWhistleChoiceHandler:
                     "source_ref": source_ref,
                     "controller": actor,
                     "legal_destinations": legal,
-                }
-            ),
-            private_context=FrozenMap(
-                {
-                    "top_card_ref": top_ref,
                 }
             ),
         )

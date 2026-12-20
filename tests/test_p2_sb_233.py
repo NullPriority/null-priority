@@ -202,7 +202,7 @@ class TestP2Sb233(unittest.TestCase):
         self.assertIsNotNone(prep.request)
         # Hidden info must not leak in public_context.
         self.assertNotIn("top_card_ref", prep.request.public_context)
-        self.assertEqual(prep.request.private_context["top_card_ref"], "bison_ref")
+        self.assertNotIn("bison_ref", str(prep.request.public_context))
 
         comp = handler.complete(prep.continuation_effect, {"destination": BISON_WHISTLE_DEST_BATTLEFIELD}, sink)
         for intent in comp.intents:
