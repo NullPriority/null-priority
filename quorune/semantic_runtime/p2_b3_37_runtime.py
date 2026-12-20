@@ -282,7 +282,7 @@ def has_ruinous_powers_play_permission(
     turn_number: int | None = None,
 ) -> dict[str, Any] | None:
     """Return active The Ruinous Powers play permission annotation if valid."""
-    current_turn = getattr(state, "turn_number", None) if turn_number is None else turn_number
+    current_turn = getattr(state, "turn_sequence", None) if turn_number is None else turn_number
     for ann in getattr(state, "annotations", ()) or ():
         if not isinstance(ann, Mapping):
             continue
@@ -408,7 +408,7 @@ def _execute_ruinous_powers_upkeep(
                 "owner": None,
                 "mana_value": None,
                 "spend_mana_as_any_color": False,
-                "turn_number": int(getattr(sink.state, "turn_number", 0)),
+                "turn_number": int(getattr(sink.state, "turn_sequence", 0)),
             },
             actor=intent.actor,
             changed_players=[intent.actor],
@@ -428,7 +428,7 @@ def _execute_ruinous_powers_upkeep(
     )
     chosen_opponent = rng.choice(opponents)
     top_card = _library_top_card(sink, chosen_opponent)
-    turn_number = int(getattr(sink.state, "turn_number", 0))
+    turn_number = int(getattr(sink.state, "turn_sequence", 0))
 
     if top_card is None:
         _emit_event(

@@ -190,7 +190,7 @@ class TestTheRuinousPowersP2Sb97(unittest.TestCase):
                 engine.state,
                 "p1",
                 exiled_card.ref,
-                turn_number=engine.state.turn_number + 1,
+                turn_number=engine.state.turn_sequence + 1,
             )
         )
 
