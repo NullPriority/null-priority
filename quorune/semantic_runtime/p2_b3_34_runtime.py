@@ -95,7 +95,8 @@ def _emit_event(host: Any, code: str, summary: str, details: dict[str, Any]) -> 
     turn_seq = int(getattr(state, "turn_sequence", 0) or 0)
     log_fn = getattr(host, "_log", None)
     if callable(log_fn):
-        log_fn(code, summary, **details)
+        actor = details.get("controller")
+        log_fn(actor, code, summary, dict(details))
         return
     events = getattr(state, "events", None)
     if isinstance(events, list):
@@ -389,7 +390,7 @@ def legal_necron_overlord_artifact_candidates(
 def legal_necron_overlord_opponents(host: Any, controller: str) -> list[str]:
     """Return active opponents of ``controller`` in APNAP order."""
     state = getattr(host, "state", host)
-    ordered = apnap_order(state, controller)
+    ordered = apnap_order(tuple(state.turn_order), controller)
     return [seat for seat in ordered if seat != controller and _player_is_active(state, seat)]
 
 
