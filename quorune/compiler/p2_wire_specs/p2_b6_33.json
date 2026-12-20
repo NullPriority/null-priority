@@ -1,0 +1,83 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b6-33-ugluk-of-the-white-hand",
+      "card_name": "Uglúk of the White Hand",
+      "face_name": "Uglúk of the White Hand",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever another creature you control dies, put a +1/+1 counter on Uglúk. If that creature was a Goblin or Orc, put two +1/+1 counters on Uglúk instead."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.dies",
+          "template_id": "p2-b6-33-ugluk-of-the-white-hand-v1",
+          "effects": [
+            {
+              "op": "p2_b6_33_ugluk_dies",
+              "p2_b6_33_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-33",
+            "cr-122-1a",
+            "cr-205-3m",
+            "cr-603-2",
+            "cr-608-2",
+            "cr-700-4"
+          ],
+          "capability_deps": [
+            "trigger.dies.ugluk_another_creature_counters_goblin_orc"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via UglukDiesChoiceHandler and UglukDiesIntent: whenever another creature you control dies, puts one +1/+1 counter on Uglúk if Uglúk is still on the battlefield, or two +1/+1 counters instead if the dying creature was a Goblin or Orc (CR 122.1a, 205.3m, 603.2, 700.4)."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b6-33-you-cannot-pass",
+      "card_name": "You Cannot Pass!",
+      "face_name": "You Cannot Pass!",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Destroy target creature that blocked or was blocked by a legendary creature this turn."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b6-33-you-cannot-pass-v1",
+          "effects": [
+            {
+              "op": "p2_b6_33_you_cannot_pass",
+              "p2_b6_33_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-33",
+            "cr-509-1",
+            "cr-608-2b",
+            "cr-701-7"
+          ],
+          "capability_deps": [
+            "spell.you_cannot_pass.destroy_blocked_by_legendary"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via YouCannotPassChoiceHandler and YouCannotPassIntent: targets a battlefield creature that blocked or was blocked by a legendary creature this turn and destroys it unless indestructible (CR 509.1, 608.2b, 701.7)."
+        }
+      ]
+    }
+  ]
+}
