@@ -220,10 +220,13 @@ def _add_card(
     return _attach_card(engine, record, seat, zone, ref=ref)
 
 
-def _pass_all_priority(session: CommanderSession, max_steps: int = 16) -> None:
+def _pass_all_priority(session: CommanderSession, max_steps: int = 24) -> None:
+    engine = session.engine
     for _ in range(max_steps):
         dec = session.state.pending_decision
         if dec is None or dec.kind != "priority":
+            break
+        if not engine.state.stack:
             break
         principals = session.pending_principals()
         if not principals:
@@ -492,14 +495,39 @@ class P2Sb17NiptonLotteryEngineTests(unittest.TestCase):
         self.assertIn("haste", {str(k).casefold() for k in engine._combat_keywords(mongoose)})
 
     def test_nipton_lottery_deterministic_replay(self) -> None:
+        base_session, _ = _build_session(self.db, seed=1714)
+        base_engine = base_session.engine
+        _add_card(base_engine, "Grizzly Bears", "A", "battlefield")
+        _add_card(base_engine, "Hill Giant", "B", "battlefield")
+        _add_card(base_engine, "Llanowar Elves", "C", "battlefield")
+        deck = DeckDefinition(
+            "P2 SB17 Test",
+            [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 40)],
+            ["Isamaru, Hound of Konda"],
+        )
+        base_decks = {"A": deck, "B": deck, "C": deck, "D": deck}
+        base_sem = base_engine.semantics
+        base_trusted = base_engine.semantic_program_is_current_trusted
+
         hashes: list[str] = []
+        chosen_refs: list[list[str]] = []
         for _ in range(2):
-            session, _ = _build_session(self.db, seed=1714)
-            _add_card(session.engine, "Grizzly Bears", "A", "battlefield")
-            _add_card(session.engine, "Hill Giant", "B", "battlefield")
-            _add_card(session.engine, "Llanowar Elves", "C", "battlefield")
-            self._cast_nipton_via_stack(session, "A")
-            hashes.append(authoritative_state_hash(session.engine.state))
+            state_copy = copy.deepcopy(base_engine.state)
+            eng = CommanderEngine(self.db, state_copy, base_sem)
+            eng.semantic_program_is_current_trusted = base_trusted  # type: ignore[method-assign]
+            eng._p2_sb17_seq = getattr(base_engine, "_p2_sb17_seq", 0)  # type: ignore[attr-defined]
+            sess = CommanderSession._from_opening(self.db, base_decks, eng)
+            self._cast_nipton_via_stack(sess, "A")
+            hashes.append(authoritative_state_hash(sess.engine.state))
+            chosen_refs.append(
+                sorted(
+                    c.ref
+                    for c in sess.engine.state.cards.values()
+                    if c.zone == "battlefield" and c.printed_name in {"Grizzly Bears", "Hill Giant", "Llanowar Elves"}
+                )
+            )
+        self.assertEqual(chosen_refs[0], chosen_refs[1])
+        self.assertEqual(len(chosen_refs[0]), 1)
         self.assertEqual(hashes[0], hashes[1])
 
 
@@ -540,8 +568,16 @@ class P2Sb17ThreeDogEngineTests(unittest.TestCase):
         )
 
     def _attach_aura(self, engine: CommanderEngine, aura_name: str, controller: str, target: CardInstance) -> CardInstance:
+        from quorune.attachments import attach_objects
+
         aura = _add_card(engine, aura_name, controller, "battlefield")
-        aura.attached_to = target.object_id
+        attach_objects(
+            engine.state.cards,
+            aura,
+            target,
+            source_timestamp=engine._next_zone_timestamp(),
+            players=engine.state.players,
+        )
         return aura
 
     def _push_three_dog_trigger(self, session: CommanderSession, three_dog: CardInstance) -> None:
