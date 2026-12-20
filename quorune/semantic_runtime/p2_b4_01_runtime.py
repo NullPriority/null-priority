@@ -111,7 +111,7 @@ def _card_data(host: Any, card: Any) -> dict[str, Any]:
         tl = getattr(card, "type_line", None)
         if isinstance(tl, str) and tl.strip():
             out["type_line"] = tl
-    db = getattr(host, "db", None)
+    db = getattr(host, "card_db", None) or getattr(host, "db", None)
     oid = getattr(card, "oracle_id", None)
     if db is not None and oid:
         try:

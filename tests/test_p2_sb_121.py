@@ -70,7 +70,9 @@ def _make_engine(seed: int = 121) -> tuple[CardDatabase, CommanderEngine]:
 
 
 def _spawn_card(engine: CommanderEngine, owner: str, card_name: str, zone: str = "battlefield"):
-    rec = engine.db.lookup(card_name)
+    db = getattr(engine, "card_db", None) or getattr(engine, "db", None)
+    assert db is not None, "CommanderEngine missing card_db"
+    rec = db.lookup(card_name)
     assert rec is not None, f"Card not found in DB: {card_name}"
     oid = f"test-{rec.name.lower().replace(' ', '-')}-{engine._next_ref('T')}"
     card = engine._create_card_instance(
