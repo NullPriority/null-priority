@@ -1,0 +1,82 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b6-38-tiller-of-flesh",
+      "card_name": "Tiller of Flesh",
+      "face_name": "Tiller of Flesh",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever you cast a spell that targets one or more permanents, incubate 2."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "spell.cast",
+          "template_id": "p2-b6-38-tiller-of-flesh-v1",
+          "effects": [
+            {
+              "op": "p2_b6_38_tiller_of_flesh",
+              "p2_b6_38_version": 1,
+              "player": "$controller",
+              "amount": 2
+            }
+          ],
+          "mechanics": [
+            "p2-b6-38",
+            "cr-603-1",
+            "cr-701-53a",
+            "incubate"
+          ],
+          "capability_deps": [
+            "trigger.tiller_of_flesh.cast_spell_targets_permanent_incubate_2"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via TillerOfFleshChoiceHandler and TillerOfFleshIncubateIntent: whenever you cast a spell targeting one or more permanents, triggers once and executes incubate 2 via the canonical IncubateIntent/execute_incubate_intent transaction."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b6-38-angelic-intervention",
+      "card_name": "Angelic Intervention",
+      "face_name": "Angelic Intervention",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Target creature or planeswalker you control gains protection from colorless or from the color of your choice until end of turn. If it's a creature, put a +1/+1 counter on it."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b6-38-angelic-intervention-v1",
+          "effects": [
+            {
+              "op": "p2_b6_38_angelic_intervention",
+              "p2_b6_38_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-38",
+            "cr-122-1",
+            "cr-608-2",
+            "cr-702-16"
+          ],
+          "capability_deps": [
+            "spell.angelic_intervention.protection_choice_and_creature_counter"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via AngelicInterventionChoiceHandler, AngelicInterventionQualityChoiceHandler, and AngelicInterventionApplyIntent: chooses target creature or planeswalker you control and a protection quality (colorless or one of the five colors), grants protection until end of turn, and puts a +1/+1 counter on the target if it is a creature on resolution."
+        }
+      ]
+    }
+  ]
+}
