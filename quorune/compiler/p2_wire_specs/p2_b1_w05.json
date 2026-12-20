@@ -1,0 +1,451 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b1-w05-shaun-father-of-synths",
+      "card_name": "Shaun, Father of Synths",
+      "face_name": "Shaun, Father of Synths",
+      "expected_node_count": 2,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Whenever you attack, you may create a tapped and attacking token that's a copy of target attacking legendary creature you control other than Shaun"
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.attacks",
+          "template_id": "p2-b1-w05-shaun-attack-copy-synth-v1",
+          "effects": [
+            {
+              "op": "p2_b1_w05_shaun_attack_copy_synth",
+              "p2_b1_w05_version": 1,
+              "optional": true,
+              "tapped_and_attacking": true,
+              "remove_supertype": "legendary",
+              "add_types": [
+                "artifact",
+                "creature"
+              ],
+              "add_subtypes": [
+                "synth"
+              ]
+            }
+          ],
+          "mechanics": [
+            "p2-b1-w05",
+            "cr-508-1",
+            "cr-707-2-copiable-values",
+            "cr-707-9-copy-exceptions"
+          ],
+          "capability_deps": [
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap",
+            "trigger.attack.shaun_synth_token_copy"
+          ],
+          "lowerable": false,
+          "reason": "Shaun attack trigger requires live tapped-and-attacking nonlegendary Synth token copy handler with independent attack-target declaration."
+        },
+        {
+          "match": {
+            "exact_material": "When Shaun leaves the battlefield, exile all Synth tokens you control."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "permanent.leave.self",
+          "template_id": "p2-b1-w05-shaun-ltb-exile-synths-v1",
+          "effects": [
+            {
+              "op": "p2_b1_w05_shaun_ltb_exile_synths",
+              "p2_b1_w05_version": 1,
+              "subtype": "synth",
+              "tokens_only": true,
+              "destination": "exile"
+            }
+          ],
+          "mechanics": [
+            "p2-b1-w05",
+            "cr-603-10a-ltb",
+            "cr-701-13a-exile"
+          ],
+          "capability_deps": [
+            "trigger.event.normalized_zone_change",
+            "trigger.placement.apnap",
+            "trigger.ltb.exile_all_controlled_synth_tokens"
+          ],
+          "lowerable": false,
+          "reason": "Shaun LTB trigger requires live handler to exile all Synth tokens controlled by its controller, not only tokens it created."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b1-w05-the-motherlode-excavator",
+      "card_name": "The Motherlode, Excavator",
+      "face_name": "The Motherlode, Excavator",
+      "expected_node_count": 2,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "When The Motherlode enters, choose target opponent. You get an amount of {E}"
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "permanent.enter.self",
+          "template_id": "p2-b1-w05-motherlode-etb-energy-v1",
+          "effects": [
+            {
+              "op": "p2_b1_w05_motherlode_etb_energy",
+              "p2_b1_w05_version": 1,
+              "count_filter": "opponent_nonbasic_lands"
+            }
+          ],
+          "mechanics": [
+            "p2-b1-w05",
+            "cr-122-1d-energy-counters"
+          ],
+          "capability_deps": [
+            "trigger.event.normalized_zone_change",
+            "trigger.placement.apnap",
+            "trigger.etb.energy_per_target_opponent_nonbasic_land"
+          ],
+          "lowerable": false,
+          "reason": "The Motherlode ETB requires live handler granting energy counters equal to target opponent's nonbasic lands."
+        },
+        {
+          "match": {
+            "startswith": "Whenever The Motherlode attacks, you may pay {E}{E}{E}{E}. When you do,"
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.attacks",
+          "template_id": "p2-b1-w05-motherlode-attack-reflexive-v1",
+          "effects": [
+            {
+              "op": "p2_b1_w05_motherlode_attack_reflexive",
+              "p2_b1_w05_version": 1,
+              "energy_cost": 4,
+              "reflexive": true
+            }
+          ],
+          "mechanics": [
+            "p2-b1-w05",
+            "cr-603-12-reflexive-trigger",
+            "cr-122-1d-energy-counters"
+          ],
+          "capability_deps": [
+            "trigger.event.normalized_self_attack",
+            "trigger.placement.apnap",
+            "trigger.attack.motherlode_reflexive_energy_destroy_land"
+          ],
+          "lowerable": false,
+          "reason": "The Motherlode attack trigger requires live optional single {E}{E}{E}{E} payment and reflexive targeted land destruction plus non-flying block restriction."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b1-w05-duskana-the-rage-mother",
+      "card_name": "Duskana, the Rage Mother",
+      "face_name": "Duskana, the Rage Mother",
+      "expected_node_count": 2,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "When Duskana enters, draw a card for each creature you control with base power and toughness 2/2."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "permanent.enter.self",
+          "template_id": "p2-b1-w05-duskana-etb-draw-v1",
+          "effects": [
+            {
+              "op": "p2_b1_w05_duskana_etb_draw",
+              "p2_b1_w05_version": 1,
+              "base_power": 2,
+              "base_toughness": 2
+            }
+          ],
+          "mechanics": [
+            "p2-b1-w05",
+            "cr-208-2-cda",
+            "cr-613-4b-set-pt"
+          ],
+          "capability_deps": [
+            "trigger.event.normalized_zone_change",
+            "trigger.placement.apnap",
+            "trigger.etb.draw_per_base_2_2_creature"
+          ],
+          "lowerable": false,
+          "reason": "Duskana ETB requires live handler counting creatures with base power and toughness 2/2 (including CDAs and P/T-setting effects)."
+        },
+        {
+          "match": {
+            "exact_material": "Whenever a creature you control with base power and toughness 2/2 attacks, it gets +3/+3 until end of turn."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.attacks",
+          "template_id": "p2-b1-w05-duskana-attack-pump-v1",
+          "effects": [
+            {
+              "op": "p2_b1_w05_duskana_attack_pump",
+              "p2_b1_w05_version": 1,
+              "base_power": 2,
+              "base_toughness": 2,
+              "power_bonus": 3,
+              "toughness_bonus": 3,
+              "duration": "until_end_of_turn"
+            }
+          ],
+          "mechanics": [
+            "p2-b1-w05",
+            "cr-508-1",
+            "cr-613-4c-modify-pt"
+          ],
+          "capability_deps": [
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap",
+            "trigger.attack.base_2_2_creature_pump_3_3"
+          ],
+          "lowerable": false,
+          "reason": "Duskana attack trigger requires live predicate binding controlled attackers with base P/T 2/2 and +3/+3 until end of turn."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b1-w05-hot-pursuit",
+      "card_name": "Hot Pursuit",
+      "face_name": "Hot Pursuit",
+      "expected_node_count": 2,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "When this enchantment enters, suspect target creature an opponent controls."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "permanent.enter.self",
+          "template_id": "p2-b1-w05-hot-pursuit-etb-suspect-goad-v1",
+          "effects": [
+            {
+              "op": "p2_b1_w05_hot_pursuit_etb_suspect_goad",
+              "p2_b1_w05_version": 1,
+              "goad_duration": "while_source_on_battlefield"
+            }
+          ],
+          "mechanics": [
+            "p2-b1-w05",
+            "cr-701-56-suspect",
+            "cr-701-38-goad",
+            "cr-611-2b-duration"
+          ],
+          "capability_deps": [
+            "trigger.event.normalized_zone_change",
+            "trigger.placement.apnap",
+            "keyword_action.suspect",
+            "combat.goad.fixed_instruction",
+            "trigger.etb.suspect_and_linked_goad"
+          ],
+          "lowerable": false,
+          "reason": "Hot Pursuit ETB requires live handler that suspects target opponent's creature and goads it only while Hot Pursuit remains on the battlefield."
+        },
+        {
+          "match": {
+            "startswith": "At the beginning of combat on your turn, if two or more players have lost the game,"
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "step.begin",
+          "template_id": "p2-b1-w05-hot-pursuit-combat-steal-v1",
+          "effects": [
+            {
+              "op": "p2_b1_w05_hot_pursuit_combat_steal",
+              "p2_b1_w05_version": 1,
+              "min_players_lost": 2,
+              "duration": "until_end_of_turn",
+              "untap": true,
+              "grant_haste": true
+            }
+          ],
+          "mechanics": [
+            "p2-b1-w05",
+            "cr-603-4-intervening-if",
+            "cr-701-38-goad",
+            "cr-701-56-suspect"
+          ],
+          "capability_deps": [
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap",
+            "keyword_action.suspect",
+            "combat.goad.fixed_instruction",
+            "trigger.combat.gain_control_goaded_or_suspected"
+          ],
+          "lowerable": false,
+          "reason": "Hot Pursuit combat trigger requires live intervening-if players-lost check and mass temporary control/untap/haste of all goaded and/or suspected creatures."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b1-w05-veiled-ascension",
+      "card_name": "Veiled Ascension",
+      "face_name": "Veiled Ascension",
+      "expected_node_count": 3,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "When this enchantment enters, put a flying counter on each face-down creature you control."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "permanent.enter.self",
+          "template_id": "p2-b1-w05-veiled-ascension-etb-flying-v1",
+          "effects": [
+            {
+              "op": "p2_b1_w05_veiled_ascension_etb_flying",
+              "p2_b1_w05_version": 1,
+              "counter_kind": "flying",
+              "count": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b1-w05",
+            "cr-122-1b-keyword-counter",
+            "cr-708-2-face-down"
+          ],
+          "capability_deps": [
+            "trigger.event.normalized_zone_change",
+            "trigger.placement.apnap",
+            "counter.characteristic.keyword",
+            "trigger.etb.flying_counter_each_face_down_creature"
+          ],
+          "lowerable": false,
+          "reason": "Veiled Ascension ETB requires live handler placing a flying counter on each face-down creature you control."
+        },
+        {
+          "match": {
+            "exact_material": "Face-down creatures you control enter with a flying counter on them."
+          },
+          "node_index": 1,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "continuous",
+          "template_id": "p2-b1-w05-veiled-ascension-static-enter-flying-v1",
+          "effects": [
+            {
+              "op": "p2_b1_w05_veiled_ascension_static_enter_flying",
+              "p2_b1_w05_version": 1,
+              "counter_kind": "flying",
+              "count": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b1-w05",
+            "cr-614-12-entry-replacement",
+            "cr-122-1b-keyword-counter",
+            "cr-708-2-face-down"
+          ],
+          "capability_deps": [
+            "counter.characteristic.keyword",
+            "replacement.etb.face_down_creature_flying_counter"
+          ],
+          "lowerable": false,
+          "reason": "Veiled Ascension static replacement requires live entry-with-flying-counter modifier for face-down creatures you control."
+        },
+        {
+          "match": {
+            "exact_material": "At the beginning of your upkeep, you may cloak the top card of your library."
+          },
+          "node_index": 2,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "step.begin",
+          "template_id": "fixed-typed-effect-step-trigger-v1",
+          "effects": [
+            {
+              "op": "offer_optional_effect",
+              "player": "$controller",
+              "effects": [
+                {
+                  "form": "top",
+                  "op": "cloak_library_cards",
+                  "player": "$controller",
+                  "schema_version": 1
+                }
+              ]
+            }
+          ],
+          "mechanics": [
+            "p2-b1-w05",
+            "cr-603-handling-triggered-abilities",
+            "fixed-typed-event-effect-trigger",
+            "fixed-optional-effect-choice",
+            "cloak"
+          ],
+          "capability_deps": [
+            "trigger.placement.apnap",
+            "keyword_action.cloak.library",
+            "trigger.upkeep.optional_cloak_top_library"
+          ],
+          "lowerable": false,
+          "reason": "Veiled Ascension upkeep cloak trigger lacks a trusted capability closure for fixed typed event-effect trigger."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b1-w05-admiral-brass-unsinkable",
+      "card_name": "Admiral Brass, Unsinkable",
+      "face_name": "Admiral Brass, Unsinkable",
+      "expected_node_count": 2,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "At the beginning of combat on your turn, you may return target Pirate creature card from your graveyard"
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "step.begin",
+          "template_id": "p2-b1-w05-admiral-brass-reanimate-pirate-v1",
+          "effects": [
+            {
+              "op": "p2_b1_w05_admiral_brass_reanimate_pirate",
+              "p2_b1_w05_version": 1,
+              "optional": true,
+              "subtype": "pirate",
+              "counter_kind": "finality",
+              "base_power": 4,
+              "base_toughness": 4,
+              "grant_haste": "until_end_of_turn"
+            }
+          ],
+          "mechanics": [
+            "p2-b1-w05",
+            "cr-122-1h-finality-counter",
+            "cr-613-4b-set-pt"
+          ],
+          "capability_deps": [
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap",
+            "counter.rule.finality",
+            "trigger.combat.admiral_brass_reanimate_pirate_finality"
+          ],
+          "lowerable": false,
+          "reason": "Admiral Brass combat trigger requires live graveyard Pirate reanimation with finality counter, base P/T 4/4 override, and haste until end of turn."
+        }
+      ]
+    }
+  ]
+}
