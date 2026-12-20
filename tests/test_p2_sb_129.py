@@ -81,27 +81,30 @@ def _cloned_registry_with_sb129_trusted() -> CapabilityRegistry:
 
 def _make_engine(seed: int = 129) -> tuple[CardDatabase, CommanderEngine]:
     db = CardDatabase(resolve_pinned_card_db())
-    decks = [
-        DeckDefinition(
-            name=f"Deck{i}",
-            entries=(
-                DeckEntry("Swamp", 30, "mainboard"),
-                DeckEntry("Island", 30, "mainboard"),
-                DeckEntry("Grizzly Bears", 10, "mainboard"),
-                DeckEntry("Hill Giant", 10, "mainboard"),
-                DeckEntry("Ghouls' Night Out", 10, "mainboard"),
-                DeckEntry("Hour of Eternity", 9, "mainboard"),
-                DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            ),
-            commanders=("Isamaru, Hound of Konda",),
-        )
-        for i in range(4)
-    ]
+    seats = ("P1", "P2", "P3", "P4")
+    deck = DeckDefinition(
+        "P2 SB129 Test",
+        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 40)],
+        ("Isamaru, Hound of Konda",),
+    )
+    decks = {seat: deck for seat in seats}
+    trusted_reg = _cloned_registry_with_sb129_trusted()
+    sem = SemanticRegistry()
+    records = [db.by_oracle_id(oid) for oid in (GHOULS_NIGHT_OUT_ORACLE_ID, HOUR_OF_ETERNITY_ORACLE_ID)]
+    register_generated_programs(
+        db,
+        sem,
+        records,
+        trust_level="provisional",
+        capability_registry=trusted_reg,
+        capability_profile="commander_review",
+    )
     engine = CommanderEngine.create(
         db,
         decks,
-        first_player="P1",
+        first_player=seats[0],
         config=GameConfig(seed=seed),
+        semantics=sem,
     )
     return db, engine
 
@@ -163,11 +166,14 @@ class TestP2SB129(unittest.TestCase):
         self.assertIsNotNone(cap_reg.capability(HOUR_OF_ETERNITY_CAPABILITY))
 
         sem_reg = SemanticRegistry()
+        records = [db.by_oracle_id(oid) for oid in (GHOULS_NIGHT_OUT_ORACLE_ID, HOUR_OF_ETERNITY_ORACLE_ID)]
         generated = register_generated_programs(
             db,
             sem_reg,
-            names=(GHOULS_NIGHT_OUT_NAME, HOUR_OF_ETERNITY_NAME),
+            records,
+            trust_level="provisional",
             capability_registry=cap_reg,
+            capability_profile="commander_review",
         )
         self.assertGreaterEqual(len(generated), 2)
 
