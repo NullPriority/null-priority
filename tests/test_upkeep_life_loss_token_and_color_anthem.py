@@ -109,8 +109,11 @@ class _FakeHost:
     def __init__(self, state: _FakeState) -> None:
         self.state = state
 
-    def log_event(self, actor: str, code: str, summary: str, details: dict[str, Any]) -> None:
+    def _log(self, actor: str, code: str, summary: str, details: dict[str, Any]) -> None:
         self.state.events.append((actor, code, summary, dict(details)))
+
+    def log_event(self, actor: str, code: str, summary: str, details: dict[str, Any]) -> None:
+        self._log(actor, code, summary, details)
 
     def _effective_card_data(self, card: Any) -> dict[str, Any]:
         return self.state._effective_card_data(card)

@@ -9,7 +9,8 @@ from types import SimpleNamespace
 from typing import Any
 
 from quorune.characteristic_evaluation import type_parts
-from quorune.semantic_choices.model import SemanticChoiceError, SemanticChoiceRegistry
+from quorune.semantic_choices.model import SemanticChoiceError
+from quorune.semantic_choices.registry import SemanticChoiceRegistry
 from quorune.semantic_choices.nonartifact_destroy_mill_and_combat_bounce import (
     GrislySpectacleChoiceHandler,
     LeylinePhantomChoiceHandler,

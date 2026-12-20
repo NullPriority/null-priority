@@ -72,6 +72,9 @@ class _FakeState:
     events: list[dict[str, Any]] = field(default_factory=list)
     turn_sequence: int = 1
 
+    def _log(self, actor: str, code: str, summary: str, details: dict[str, Any]) -> None:
+        self.events.append({"actor": actor, "code": code, "summary": summary, "details": dict(details)})
+
     def _effective_card_data(self, card: _FakeCard) -> dict[str, Any]:
         return {"name": card.name, "type_line": card.type_line}
 

@@ -197,11 +197,11 @@ class TestSpellRegrowExileAndEnchantmentBurn(unittest.TestCase):
         self.assertFalse(result["fizzled"])
         self.assertTrue(result["exiled_self"])
         self.assertEqual(set(result["returned_refs"]), {"inst1", "sorc1"})
-        self.assertIn("inst1", state.players["p1"].hand)
-        self.assertIn("sorc1", state.players["p1"].hand)
-        self.assertNotIn("inst1", state.players["p1"].graveyard)
-        self.assertNotIn("sorc1", state.players["p1"].graveyard)
-        self.assertIn("pftd", state.players["p1"].exile)
+        self.assertIn("inst1", state.players["p1"].zones["hand"])
+        self.assertIn("sorc1", state.players["p1"].zones["hand"])
+        self.assertNotIn("inst1", state.players["p1"].zones["graveyard"])
+        self.assertNotIn("sorc1", state.players["p1"].zones["graveyard"])
+        self.assertIn("pftd", state.players["p1"].zones["exile"])
         self.assertEqual(state.cards["pftd"].zone, "exile")
         self.assertEqual(host.events[-1]["code"], PULL_FROM_THE_DEEP_EVENT)
 
@@ -220,7 +220,7 @@ class TestSpellRegrowExileAndEnchantmentBurn(unittest.TestCase):
         self.assertFalse(result["fizzled"])
         self.assertTrue(result["exiled_self"])
         self.assertEqual(result["returned_refs"], ())
-        self.assertIn("pftd", state.players["p1"].exile)
+        self.assertIn("pftd", state.players["p1"].zones["exile"])
 
     def test_pull_from_the_deep_rejects_two_instants_and_opponent_graveyard(self) -> None:
         state = _make_state()
@@ -256,7 +256,7 @@ class TestSpellRegrowExileAndEnchantmentBurn(unittest.TestCase):
         result = execute_spell_regrow_exile_and_enchantment_burn_intent(host, intent)
         self.assertTrue(result["fizzled"])
         self.assertFalse(result["exiled_self"])
-        self.assertNotIn("pftd", state.players["p1"].exile)
+        self.assertNotIn("pftd", state.players["p1"].zones["exile"])
         self.assertEqual(result["returned_refs"], ())
 
     def test_pull_from_the_deep_partial_resolution_when_one_target_leaves_graveyard(self) -> None:
@@ -271,8 +271,8 @@ class TestSpellRegrowExileAndEnchantmentBurn(unittest.TestCase):
         self.assertFalse(result["fizzled"])
         self.assertTrue(result["exiled_self"])
         self.assertEqual(result["returned_refs"], ("sorc1",))
-        self.assertIn("sorc1", state.players["p1"].hand)
-        self.assertIn("pftd", state.players["p1"].exile)
+        self.assertIn("sorc1", state.players["p1"].zones["hand"])
+        self.assertIn("pftd", state.players["p1"].zones["exile"])
 
     def test_pull_from_the_deep_rejects_duplicate_target_on_execute(self) -> None:
         state = _make_state()
