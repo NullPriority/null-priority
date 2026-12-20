@@ -1,0 +1,93 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b2-22-susan-foreman",
+      "card_name": "Susan Foreman",
+      "face_name": "Susan Foreman",
+      "expected_node_count": 3,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "If you would planeswalk, instead look at the top two cards of your planar deck, put one on the bottom of your planar deck and the other on top, then planeswalk."
+          },
+          "node_index": 0,
+          "kind": "replacement_effect",
+          "active_zone": "battlefield",
+          "event": "replace",
+          "template_id": "p2-b2-22-susan-foreman-planeswalk-v1",
+          "effects": [
+            {
+              "op": "p2_b2_22_susan_planeswalk_replace",
+              "p2_b2_22_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b2-22",
+            "cr-614-1a-replacement",
+            "cr-614-5-once-per-event",
+            "cr-901-14-planeswalk"
+          ],
+          "capability_deps": [
+            "replacement.planeswalk.top_two_planar_deck",
+            "trigger.event.normalized_public_action"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via SusanForemanPlaneswalkNoopHandler, SusanForemanPlanarChoiceHandler, and execute_susan_foreman_planeswalk_intent; awaiting trust promotion of replacement.planeswalk.top_two_planar_deck."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b2-22-tegan-jovanka",
+      "card_name": "Tegan Jovanka",
+      "face_name": "Tegan Jovanka",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Brave Heart \u2014 Whenever you attack, target attacking historic creature gets +1/+1 and gains indestructible until end of turn."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "player.attacks",
+          "event_condition": {
+            "field": "player",
+            "op": "eq",
+            "value": "$source.controller"
+          },
+          "template_id": "p2-b2-22-tegan-jovanka-brave-heart-v1",
+          "effects": [
+            {
+              "op": "p2_b2_22_tegan_brave_heart",
+              "p2_b2_22_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b2-22",
+            "cr-508-3d-player-attacks",
+            "cr-603-handling-triggered-abilities",
+            "cr-613-1f-ability-granting",
+            "cr-613-4c-pt-modify",
+            "cr-700-6-historic",
+            "cr-702-12-indestructible"
+          ],
+          "capability_deps": [
+            "trigger.attack.brave_heart_historic_creature",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap",
+            "target.revalidate_resolution",
+            "target.permanent.characteristic_predicate",
+            "continuous.characteristics.fixed_public_state"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via TeganBraveHeartChoiceHandler, tegan_jovanka_attack_trigger_items, and execute_tegan_brave_heart_intent; awaiting trust promotion of trigger.attack.brave_heart_historic_creature."
+        }
+      ]
+    }
+  ]
+}
