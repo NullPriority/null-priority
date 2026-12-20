@@ -1,0 +1,197 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b2-02-survivors-med-kit",
+      "card_name": "Survivor's Med Kit",
+      "face_name": "Survivor's Med Kit",
+      "expected_node_count": 4,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "{1}, {T}: Choose one that hasn't been chosen —"
+          },
+          "node_index": 0,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": "activate",
+          "preserve_fields": [
+            "cost"
+          ],
+          "template_id": "p2-b2-02-survivors-med-kit-modal-v1",
+          "effects": [
+            {
+              "op": "p2_b2_02_med_kit_activate",
+              "p2_b2_02_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b2-02",
+            "cr-602-activated-abilities",
+            "cr-700-2j-unchosen-modes",
+            "food",
+            "rad"
+          ],
+          "capability_deps": [
+            "activation.modal.survivors_med_kit_unchosen_modes",
+            "zone.draw.library_to_hand",
+            "token.creation.fixed_definition",
+            "variant.rad.inherent_resolution"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via MedKitModeChoiceHandler, MedKitRadAwayTargetChoiceHandler, and execute_med_kit_resolve_intent; awaiting trust-prom promotion of activation.modal.survivors_med_kit_unchosen_modes."
+        },
+        {
+          "match": {
+            "exact_material": "• Stimpak — Draw a card."
+          },
+          "node_index": 1,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-b2-02-survivors-med-kit-mode-stimpak-v1",
+          "effects": [],
+          "mechanics": [
+            "p2-b2-02",
+            "cr-700-2j-unchosen-modes"
+          ],
+          "capability_deps": [
+            "activation.modal.survivors_med_kit_unchosen_modes",
+            "zone.draw.library_to_hand"
+          ],
+          "lowerable": false,
+          "reason": "Modal option line executed by p2-b2-02-survivors-med-kit-modal-v1."
+        },
+        {
+          "match": {
+            "startswith": "• Fancy Lads Snack Cakes — Create a Food token."
+          },
+          "node_index": 2,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-b2-02-survivors-med-kit-mode-food-v1",
+          "effects": [],
+          "mechanics": [
+            "p2-b2-02",
+            "cr-700-2j-unchosen-modes",
+            "food"
+          ],
+          "capability_deps": [
+            "activation.modal.survivors_med_kit_unchosen_modes",
+            "token.creation.fixed_definition"
+          ],
+          "lowerable": false,
+          "reason": "Modal option line executed by p2-b2-02-survivors-med-kit-modal-v1."
+        },
+        {
+          "match": {
+            "exact_material": "• RadAway — Target player loses all rad counters. Sacrifice this artifact."
+          },
+          "node_index": 3,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-b2-02-survivors-med-kit-mode-radaway-v1",
+          "effects": [],
+          "mechanics": [
+            "p2-b2-02",
+            "cr-700-2j-unchosen-modes",
+            "rad"
+          ],
+          "capability_deps": [
+            "activation.modal.survivors_med_kit_unchosen_modes",
+            "variant.rad.inherent_resolution"
+          ],
+          "lowerable": false,
+          "reason": "Modal option line executed by p2-b2-02-survivors-med-kit-modal-v1."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b2-02-the-nipton-lottery",
+      "card_name": "The Nipton Lottery",
+      "face_name": "The Nipton Lottery",
+      "expected_node_count": 1,
+      "require_siblings_exact": true,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Choose a creature at random. You gain control of that creature until end of turn. Untap it. It gains haste until end of turn. Then destroy all other creatures."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b2-02-nipton-lottery-v1",
+          "effects": [
+            {
+              "op": "p2_b2_02_nipton_lottery",
+              "p2_b2_02_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b2-02",
+            "cr-608-2c-resolution",
+            "cr-701-8-destroy",
+            "haste"
+          ],
+          "capability_deps": [
+            "spell.random.nipton_lottery_steal_untap_haste_wipe",
+            "permanent.destroy.effect",
+            "permanent.untap.effect",
+            "continuous.resolution.fixed_characteristics_until_end_of_turn"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via NiptonLotteryHandler and execute_nipton_lottery_intent; awaiting trust-prom promotion of spell.random.nipton_lottery_steal_untap_haste_wipe."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b2-02-three-dog-galaxy-news-dj",
+      "card_name": "Three Dog, Galaxy News DJ",
+      "face_name": "Three Dog, Galaxy News DJ",
+      "expected_node_count": 1,
+      "require_siblings_exact": true,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever you attack, you may pay {2} and sacrifice an Aura attached to Three Dog. When you sacrifice an Aura this way, for each other attacking creature you control, create a token that's a copy of that Aura attached to that creature."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "player.attacks",
+          "event_condition": {
+            "field": "player",
+            "op": "eq",
+            "value": "$source.controller"
+          },
+          "template_id": "p2-b2-02-three-dog-attack-aura-copy-v1",
+          "effects": [
+            {
+              "op": "p2_b2_02_three_dog_attack",
+              "p2_b2_02_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b2-02",
+            "cr-303-4g-aura-token-entry",
+            "cr-508-3c-player-attacks",
+            "cr-603-12-reflexive-trigger",
+            "cr-707-2-copiable-values"
+          ],
+          "capability_deps": [
+            "trigger.attack.three_dog_sacrifice_aura_copy_to_attackers",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap",
+            "token.creation.fixed_copy"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ThreeDogAttackChoiceHandler, ThreeDogPayAndQueueReflexiveIntent, and ThreeDogReflexiveResolveHandler; awaiting trust-prom promotion of trigger.attack.three_dog_sacrifice_aura_copy_to_attackers."
+        }
+      ]
+    }
+  ]
+}

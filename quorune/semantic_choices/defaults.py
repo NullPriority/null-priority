@@ -475,6 +475,7 @@ def _selection_and_replacement_handlers():
     from .p2_b1_24_choices import LonisRevealPutChoiceHandler
     from .p2_b1_16_choices import P2_B1_16_CHOICE_HANDLERS
     from .p2_b1_17_choices import T45UpkeepPayAndCounterChoiceHandler
+    from .p2_b2_02_choices import P2_B2_02_CHOICE_HANDLERS
     return (
         Vault112Chapter3ChoiceHandler(),
         Vault11SecretVoteChoiceHandler(),
@@ -549,4 +550,5 @@ def _selection_and_replacement_handlers():
         SteamboatAttackExileChoiceHandler(),
         InnocuousResearcherEndStepChoiceHandler(),
         RenegadeSilentEndStepChoiceHandler(),
+        *P2_B2_02_CHOICE_HANDLERS,
     )
