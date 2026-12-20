@@ -1,0 +1,86 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b7-24-sweep-away",
+      "card_name": "Sweep Away",
+      "face_name": "Sweep Away",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Return target creature to its owner's hand. If that creature is attacking, you may put it on top of its owner's library instead."
+          },
+          "node_index": 0,
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b7-24-sweep-away-v1",
+          "effects": [
+            {
+              "op": "p2_b7_24_sweep_away",
+              "p2_b7_24_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-24",
+            "cr-115-1a",
+            "cr-400-7",
+            "cr-401-2",
+            "cr-508-1",
+            "cr-608-2",
+            "cr-701-1"
+          ],
+          "capability_deps": [
+            "spell.sweep_away.bounce_or_top_if_attacking"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via SweepAwayChoiceHandler: return target creature to its owner's hand; if that creature is attacking, its spell controller may put it on top of its owner's library instead."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b7-24-elemental-uprising",
+      "card_name": "Elemental Uprising",
+      "face_name": "Elemental Uprising",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Target land you control becomes a 4/4 Elemental creature with haste until end of turn. It's still a land. It must be blocked this turn if able."
+          },
+          "node_index": 0,
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b7-24-elemental-uprising-v1",
+          "effects": [
+            {
+              "op": "p2_b7_24_elemental_uprising",
+              "p2_b7_24_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-24",
+            "cr-205-1b",
+            "cr-305-7",
+            "cr-509-1c",
+            "cr-613-4b",
+            "cr-702-10"
+          ],
+          "capability_deps": [
+            "spell.elemental_uprising.animate_land_4_4_haste_must_block"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ElementalUprisingChoiceHandler: target land you control becomes a 4/4 Elemental creature with haste until end of turn (still a land) and must be blocked this turn if able."
+        }
+      ]
+    }
+  ]
+}
