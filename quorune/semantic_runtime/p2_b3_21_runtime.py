@@ -235,12 +235,14 @@ def _find_card_by_ref(state: Any, ref: str) -> Any | None:
 
 
 def _find_woodwurm_attack_semantic_key(host: Any) -> str | None:
-    semantics = getattr(host, "semantics", None) or {}
-    if not isinstance(semantics, Mapping):
+    semantics = getattr(host, "semantics", None)
+    if semantics is None:
         return None
-    for key, program in semantics.items():
-        if getattr(program, "template_id", None) == WOODWURM_ATTACK_TEMPLATE_ID:
-            return str(key)
+    mapping = semantics if isinstance(semantics, Mapping) else getattr(semantics, "_programs", None)
+    if isinstance(mapping, Mapping):
+        for key, program in mapping.items():
+            if getattr(program, "template_id", None) == WOODWURM_ATTACK_TEMPLATE_ID:
+                return str(key)
     return None
 
 
@@ -418,9 +420,11 @@ def execute_woodwurm_backup_intent(
         ContinuousEffectDuration,
         ContinuousOperation,
         Layer,
-        ResolutionEffectSource,
     )
-    from ..resolution_continuous import create_resolution_continuous_effect
+    from ..continuous_effect_state import (
+        ResolutionEffectSource,
+        create_resolution_continuous_effect,
+    )
     from .intents import PlaceCountersIntent
 
     target = _find_card_by_ref(sink.state, intent.target_ref)

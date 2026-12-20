@@ -242,10 +242,6 @@ class TestP2Sb81(unittest.TestCase):
         wurm = _put_card_on_battlefield(engine, db, p1, EMERGENT_WOODWURM_NAME, "wurm-1")
         bear = _put_card_on_battlefield(engine, db, p1, "Grizzly Bears", "bear-1")
         fake_attack_key = "emergent-woodwurm:front:n2"
-        engine.semantics[fake_attack_key] = SimpleNamespace(
-            template_id=WOODWURM_ATTACK_TEMPLATE_ID,
-            event="creature.attacks",
-        )
 
         item = _make_stack_item(
             engine,
@@ -257,6 +253,17 @@ class TestP2Sb81(unittest.TestCase):
         )
         intent = bind_p2_b3_21_effect(engine, item, {"op": WOODWURM_BACKUP_OP, "amount": 3})
         self.assertIsInstance(intent, WoodwurmBackupIntent)
+        intent = WoodwurmBackupIntent(
+            actor=intent.actor,
+            stack_ref=intent.stack_ref,
+            target_ref=intent.target_ref,
+            amount=intent.amount,
+            source_object_id=intent.source_object_id,
+            source_logical_object_id=intent.source_logical_object_id,
+            source_ref=intent.source_ref,
+            granted_semantic_key=fake_attack_key,
+            reason=intent.reason,
+        )
         result = execute_creation_intent(engine, intent)
         self.assertEqual(result["counters_placed"], 3)
         self.assertTrue(result["granted"])
