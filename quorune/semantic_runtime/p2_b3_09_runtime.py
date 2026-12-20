@@ -526,9 +526,48 @@ def bind_p2_b3_09_effect(
         raise ValueError(f"{op} requires a currently resolving stack item")
 
     if op == GUFF_REWRITES_HISTORY_OP:
-        # Short-circuit if continuation already started.
-        if raw_effect.get("_phase") in {"choose_targets", "cast_exiled"}:
+        phase = raw_effect.get("_phase")
+        # Short-circuit if continuation already bound for this phase.
+        if phase == "choose_targets":
             return dict(raw_effect)
+        if phase == "cast_exiled":
+            if "_exiled_queue" in raw_effect:
+                return dict(raw_effect)
+            bound = dict(raw_effect)
+            raw_queue = item.context.get(GUFF_REWRITES_HISTORY_EXILED_CONTEXT, ()) or ()
+            castable_queue: list[FrozenMap] = []
+            active = set(host.active_seats)
+            for entry in raw_queue:
+                if not isinstance(entry, Mapping):
+                    continue
+                seat = entry.get("player")
+                ref = entry.get("ref")
+                logical = entry.get("logical_object_id")
+                name = str(entry.get("name", ""))
+                if not all(type(v) is str and v for v in (seat, ref, logical)):
+                    continue
+                if seat not in active:
+                    continue
+                card = host._resolve_object(seat, ref, zones={"exile"})
+                if (
+                    card is None
+                    or card.zone != "exile"
+                    or card.logical_object_id != logical
+                ):
+                    continue
+                if free_cast_pairs_for_exile(host, seat, card):
+                    castable_queue.append(
+                        FrozenMap(
+                            {
+                                "player": seat,
+                                "ref": ref,
+                                "logical_object_id": logical,
+                                "name": name,
+                            }
+                        )
+                    )
+            bound["_exiled_queue"] = tuple(castable_queue)
+            return bound
         order = _active_apnap_seats(host)
         bound = dict(raw_effect)
         bound["player"] = item.controller

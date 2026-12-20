@@ -22,7 +22,6 @@ from ..creature_subtypes import CREATURE_SUBTYPES
 from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.p2_b3_09_runtime import (
     CANONICAL_CREATURE_TYPES,
-    GUFF_REWRITES_HISTORY_EXILED_CONTEXT,
     GUFF_REWRITES_HISTORY_HANDLER_ID,
     GUFF_REWRITES_HISTORY_NAME,
     GUFF_REWRITES_HISTORY_OP,
@@ -32,8 +31,6 @@ from ..semantic_runtime.p2_b3_09_runtime import (
     HARSH_MERCY_NAME,
     HARSH_MERCY_OP,
     HarshMercyDestroyIntent,
-    free_cast_pairs_for_exile,
-    is_eligible_guff_permanent,
 )
 from .model import (
     AutoContinue,
@@ -53,23 +50,18 @@ from .model import (
 def _guff_eligible_for_player(query: Any, seat: str) -> dict[str, str]:
     """Return ``{ref: logical_object_id}`` for eligible permanents controlled by ``seat``."""
     results: dict[str, str] = {}
-    for card in query.state.cards.values():
-        if card.zone != "battlefield" or card.controller != seat:
+    for row in query.objects(zones=("battlefield",), controller=seat):
+        if getattr(row, "phased_out", False):
             continue
-        if not is_eligible_guff_permanent(query, card):
+        types_lower = {str(t).casefold() for t in (getattr(row, "types", ()) or ())}
+        if "enchantment" in types_lower or "land" in types_lower:
             continue
-        results[card.ref] = card.logical_object_id
+        results[row.ref] = row.logical_object_id
     return results
 
 
-def _guff_exiled_queue_from_stack(query: Any, stack_ref: str) -> tuple[dict[str, str], ...]:
-    item = next(
-        (entry for entry in reversed(query.state.stack) if entry.ref == stack_ref),
-        None,
-    )
-    if item is None:
-        return ()
-    raw = item.context.get(GUFF_REWRITES_HISTORY_EXILED_CONTEXT, ())
+def _guff_exiled_queue(effect: Mapping[str, Any]) -> tuple[dict[str, str], ...]:
+    raw = effect.get("_exiled_queue", ())
     if not isinstance(raw, (list, tuple)):
         return ()
     queue: list[dict[str, str]] = []
@@ -103,15 +95,10 @@ def _guff_find_next_castable(
         seat = entry["player"]
         if seat not in active:
             continue
-        card = query._resolve_object(seat, entry["ref"], zones={"exile"})
-        if (
-            card is None
-            or card.zone != "exile"
-            or card.logical_object_id != entry["logical_object_id"]
-        ):
+        row = query.object(entry["ref"], zones=("exile",))
+        if row is None or row.zone != "exile" or row.logical_object_id != entry["logical_object_id"]:
             continue
-        if free_cast_pairs_for_exile(query, seat, card):
-            return idx, entry
+        return idx, entry
     return len(queue), None
 
 
@@ -135,6 +122,7 @@ class GuffRewritesHistoryChoiceHandler:
         "_eligible",
         "_cast_index",
         "_entry",
+        "_exiled_queue",
     )
     private_data: tuple[str, ...] = ()
     projected_fields: tuple[str, ...] = (
@@ -247,7 +235,7 @@ class GuffRewritesHistoryChoiceHandler:
 
         if phase == "cast_exiled":
             cast_index = int(effect.get("_cast_index", 0))
-            queue = _guff_exiled_queue_from_stack(query, stack_ref)
+            queue = _guff_exiled_queue(effect)
             next_idx, entry = _guff_find_next_castable(query, queue, cast_index)
             if entry is None:
                 return SemanticChoicePreparation(
@@ -269,6 +257,7 @@ class GuffRewritesHistoryChoiceHandler:
                     "_order": order,
                     "_cast_index": next_idx,
                     "_entry": FrozenMap(entry),
+                    "_exiled_queue": tuple(FrozenMap(e) for e in queue),
                 }
             )
             return SemanticChoicePreparation(
@@ -372,6 +361,7 @@ class GuffRewritesHistoryChoiceHandler:
                         "_phase": "cast_exiled",
                         "_order": order,
                         "_cast_index": cast_index + 1,
+                        "_exiled_queue": tuple(effect.get("_exiled_queue", ())),
                     },
                 ),
             )
