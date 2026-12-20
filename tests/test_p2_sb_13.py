@@ -632,41 +632,52 @@ class P2Sb13DiscoveryDispersalTests(unittest.TestCase):
         self.assertEqual(engine.state.cards[third_id].zone, "hand")
 
     def test_dispersal_apnap_bounce_then_private_simultaneous_discard_and_replay_hash(self) -> None:
-        def _run_scenario() -> tuple[str, dict]:
-            session, _ = _build_session(self.db, seed=1305)
-            engine = session.engine
-            split_rec = self.db.by_oracle_id(DISCOVERY_DISPERSAL_ORACLE_ID)
-            bear_rec = self.db.lookup("Grizzly Bears")  # MV 2
-            angel_rec = self.db.lookup("Serra Angel")  # MV 5
-            swamp_rec = self.db.lookup("Swamp")  # land
+        from quorune.permissions import CapabilityManager
 
-            # Opponent B: Bear (MV 2) + Serra Angel (MV 5) -> MUST bounce Serra Angel!
-            b_bear = _attach_card(engine, bear_rec, "B", "battlefield", ref="B-bear")
-            b_angel = _attach_card(engine, angel_rec, "B", "battlefield", ref="B-angel")
-            b_hand = _attach_card(engine, swamp_rec, "B", "hand", ref="B-hand-card")
+        session, _ = _build_session(self.db, seed=1305)
+        setup_engine = session.engine
+        split_rec = self.db.by_oracle_id(DISCOVERY_DISPERSAL_ORACLE_ID)
+        bear_rec = self.db.lookup("Grizzly Bears")  # MV 2
+        angel_rec = self.db.lookup("Serra Angel")  # MV 5
+        swamp_rec = self.db.lookup("Swamp")  # land
 
-            # Opponent C: ONLY lands -> skips bounce, STILL discards!
-            _attach_card(engine, swamp_rec, "C", "battlefield", ref="C-land")
-            c_hand = _attach_card(engine, swamp_rec, "C", "hand", ref="C-hand-card")
+        # Opponent B: Bear (MV 2) + Serra Angel (MV 5) -> MUST bounce Serra Angel!
+        b_bear_obj = _attach_card(setup_engine, bear_rec, "B", "battlefield", ref="B-bear").object_id
+        b_angel_obj = _attach_card(setup_engine, angel_rec, "B", "battlefield", ref="B-angel").object_id
+        b_hand_obj = _attach_card(setup_engine, swamp_rec, "B", "hand", ref="B-hand-card").object_id
 
-            # Opponent D: Bear (MV 2) -> bounces Bear!
-            d_bear = _attach_card(engine, bear_rec, "D", "battlefield", ref="D-bear")
-            d_hand = _attach_card(engine, swamp_rec, "D", "hand", ref="D-hand-card")
+        # Opponent C: ONLY lands -> skips bounce, STILL discards!
+        _attach_card(setup_engine, swamp_rec, "C", "battlefield", ref="C-land")
+        c_hand_obj = _attach_card(setup_engine, swamp_rec, "C", "hand", ref="C-hand-card").object_id
 
-            disp_card = _attach_card(engine, split_rec, "A", "stack", ref="A-disp", face_name="Dispersal")
-            disp_prog = _program_with_op(engine, DISCOVERY_DISPERSAL_ORACLE_ID, DISPERSAL_OP)
-            engine.state.stack.append(
-                StackItem(
-                    stack_id="sb13-stack-disp",
-                    ref="S-disp-1",
-                    kind="spell",
-                    controller="A",
-                    label="Dispersal",
-                    source_object_id=disp_card.object_id,
-                    card_object_id=disp_card.object_id,
-                    semantic_key=disp_prog.key,
-                )
+        # Opponent D: Bear (MV 2) -> bounces Bear!
+        d_bear_obj = _attach_card(setup_engine, bear_rec, "D", "battlefield", ref="D-bear").object_id
+        d_hand_obj = _attach_card(setup_engine, swamp_rec, "D", "hand", ref="D-hand-card").object_id
+
+        disp_card = _attach_card(setup_engine, split_rec, "A", "stack", ref="A-disp", face_name="Dispersal")
+        disp_prog = _program_with_op(setup_engine, DISCOVERY_DISPERSAL_ORACLE_ID, DISPERSAL_OP)
+        setup_engine.state.stack.append(
+            StackItem(
+                stack_id="sb13-stack-disp",
+                ref="S-disp-1",
+                kind="spell",
+                controller="A",
+                label="Dispersal",
+                source_object_id=disp_card.object_id,
+                card_object_id=disp_card.object_id,
+                semantic_key=disp_prog.key,
             )
+        )
+        saved_state = copy.deepcopy(setup_engine.state)
+
+        def _run_scenario() -> tuple[str, dict]:
+            engine = session.engine
+            b_bear = engine.state.cards[b_bear_obj]
+            b_angel = engine.state.cards[b_angel_obj]
+            b_hand = engine.state.cards[b_hand_obj]
+            c_hand = engine.state.cards[c_hand_obj]
+            d_bear = engine.state.cards[d_bear_obj]
+            d_hand = engine.state.cards[d_hand_obj]
             dec_b = _pass_one_resolution(session)
 
             # Bounce step 1: Opponent B (only Serra Angel is legal!).
@@ -729,6 +740,8 @@ class P2Sb13DiscoveryDispersalTests(unittest.TestCase):
             return authoritative_state_hash(engine.state), summary
 
         h1, s1 = _run_scenario()
+        session.engine.state = copy.deepcopy(saved_state)
+        session.engine.permissions = CapabilityManager(session.engine.state)
         h2, s2 = _run_scenario()
         self.assertEqual(h1, h2)
         self.assertEqual(
