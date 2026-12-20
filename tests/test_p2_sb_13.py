@@ -203,7 +203,8 @@ def _attach_card(
         ),
     )
     engine.state.cards[object_id] = card
-    engine.state.players[seat].zones[zone].append(object_id)
+    if zone != "stack":
+        engine.state.players[seat].zones[zone].append(object_id)
     return card
 
 
@@ -219,7 +220,7 @@ def _add_lands_and_mana(
             player.mana_pool["C"] = player.mana_pool.get("C", 0) + count
         else:
             player.mana_pool[color] = player.mana_pool.get(color, 0) + count
-    swamp = db.by_name("Swamp")
+    swamp = db.lookup("Swamp")
     for _ in range(sum(colors.values())):
         _attach_card(engine, swamp, seat, "battlefield")
 
@@ -231,18 +232,21 @@ def _program_with_op(engine: CommanderEngine, oracle_id: str, op: str):
     raise AssertionError(f"No program for oracle_id={oracle_id!r} with op={op!r}")
 
 
-def _flush_triggers_and_pump(session: CommanderSession) -> None:
-    engine = session.engine
-    engine.state.pending_decision = None
-    engine.state.passed_players = []
-    engine.pump()
+def _flush_triggers(session: CommanderSession) -> None:
+    from quorune.trigger_processing import begin_pending_trigger_batch
+
+    begin_pending_trigger_batch(session.engine)
 
 
 def _pass_one_resolution(session: CommanderSession, *, max_steps: int = 24):
     """Pass priority until the top stack item resolves or a non-priority decision opens."""
     engine = session.engine
+    _flush_triggers(session)
     start_len = len(engine.state.stack)
-    _flush_triggers_and_pump(session)
+    if start_len == 0:
+        return engine.state.pending_decision
+    engine.state.pending_decision = None
+    engine._grant_priority(engine.state.active_player)
     for _ in range(max_steps):
         dec = engine.state.pending_decision
         if dec is not None and dec.kind != "priority":
@@ -371,7 +375,7 @@ class P2Sb13CaseOfTheShiftingVisageTests(unittest.TestCase):
         session, _ = _build_session(self.db, seed=1301)
         engine = session.engine
         case_rec = self.db.by_oracle_id(CASE_VISAGE_ORACLE_ID)
-        swamp_rec = self.db.by_name("Swamp")
+        swamp_rec = self.db.lookup("Swamp")
         case_card = _attach_card(engine, case_rec, "A", "battlefield", ref="A-case")
         self.assertFalse(is_case_solved(case_card))
 
@@ -382,6 +386,7 @@ class P2Sb13CaseOfTheShiftingVisageTests(unittest.TestCase):
             "step.begin",
             {"phase": "ending", "step": "end", "player": "A"},
         )
+        _flush_triggers(session)
         self.assertEqual(len(engine.state.stack), 0)
         self.assertFalse(is_case_solved(case_card))
 
@@ -391,6 +396,7 @@ class P2Sb13CaseOfTheShiftingVisageTests(unittest.TestCase):
             "step.begin",
             {"phase": "ending", "step": "end", "player": "A"},
         )
+        _flush_triggers(session)
         self.assertEqual(len(engine.state.stack), 1)
 
         # Intervening-if failure at resolution: remove 1 card before resolution (14 left).
@@ -408,6 +414,7 @@ class P2Sb13CaseOfTheShiftingVisageTests(unittest.TestCase):
             "step.begin",
             {"phase": "ending", "step": "end", "player": "A"},
         )
+        _flush_triggers(session)
         self.assertEqual(len(engine.state.stack), 1)
         _pass_one_resolution(session)
         self.assertTrue(is_case_solved(case_card))
@@ -425,8 +432,8 @@ class P2Sb13CaseOfTheShiftingVisageTests(unittest.TestCase):
         session, _ = _build_session(self.db, seed=1302)
         engine = session.engine
         case_rec = self.db.by_oracle_id(CASE_VISAGE_ORACLE_ID)
-        bear_rec = self.db.by_name("Grizzly Bears")
-        leg_rec = self.db.by_name("Isamaru, Hound of Konda")
+        bear_rec = self.db.lookup("Grizzly Bears")
+        leg_rec = self.db.lookup("Isamaru, Hound of Konda")
 
         case_card = _attach_card(engine, case_rec, "A", "battlefield", ref="A-case")
         bear_card = _attach_card(engine, bear_rec, "A", "stack", ref="A-bear")
@@ -452,6 +459,7 @@ class P2Sb13CaseOfTheShiftingVisageTests(unittest.TestCase):
                 "object_id": bear_card.object_id,
             },
         )
+        _flush_triggers(session)
         self.assertEqual(len(engine.state.stack), 1)
 
         # Mark solved -> legendary creature cast MUST NOT trigger.
@@ -477,6 +485,7 @@ class P2Sb13CaseOfTheShiftingVisageTests(unittest.TestCase):
                 "object_id": leg_card.object_id,
             },
         )
+        _flush_triggers(session)
         self.assertEqual(len(engine.state.stack), 2)
 
         # Opponent casting nonlegendary creature MUST NOT trigger.
@@ -501,9 +510,12 @@ class P2Sb13CaseOfTheShiftingVisageTests(unittest.TestCase):
                 "object_id": opp_bear.object_id,
             },
         )
+        _flush_triggers(session)
         self.assertEqual(len(engine.state.stack), 3)
 
-        # Remove leg & opp items; trigger on A's nonlegendary Grizzly Bears!
+        # Remove leg & opp cards/items so state stays invariant; trigger on A's nonlegendary Grizzly Bears!
+        del engine.state.cards[leg_card.object_id]
+        del engine.state.cards[opp_bear.object_id]
         engine.state.stack = [bear_item]
         engine._dispatch_semantic_event(
             "spell.cast",
@@ -515,6 +527,7 @@ class P2Sb13CaseOfTheShiftingVisageTests(unittest.TestCase):
                 "object_id": bear_card.object_id,
             },
         )
+        _flush_triggers(session)
         self.assertEqual(len(engine.state.stack), 2)
         # Resolve trigger -> puts spell_copy on top of stack (resolves BEFORE original!).
         _pass_one_resolution(session)
@@ -552,6 +565,7 @@ class P2Sb13CaseOfTheShiftingVisageTests(unittest.TestCase):
             "step.begin",
             {"phase": "beginning", "step": "upkeep", "player": "A"},
         )
+        _flush_triggers(session)
         self.assertEqual(len(engine.state.stack), 1)
         dec = _pass_one_resolution(session)
         self.assertIsNotNone(dec)
@@ -613,9 +627,9 @@ class P2Sb13DiscoveryDispersalTests(unittest.TestCase):
             session, _ = _build_session(self.db, seed=1305)
             engine = session.engine
             split_rec = self.db.by_oracle_id(DISCOVERY_DISPERSAL_ORACLE_ID)
-            bear_rec = self.db.by_name("Grizzly Bears")  # MV 2
-            angel_rec = self.db.by_name("Serra Angel")  # MV 5
-            swamp_rec = self.db.by_name("Swamp")  # land
+            bear_rec = self.db.lookup("Grizzly Bears")  # MV 2
+            angel_rec = self.db.lookup("Serra Angel")  # MV 5
+            swamp_rec = self.db.lookup("Swamp")  # land
 
             # Opponent B: Bear (MV 2) + Serra Angel (MV 5) -> MUST bounce Serra Angel!
             b_bear = _attach_card(engine, bear_rec, "B", "battlefield", ref="B-bear")
@@ -764,8 +778,8 @@ class P2Sb13GrimCaptainsLockerTests(unittest.TestCase):
         session, _ = _build_session(self.db, seed=1307)
         engine = session.engine
         locker_rec = self.db.by_oracle_id(LOCKER_ORACLE_ID)
-        bear_rec = self.db.by_name("Grizzly Bears")
-        swamp_rec = self.db.by_name("Swamp")
+        bear_rec = self.db.lookup("Grizzly Bears")
+        swamp_rec = self.db.lookup("Swamp")
 
         locker = _attach_card(engine, locker_rec, "A", "battlefield", ref="A-locker")
         early_bear = _attach_card(engine, bear_rec, "A", "graveyard", ref="A-early-bear")
@@ -820,7 +834,11 @@ class P2Sb13GrimCaptainsLockerTests(unittest.TestCase):
 
         # Real Escape cast option commit: pay {3}{B} + exile 4 other cards from graveyard.
         _add_lands_and_mana(engine, self.db, "A", {"GENERIC": 3, "B": 1})
-        _flush_triggers_and_pump(session)
+        engine.state.active_player = "A"
+        engine.state.phase = "precombat_main"
+        engine.state.step = "main"
+        engine.state.pending_decision = None
+        engine._grant_priority("A")
         actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         cast_offer = [
             (action, price)
