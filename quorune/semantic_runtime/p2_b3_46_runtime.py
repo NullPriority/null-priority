@@ -715,7 +715,6 @@ def _execute_identity_thief_attack(
     # Snapshot copiable values BEFORE exiling the target (CR 707.2 / CR 608.2h).
     overrides = _snapshot_copiable_values(sink, target)
     exiled_oid = str(target.object_id)
-    exiled_lid = _card_logical_id(target)
     exiled_ref = str(target.ref)
     exiled_owner = str(target.owner)
     turn_seq = int(getattr(sink.state, "turn_sequence", 0) or 0)
@@ -728,6 +727,9 @@ def _execute_identity_thief_attack(
             "target_ref": exiled_ref,
             "delayed_return_registered": False,
         }
+    # Capture logical_object_id AFTER the move to exile (CR 400.7 creates a new object in exile).
+    exiled_card = sink.state.cards.get(exiled_oid, target)
+    exiled_lid = _card_logical_id(exiled_card)
 
     # If Identity Thief is still on the battlefield, become a copy until end of turn.
     became_copy = False
