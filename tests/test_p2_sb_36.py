@@ -77,6 +77,7 @@ _TARGET_ORACLE_IDS = (CHARNEL_ORACLE_ID, WATCHER_ORACLE_ID, DINOSAURS_ORACLE_ID)
 
 
 def _cloned_registry_with_sb36_trusted() -> CapabilityRegistry:
+    default_reg = load_default_capability_registry()
     raw = read_capability_registry_document(_REGISTRY_PATH)
     tmpl = next(c for c in raw["capabilities"] if c["id"] == "token.creation.fixed_definition")
     for cap_id, deps in (
@@ -87,7 +88,10 @@ def _cloned_registry_with_sb36_trusted() -> CapabilityRegistry:
         row = copy.deepcopy(tmpl)
         row.update(id=cap_id, dependencies=deps, status="trusted", blockers=[])
         raw["capabilities"].append(row)
-    return CapabilityRegistry(raw)
+    reg = CapabilityRegistry(raw)
+    if default_reg.evidence_fingerprint is not None:
+        reg.mark_evidence_verified(default_reg.evidence_fingerprint)
+    return reg
 
 
 def _is_sb36_program(prog) -> bool:
@@ -102,23 +106,27 @@ def _build_session(db: CardDatabase, seed: int) -> tuple[CommanderSession, Capab
         ["Isamaru, Hound of Konda"],
     )
     decks = {"A": deck, "B": deck, "C": deck, "D": deck}
-    default_reg = load_default_capability_registry()
     trusted_reg = _cloned_registry_with_sb36_trusted()
     sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
+    # Compile with trusted_reg so complete-card admission certificates are emitted
+    # on sibling Suspend programs (requires_complete_card_program: True).
     register_generated_programs(
         db,
         sem,
         records,
         trust_level="provisional",
-        capability_registry=default_reg,
+        capability_registry=trusted_reg,
         capability_profile="commander_review",
     )
 
     target_keys: set[str] = set()
     for oid in _TARGET_ORACLE_IDS:
         for prog in list(sem.programs_for_oracle(oid)):
-            if _is_sb36_program(prog):
+            deps = tuple(prog.capability_dependencies or ())
+            if _is_sb36_program(prog) or (
+                deps and trusted_reg.closure(deps, profile="commander_review").trusted
+            ):
                 closure = dict(prog.capability_closure or {})
                 closure["trusted"] = True
                 closure["blockers"] = []
@@ -186,7 +194,8 @@ def _attach_card(
         entered_battlefield_turn_sequence=max(0, engine.state.turn_sequence - 1) if zone == "battlefield" else None,
     )
     engine.state.cards[object_id] = card
-    engine.state.players[seat].zones[zone].append(object_id)
+    if zone != "stack":
+        engine.state.players[seat].zones[zone].append(object_id)
     return card
 
 
