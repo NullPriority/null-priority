@@ -1682,6 +1682,12 @@ def _discover_dealt(host, result, trigger_sources, trigger_source_zones, trigger
             if event.source_logical_object_id in source_totals:
                 event_context["source_damage_dealt"] = source_totals[event.source_logical_object_id]
             event_context["event_id"] = result.event_batch_id
+            if event.combat and event.target_kind == "player":
+                from .semantic_runtime.p2_b2_04_runtime import source_was_turned_face_up_this_turn
+                event_context["damage_event_sequence"] = host.state.event_sequence
+                event_context["source_turned_face_up_this_turn"] = source_was_turned_face_up_this_turn(
+                    host, event.source_object_id,
+                )
             _collect_dealt_damage_triggers(host, event_context, sources=trigger_sources,
                 source_zones=trigger_source_zones, trigger_batch=trigger_batch)
             if host._semantic_pause_annotation() is not None:

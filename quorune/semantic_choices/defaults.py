@@ -469,6 +469,7 @@ def _selection_and_replacement_handlers():
         Vault112Chapter3ChoiceHandler,
         Vault11SecretVoteChoiceHandler,
     )
+    from .p2_b2_04_choices import InnocuousResearcherEndStepChoiceHandler
     return (
         Vault112Chapter3ChoiceHandler(),
         Vault11SecretVoteChoiceHandler(),
@@ -537,4 +538,5 @@ def _selection_and_replacement_handlers():
         AdmiralBrassReanimateChoiceHandler(),
         SteamboatEtbExileChoiceHandler(),
         SteamboatAttackExileChoiceHandler(),
+        InnocuousResearcherEndStepChoiceHandler(),
     )

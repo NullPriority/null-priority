@@ -31,12 +31,24 @@ def apply_counter_bound_attack_restriction(host, intent: CounterBoundAttackRestr
 
 
 def counter_bound_attack_options(state, attacker, defenders, planeswalkers):
-    protected = {
-        entry.spec.protected_player
+    entries = [
+        entry.spec
         for entry in collect_game_rule_effects(state.continuous_effects or ())
         if entry.kind == "counter_bound_attack_restriction" and entry.spec.applies(attacker)
-    }
-    if not protected:
+    ]
+    if not entries:
         return tuple(defenders)
+    protected = {spec.protected_player for spec in entries}
+    duty_protected = {spec.protected_player for spec in entries if spec.counter_name == "duty"}
     prohibited = protected | {row["id"] for row in planeswalkers if row["controller"] in protected}
+    if duty_protected:
+        for card in state.cards.values():
+            if (
+                card.zone == "battlefield"
+                and not card.phased_out
+                and not card.face_down
+                and card.controller in duty_protected
+                and "battle" in str(getattr(card.initial_identity, "type_line", "") or "").casefold()
+            ):
+                prohibited.add(card.ref)
     return tuple(reference for reference in defenders if reference not in prohibited)
