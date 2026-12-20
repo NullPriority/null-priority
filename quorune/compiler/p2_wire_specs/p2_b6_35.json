@@ -1,0 +1,110 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b6-35-unseal-the-necropolis",
+      "card_name": "Unseal the Necropolis",
+      "face_name": "Unseal the Necropolis",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Each player mills three cards. Then you return up to two creature cards from your graveyard to your hand."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b6-35-unseal-the-necropolis-v1",
+          "effects": [
+            {
+              "op": "p2_b6_35_unseal_the_necropolis",
+              "p2_b6_35_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-35",
+            "cr-400-7",
+            "cr-608-2",
+            "cr-701-13"
+          ],
+          "capability_deps": [
+            "spell.unseal_the_necropolis.each_player_mills_three_return_up_to_two_creatures"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via UnsealTheNecropolisChoiceHandler, UnsealTheNecropolisReturnChoiceHandler, UnsealTheNecropolisMillIntent, and UnsealTheNecropolisReturnIntent: each in-game player mills up to three cards in APNAP order, then the controller may return up to two creature cards from their graveyard to their hand."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b6-35-elrond-master-of-healing",
+      "card_name": "Elrond, Master of Healing",
+      "face_name": "Elrond, Master of Healing",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever you scry, put a +1/+1 counter on each of up to X target creatures, where X is the number of cards looked at while scrying this way."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "scry",
+          "template_id": "p2-b6-35-elrond-scry-counters-v1",
+          "effects": [
+            {
+              "op": "p2_b6_35_elrond_scry_counters",
+              "p2_b6_35_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-35",
+            "cr-122-1a",
+            "cr-603-2",
+            "cr-608-2b",
+            "cr-701-18"
+          ],
+          "capability_deps": [
+            "triggered.elrond_master_of_healing.scry_put_plus_one_counters"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ElrondScryCountersChoiceHandler and ElrondScryCountersIntent: when the controller scries, puts a +1/+1 counter on each of up to X target creatures where X is the number of cards looked at while scrying."
+        },
+        {
+          "match": {
+            "exact_material": "Whenever a creature you control with a +1/+1 counter on it becomes the target of a spell or ability an opponent controls, you may draw a card."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "becomes_target",
+          "template_id": "p2-b6-35-elrond-target-draw-v1",
+          "effects": [
+            {
+              "op": "p2_b6_35_elrond_target_draw",
+              "p2_b6_35_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-35",
+            "cr-121-1",
+            "cr-122-1a",
+            "cr-603-2"
+          ],
+          "capability_deps": [
+            "triggered.elrond_master_of_healing.targeted_with_counter_may_draw"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ElrondTargetDrawChoiceHandler and ElrondTargetDrawIntent: when a creature you control with a +1/+1 counter becomes the target of a spell or ability an opponent controls, you may draw a card."
+        }
+      ]
+    }
+  ]
+}
