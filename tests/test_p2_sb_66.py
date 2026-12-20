@@ -327,7 +327,7 @@ class TestP2Sb66WilfredAndZygon(unittest.TestCase):
 
         prep2_choose = handler.prepare(dict(prep2.continuation_effect), ctx)
         self.assertIsNotNone(prep2_choose.request)
-        self.assertEqual(prep2_choose.request.schema.legal_refs, (bears.ref,))
+        self.assertEqual(prep2_choose.request.choice.legal_refs, (bears.ref,))
 
         # Hidden-info check: opponent B's projected packet must not leak Grizzly Bears from A's library.
         pkt_b = StateProjector(engine.card_db, engine.state).packet("pilot:B", ProjectionCursor())
@@ -388,7 +388,7 @@ class TestP2Sb66WilfredAndZygon(unittest.TestCase):
         self.assertEqual(prep.preparation_intents, ())
         prep_choose = handler.prepare(dict(prep.continuation_effect), ctx)
         self.assertIsNotNone(prep_choose.request)
-        self.assertEqual(prep_choose.request.schema.legal_refs, (bears.ref,))
+        self.assertEqual(prep_choose.request.choice.legal_refs, (bears.ref,))
 
         # Decline putting bears onto battlefield -> both go to bottom.
         comp = handler.complete(dict(prep_choose.continuation_effect), {"selected_refs": []}, ctx)
@@ -430,7 +430,7 @@ class TestP2Sb66WilfredAndZygon(unittest.TestCase):
             ctx,
         )
         # Cannot target itself; only Grizzly Bears is legal.
-        self.assertEqual(prep.request.schema.legal_refs, (target.ref,))
+        self.assertEqual(prep.request.choice.legal_refs, (target.ref,))
         comp = handler.complete(dict(prep.continuation_effect), {"selected_refs": [target.ref]}, ctx)
         _, res = execute_p2_b3_06_intent(engine, comp.intents[0])
         self.assertTrue(res["tapped"])

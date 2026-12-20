@@ -233,17 +233,20 @@ class WilfredMottUpkeepChoiceHandler:
             )
 
         request = SemanticChoiceRequest(
-            actor=controller,
             prompt=(
                 f"Wilfred Mott — You may put a nonland permanent card with mana value 3 or less "
                 f"from among the top {len(looked_refs)} card(s) of your library onto the battlefield."
             ),
-            schema=ObjectChoice(
+            choice=ObjectChoice(
+                field_name="selected_refs",
                 legal_refs=tuple(cand_refs),
-                min_select=0,
-                max_select=1,
+                zones=("library",),
+                minimum=0,
+                maximum=1,
+                optional=True,
+                visibility="private",
             ),
-            metadata=FrozenMap({
+            public_context=FrozenMap({
                 "handler_id": self.handler_id,
                 "card_name": WILFRED_NAME,
                 "looked_count": len(looked_refs),
@@ -299,7 +302,6 @@ class WilfredMottUpkeepChoiceHandler:
                     reason=WILFRED_NAME,
                 ),
             ),
-            continuation_effect=None,
         )
 
 
@@ -397,14 +399,17 @@ class ZygonBodyPrintChoiceHandler:
 
         legal_refs = tuple(r.ref for r in legal_rows)
         request = SemanticChoiceRequest(
-            actor=controller,
             prompt="Zygon Infiltrator — Choose another target creature to tap, put a stun counter on, and copy.",
-            schema=ObjectChoice(
+            choice=ObjectChoice(
+                field_name="selected_refs",
                 legal_refs=legal_refs,
-                min_select=1,
-                max_select=1,
+                zones=("battlefield",),
+                minimum=1,
+                maximum=1,
+                optional=False,
+                visibility="public",
             ),
-            metadata=FrozenMap({
+            public_context=FrozenMap({
                 "handler_id": self.handler_id,
                 "card_name": ZYGON_NAME,
             }),
@@ -455,7 +460,6 @@ class ZygonBodyPrintChoiceHandler:
                     reason=ZYGON_NAME,
                 ),
             ),
-            continuation_effect=None,
         )
 
 
