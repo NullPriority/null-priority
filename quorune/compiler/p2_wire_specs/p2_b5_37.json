@@ -1,0 +1,84 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b5-37-days-undoing",
+      "card_name": "Day's Undoing",
+      "face_name": "Day's Undoing",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Each player shuffles their hand and graveyard into their library, then draws seven cards. If it's your turn, end the turn."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b5-37-days-undoing-v1",
+          "effects": [
+            {
+              "op": "p2_b5_37_days_undoing",
+              "p2_b5_37_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-37",
+            "cr-121-1",
+            "cr-514-1",
+            "cr-608-2",
+            "cr-701-20",
+            "cr-721-1"
+          ],
+          "capability_deps": [
+            "spell.days_undoing.wheel_seven_end_turn_if_yours"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via DaysUndoingChoiceHandler and DaysUndoingIntent: in APNAP order each player shuffles their hand and graveyard into their library and draws seven cards; if it is the controller's turn, exiles all spells and abilities from the stack, clears marked damage, ends turn-duration effects, and moves to cleanup."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b5-37-metamorphose",
+      "card_name": "Metamorphose",
+      "face_name": "Metamorphose",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Put target permanent an opponent controls on top of its owner's library. That opponent may put an artifact, creature, enchantment, or land card from their hand onto the battlefield."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b5-37-metamorphose-v1",
+          "effects": [
+            {
+              "op": "p2_b5_37_metamorphose",
+              "p2_b5_37_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-37",
+            "cr-115-1",
+            "cr-401-2",
+            "cr-603-5",
+            "cr-608-2b"
+          ],
+          "capability_deps": [
+            "spell.metamorphose.tuck_opponent_permanent_may_put_card"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via MetamorphoseChoiceHandler and MetamorphosePutChoiceHandler: puts target permanent an opponent controls on top of its owner's library, then if it was legal on resolution, that opponent may put an artifact, creature, enchantment, or land card from their hand onto the battlefield."
+        }
+      ]
+    }
+  ]
+}
