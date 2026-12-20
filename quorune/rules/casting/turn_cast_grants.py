@@ -15,6 +15,7 @@ from ...util import stable_json
 from ..turn_cast_grant_model import (
     COMMAND_GRAVEYARD_CAST_HANDLER, TURN_CAST_GRANT_EVENT, TURN_CAST_GRANT_FIELD,
     GRAVEYARD_SPELL_PERMANENT_TYPES, TURN_CAST_GRANT_HANDLERS, TURN_CAST_RETRACE_HANDLER,
+    TURN_CAST_SUBTYPE_RETRACE_HANDLER,
     TurnCastGrantScope, TurnCastGrantSpec,
     cast_grant_usage_key, validate_turn_cast_grant_use,
 )
@@ -22,8 +23,7 @@ from .face_queries import current_printed_cast_mana_cost
 
 
 def _battlefield_turn_cast_sources(host, seat):
-    if host.state.active_player != seat:
-        return ()
+    on_own_turn = host.state.active_player == seat
     candidates = []
     for source in host._semantic_event_sources(zones={'battlefield'}):
         if source.zone != 'battlefield' or source.phased_out or source.controller != seat:
@@ -37,12 +37,18 @@ def _battlefield_turn_cast_sources(host, seat):
             handlers = {d.get('handler_id') for d in program.handlers}
             if not handlers & TURN_CAST_GRANT_HANDLERS:
                 continue
+            if not on_own_turn and TURN_CAST_SUBTYPE_RETRACE_HANDLER not in handlers:
+                continue
             if (
                 host.semantic_program_is_current_trusted(program)
                 and program_has_complete_card_program_admission(program)
                 and program_matches_face(record, program, source)
-                and (TURN_CAST_RETRACE_HANDLER in handlers or cast_grant_usage_available(
-                    source, ability_id=program.key, turn_sequence=host.state.turn_sequence))
+                and (
+                    TURN_CAST_RETRACE_HANDLER in handlers
+                    or TURN_CAST_SUBTYPE_RETRACE_HANDLER in handlers
+                    or cast_grant_usage_available(
+                        source, ability_id=program.key, turn_sequence=host.state.turn_sequence)
+                )
             ):
                 candidates.append((source, program))
     return tuple(candidates)
@@ -111,6 +117,26 @@ def _retrace_use_fields(host, seat, card, spec, *, selected_types):
             'cast_face': face, 'printed_mana_cost': current_printed_cast_mana_cost(host, card, record)}
 
 
+def _battlefield_subtype_retrace_effect_sources(host, seat):
+    candidates = []
+    for source in host._semantic_event_sources(zones={'battlefield'}):
+        if source.zone != 'battlefield' or source.phased_out or source.controller != seat:
+            continue
+        record = host.card_record(source)
+        if record is None:
+            continue
+        for program in host.semantics.programs_for_oracle(
+            record.oracle_id, active_zone='battlefield', event=TURN_CAST_GRANT_EVENT,
+        ):
+            if not host.semantic_program_is_current_trusted(program):
+                continue
+            if not program_matches_face(record, program, source):
+                continue
+            if (getattr(program, 'provenance', {}) or {}).get('template_id') == 'p2-b2-08-deeproot-historian-retrace-v1':
+                candidates.append((source, program, ('druid', 'merfolk')))
+    return tuple(candidates)
+
+
 def current_turn_cast_grants(host, seat, card, *, cast_type_line=None, for_land=False):
     if card.zone == "exile" and not for_land:
         from ..linked_death_cast import permits
@@ -126,11 +152,12 @@ def current_turn_cast_grants(host, seat, card, *, cast_type_line=None, for_land=
     if card.owner != seat or card.object_kind != 'card':
         return ()
     battlefield = _battlefield_turn_cast_sources(host, seat)
+    subtype_retrace = _battlefield_subtype_retrace_effect_sources(host, seat) if card.zone == 'graveyard' and not for_land else ()
     command = _command_graveyard_cast_sources(host, seat) if card.zone == 'graveyard' and not for_land else ()
     from ..resolved_graveyard_creature_cast import creature_cast_use, current_creature_cast_receipts
 
     resolved = current_creature_cast_receipts(host, seat) if card.zone == "graveyard" and not for_land else ()
-    if not battlefield and not command and not resolved:
+    if not battlefield and not subtype_retrace and not command and not resolved:
         return ()
     from ...semantic_runtime.cast_costs import default_cast_cost_component_registry
 
@@ -176,6 +203,14 @@ def current_turn_cast_grants(host, seat, card, *, cast_type_line=None, for_land=
                     result.extend(_available_grant_uses(host, source, program, spec, row=row, for_land=for_land))
     if resolved and "creature" in row.types:
         result.extend(creature_cast_use(receipt, label) for receipt, label in resolved)
+    if subtype_retrace and not for_land:
+        from ..turn_cast_grant_model import subtype_graveyard_retrace_grant
+        for source, program, subtypes in subtype_retrace:
+            spec = subtype_graveyard_retrace_grant(subtypes)
+            quote = _retrace_use_fields(host, seat, card, spec, selected_types=row.types)
+            if quote is not None:
+                use, = _available_grant_uses(host, source, program, spec, row=row, for_land=False)
+                result.append({**use, **quote})
     return tuple(sorted(result, key=lambda r: (r['source'], r['program'], r.get("grant_id", ""))))
 
 
