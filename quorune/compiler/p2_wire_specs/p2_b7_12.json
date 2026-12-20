@@ -1,0 +1,83 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b7-12-graven-lore",
+      "card_name": "Graven Lore",
+      "face_name": "Graven Lore",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Scry X, where X is the amount of {S} spent to cast this spell, then draw three cards."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b7-12-graven-lore-v1",
+          "effects": [
+            {
+              "op": "p2_b7_12_graven_lore",
+              "p2_b7_12_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-12",
+            "cr-107-4h",
+            "cr-121-1",
+            "cr-608-2",
+            "cr-701-18"
+          ],
+          "capability_deps": [
+            "spell.graven_lore.snow_spent_scry_then_draw_three"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via GravenLoreChoiceHandler: reads the amount of snow mana {S} spent to cast Graven Lore, performs scry X over the top X cards of controller's library (choosing which to put on the bottom), and then draws three cards."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b7-12-karfell-harbinger",
+      "card_name": "Karfell Harbinger",
+      "face_name": "Karfell Harbinger",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "{T}: Add {U}. Spend this mana only to foretell a card from your hand or cast an instant or sorcery spell."
+          },
+          "node_index": 0,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": "activated.tap",
+          "template_id": "p2-b7-12-karfell-harbinger-v1",
+          "effects": [
+            {
+              "op": "p2_b7_12_karfell_harbinger",
+              "p2_b7_12_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-12",
+            "cr-106-6",
+            "cr-602-2",
+            "cr-605-1",
+            "cr-702-143"
+          ],
+          "capability_deps": [
+            "activated.karfell_harbinger.tap_add_u_foretell_or_instant_sorcery"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via KarfellHarbingerChoiceHandler: taps Karfell Harbinger to add {U} to controller's mana pool with a CR 106.6 restriction limiting expenditure to foretelling a card from hand or casting an instant or sorcery spell."
+        }
+      ]
+    }
+  ]
+}
