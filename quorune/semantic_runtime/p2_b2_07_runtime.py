@@ -588,6 +588,8 @@ def execute_nacatl_war_pride_intent(
         ordered_groups = [(intent.defending_player, count)]
 
     created_refs: list[str] = []
+    from ..combat_relationship_state import AttackDeclarationAssignment, _write_attack
+
     for target_seat, group_qty in ordered_groups:
         refs = create_tokens(
             sink,
@@ -601,6 +603,25 @@ def execute_nacatl_war_pride_intent(
             copy_snapshot=snapshot,
             reason=intent.reason,
         )
+        for ref in refs:
+            tok = sink._resolve_object(intent.actor, ref, zones={"battlefield"})
+            if (
+                tok is not None
+                and tok.zone == "battlefield"
+                and not tok.phased_out
+                and sink.state.combat is not None
+                and tok.object_id not in sink.state.combat.attackers
+            ):
+                _write_attack(
+                    sink.state.combat,
+                    sink.state.cards,
+                    AttackDeclarationAssignment(
+                        attacker_object_id=tok.object_id,
+                        target=target_seat,
+                        target_kind="player",
+                        defending_player=target_seat,
+                    ),
+                )
         created_refs.extend(refs)
 
     if created_refs:

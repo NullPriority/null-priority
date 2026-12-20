@@ -31,7 +31,10 @@ from tests.common import resolve_pinned_card_db
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.combat_constraints import DeclarationConstraintError
-from quorune.attack_transition_engine_adapter import commit_engine_attack_declaration
+from quorune.attack_transition_engine_adapter import (
+    attack_transition_stack_items,
+    commit_engine_attack_declaration,
+)
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
 from quorune.compiler.program_generation import register_generated_programs
 from quorune.deck import DeckDefinition, DeckEntry
@@ -87,7 +90,11 @@ from quorune.semantic_runtime.p2_b2_07_runtime import (
 )
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
-from quorune.trigger_processing import begin_pending_trigger_batch
+from quorune.trigger_processing import (
+    begin_pending_trigger_batch,
+    collect_trigger_items,
+    enqueue_trigger_batch,
+)
 from quorune.turn_history import roll_turn_history
 from quorune.zone_transitions import ZoneTransitionOwner
 from quorune.zone_trigger_events import ZoneTransitionKind
@@ -279,7 +286,8 @@ def _resolve_all_stack(session: CommanderSession, max_steps: int = 40) -> None:
             begin_pending_trigger_batch(engine)
             if engine.state.pending_decision is not None and engine.state.pending_decision.kind != "priority":
                 return
-            engine._grant_priority(engine.state.active_player)
+            if engine.state.pending_decision is None:
+                engine._grant_priority(engine.state.active_player)
         dec = session.state.pending_decision
         if dec is not None and dec.kind != "priority":
             return
@@ -289,7 +297,8 @@ def _resolve_all_stack(session: CommanderSession, max_steps: int = 40) -> None:
             continue
         principals = session.pending_principals()
         if not principals:
-            engine._grant_priority(engine.state.active_player)
+            if engine.state.pending_decision is None:
+                engine._grant_priority(engine.state.active_player)
             principals = session.pending_principals()
             if not principals:
                 return
@@ -376,15 +385,65 @@ def _enter_declare_blockers(engine: CommanderEngine) -> None:
     engine.state.step = "declare_blockers"
 
 
+def _declare_nacatl_attack(session: CommanderSession, nacatl: CardInstance, defender: str = "B") -> None:
+    engine = session.engine
+    nacatl.entered_battlefield_turn_sequence = 0
+    for _ in range(24):
+        dec = session.state.pending_decision
+        if dec is None:
+            engine._grant_priority(engine.state.active_player)
+            dec = session.state.pending_decision
+        if dec.kind == "combat.attackers":
+            res = session.act("pilot:A", {"action_id": "attack", "attackers": {nacatl.ref: defender}})
+            assert res.ok, f"Attack action failed: {res.summary}"
+            return
+        if dec.kind == "priority":
+            principals = session.pending_principals()
+            res = session.act(principals[0], {"action_id": "pass"})
+            assert res.ok, f"Pass failed before combat: {res.summary}"
+            continue
+        raise AssertionError(f"Unexpected decision {dec.kind} before combat.attackers")
+    raise AssertionError("Did not reach combat.attackers decision")
+
+
 def _advance_to_end_step(session: CommanderSession) -> None:
     engine = session.engine
-    engine.state.phase = "ending"
-    engine.state.step = "end_step"
-    engine._dispatch_semantic_event(
-        "step.begin",
-        {"phase": "ending", "step": "end_step", "player": engine.state.active_player},
-    )
-    _resolve_all_stack(session)
+    for _ in range(48):
+        dec = session.state.pending_decision
+        if dec is None:
+            break
+        if dec.kind == "combat.blockers":
+            principals = session.pending_principals()
+            seat = principals[0].split(":")[-1]
+            payload = dec.payload_by_actor.get(seat, {})
+            domains = payload.get("declaration_constraints", {}).get("domains", {})
+            # Pick distinct attackers for each blocker to satisfy exact-one requirements.
+            chosen_blocks: dict[str, str] = {}
+            used_attackers: set[str] = set()
+            for blocker_ref, options in sorted(domains.items()):
+                avail = [opt for opt in options if opt not in used_attackers]
+                if avail:
+                    chosen_blocks[blocker_ref] = avail[0]
+                    used_attackers.add(avail[0])
+            res = session.act(principals[0], {"action_id": "block", "blocks": chosen_blocks})
+            assert res.ok, f"Block action failed: {res.summary}"
+            continue
+        if dec.kind == "priority":
+            if (
+                engine.state.phase == "ending"
+                and engine.state.step == "end_step"
+                and not engine.state.stack
+                and not engine.state.pending_trigger_batches
+                and not any(dt.event_kind == "step.begin" for dt in engine.state.delayed_triggers)
+            ):
+                return
+            principals = session.pending_principals()
+            res = session.act(principals[0], {"action_id": "pass"})
+            assert res.ok, f"Pass failed advancing to end step: {res.summary}"
+            continue
+        if engine.state.turn_sequence > 1:
+            return
+        raise AssertionError(f"Unexpected decision {dec.kind} advancing to end step")
 
 
 class P2Sb22CompilerAndRegistrationTests(unittest.TestCase):
@@ -727,12 +786,7 @@ class P2Sb22NacatlWarPrideTests(unittest.TestCase):
             _add_card(engine, "Grizzly Bears", seat="B", zone="battlefield", ref="bear-1")
             _add_card(engine, "Grizzly Bears", seat="B", zone="battlefield", ref="bear-2")
 
-            _prepare_combat_attack_step(engine, "A")
-            commit_engine_attack_declaration(
-                engine,
-                controller="A",
-                chosen=[(nacatl, {"target": "B", "kind": "player", "defending_player": "B"})],
-            )
+            _declare_nacatl_attack(session, nacatl, "B")
             _resolve_all_stack(session)
 
             tokens = [
@@ -748,7 +802,8 @@ class P2Sb22NacatlWarPrideTests(unittest.TestCase):
 
             _advance_to_end_step(session)
             for tok in tokens:
-                self.assertEqual(tok.zone, "exile")
+                # CR 111.7 / 704.5d: exiled tokens cease to exist as a state-based action.
+                self.assertIn(tok.zone, {"exile", "outside"})
             self.assertEqual(nacatl.zone, "battlefield")
             h = authoritative_state_hash(engine.state)
             self.assertEqual(h, authoritative_state_hash(GameState.from_dict(engine.state.to_dict())))
@@ -761,12 +816,7 @@ class P2Sb22NacatlWarPrideTests(unittest.TestCase):
         engine = session.engine
         nacatl = _add_card(engine, NACATL_ORACLE_ID, seat="A", zone="battlefield", by_oid=True, ref="nacatl-a")
 
-        _prepare_combat_attack_step(engine, "A")
-        commit_engine_attack_declaration(
-            engine,
-            controller="A",
-            chosen=[(nacatl, {"target": "B", "kind": "player", "defending_player": "B"})],
-        )
+        _declare_nacatl_attack(session, nacatl, "B")
         _resolve_all_stack(session)
 
         tokens = [
@@ -781,19 +831,14 @@ class P2Sb22NacatlWarPrideTests(unittest.TestCase):
         nacatl = _add_card(engine, NACATL_ORACLE_ID, seat="A", zone="battlefield", by_oid=True, ref="nacatl-a")
         _add_card(engine, "Grizzly Bears", seat="B", zone="battlefield", ref="bear-1")
 
-        _prepare_combat_attack_step(engine, "A")
-        commit_engine_attack_declaration(
-            engine,
-            controller="A",
-            chosen=[(nacatl, {"target": "B", "kind": "player", "defending_player": "B"})],
-        )
-        if engine.state.pending_trigger_batches:
-            begin_pending_trigger_batch(engine)
+        _declare_nacatl_attack(session, nacatl, "B")
         # Remove Nacatl from battlefield before its attack trigger resolves.
         ZoneTransitionOwner(engine).move_card(
             nacatl.object_id, "graveyard", reason="removal before resolution",
             semantic_events=True, transition_kind=ZoneTransitionKind.ORDINARY,
         )
+        if engine.state.pending_decision is None:
+            engine._grant_priority(engine.state.active_player)
         _resolve_all_stack(session)
 
         tokens = [
@@ -811,12 +856,7 @@ class P2Sb22NacatlWarPrideTests(unittest.TestCase):
         _add_card(engine, "Grizzly Bears", seat="B", zone="battlefield", ref="bear-1")
         _add_card(engine, "Grizzly Bears", seat="B", zone="battlefield", ref="bear-2")
 
-        _prepare_combat_attack_step(engine, "A")
-        commit_engine_attack_declaration(
-            engine,
-            controller="A",
-            chosen=[(nacatl, {"target": "B", "kind": "player", "defending_player": "B"})],
-        )
+        _declare_nacatl_attack(session, nacatl, "B")
         _resolve_all_stack(session)
 
         chosen_seq = iter(["B", "C"])
