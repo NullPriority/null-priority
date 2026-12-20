@@ -12,10 +12,11 @@ from pathlib import Path
 from types import SimpleNamespace
 import unittest
 
-from quorune.carddb import CardDatabase, resolve_pinned_card_db
+from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
-from quorune.engine import CommanderEngine, GameConfig
-from quorune.model import CardInstance
+from quorune.engine import CommanderEngine
+from quorune.model import CardInstance, GameConfig
+from tests.common import resolve_pinned_card_db
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.p2_b4_48_choices import (
     LorthosAttacksChoiceHandler,
@@ -123,14 +124,14 @@ class TestP2Sb168(unittest.TestCase):
         self.assertFalse(any("Choose both if you pay" in m for m in promise_materials))
 
         registry = default_semantic_choice_registry()
-        self.assertIsNotNone(registry.handler_for(LORTHOS_OP))
-        self.assertIsNotNone(registry.handler_for(PROMISE_OP))
+        self.assertIsNotNone(registry.handler_for_operation(LORTHOS_OP))
+        self.assertIsNotNone(registry.handler_for_operation(PROMISE_OP))
         self.assertIn(LorthosAttacksIntent, CREATION_INTENT_TYPES)
         self.assertIn(PromiseOfPowerIntent, CREATION_INTENT_TYPES)
 
         db = CardDatabase(resolve_pinned_card_db())
-        lorthos_rec = db.get_card_by_name(LORTHOS_NAME)
-        promise_rec = db.get_card_by_name(PROMISE_NAME)
+        lorthos_rec = db.lookup(LORTHOS_NAME)
+        promise_rec = db.lookup(PROMISE_NAME)
         self.assertEqual(lorthos_rec.oracle_id, LORTHOS_ORACLE_ID)
         self.assertEqual(promise_rec.oracle_id, PROMISE_ORACLE_ID)
 
@@ -166,8 +167,8 @@ class TestP2Sb168(unittest.TestCase):
         engine = _make_engine(16803)
         handler = LorthosAttacksChoiceHandler()
         island_oid = engine.state.players["p1"].zones["library"][0]
-        island_rec = engine.card_db.get_card_by_name("Island")
-        swamp_rec = engine.card_db.get_card_by_name("Swamp")
+        island_rec = engine.card_db.lookup("Island")
+        swamp_rec = engine.card_db.lookup("Swamp")
 
         untapped = _add_card(
             engine,
