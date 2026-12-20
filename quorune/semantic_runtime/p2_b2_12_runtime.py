@@ -124,6 +124,17 @@ P2_B2_12_ORACLE_IDS: dict[str, str] = {
 # 1. Death in Heaven — Chapters I, II (mill 2 & linked GY exile) and III
 # ---------------------------------------------------------------------------
 
+def _item_source_logical_object_id(host: Any, item: Any) -> str | None:
+    source_logical = item.context.get("source_logical_object_id")
+    if type(source_logical) is str and source_logical:
+        return source_logical
+    if item.source_object_id:
+        src = host.state.cards.get(item.source_object_id)
+        if src is not None:
+            return src.logical_object_id
+    return None
+
+
 def bind_death_in_heaven_mill_exile(
     host: Any,
     item: Any,
@@ -133,7 +144,7 @@ def bind_death_in_heaven_mill_exile(
         raise ValueError("Death in Heaven chapter I/II effect requires p2_b2_12_version == 1")
     if item.context.get("currently_resolving") is not True:
         raise ValueError("Death in Heaven chapter I/II requires a resolving stack trigger")
-    source_logical = item.source_logical_object_id or item.context.get("source_logical_object_id")
+    source_logical = _item_source_logical_object_id(host, item)
     if type(source_logical) is not str or not source_logical:
         raise ValueError("Death in Heaven chapter I/II requires source_logical_object_id")
     target_player = None
@@ -163,7 +174,7 @@ def bind_death_in_heaven_reanimate_cybermen(
         raise ValueError("Death in Heaven chapter III effect requires p2_b2_12_version == 1")
     if item.context.get("currently_resolving") is not True:
         raise ValueError("Death in Heaven chapter III requires a resolving stack trigger")
-    source_logical = item.source_logical_object_id or item.context.get("source_logical_object_id")
+    source_logical = _item_source_logical_object_id(host, item)
     if type(source_logical) is not str or not source_logical:
         raise ValueError("Death in Heaven chapter III requires source_logical_object_id")
     bound = dict(raw_effect)
@@ -655,8 +666,10 @@ def canonicalize_confluence_modes(
 def copy_confluence_modes(source_item: Any) -> tuple[str, ...]:
     """Return the exact modes/counts for a copy of Doomsday Confluence (Scryfall 2023-10-13)."""
     ctx = getattr(source_item, "context", None) or {}
-    cast_x = ctx.get("chosen_x", ctx.get("cast_x", ctx.get("x", 0)))
-    modes = ctx.get("chosen_modes", ())
+    default_x = getattr(source_item, "x_value", None)
+    cast_x = ctx.get("chosen_x", ctx.get("cast_x", ctx.get("x", 0 if default_x is None else default_x)))
+    default_modes = getattr(source_item, "modes", ()) or ()
+    modes = ctx.get("chosen_modes", default_modes)
     return canonicalize_confluence_modes(modes, cast_x=cast_x)
 
 
@@ -669,10 +682,13 @@ def bind_doomsday_confluence_resolve(
         raise ValueError("Doomsday Confluence effect requires p2_b2_12_version == 1")
     if item.context.get("currently_resolving") is not True:
         raise ValueError("Doomsday Confluence requires a resolving stack spell")
-    cast_x = item.context.get("chosen_x", item.context.get("cast_x", item.context.get("x", 0)))
+    default_x = item.x_value
+    cast_x = item.context.get("chosen_x", item.context.get("cast_x", item.context.get("x", 0 if default_x is None else default_x)))
     if type(cast_x) is not int or cast_x < 0:
         raise ValueError("Doomsday Confluence X must be a nonnegative integer")
     raw_modes = item.context.get("chosen_modes")
+    if raw_modes is None and item.modes:
+        raw_modes = tuple(item.modes)
     if raw_modes is None:
         if cast_x == 0:
             ordered_modes: tuple[str, ...] = ()

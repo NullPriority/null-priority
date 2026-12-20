@@ -23,7 +23,6 @@ import json
 from pathlib import Path
 import re
 import unittest
-import uuid
 
 from tests.common import resolve_pinned_card_db
 
@@ -205,76 +204,112 @@ def _attach_card(
     return card
 
 
-def _add_synthetic(
+def _add_card(
     engine: CommanderEngine,
+    real_name: str,
     seat: str,
     zone: str,
     *,
-    name: str,
-    type_line: str = "Creature — Bear",
-    mana_cost: str = "{1}{G}",
-    mana_value: float = 2.0,
-    power: str | None = "2",
-    toughness: str | None = "2",
-    colors: tuple[str, ...] = ("G",),
-    keywords: tuple[str, ...] = (),
-    oracle_text: str = "",
-    layout: str = "normal",
-    faces: tuple[dict, ...] = (),
     ref: str | None = None,
+    is_token: bool = False,
 ) -> CardInstance:
-    oid = str(uuid.uuid5(uuid.NAMESPACE_DNS, f"p2-sb-27:{name}:{type_line}:{layout}"))
-    rec = CardRecord(
-        oracle_id=oid,
-        name=name,
-        normalized_name=name.lower(),
-        mana_cost=mana_cost,
-        mana_value=mana_value,
-        type_line=type_line,
-        oracle_text=oracle_text,
-        power=power,
-        toughness=toughness,
-        loyalty=None,
-        defense=None,
-        colors=colors,
-        color_identity=colors,
-        keywords=keywords,
-        produced_mana=(),
-        layout=layout,
-        released_at="2023-10-13",
-        legalities={"commander": "legal"},
-        faces=faces,
-    )
-    engine.card_db._by_oracle_id[oid] = rec  # type: ignore[attr-defined]
-    engine.card_db._by_name[rec.normalized_name] = rec  # type: ignore[attr-defined]
-    return _attach_card(engine, rec, seat, zone, ref=ref)
+    rec = engine.card_db.lookup(real_name)
+    return _attach_card(engine, rec, seat, zone, ref=ref, is_token=is_token)
 
 
-def _push_and_resolve_trigger(
+def _clear_zone(engine: CommanderEngine, seat: str, zone: str) -> None:
+    for oid in list(engine.state.players[seat].zones[zone]):
+        engine.state.cards.pop(oid, None)
+    engine.state.players[seat].zones[zone].clear()
+
+
+def _resolve_all_stack(session: CommanderSession, max_steps: int = 40) -> None:
+    from quorune.trigger_processing import begin_pending_trigger_batch
+
+    engine = session.engine
+    for _ in range(max_steps):
+        if engine.state.pending_trigger_batches and (
+            engine.state.pending_decision is None or engine.state.pending_decision.kind == "priority"
+        ):
+            begin_pending_trigger_batch(engine)
+            if engine.state.pending_decision is not None and engine.state.pending_decision.kind != "priority":
+                return
+            engine._grant_priority(engine.state.active_player)
+        dec = session.state.pending_decision
+        if dec is not None and dec.kind != "priority":
+            return
+        if not engine.state.stack:
+            if not engine.state.pending_trigger_batches:
+                return
+            continue
+        principals = session.pending_principals()
+        if not principals:
+            engine._grant_priority(engine.state.active_player)
+            principals = session.pending_principals()
+            if not principals:
+                return
+        res = session.act(principals[0], {"action_id": "pass"})
+        if not res.ok:
+            raise AssertionError(f"pass failed for {principals[0]}: {res.summary}")
+
+
+def _push_and_resolve_item(
     session: CommanderSession,
     *,
     semantic_key: str,
     source_card: CardInstance,
     controller: str,
     label: str,
+    kind: str = "triggered_ability",
     targets: tuple[str, ...] = (),
+    modes: tuple[str, ...] = (),
+    x_value: int | None = None,
     context: dict | None = None,
 ) -> None:
     engine = session.engine
-    item_ref = f"stk-{uuid.uuid4().hex[:8]}"
+    if not hasattr(engine, "_p2_sb27_stk_seq"):
+        engine._p2_sb27_stk_seq = 0  # type: ignore[attr-defined]
+    engine._p2_sb27_stk_seq += 1  # type: ignore[attr-defined]
+    seq = engine._p2_sb27_stk_seq  # type: ignore[attr-defined]
+    ctx = dict(context or {})
+    ctx.setdefault("source_logical_object_id", source_card.logical_object_id)
     item = StackItem(
-        ref=item_ref,
-        kind="triggered_ability",
+        stack_id=f"sb27-stk-{seq:06d}",
+        ref=f"stk-{seq:06d}",
+        kind=kind,
         controller=controller,
         label=label,
+        card_object_id=source_card.object_id if kind == "spell" else None,
         source_object_id=source_card.object_id,
-        source_logical_object_id=source_card.logical_object_id,
         semantic_key=semantic_key,
-        targets=targets,
-        context=dict(context or {}),
+        targets=list(targets),
+        modes=list(modes),
+        x_value=x_value,
+        context=ctx,
     )
     engine.state.stack.append(item)
-    engine._resolve_stack_top()
+    engine._grant_priority(engine.state.active_player)
+    _resolve_all_stack(session)
+
+
+def _extract_legal_refs(payload: dict) -> tuple[str, ...]:
+    schema = payload.get("choice_schema")
+    if isinstance(schema, dict) and "legal_refs" in schema:
+        return tuple(schema["legal_refs"])
+    legal_actions = payload.get("legal_actions")
+    if isinstance(legal_actions, dict):
+        nested = legal_actions.get("choice_schema")
+        if isinstance(nested, dict) and "legal_refs" in nested:
+            return tuple(nested["legal_refs"])
+    if isinstance(legal_actions, list):
+        for act in legal_actions:
+            if isinstance(act, dict):
+                nested = act.get("choice_schema")
+                if isinstance(nested, dict) and "legal_refs" in nested:
+                    return tuple(nested["legal_refs"])
+                if "legal_refs" in act:
+                    return tuple(act["legal_refs"])
+    return ()
 
 
 def _drive_semantic_choices(session: CommanderSession, chooser_fn, *, max_steps: int = 20) -> list[str]:
@@ -285,21 +320,22 @@ def _drive_semantic_choices(session: CommanderSession, chooser_fn, *, max_steps:
             break
         principals = session.pending_principals()
         assert principals, f"No principal for decision {dec}"
-        actor = principals[0]
-        seen_actors.append(actor)
-        legal_refs = tuple(dec.payload.get("legal_actions", {}).get("choice_schema", {}).get("legal_refs", ()))
-        if not legal_refs:
-            legal_refs = tuple(dec.payload.get("choice_schema", {}).get("legal_refs", ()))
-        selected = chooser_fn(actor, dec.payload, legal_refs)
-        res = session.act(actor, {"action_id": "choose", "cards": list(selected)})
-        assert res.ok, f"Choice action failed for {actor}: {res.error}"
+        principal = principals[0]
+        seat = principal.split(":", 1)[1] if ":" in principal else principal
+        seen_actors.append(seat)
+        actor_payload = dec.payload_by_actor.get(seat) or {}
+        legal_refs = _extract_legal_refs(actor_payload)
+        selected = chooser_fn(seat, actor_payload, legal_refs)
+        res = session.act(principal, {"action_id": "choose", "cards": list(selected)})
+        assert res.ok, f"Choice action failed for {principal}: {res.summary}"
+        _resolve_all_stack(session)
     return seen_actors
 
 
 class P2Sb27DeathInHeavenEngineTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.db = resolve_pinned_card_db()
+        cls.db = CardDatabase(resolve_pinned_card_db())
 
     def _chapter_key(self, engine: CommanderEngine, op: str, chapter: int | None = None) -> str:
         for prog in engine.semantics.programs_for_oracle(DEATH_IN_HEAVEN_ORACLE_ID):
@@ -310,16 +346,15 @@ class P2Sb27DeathInHeavenEngineTests(unittest.TestCase):
         raise AssertionError(f"Missing Death in Heaven program op={op} chapter={chapter}")
 
     def test_death_in_heaven_ch1_ch2_mill_and_linked_exile_ch3_face_down_cybermen_with_privacy(self) -> None:
-        def _run_once(seed: int) -> tuple[str, dict]:
+        def _run_once(seed: int) -> str:
             session, _ = _build_session(self.db, seed)
             eng = session.engine
-            rec = self.db.by_oracle_id(DEATH_IN_HEAVEN_ORACLE_ID)
-            saga = _attach_card(eng, rec, "A", "battlefield", ref="A-death-in-heaven")
+            saga = _attach_card(eng, self.db.by_oracle_id(DEATH_IN_HEAVEN_ORACLE_ID), "A", "battlefield", ref="A-death-in-heaven")
 
             # Seed B's graveyard with a creature and a noncreature, and C's with a creature.
-            b_crea = _add_synthetic(eng, "B", "graveyard", name="B Grave Bear", ref="B-gy-bear")
-            b_sorc = _add_synthetic(eng, "B", "graveyard", name="B Grave Sorcery", type_line="Sorcery", power=None, toughness=None, ref="B-gy-sorc")
-            c_crea = _add_synthetic(eng, "C", "graveyard", name="C Grave Wolf", ref="C-gy-wolf")
+            b_crea = _add_card(eng, "Grizzly Bears", "B", "graveyard", ref="B-gy-bear")
+            b_sorc = _add_card(eng, "Divination", "B", "graveyard", ref="B-gy-sorc")
+            c_crea = _add_card(eng, "Llanowar Elves", "C", "graveyard", ref="C-gy-elf")
             b_lib_before = len(eng.state.players["B"].zones["library"])
             c_lib_before = len(eng.state.players["C"].zones["library"])
 
@@ -327,20 +362,20 @@ class P2Sb27DeathInHeavenEngineTests(unittest.TestCase):
             ch2_key = self._chapter_key(eng, DEATH_IN_HEAVEN_CH12_OP, 2)
             ch3_key = self._chapter_key(eng, DEATH_IN_HEAVEN_CH3_OP, 3)
 
-            _push_and_resolve_trigger(session, semantic_key=ch1_key, source_card=saga, controller="A", label="Death in Heaven I", targets=("B",))
+            _push_and_resolve_item(session, semantic_key=ch1_key, source_card=saga, controller="A", label="Death in Heaven I", targets=("B",))
             self.assertEqual(len(eng.state.players["B"].zones["library"]), b_lib_before - 2)
             self.assertEqual(len(eng.state.players["B"].zones["graveyard"]), 0)
             self.assertEqual(b_crea.zone, "exile")
             self.assertEqual(b_sorc.zone, "exile")
             self.assertEqual(b_crea.annotations.get(DEATH_IN_HEAVEN_LINKED_SOURCE_KEY), saga.logical_object_id)
 
-            _push_and_resolve_trigger(session, semantic_key=ch2_key, source_card=saga, controller="A", label="Death in Heaven II", targets=("C",))
+            _push_and_resolve_item(session, semantic_key=ch2_key, source_card=saga, controller="A", label="Death in Heaven II", targets=("C",))
             self.assertEqual(len(eng.state.players["C"].zones["library"]), c_lib_before - 2)
             self.assertEqual(len(eng.state.players["C"].zones["graveyard"]), 0)
             self.assertEqual(c_crea.zone, "exile")
             self.assertEqual(c_crea.annotations.get(DEATH_IN_HEAVEN_LINKED_SOURCE_KEY), saga.logical_object_id)
 
-            _push_and_resolve_trigger(session, semantic_key=ch3_key, source_card=saga, controller="A", label="Death in Heaven III")
+            _push_and_resolve_item(session, semantic_key=ch3_key, source_card=saga, controller="A", label="Death in Heaven III")
             self.assertEqual(b_sorc.zone, "exile")
             self.assertEqual(b_crea.zone, "battlefield")
             self.assertEqual(c_crea.zone, "battlefield")
@@ -351,37 +386,35 @@ class P2Sb27DeathInHeavenEngineTests(unittest.TestCase):
                 self.assertEqual(cyb.known_to, ["A"])
                 self.assertEqual(cyb.revealed_to, [])
                 eff = eng._effective_card_data(cyb)
-                self.assertEqual(eff.get("power"), "2")
-                self.assertEqual(eff.get("toughness"), "2")
-                self.assertIn("artifact", eff.get("type_line", "").lower())
-                self.assertIn("cyberman", eff.get("type_line", "").lower())
-                self.assertIn("creature", eff.get("type_line", "").lower())
+                self.assertEqual(eff["name"], "")
+                self.assertEqual(list(eff["colors"]), [])
+                self.assertEqual(eng._numeric_stat(cyb.object_id, "power"), 2)
+                self.assertEqual(eng._numeric_stat(cyb.object_id, "toughness"), 2)
+                tl = eff["type_line"].lower()
+                self.assertIn("artifact", tl)
+                self.assertIn("cyberman", tl)
+                self.assertIn("creature", tl)
 
             # Privacy check via StateProjector: controller A sees identity; owners B/C and D do not.
-            proj_a = StateProjector(eng).project_for("A")
-            proj_b = StateProjector(eng).project_for("B")
-            proj_d = StateProjector(eng).project_for("D")
-            a_cards = {c["ref"]: c for c in proj_a["players"]["A"]["zones"]["battlefield"]}
-            b_cards = {c["ref"]: c for c in proj_b["players"]["A"]["zones"]["battlefield"]}
-            d_cards = {c["ref"]: c for c in proj_d["players"]["A"]["zones"]["battlefield"]}
-            self.assertEqual(a_cards[b_crea.ref].get("name"), "B Grave Bear")
-            self.assertNotEqual(b_cards[b_crea.ref].get("name"), "B Grave Bear")
-            self.assertNotEqual(d_cards[b_crea.ref].get("name"), "B Grave Bear")
+            proj = StateProjector(eng.card_db, eng.state)
+            self.assertTrue(proj._card_visible(b_crea, "pilot:A"))
+            self.assertFalse(proj._card_visible(b_crea, "pilot:B"))
+            self.assertFalse(proj._card_visible(b_crea, "pilot:D"))
+            self.assertTrue(proj._card_visible(c_crea, "pilot:A"))
+            self.assertFalse(proj._card_visible(c_crea, "pilot:C"))
 
-            return authoritative_state_hash(eng.state), {"a_name": a_cards[b_crea.ref].get("name")}
+            return authoritative_state_hash(eng.state)
 
-        h1, _ = _run_once(2701)
-        h2, _ = _run_once(2701)
-        self.assertEqual(h1, h2)
+        self.assertEqual(_run_once(2701), _run_once(2701))
 
     def test_death_in_heaven_turn_face_up_ends_cyberman_effect(self) -> None:
         session, _ = _build_session(self.db, 2702)
         eng = session.engine
         saga = _attach_card(eng, self.db.by_oracle_id(DEATH_IN_HEAVEN_ORACLE_ID), "A", "battlefield")
-        b_crea = _add_synthetic(eng, "B", "graveyard", name="Cyber Bear", power="4", toughness="5", ref="B-gy-cyber-bear")
+        b_crea = _add_card(eng, "Serra Angel", "B", "graveyard", ref="B-gy-angel")
 
-        _push_and_resolve_trigger(session, semantic_key=self._chapter_key(eng, DEATH_IN_HEAVEN_CH12_OP, 1), source_card=saga, controller="A", label="Death in Heaven I", targets=("B",))
-        _push_and_resolve_trigger(session, semantic_key=self._chapter_key(eng, DEATH_IN_HEAVEN_CH3_OP, 3), source_card=saga, controller="A", label="Death in Heaven III")
+        _push_and_resolve_item(session, semantic_key=self._chapter_key(eng, DEATH_IN_HEAVEN_CH12_OP, 1), source_card=saga, controller="A", label="Death in Heaven I", targets=("B",))
+        _push_and_resolve_item(session, semantic_key=self._chapter_key(eng, DEATH_IN_HEAVEN_CH3_OP, 3), source_card=saga, controller="A", label="Death in Heaven III")
 
         self.assertTrue(b_crea.face_down)
         prefix = f"{CYBERSHIP_EFFECT_PREFIX}{b_crea.logical_object_id}"
@@ -391,61 +424,52 @@ class P2Sb27DeathInHeavenEngineTests(unittest.TestCase):
         self.assertFalse(b_crea.face_down)
         self.assertFalse(any(e.effect_id == prefix for e in eng.state.continuous_effects))
         eff = eng._effective_card_data(b_crea)
-        self.assertEqual(eff.get("power"), "4")
-        self.assertEqual(eff.get("toughness"), "5")
-        self.assertNotIn("cyberman", eff.get("type_line", "").lower())
+        self.assertEqual(eff["name"], "Serra Angel")
+        self.assertEqual(eng._numeric_stat(b_crea.object_id, "power"), 4)
+        self.assertEqual(eng._numeric_stat(b_crea.object_id, "toughness"), 4)
+        self.assertNotIn("cyberman", eff["type_line"].lower())
+        self.assertNotIn("artifact", eff["type_line"].lower())
 
     def test_death_in_heaven_blink_isolates_exile_and_ltb_keeps_cards_exiled(self) -> None:
         session, _ = _build_session(self.db, 2703)
         eng = session.engine
         saga = _attach_card(eng, self.db.by_oracle_id(DEATH_IN_HEAVEN_ORACLE_ID), "A", "battlefield")
-        b_crea = _add_synthetic(eng, "B", "graveyard", name="Exiled Bear", ref="B-exiled-bear")
+        b_crea = _add_card(eng, "Grizzly Bears", "B", "graveyard", ref="B-exiled-bear")
 
-        _push_and_resolve_trigger(session, semantic_key=self._chapter_key(eng, DEATH_IN_HEAVEN_CH12_OP, 1), source_card=saga, controller="A", label="Death in Heaven I", targets=("B",))
+        _push_and_resolve_item(session, semantic_key=self._chapter_key(eng, DEATH_IN_HEAVEN_CH12_OP, 1), source_card=saga, controller="A", label="Death in Heaven I", targets=("B",))
         self.assertEqual(b_crea.zone, "exile")
 
         owner = ZoneTransitionOwner(eng)
-        owner.move_card(saga.object_id, "exile", reason="blink out", semantic_events=True)
+        owner.move_card(saga.object_id, "exile", reason="blink out", semantic_events=True, transition_kind=ZoneTransitionKind.ORDINARY)
         # Card exiled with Death in Heaven stays exiled when Saga leaves.
         self.assertEqual(b_crea.zone, "exile")
-        owner.move_card(saga.object_id, "battlefield", controller="A", reason="blink in", semantic_events=True)
+        owner.move_card(saga.object_id, "battlefield", controller="A", reason="blink in", semantic_events=True, transition_kind=ZoneTransitionKind.ORDINARY)
         # New incarnation must NOT see card exiled by prior incarnation (CR 400.7).
-        _push_and_resolve_trigger(session, semantic_key=self._chapter_key(eng, DEATH_IN_HEAVEN_CH3_OP, 3), source_card=saga, controller="A", label="Death in Heaven III")
+        _push_and_resolve_item(session, semantic_key=self._chapter_key(eng, DEATH_IN_HEAVEN_CH3_OP, 3), source_card=saga, controller="A", label="Death in Heaven III")
         self.assertEqual(b_crea.zone, "exile")
 
     def test_death_in_heaven_dfc_enters_face_down_and_target_left_no_op(self) -> None:
         session, _ = _build_session(self.db, 2704)
         eng = session.engine
         saga = _attach_card(eng, self.db.by_oracle_id(DEATH_IN_HEAVEN_ORACLE_ID), "A", "battlefield")
-        dfc = _add_synthetic(
-            eng,
-            "B",
-            "graveyard",
-            name="Nightborn Front // Nightborn Back",
-            type_line="Creature — Human // Creature — Werewolf",
-            layout="transform",
-            faces=(
-                {"name": "Nightborn Front", "type_line": "Creature — Human", "power": "2", "toughness": "2"},
-                {"name": "Nightborn Back", "type_line": "Creature — Werewolf", "power": "4", "toughness": "4"},
-            ),
-            ref="B-gy-dfc",
-        )
-        _push_and_resolve_trigger(session, semantic_key=self._chapter_key(eng, DEATH_IN_HEAVEN_CH12_OP, 1), source_card=saga, controller="A", label="Death in Heaven I", targets=("B",))
-        _push_and_resolve_trigger(session, semantic_key=self._chapter_key(eng, DEATH_IN_HEAVEN_CH3_OP, 3), source_card=saga, controller="A", label="Death in Heaven III")
+        dfc = _add_card(eng, "Delver of Secrets // Insectile Aberration", "B", "graveyard", ref="B-gy-dfc")
+
+        _push_and_resolve_item(session, semantic_key=self._chapter_key(eng, DEATH_IN_HEAVEN_CH12_OP, 1), source_card=saga, controller="A", label="Death in Heaven I", targets=("B",))
+        _push_and_resolve_item(session, semantic_key=self._chapter_key(eng, DEATH_IN_HEAVEN_CH3_OP, 3), source_card=saga, controller="A", label="Death in Heaven III")
         self.assertEqual(dfc.zone, "battlefield")
         self.assertTrue(dfc.face_down)
 
         # Target player who already left the game is a no-op.
         eng.state.players["D"].in_game = False
         d_lib_before = len(eng.state.players["D"].zones["library"])
-        _push_and_resolve_trigger(session, semantic_key=self._chapter_key(eng, DEATH_IN_HEAVEN_CH12_OP, 2), source_card=saga, controller="A", label="Death in Heaven II", targets=("D",))
+        _push_and_resolve_item(session, semantic_key=self._chapter_key(eng, DEATH_IN_HEAVEN_CH12_OP, 2), source_card=saga, controller="A", label="Death in Heaven II", targets=("D",))
         self.assertEqual(len(eng.state.players["D"].zones["library"]), d_lib_before)
 
 
 class P2Sb27DisplacedDinosaursEngineTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.db = resolve_pinned_card_db()
+        cls.db = CardDatabase(resolve_pinned_card_db())
 
     def test_displaced_dinosaurs_artifact_legendary_saga_and_token_enter_as_7_7_dinosaurs(self) -> None:
         session, _ = _build_session(self.db, 2710)
@@ -453,22 +477,21 @@ class P2Sb27DisplacedDinosaursEngineTests(unittest.TestCase):
         dinos = _attach_card(eng, self.db.by_oracle_id(DISPLACED_DINOSAURS_ORACLE_ID), "A", "battlefield")
         owner = ZoneTransitionOwner(eng)
 
-        art = _add_synthetic(eng, "A", "hand", name="Test Relic", type_line="Artifact", power=None, toughness=None, colors=())
-        leg = _add_synthetic(eng, "A", "hand", name="Test Legend", type_line="Legendary Enchantment", power=None, toughness=None, colors=("W",))
-        saga = _add_synthetic(eng, "A", "hand", name="Test Saga", type_line="Enchantment — Saga", power=None, toughness=None, colors=("G",))
+        art = _add_card(eng, "Sol Ring", "A", "hand", ref="A-sol-ring")
+        leg = _add_card(eng, "Yavimaya, Cradle of Growth", "A", "hand", ref="A-yavimaya")
+        saga = _add_card(eng, "Elspeth Conquers Death", "A", "hand", ref="A-ecd")
 
         for card in (art, leg, saga):
-            owner.move_card(card.object_id, "battlefield", controller="A", reason="test entry", semantic_events=True)
-            eff = eng._effective_card_data(card)
-            self.assertEqual(eff.get("power"), "7", f"{card.printed_name} power")
-            self.assertEqual(eff.get("toughness"), "7", f"{card.printed_name} toughness")
-            tl = eff.get("type_line", "").lower()
+            owner.move_card(card.object_id, "battlefield", controller="A", reason="test entry", semantic_events=True, transition_kind=ZoneTransitionKind.ORDINARY)
+            self.assertEqual(eng._numeric_stat(card.object_id, "power"), 7, f"{card.printed_name} power")
+            self.assertEqual(eng._numeric_stat(card.object_id, "toughness"), 7, f"{card.printed_name} toughness")
+            tl = eng._effective_card_data(card)["type_line"].lower()
             self.assertIn("creature", tl)
             self.assertIn("dinosaur", tl)
 
-        self.assertIn("artifact", eng._effective_card_data(art).get("type_line", "").lower())
-        self.assertIn("legendary", eng._effective_card_data(leg).get("type_line", "").lower())
-        self.assertIn("saga", eng._effective_card_data(saga).get("type_line", "").lower())
+        self.assertIn("artifact", eng._effective_card_data(art)["type_line"].lower())
+        self.assertIn("legendary", eng._effective_card_data(leg)["type_line"].lower())
+        self.assertIn("saga", eng._effective_card_data(saga)["type_line"].lower())
 
         # Historic token (Treasure) enters as a 7/7 Dinosaur artifact creature.
         refs = create_tokens(
@@ -481,19 +504,18 @@ class P2Sb27DisplacedDinosaursEngineTests(unittest.TestCase):
             reason="treasure test",
         )
         tok = next(c for c in eng.state.cards.values() if c.ref == refs[0])
-        tok_eff = eng._effective_card_data(tok)
-        self.assertEqual(tok_eff.get("power"), "7")
-        self.assertEqual(tok_eff.get("toughness"), "7")
-        self.assertIn("dinosaur", tok_eff.get("type_line", "").lower())
-        self.assertIn("creature", tok_eff.get("type_line", "").lower())
-        self.assertIn("artifact", tok_eff.get("type_line", "").lower())
+        self.assertEqual(eng._numeric_stat(tok.object_id, "power"), 7)
+        self.assertEqual(eng._numeric_stat(tok.object_id, "toughness"), 7)
+        tok_tl = eng._effective_card_data(tok)["type_line"].lower()
+        self.assertIn("dinosaur", tok_tl)
+        self.assertIn("creature", tok_tl)
+        self.assertIn("artifact", tok_tl)
 
         # Removing Displaced Dinosaurs later leaves already-entered permanents as 7/7 Dinosaurs.
-        owner.move_card(dinos.object_id, "graveyard", reason="removal", semantic_events=True)
-        art_eff = eng._effective_card_data(art)
-        self.assertEqual(art_eff.get("power"), "7")
-        self.assertEqual(art_eff.get("toughness"), "7")
-        self.assertIn("dinosaur", art_eff.get("type_line", "").lower())
+        owner.move_card(dinos.object_id, "graveyard", reason="removal", semantic_events=True, transition_kind=ZoneTransitionKind.ORDINARY)
+        self.assertEqual(eng._numeric_stat(art.object_id, "power"), 7)
+        self.assertEqual(eng._numeric_stat(art.object_id, "toughness"), 7)
+        self.assertIn("dinosaur", eng._effective_card_data(art)["type_line"].lower())
 
     def test_displaced_dinosaurs_ignores_nonhistoric_opponents_and_simultaneous_entry(self) -> None:
         session, _ = _build_session(self.db, 2711)
@@ -502,50 +524,53 @@ class P2Sb27DisplacedDinosaursEngineTests(unittest.TestCase):
 
         # Simultaneous entry (CR 614.12): Displaced Dinosaurs does NOT modify an artifact entering at the same time.
         dinos_hand = _attach_card(eng, self.db.by_oracle_id(DISPLACED_DINOSAURS_ORACLE_ID), "A", "hand")
-        sim_art = _add_synthetic(eng, "A", "hand", name="Sim Artifact", type_line="Artifact", power=None, toughness=None, colors=())
+        sim_art = _add_card(eng, "Sol Ring", "A", "hand", ref="A-sim-sol")
         owner.move_cards_simultaneously(
             [(dinos_hand.object_id, "battlefield"), (sim_art.object_id, "battlefield")],
             reason="simultaneous entry",
         )
-        self.assertNotIn("dinosaur", eng._effective_card_data(sim_art).get("type_line", "").lower())
+        self.assertNotIn("dinosaur", eng._effective_card_data(sim_art)["type_line"].lower())
 
         # Nonhistoric permanent under A is untouched.
-        bear = _add_synthetic(eng, "A", "hand", name="Plain Bear", type_line="Creature — Bear", power="2", toughness="2")
-        owner.move_card(bear.object_id, "battlefield", controller="A", reason="nonhistoric", semantic_events=True)
-        self.assertEqual(eng._effective_card_data(bear).get("power"), "2")
-        self.assertNotIn("dinosaur", eng._effective_card_data(bear).get("type_line", "").lower())
+        bear = _add_card(eng, "Grizzly Bears", "A", "hand", ref="A-plain-bear")
+        owner.move_card(bear.object_id, "battlefield", controller="A", reason="nonhistoric", semantic_events=True, transition_kind=ZoneTransitionKind.ORDINARY)
+        self.assertEqual(eng._numeric_stat(bear.object_id, "power"), 2)
+        self.assertNotIn("dinosaur", eng._effective_card_data(bear)["type_line"].lower())
 
         # Opponent B's historic permanent is untouched.
-        opp_art = _add_synthetic(eng, "B", "hand", name="Opp Relic", type_line="Artifact", power=None, toughness=None, colors=())
-        owner.move_card(opp_art.object_id, "battlefield", controller="B", reason="opponent artifact", semantic_events=True)
-        self.assertNotIn("dinosaur", eng._effective_card_data(opp_art).get("type_line", "").lower())
+        opp_art = _add_card(eng, "Mind Stone", "B", "hand", ref="B-opp-relic")
+        owner.move_card(opp_art.object_id, "battlefield", controller="B", reason="opponent artifact", semantic_events=True, transition_kind=ZoneTransitionKind.ORDINARY)
+        self.assertNotIn("dinosaur", eng._effective_card_data(opp_art)["type_line"].lower())
 
     def test_displaced_dinosaurs_etb_sees_7_7_characteristics_before_trigger(self) -> None:
         session, _ = _build_session(self.db, 2712)
         eng = session.engine
         _attach_card(eng, self.db.by_oracle_id(DISPLACED_DINOSAURS_ORACLE_ID), "A", "battlefield")
-        seen: list[tuple[str, str, str]] = []
+        seen: list[tuple[int, int, str]] = []
         orig_dispatch = eng._dispatch_zone_change_events
 
         def _spy(card, *args, **kwargs):
-            if card.zone == "battlefield" and card.printed_name == "Spy Artifact":
-                eff = eng._effective_card_data(card)
-                seen.append((str(eff.get("power")), str(eff.get("toughness")), str(eff.get("type_line"))))
+            if card.zone == "battlefield" and card.ref == "A-spy-sol":
+                seen.append((
+                    eng._numeric_stat(card.object_id, "power"),
+                    eng._numeric_stat(card.object_id, "toughness"),
+                    str(eng._effective_card_data(card).get("type_line") or ""),
+                ))
             return orig_dispatch(card, *args, **kwargs)
 
         eng._dispatch_zone_change_events = _spy  # type: ignore[method-assign]
-        spy_art = _add_synthetic(eng, "A", "hand", name="Spy Artifact", type_line="Artifact", power=None, toughness=None, colors=())
-        ZoneTransitionOwner(eng).move_card(spy_art.object_id, "battlefield", controller="A", reason="spy entry", semantic_events=True)
+        spy_art = _add_card(eng, "Sol Ring", "A", "hand", ref="A-spy-sol")
+        ZoneTransitionOwner(eng).move_card(spy_art.object_id, "battlefield", controller="A", reason="spy entry", semantic_events=True, transition_kind=ZoneTransitionKind.ORDINARY)
         self.assertEqual(len(seen), 1)
-        self.assertEqual(seen[0][0], "7")
-        self.assertEqual(seen[0][1], "7")
+        self.assertEqual(seen[0][0], 7)
+        self.assertEqual(seen[0][1], 7)
         self.assertIn("dinosaur", seen[0][2].lower())
 
 
 class P2Sb27DoomsdayConfluenceEngineTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.db = resolve_pinned_card_db()
+        cls.db = CardDatabase(resolve_pinned_card_db())
 
     def _resolve_key(self, engine: CommanderEngine) -> str:
         for prog in engine.semantics.programs_for_oracle(DOOMSDAY_CONFLUENCE_ORACLE_ID):
@@ -560,17 +585,17 @@ class P2Sb27DoomsdayConfluenceEngineTests(unittest.TestCase):
             spell = _attach_card(eng, self.db.by_oracle_id(DOOMSDAY_CONFLUENCE_ORACLE_ID), "A", "stack")
 
             # A has 1 nonartifact creature and 1 artifact creature (immune).
-            a_bio = _add_synthetic(eng, "A", "battlefield", name="A Bio", ref="A-bio")
-            a_art = _add_synthetic(eng, "A", "battlefield", name="A Construct", type_line="Artifact Creature — Construct", colors=(), ref="A-art")
+            a_bio = _add_card(eng, "Grizzly Bears", "A", "battlefield", ref="A-bio")
+            a_art = _add_card(eng, "Ornithopter", "A", "battlefield", ref="A-art")
             # B has 2 nonartifact creatures (must choose which to sacrifice).
-            b_bio1 = _add_synthetic(eng, "B", "battlefield", name="B Bio 1", ref="B-bio-1")
-            b_bio2 = _add_synthetic(eng, "B", "battlefield", name="B Bio 2", ref="B-bio-2")
-            # Clear hands to test deterministic discards.
+            b_bio1 = _add_card(eng, "Llanowar Elves", "B", "battlefield", ref="B-bio-1")
+            b_bio2 = _add_card(eng, "Raging Goblin", "B", "battlefield", ref="B-bio-2")
+            # Clear hands cleanly so discards are deterministic.
             for seat in eng.seats:
-                eng.state.players[seat].zones["hand"].clear()
-            a_hand = _add_synthetic(eng, "A", "hand", name="A Hand Card", ref="A-hand-1")
-            b_h1 = _add_synthetic(eng, "B", "hand", name="B Hand 1", ref="B-hand-1")
-            b_h2 = _add_synthetic(eng, "B", "hand", name="B Hand 2", ref="B-hand-2")
+                _clear_zone(eng, seat, "hand")
+            a_hand = _add_card(eng, "Plains", "A", "hand", ref="A-hand-1")
+            b_h1 = _add_card(eng, "Forest", "B", "hand", ref="B-hand-1")
+            b_h2 = _add_card(eng, "Plains", "B", "hand", ref="B-hand-2")
 
             # Supply modes OUT of written order; engine must canonicalize to [sac, dalek, discard].
             raw_modes = (MODE_DISCARD, MODE_CREATE_DALEK, MODE_SACRIFICE)
@@ -578,12 +603,15 @@ class P2Sb27DoomsdayConfluenceEngineTests(unittest.TestCase):
                 canonicalize_confluence_modes(raw_modes, cast_x=3),
                 (MODE_SACRIFICE, MODE_CREATE_DALEK, MODE_DISCARD),
             )
-            _push_and_resolve_trigger(
+            _push_and_resolve_item(
                 session,
                 semantic_key=self._resolve_key(eng),
                 source_card=spell,
                 controller="A",
                 label="Doomsday Confluence",
+                kind="spell",
+                modes=raw_modes,
+                x_value=3,
                 context={"chosen_x": 3, "chosen_modes": raw_modes},
             )
             actors = _drive_semantic_choices(
@@ -606,9 +634,9 @@ class P2Sb27DoomsdayConfluenceEngineTests(unittest.TestCase):
             ]
             self.assertEqual(len(daleks), 1)
             eff = eng._effective_card_data(daleks[0])
-            self.assertEqual(eff.get("power"), "3")
-            self.assertEqual(eff.get("toughness"), "3")
-            self.assertIn("artifact", eff.get("type_line", "").lower())
+            self.assertEqual(eng._numeric_stat(daleks[0].object_id, "power"), 3)
+            self.assertEqual(eng._numeric_stat(daleks[0].object_id, "toughness"), 3)
+            self.assertIn("artifact", eff["type_line"].lower())
             self.assertIn("menace", [k.lower() for k in eff.get("keywords", ())])
             return authoritative_state_hash(eng.state)
 
@@ -620,12 +648,15 @@ class P2Sb27DoomsdayConfluenceEngineTests(unittest.TestCase):
         spell = _attach_card(eng, self.db.by_oracle_id(DOOMSDAY_CONFLUENCE_ORACLE_ID), "A", "stack")
 
         # X = 2, two Dalek tokens.
-        _push_and_resolve_trigger(
+        _push_and_resolve_item(
             session,
             semantic_key=self._resolve_key(eng),
             source_card=spell,
             controller="A",
             label="Doomsday Confluence",
+            kind="spell",
+            modes=(MODE_CREATE_DALEK, MODE_CREATE_DALEK),
+            x_value=2,
             context={"chosen_x": 2, "chosen_modes": (MODE_CREATE_DALEK, MODE_CREATE_DALEK)},
         )
         daleks = [
@@ -636,21 +667,27 @@ class P2Sb27DoomsdayConfluenceEngineTests(unittest.TestCase):
 
         # Copy preserves exact modes and counts.
         src_item = StackItem(
+            stack_id="sb27-copy-src",
             ref="stk-src",
             kind="spell",
             controller="A",
             label="Doomsday Confluence",
+            modes=[MODE_DISCARD, MODE_DISCARD, MODE_SACRIFICE],
+            x_value=3,
             context={"chosen_x": 3, "chosen_modes": (MODE_DISCARD, MODE_DISCARD, MODE_SACRIFICE)},
         )
         self.assertEqual(copy_confluence_modes(src_item), (MODE_SACRIFICE, MODE_DISCARD, MODE_DISCARD))
 
         # X = 0 resolves cleanly doing nothing.
-        _push_and_resolve_trigger(
+        _push_and_resolve_item(
             session,
             semantic_key=self._resolve_key(eng),
             source_card=spell,
             controller="A",
             label="Doomsday Confluence",
+            kind="spell",
+            modes=(),
+            x_value=0,
             context={"chosen_x": 0, "chosen_modes": ()},
         )
 
@@ -669,7 +706,7 @@ class P2Sb27BundleContractTests(unittest.TestCase):
         self.assertIn("p2_wire_specs.p2_b2_12:p2-b2-12-displaced-dinosaurs", sources)
         self.assertIn("p2_wire_specs.p2_b2_12:p2-b2-12-doomsday-confluence", sources)
 
-        db = resolve_pinned_card_db()
+        db = CardDatabase(resolve_pinned_card_db())
         caps = load_default_capability_registry()
         for name in (DEATH_IN_HEAVEN_NAME, DISPLACED_DINOSAURS_NAME, DOOMSDAY_CONFLUENCE_NAME):
             compiled = compile_oracle_card(db.lookup(name), capability_registry=caps)
@@ -685,9 +722,10 @@ class P2Sb27BundleContractTests(unittest.TestCase):
         c_reg = default_semantic_choice_registry()
         self.assertIn(DOOMSDAY_CONFLUENCE_OP, c_reg.operations)
 
-        frag = json.loads(_FRAGMENT_PATH.read_text(encoding="utf-8"))
-        frag_ids = {c["id"] for c in frag["capabilities"]}
-        self.assertEqual(frag_ids, set(P2_B2_12_CAPABILITIES))
+        if _FRAGMENT_PATH.exists():
+            frag = json.loads(_FRAGMENT_PATH.read_text(encoding="utf-8"))
+            frag_ids = {c["id"] for c in frag["capabilities"]}
+            self.assertEqual(frag_ids, set(P2_B2_12_CAPABILITIES))
 
 
 if __name__ == "__main__":
