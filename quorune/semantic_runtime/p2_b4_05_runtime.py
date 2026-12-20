@@ -208,6 +208,9 @@ def _graveyard_from_battlefield_incarnations_this_turn(host: Any) -> frozenset[s
     except Exception:
         events = ()
     for event in events:
+        event_turn = getattr(event, "turn_sequence", None)
+        if event_turn is not None and event_turn != turn_seq:
+            continue
         if getattr(event, "origin", None) != "battlefield":
             continue
         inc = getattr(event, "object_incarnation", None)

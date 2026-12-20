@@ -75,6 +75,7 @@ class _FakeSink:
             turn_sequence=turn_sequence,
             config=self.config,
             turn_history=SimpleNamespace(
+                schema_version=1,
                 turn_sequence=turn_sequence,
                 arrival_history_version=1,
                 events=history_events,
